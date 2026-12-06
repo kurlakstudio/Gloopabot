@@ -1,0 +1,55 @@
+'use strict';
+
+require('dotenv').config();
+
+const { Bot } = require('grammy');
+const { run, sequentialize } = require('@grammyjs/runner');
+const { autoRetry } = require('@grammyjs/auto-retry');
+const { apiThrottler } = require('@grammyjs/transformer-throttler');
+
+const database = require('./src/services/database');
+const { startWebServer } = require('./src/services/webServer');
+const { localeMiddleware } = require('./src/locales');
+const { registerStartHandlers } = require('./src/handlers/start-handlers');
+
+if (!process.env.BOT_TOKEN) {
+  console.error('[BOOT] BOT_TOKEN не задан — см. .env.example');
+  process.exit(1);
+}
+
+const bot = new Bot(process.env.BOT_TOKEN);
+
+// Порядок как в Farm-tg: autoRetry снаружи троттлера.
+bot.api.config.use(apiThrottler());
+bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
+
+// Апдейты одного чата обрабатываются строго по очереди.
+bot.use(sequentialize((ctx) => ctx.chat?.id.toString()));
+bot.use(localeMiddleware);
+
+registerStartHandlers(bot);
+
+bot.catch((err) => {
+  console.error('[BOT] Необработанная ошибка:', err.error);
+});
+
+async function main() {
+  await database.init();
+  startWebServer();
+  const runner = run(bot);
+  console.log('[BOOT] Бот запущен');
+
+  const shutdown = async (signal) => {
+    console.log(`[BOOT] ${signal}, останавливаемся…`);
+    if (runner.isRunning()) await runner.stop();
+    await database.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((err) => {
+  console.error('[BOOT] Не удалось запустить бота:', err);
+  process.exit(1);
+});

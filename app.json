@@ -1,0 +1,16 @@
+{
+  "name": "gloopabot",
+  "description": "Gloopabot — Telegram game bot",
+  "keywords": ["node", "telegram", "bot", "game"],
+  "buildpacks": [
+    { "url": "https://github.com/heroku/heroku-buildpack-apt" },
+    { "url": "heroku/nodejs" }
+  ],
+  "env": {
+    "NODE_ENV": { "description": "Environment", "value": "production" },
+    "BOT_TOKEN": { "description": "Telegram Bot Token" },
+    "ADMIN_IDS": { "description": "Comma-separated Telegram IDs of admins", "required": false },
+    "AMPLITUDE_API_KEY": { "description": "Amplitude API key", "required": false }
+  },
+  "addons": ["heroku-postgresql:essential-0"]
+}

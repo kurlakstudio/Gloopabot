@@ -1,0 +1,5 @@
+{
+  "start": {
+    "welcome": "Hi, {{name}}! The game is still in development — something interesting will start here soon."
+  }
+}

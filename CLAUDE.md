@@ -1,0 +1,69 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository.
+
+## Project status
+
+**Pre-production: the GDD is being written.** Game code is written only for GDD sections marked
+«✅ утверждён» in [docs/gdd/README.md](docs/gdd/README.md). Until then the code is a bare bot
+skeleton (`/start`, healthcheck, migrations, i18n). Do not invent mechanics in code — propose them
+in the GDD first.
+
+Stack mirrors the sibling repo `../Farm-tg`: Node 22, grammY (+ runner, auto-retry, throttler),
+PostgreSQL via `pg`, Express, node-cron, Amplitude, Jest, Heroku. When in doubt about a pattern,
+look at how Farm-tg does it — and at its CLAUDE.md for the hard-won rules behind it.
+
+## Commands
+
+```bash
+npm run dev          # nodemon, needs .env (see .env.example)
+npm start            # production
+npm run migrate      # apply sql/migrations/*.sql once each
+npm test             # Jest
+npm run lint:bugs    # bug-only ESLint rules (eslint-bugs.json)
+```
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `index.js` | bot init, middleware, handler registration, graceful shutdown |
+| `src/handlers/` | `registerXxxHandlers(bot)` per section |
+| `src/keyboards/` | inline keyboards |
+| `src/services/` | `database.js` (pool, `query`, `transaction`), `webServer.js` |
+| `src/models/`, `src/constants/` | data models, game constants (numbers from the GDD live here) |
+| `src/locales/` | `ru.json` / `en.json`, `ctx.t(key, params)`; key sets must match (tested) |
+| `sql/migrations/` | numbered SQL migrations, applied by `scripts/migrate.js` |
+| `docs/gdd/` | game design document, one file per section |
+
+## Rules
+
+### GDD & terminology
+- Every term is defined in `docs/gdd/00-glossary.md` before first use; a term not there is a doc bug.
+- Definitions carry numbers. Unknown number → `TBD` + entry in the section's «Открытые вопросы».
+- One concept — one name. Internal identifiers (code, DB, locale keys) use the glossary `key`.
+- If implementation forces a term or number to change, **edit the GDD in the same commit**.
+
+### Database
+- The assistant has **no access to production DB**. Need data → write a read-only SQL query and ask
+  the user to run it.
+- Schema changes only via a new file in `sql/migrations/` — never edit an applied migration.
+- Mass updates must not touch `last_active_at` (it is the clean source of DAU/retention).
+
+### Tests
+- Every feature ships with unit tests (`tests/unit/`) and, for handlers, integration tests
+  (`tests/integration/`).
+- Touching an existing class/service ⇒ add a regression test pinning its old behaviour.
+- Grep a class for a method name before adding one — duplicate class members are legal JS and the
+  later one silently wins. Run `npm run lint:bugs` before committing.
+
+### i18n
+- Every user-facing string goes through `ctx.t()`; add the key to **both** `ru.json` and `en.json`.
+
+### Economy
+- Every resource/currency must be visible in the player profile (once a profile exists).
+- Every Telegram Stars spend is logged and counted in analytics.
+
+### Git
+- Several agents may work in this tree concurrently: stage explicit paths (`git add <file>`), never
+  `git add -A`; never `git stash`/`reset --hard`/`checkout -- <file>`/`clean`.

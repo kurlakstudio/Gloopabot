@@ -1,0 +1,25 @@
+# Переменные окружения
+.env
+.env.*
+!.env.example
+
+# Зависимости
+node_modules/
+
+# Логи и отчёты
+npm-debug.log
+yarn-error.log
+logs/
+coverage/
+
+# Системные файлы
+.DS_Store
+Thumbs.db
+
+# Локальные настройки Claude Code (могут содержать секреты)
+.claude/settings.local.json
+
+# Одноразовые диагностические скрипты агентов
+scripts/tmp-*.js
+scripts/tmp-*.py
+scripts/tmp-*.sql
