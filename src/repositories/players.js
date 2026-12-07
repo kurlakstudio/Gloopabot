@@ -80,6 +80,16 @@ async function updateSlimeState(db, slimeId, { q, r, activity, activityEventId }
   );
 }
 
+/** Потребности слайма (документ одного слайма): только переданные поля. */
+async function updateSlimeNeeds(db, slimeId, fields) {
+  const allowed = ['hp', 'stamina', 'stamina_at', 'fatigue', 'food_slots', 'state', 'revive_at'];
+  const keys = Object.keys(fields).filter((k) => allowed.includes(k));
+  if (!keys.length) return;
+  const sets = keys.map((k, i) => `${k} = $${i + 2}`).join(', ');
+  const values = keys.map((k) => (k === 'food_slots' ? JSON.stringify(fields[k]) : fields[k]));
+  await db.query(`UPDATE slimes SET ${sets} WHERE id = $1`, [slimeId, ...values]);
+}
+
 /** Владелец слайма: user_id и язык — для сообщений. */
 async function getSlimeOwner(db, slimeId) {
   const { rows } = await db.query(
@@ -93,5 +103,5 @@ async function getSlimeOwner(db, slimeId) {
 
 module.exports = {
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
-  listSlimesOfHouse, listSlimesAtCell, renameSlime, updateSlimeState, getSlimeOwner
+  listSlimesOfHouse, listSlimesAtCell, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner
 };

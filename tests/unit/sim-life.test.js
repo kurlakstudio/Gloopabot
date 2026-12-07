@@ -1,0 +1,131 @@
+const { createRng } = require('../../src/sim/rng');
+const skills = require('../../src/sim/skills');
+const needs = require('../../src/sim/needs');
+const gathering = require('../../src/sim/gathering');
+const { MILESTONES, MASTERY_SUCCESSES } = require('../../src/constants/skills');
+const { FOOD } = require('../../src/constants/needs');
+
+const T0 = new Date('2026-12-08T10:00:00Z');
+const at = (minutes) => new Date(T0.getTime() + minutes * 60 * 1000);
+
+describe('навыки (GDD §5.1, §3.4.2)', () => {
+  const fresh = { practice: 0, manual_successes: 0, mastered_at: null };
+
+  test('прирост убывает с практикой; неудача даёт половину', () => {
+    expect(skills.practiceGain(0, true)).toBeCloseTo(1);
+    expect(skills.practiceGain(100, true)).toBeCloseTo(0.5);
+    expect(skills.practiceGain(0, false)).toBeCloseTo(0.5);
+  });
+
+  test('практика упирается в первую веху, пока не открыта книга', () => {
+    const cap = skills.practiceCap(0);
+    expect(cap).toBe(MILESTONES[0]);
+    const res = skills.applyAction({ ...fresh, practice: cap - 0.1 }, { success: true, manual: false, now: T0 });
+    expect(res.practice).toBe(cap);
+    expect(res.atMilestone).toBe(true);
+  });
+
+  test(`освоение после ${MASTERY_SUCCESSES} удачных ручных действий; АФК и неудачи не считаются`, () => {
+    let s = fresh;
+    s = skills.applyAction(s, { success: true, manual: false, now: T0 });
+    s = skills.applyAction(s, { success: false, manual: true, now: T0 });
+    expect(s.manual_successes).toBe(0);
+    for (let i = 0; i < MASTERY_SUCCESSES - 1; i++) s = skills.applyAction(s, { success: true, manual: true, now: T0 });
+    expect(s.mastered_at).toBeNull();
+    s = skills.applyAction(s, { success: true, manual: true, now: T0 });
+    expect(s.justMastered).toBe(true);
+    expect(s.mastered_at).toEqual(T0);
+    const after = skills.applyAction(s, { success: true, manual: true, now: at(1) });
+    expect(after.justMastered).toBe(false);
+    expect(after.mastered_at).toEqual(T0);
+  });
+});
+
+describe('еда (GDD §3.5.2)', () => {
+  test('сила еды: полная 30 мин, потом линейно, через час — ноль', () => {
+    const slot = { food: 'berries', eaten_at: T0.toISOString() };
+    expect(needs.foodStrength(slot, at(10))).toBe(1);
+    expect(needs.foodStrength(slot, at(45))).toBeCloseTo(0.5);
+    expect(needs.foodStrength(slot, at(60))).toBe(0);
+  });
+
+  test('бонусы складываются по слотам и поднимают максимумы', () => {
+    let slots = needs.eat([], 'berries', T0);
+    slots = needs.eat(slots, 'fried_fish', T0);
+    expect(needs.maxStats(slots, at(1))).toEqual({ hp: 75, stamina: 65 });
+  });
+
+  test('ту же еду в два слота нельзя; когда ослабла — можно освежить', () => {
+    const slots = needs.eat([], 'berries', T0);
+    expect(needs.eatRefusal(slots, 'berries', at(5))).toBe('same_food');
+    expect(needs.eatRefusal(slots, 'berries', at(50))).toBeNull();
+    expect(needs.eat(slots, 'berries', at(50))).toHaveLength(1);
+  });
+
+  test('три свежих слота — больше не съесть; не еда — отказ', () => {
+    let slots = needs.eat([], 'berries', T0);
+    slots = needs.eat(slots, 'fried_fish', T0);
+    slots = needs.eat(slots, 'baked_mushrooms', T0);
+    expect(needs.eatRefusal(slots, 'berry_mix', at(1))).toBe('slots_full');
+    expect(needs.eatRefusal(slots, 'stone', at(1))).toBe('not_food');
+  });
+
+  test('голод: без еды — базовые значения; сытость ускоряет занятия', () => {
+    expect(needs.maxStats([], T0)).toEqual({ hp: 50, stamina: 50 });
+    expect(needs.durationMultiplier([], T0)).toBe(1);
+    const slots = needs.eat(needs.eat([], 'berries', T0), 'fried_fish', T0);
+    expect(needs.durationMultiplier(slots, at(1))).toBeCloseTo(1 - 2 * FOOD.speedBonusPerSlot);
+  });
+});
+
+describe('выносливость, усталость, сон', () => {
+  test('выносливость восстанавливается со временем до максимума, во сне вдвое быстрее', () => {
+    expect(needs.currentStamina({ stamina: 10, staminaAt: T0, max: 50, now: at(15) })).toBe(25);
+    expect(needs.currentStamina({ stamina: 10, staminaAt: T0, max: 50, now: at(15), sleeping: true })).toBe(40);
+    expect(needs.currentStamina({ stamina: 40, staminaAt: T0, max: 50, now: at(60) })).toBe(50);
+  });
+
+  test('усталость растёт от работы до 100; сон снимает её за fatigue/20 часов', () => {
+    expect(needs.fatigueAfter(0, 'work', 60)).toBe(15);
+    expect(needs.fatigueAfter(95, 'fight', 60)).toBe(100);
+    expect(needs.isExhausted(100)).toBe(true);
+    expect(needs.sleepMinutes(100)).toBe(300);
+  });
+});
+
+describe('добыча (техдизайн слоя 2, §4)', () => {
+  test('ресурсы зависят от ландшафта', () => {
+    expect(gathering.gatherablesAt('meadow')).toEqual(['berries', 'herbs']);
+    expect(gathering.gatherablesAt('grove')).toEqual(['mushrooms', 'wood']);
+    expect(gathering.gatherablesAt('river')).toEqual([]);
+  });
+
+  test('шанс успеха растёт с практикой и упирается в 95 %', () => {
+    expect(gathering.successChance(0)).toBeCloseTo(0.7);
+    expect(gathering.successChance(1000)).toBeCloseTo(0.95);
+  });
+
+  test('тяжёлая добыча без инструмента и выносливости — дольше; еда ускоряет', () => {
+    expect(gathering.gatherMinutes({ resource: 'berries', staminaEnough: true })).toBe(2);
+    expect(gathering.gatherMinutes({ resource: 'wood', staminaEnough: true, hasTool: true })).toBe(8);
+    expect(gathering.gatherMinutes({ resource: 'wood', staminaEnough: true })).toBe(16);
+    expect(gathering.gatherMinutes({ resource: 'wood', staminaEnough: false })).toBe(32);
+    expect(gathering.gatherMinutes({ resource: 'berries', staminaEnough: true, foodMultiplier: 0.9 })).toBeCloseTo(1.8);
+  });
+
+  test('исход детерминирован по seed', () => {
+    const a = gathering.rollGather(createRng(5), 50);
+    const b = gathering.rollGather(createRng(5), 50);
+    expect(a).toEqual(b);
+  });
+
+  test('инвентарь: вес и ячейки', () => {
+    const items = [{ type_key: 'stone', quantity: 9 }];
+    expect(gathering.inventoryFits(items, 'stone', 1)).toBeNull();      // 30 кг ровно
+    expect(gathering.inventoryFits(items, 'stone', 2)).toBe('too_heavy');
+    const twelve = ['berries', 'herbs', 'wild_grain', 'mushrooms', 'reed', 'fish', 'baked_mushrooms',
+      'fried_fish', 'berry_mix', 'tin_ore', 'copper_ore', 'clay'].map((k) => ({ type_key: k, quantity: 1 }));
+    expect(gathering.inventoryFits(twelve, 'wood', 1)).toBe('no_slots');
+    expect(gathering.inventoryFits(twelve, 'herbs', 1)).toBeNull();
+  });
+});

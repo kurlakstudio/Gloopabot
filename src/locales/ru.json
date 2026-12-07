@@ -26,7 +26,12 @@
     "goto_starter": "🛡 Центр стартовой зоны",
     "rename_prompt": "Напиши имя слайма ({{min}}–{{max}} символов: буквы, цифры, пробел, дефис).",
     "rename_invalid": "Такое имя не подходит. Нужно {{min}}–{{max}} символов: буквы, цифры, пробел, дефис.",
-    "renamed": "Теперь слайма зовут <b>{{name}}</b>.\n<i>«Звучит! Мне нравится.»</i>"
+    "renamed": "Теперь слайма зовут <b>{{name}}</b>.\n<i>«Звучит! Мне нравится.»</i>",
+    "status": "❤️ {{hp}}/{{hpMax}} · ⚡ {{stamina}}/{{staminaMax}} · 😴 {{fatigue}}/100 · 🍽 {{food}}/{{foodMax}}",
+    "gathering": "🧺 Собирает: {{resource}} — ещё {{left}}",
+    "crafting": "🍳 Готовит: {{item}} — ещё {{left}}",
+    "sleeping": "💤 Спит — ещё {{left}}",
+    "exhausted": "🥱 Совсем без сил — нужно поспать"
   },
   "move": {
     "started": "Пошли!",
@@ -36,7 +41,9 @@
     "error_busy_other": "Слайм занят другим делом.",
     "error_already_moving": "Уже идём туда — подожди немного.",
     "error_not_found": "Слайм не найден.",
-    "arrived": "🟢 {{name}} дошёл до «{{territory}}» · {{terrain}} ({{q}}, {{r}}).\n<i>«Пришли! Лапок у меня нет, но они всё равно устали.»</i>"
+    "arrived": "🟢 {{name}} дошёл до «{{territory}}» · {{terrain}} ({{q}}, {{r}}).\n<i>«Пришли! Лапок у меня нет, но они всё равно устали.»</i>",
+    "error_exhausted": "Слайм совсем без сил — сначала поспать.",
+    "error_dead": "Слайм погиб и ждёт воскрешения."
   },
   "terrain": {
     "field": "Поле",
@@ -51,5 +58,99 @@
     "river": "Река",
     "mountain": "Горы",
     "sea": "Море"
+  },
+  "action": {
+    "btn_menu": "🧺 Действия",
+    "btn_inventory": "🎒 Инвентарь",
+    "btn_cook": "🍳 Готовка",
+    "btn_skills": "📜 Навыки",
+    "btn_again": "🔁 Ещё раз",
+    "menu_title": "Что делаем здесь? ({{terrain}})",
+    "menu_nothing": "Здесь ({{terrain}}) собирать нечего. Можно поспать или пойти дальше.",
+    "gather": "{{resource}} · {{minutes}} мин",
+    "sleep": "💤 Поспать",
+    "started": "Принимаюсь!",
+    "sleep_started": "Сладких снов…"
+  },
+  "activity": {
+    "error_not_found": "Слайм не найден.",
+    "error_dead": "Слайм погиб и ждёт воскрешения.",
+    "error_busy": "Слайм занят. Останови текущее занятие кнопкой ⏹.",
+    "error_exhausted": "Слайм совсем без сил — сначала поспать.",
+    "error_not_here": "Здесь этого не добыть.",
+    "error_inventory_full": "Инвентарь полон — не унести.",
+    "error_no_inputs": "Не хватает материалов.",
+    "error_not_food": "Это не едят.",
+    "error_same_food": "Это уже съедено — повтори, когда сытость ослабнет.",
+    "error_slots_full": "Все три слота еды заняты.",
+    "error_not_tired": "Слайм бодр — спать не хочется."
+  },
+  "gather": {
+    "success": "🧺 {{name}} добыл: {{resource}} ×{{quantity}}.\n<i>«Ещё немного — и я мастер своего дела!»</i>",
+    "fail": "🧺 {{name}} ничего не добыл ({{resource}}).\n<i>«Это не провал, это практика.»</i>",
+    "inventory_full": "🎒 Инвентарь полон — часть добычи пришлось оставить."
+  },
+  "craft": {
+    "done": "🍳 {{name}} приготовил: {{item}} ({{quality}}).\n<i>«Пахнет… съедобно!»</i>"
+  },
+  "sleep": {
+    "done": "☀️ {{name}} проснулся бодрым.\n<i>«Камень жёсткий, но я выспался.»</i>"
+  },
+  "skill": {
+    "mastered": "🎓 {{name}} освоил навык «{{skill}}»! Теперь он умеет это делать сам (АФК — скоро).",
+    "foraging": "Собирательство",
+    "woodcutting": "Лесозаготовка",
+    "mining": "Горное дело",
+    "fishing": "Рыболовство",
+    "cooking": "Кулинария",
+    "carpentry": "Плотничество",
+    "hunting": "Охота",
+    "melee": "Натиск",
+    "ranged": "Плевок",
+    "defense": "Защита"
+  },
+  "skills": {
+    "title": "📜 <b>Навыки</b>",
+    "empty": "Пока ничего не умеет. Займись делом!",
+    "item": "• {{skill}}: {{practice}}/{{cap}} · {{mastery}}",
+    "mastered": "освоен ✅",
+    "mastery_progress": "освоение {{n}}/{{max}}"
+  },
+  "inventory": {
+    "title": "🎒 <b>Инвентарь</b> · {{weight}}/{{weightMax}} кг · ячеек {{slots}}/{{slotsMax}}",
+    "empty": "Пусто.",
+    "item": "• {{item}} ×{{quantity}} — {{quality}}{{maker}}",
+    "maker": " · мастер {{maker}}",
+    "eat": "🍽 Съесть: {{item}}",
+    "eaten": "Ням!"
+  },
+  "cook": {
+    "title": "🍳 <b>Готовка</b>",
+    "recipe_ready": "✅ {{item}}: {{inputs}} · {{minutes}} мин",
+    "recipe_missing": "▫️ {{item}}: {{inputs}} · {{minutes}} мин",
+    "make": "Приготовить: {{item}}"
+  },
+  "item": {
+    "berries": "Ягоды",
+    "herbs": "Травы",
+    "wild_grain": "Дикие злаки",
+    "mushrooms": "Грибы",
+    "reed": "Тростник",
+    "clay": "Глина",
+    "wood": "Древесина",
+    "fish": "Рыба",
+    "stone": "Камень",
+    "tin_ore": "Оловянная руда",
+    "copper_ore": "Медная руда",
+    "baked_mushrooms": "Печёные грибы",
+    "fried_fish": "Жареная рыба",
+    "berry_mix": "Ягодный сбор"
+  },
+  "quality": {
+    "1": "очень плохое",
+    "2": "плохое",
+    "3": "нормальное",
+    "4": "хорошее",
+    "5": "очень хорошее"
   }
 }

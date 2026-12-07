@@ -1,0 +1,92 @@
+'use strict';
+
+// Еда, выносливость, усталость и сон (GDD §3.5.1–3.5.2; техдизайн слоя 2, §3).
+
+const { FATIGUE, FOOD, BASE_STATS, STAMINA } = require('../constants/needs');
+const { FOODS } = require('../constants/items');
+const { minutesBetween } = require('./time');
+
+/** Сила еды в момент now: 1 → 0 (полная первые 30 мин, затем линейно). 0 — истекла. */
+function foodStrength(slot, now) {
+  const age = minutesBetween(slot.eaten_at, now);
+  if (age >= FOOD.durationMinutes) return 0;
+  const full = FOOD.durationMinutes * FOOD.fullStrengthShare;
+  if (age <= full) return 1;
+  return 1 - (age - full) / (FOOD.durationMinutes - full);
+}
+
+/** Действующие слоты (истёкшие отбрасываются). */
+function activeSlots(slots, now) {
+  return (slots || []).filter((s) => foodStrength(s, now) > 0);
+}
+
+/** Текущие бонусы еды к максимумам. */
+function foodBonuses(slots, now) {
+  let hp = 0;
+  let stamina = 0;
+  for (const s of activeSlots(slots, now)) {
+    const k = foodStrength(s, now);
+    hp += FOODS[s.food].hp * k;
+    stamina += FOODS[s.food].stamina * k;
+  }
+  return { hp, stamina };
+}
+
+function maxStats(slots, now) {
+  const b = foodBonuses(slots, now);
+  return { hp: BASE_STATS.hp + b.hp, stamina: BASE_STATS.stamina + b.stamina };
+}
+
+/**
+ * Можно ли съесть еду foodKey.
+ * @returns {string|null} причина отказа (not_food | same_food | slots_full) или null
+ */
+function eatRefusal(slots, foodKey, now) {
+  if (!FOODS[foodKey]) return 'not_food';
+  const active = activeSlots(slots, now);
+  const same = active.find((s) => s.food === foodKey);
+  if (same && foodStrength(same, now) >= FOOD.canEatBelowStrength) return 'same_food';
+  const fresh = active.filter((s) => s.food !== foodKey && foodStrength(s, now) >= FOOD.canEatBelowStrength);
+  if (fresh.length >= FOOD.slots) return 'slots_full';
+  return null;
+}
+
+/** Съесть: заменить ту же еду или самый слабый слот. Предполагает eatRefusal === null. */
+function eat(slots, foodKey, now) {
+  let active = activeSlots(slots, now).filter((s) => s.food !== foodKey);
+  if (active.length >= FOOD.slots) {
+    active = active.sort((a, b) => foodStrength(b, now) - foodStrength(a, now)).slice(0, FOOD.slots - 1);
+  }
+  return [...active, { food: foodKey, eaten_at: new Date(now).toISOString() }];
+}
+
+/** Множитель длительности занятий от сытости: каждый слот −5 %. */
+function durationMultiplier(slots, now) {
+  return 1 - FOOD.speedBonusPerSlot * activeSlots(slots, now).length;
+}
+
+/** Выносливость сейчас: сохранённое значение + восстановление с момента staminaAt. */
+function currentStamina({ stamina, staminaAt, max, now, sleeping = false }) {
+  const minutes = Math.max(0, minutesBetween(staminaAt, now));
+  const rate = STAMINA.regenPerMinute * (sleeping ? STAMINA.sleepRegenMultiplier : 1);
+  return Math.min(max, Number(stamina) + minutes * rate);
+}
+
+/** Усталость после занятия вида kind длиной minutes. */
+function fatigueAfter(fatigue, kind, minutes) {
+  return Math.min(FATIGUE.max, Number(fatigue) + FATIGUE.perMinute[kind] * minutes);
+}
+
+function isExhausted(fatigue) {
+  return Number(fatigue) >= FATIGUE.max;
+}
+
+/** Длительность сна «где придётся» в игровых минутах, чтобы снять всю усталость. */
+function sleepMinutes(fatigue) {
+  return (Number(fatigue) / FATIGUE.sleepRecoveryPerHour) * 60;
+}
+
+module.exports = {
+  foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
+  currentStamina, fatigueAfter, isExhausted, sleepMinutes
+};

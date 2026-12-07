@@ -11,11 +11,33 @@ const { remainingSteps } = require('../sim/movement');
 const hex = require('../sim/hex');
 const { escapeHtml } = require('../utils/html');
 const { SLIME_NAME } = require('../constants/sim');
+const needs = require('../sim/needs');
+const { minutesToMs } = require('../sim/time');
+const { FOOD } = require('../constants/needs');
 
 const RENAME_TTL_MS = 5 * 60 * 1000;
 
 function pick(lang, ru, en) {
   return lang === 'en' ? (en || ru) : (ru || en);
+}
+
+/** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
+function statusLine(ctx, slime, now = new Date()) {
+  const max = needs.maxStats(slime.food_slots, now);
+  const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now });
+  return ctx.t('slime.status', {
+    hp: Math.round(Math.min(Number(slime.hp), max.hp)), hpMax: Math.round(max.hp),
+    stamina: Math.floor(stamina), staminaMax: Math.round(max.stamina),
+    fatigue: Math.round(Number(slime.fatigue)),
+    food: needs.activeSlots(slime.food_slots, now).length, foodMax: FOOD.slots
+  });
+}
+
+/** Сколько реального времени осталось до конца таймерного занятия, «м:сс». */
+function remainingText(activity, now = new Date()) {
+  const end = new Date(activity.started_at).getTime() + minutesToMs(activity.minutes);
+  const sec = Math.max(0, Math.round((end - now.getTime()) / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
 /** Текст экрана слайма. */
@@ -31,7 +53,8 @@ async function buildSlimeScreen(db, ctx, slime) {
       district: escapeHtml(pick(lang, cell.district_ru, cell.district_en)),
       territory: escapeHtml(pick(lang, cell.territory_ru, cell.territory_en))
     }),
-    ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r })
+    ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r }),
+    statusLine(ctx, slime)
   ];
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
   lines.push('');
@@ -43,6 +66,14 @@ async function buildSlimeScreen(db, ctx, slime) {
       steps: remainingSteps(slime.activity),
       target: escapeHtml(pick(lang, targetCell?.territory_ru, targetCell?.territory_en))
     }));
+  } else if (slime.activity?.type === 'gather') {
+    lines.push(ctx.t('slime.gathering', { resource: ctx.t(`item.${slime.activity.resource}`), left: remainingText(slime.activity) }));
+  } else if (slime.activity?.type === 'craft') {
+    lines.push(ctx.t('slime.crafting', { item: ctx.t(`item.${slime.activity.recipe}`), left: remainingText(slime.activity) }));
+  } else if (slime.activity?.type === 'sleep') {
+    lines.push(ctx.t('slime.sleeping', { left: remainingText(slime.activity) }));
+  } else if (needs.isExhausted(slime.fatigue)) {
+    lines.push(ctx.t('slime.exhausted'));
   } else {
     lines.push(ctx.t('slime.idle'));
   }
@@ -59,7 +90,7 @@ async function buildSlimeScreen(db, ctx, slime) {
   return lines.join('\n');
 }
 
-function registerSlimeHandlers(bot, { database, movement }) {
+function registerSlimeHandlers(bot, { database, movement, activity }) {
   const awaitingRename = new Map(); // userId → { slimeId, until }
 
   async function currentSlime(db, userId) {
@@ -72,7 +103,7 @@ function registerSlimeHandlers(bot, { database, movement }) {
     const s = slime || await currentSlime(database, ctx.from.id);
     if (!s) return ctx.reply(ctx.t('start.need_start'));
     const text = await buildSlimeScreen(database, ctx, s);
-    const reply_markup = slimeScreenKeyboard(ctx.t, { moving: s.activity?.type === 'move' });
+    const reply_markup = slimeScreenKeyboard(ctx.t, { busy: Boolean(s.activity) });
     if (edit) {
       try {
         return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup });
@@ -139,7 +170,8 @@ function registerSlimeHandlers(bot, { database, movement }) {
 
   bot.callbackQuery('s:stop', async (ctx) => {
     const slime = await currentSlime(database, ctx.from.id);
-    if (slime) await movement.stop(slime.id);
+    if (slime?.activity?.type === 'move') await movement.stop(slime.id);
+    else if (slime?.activity && activity) await activity.stop(slime.id);
     await ctx.answerCallbackQuery(ctx.t('move.stopped'));
     await showScreen(ctx, { edit: true });
   });
@@ -197,6 +229,8 @@ function registerSlimeHandlers(bot, { database, movement }) {
     await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return showScreen(ctx);
   });
+
+  return { showScreen, currentSlime };
 }
 
-module.exports = { registerSlimeHandlers, buildSlimeScreen };
+module.exports = { registerSlimeHandlers, buildSlimeScreen, remainingText };

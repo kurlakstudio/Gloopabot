@@ -1,0 +1,257 @@
+'use strict';
+
+// Занятия слайма подслоя 2a: добыча, готовка, еда, сон (техдизайн слоя 2, §2–§7).
+// Таймерные занятия завершает событие `slime.activity` (обрабатывает worker).
+
+const players = require('../repositories/players');
+const items = require('../repositories/items');
+const events = require('../repositories/events');
+const world = require('../repositories/world');
+const needs = require('../sim/needs');
+const gathering = require('../sim/gathering');
+const crafting = require('../sim/crafting');
+const skills = require('../sim/skills');
+const { createRng } = require('../sim/rng');
+const { minutesToMs } = require('../sim/time');
+const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
+const { RECIPES } = require('../constants/recipes');
+
+const ACTIVITY_EVENT = 'slime.activity';
+
+class ActivityError extends Error {
+  constructor(code, details = {}) {
+    super(code);
+    this.code = code; // not_found | dead | busy | exhausted | not_here | inventory_full | no_inputs | not_food | same_food | slots_full | not_tired
+    this.details = details;
+  }
+}
+
+function createActivityService({ database, clock, rngFor = (eventId) => createRng(Number(eventId)) }) {
+  /** Общая подготовка: слайм жив, свободен (путь прерывается), не падает от усталости. */
+  async function lockFreeSlime(db, slimeId, { allowExhausted = false } = {}) {
+    const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+    if (!slime) throw new ActivityError('not_found');
+    if (slime.state === 'dead') throw new ActivityError('dead');
+    if (slime.activity && slime.activity.type !== 'move') throw new ActivityError('busy', { type: slime.activity.type });
+    if (!allowExhausted && needs.isExhausted(slime.fatigue)) throw new ActivityError('exhausted');
+    if (slime.activity?.type === 'move') {
+      await events.cancelEvent(db, slime.activity_event_id);
+      await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+      slime.activity = null;
+    }
+    return slime;
+  }
+
+  async function schedule(db, slime, activity, minutes) {
+    const dueAt = new Date(clock.now().getTime() + minutesToMs(minutes));
+    const eventId = await events.scheduleEvent(db, { type: ACTIVITY_EVENT, dueAt, payload: { slimeId: slime.id } });
+    await players.updateSlimeState(db, slime.id, {
+      q: slime.q, r: slime.r, activity: { ...activity, minutes, started_at: clock.now().toISOString() }, activityEventId: eventId
+    });
+    return { dueAt, minutes };
+  }
+
+  function staminaOf(slime, now) {
+    const max = needs.maxStats(slime.food_slots, now).stamina;
+    return needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now });
+  }
+
+  /** Начать добычу ресурса на текущей клетке. */
+  async function startGather(slimeId, resource) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      const cell = await world.getCellInfo(db, slime.q, slime.r);
+      if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain).includes(resource)) {
+        throw new ActivityError('not_here');
+      }
+      const inv = await items.listInventory(db, slime.id);
+      if (gathering.inventoryFits(inv, resource, 1)) throw new ActivityError('inventory_full');
+      const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
+      const minutes = gathering.gatherMinutes({
+        resource, staminaEnough, hasTool: false, foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
+      });
+      return schedule(db, slime, { type: 'gather', resource, staminaEnough }, minutes);
+    });
+  }
+
+  /** Начать готовку: материалы забираются сразу (при отмене — возвращаются). */
+  async function startCraft(slimeId, recipeKey) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const recipe = RECIPES[recipeKey];
+      if (!recipe) throw new ActivityError('no_inputs');
+      const slime = await lockFreeSlime(db, slimeId);
+      const counts = await items.countByType(db, slime.id);
+      const missing = crafting.missingInputs(recipeKey, counts);
+      if (missing.length) throw new ActivityError('no_inputs', { missing });
+      for (const [typeKey, n] of Object.entries(recipe.inputs)) {
+        await items.takeFromInventory(db, slime.id, typeKey, n);
+      }
+      const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'craft', recipe: recipeKey }, minutes);
+    });
+  }
+
+  /** Лечь спать «где придётся» (убежища — слой 7). */
+  async function startSleep(slimeId) {
+    return database.transaction(async (db) => {
+      const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
+      if (Number(slime.fatigue) <= 0) throw new ActivityError('not_tired');
+      return schedule(db, slime, { type: 'sleep' }, needs.sleepMinutes(slime.fatigue));
+    });
+  }
+
+  /** Съесть предмет из инвентаря — мгновенно, можно и в усталости, и во время пути. */
+  async function eat(slimeId, itemId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new ActivityError('not_found');
+      if (slime.state === 'dead') throw new ActivityError('dead');
+      const inv = await items.listInventory(db, slime.id);
+      const item = inv.find((i) => String(i.id) === String(itemId));
+      if (!item) throw new ActivityError('not_food');
+      const refusal = needs.eatRefusal(slime.food_slots, item.type_key, now);
+      if (refusal) throw new ActivityError(refusal);
+      await items.takeOneById(db, slime.id, item.id);
+      // Выносливость фиксируем на «сейчас» до смены максимума.
+      const stamina = staminaOf(slime, now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        food_slots: needs.eat(slime.food_slots, item.type_key, now), stamina, stamina_at: now
+      });
+      return { food: item.type_key };
+    });
+  }
+
+  /** Прервать текущее занятие (не путь — путь останавливает movementService). */
+  async function stop(slimeId) {
+    return database.transaction(async (db) => {
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime?.activity || slime.activity.type === 'move') return false;
+      await events.cancelEvent(db, slime.activity_event_id);
+      if (slime.activity.type === 'craft') {
+        for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe].inputs)) {
+          await items.addToInventory(db, slime.id, { typeKey, quantity: n });
+        }
+      }
+      if (slime.activity.type === 'sleep') {
+        // Прерванный сон снимает усталость пропорционально проспанному.
+        const slept = Math.max(0, (clock.now() - new Date(slime.activity.started_at)) / minutesToMs(1));
+        const fatigue = Math.max(0, Number(slime.fatigue) - slept * (Number(slime.fatigue) / slime.activity.minutes));
+        await players.updateSlimeNeeds(db, slime.id, { fatigue });
+      }
+      await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+      return true;
+    });
+  }
+
+  async function notify(db, slime, key, params = {}, extra = {}) {
+    const owner = await players.getSlimeOwner(db, slime.id);
+    await events.enqueueMessage(db, {
+      chatId: owner.user_id,
+      payload: { key, params: { name: slime.name, ...params }, ...extra }
+    });
+    return owner;
+  }
+
+  async function applySkill(db, slime, skill, success, now) {
+    const before = await items.getSkill(db, slime.id, skill);
+    const after = skills.applyAction(before, { success, manual: true, now });
+    await items.saveSkill(db, slime.id, skill, after, now);
+    return after;
+  }
+
+  /**
+   * Обработчик события `slime.activity` (в транзакции планировщика).
+   * @returns {'done'|'cancelled'}
+   */
+  async function handleActivityEvent(db, event) {
+    const now = clock.now();
+    const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
+    if (!slime || String(slime.activity_event_id) !== String(event.id) || !slime.activity) return 'cancelled';
+    const act = slime.activity;
+    const rng = rngFor(event.id);
+    const owner = await players.getSlimeOwner(db, slime.id);
+
+    if (act.type === 'gather') {
+      const g = GATHERABLES[act.resource];
+      const skill = await items.getSkill(db, slime.id, g.skill);
+      const roll = gathering.rollGather(rng, skill.practice);
+      let quantity = roll.quantity;
+      let full = false;
+      if (roll.success) {
+        const inv = await items.listInventory(db, slime.id);
+        while (quantity > 0 && gathering.inventoryFits(inv, act.resource, quantity)) quantity -= 1;
+        full = quantity < roll.quantity;
+        if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity });
+      }
+      const after = await applySkill(db, slime, g.skill, roll.success, now);
+      const stamina = staminaOf(slime, now) - (g.heavy && act.staminaEnough ? GATHER_RULES.heavyStaminaCost : 0);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes), stamina: Math.max(0, stamina), stamina_at: now
+      });
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: roll.success ? 'gather.success' : 'gather.fail',
+        params: { resource: act.resource, quantity }
+      });
+      await finish(db, slime);
+      await notify(db, slime, roll.success ? 'gather.success' : 'gather.fail', { quantity }, {
+        keys: { resource: `item.${act.resource}`, skill: `skill.${g.skill}` },
+        buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }, { key: 'slime.btn_open', data: 's:open' }]
+      });
+      await afterSkillNotes(db, slime, g.skill, after, { full });
+      return 'done';
+    }
+
+    if (act.type === 'craft') {
+      const recipe = RECIPES[act.recipe];
+      const skill = await items.getSkill(db, slime.id, recipe.skill);
+      const quality = crafting.rollQuality(rng, skill.practice);
+      const rarity = crafting.rollRarity(rng);
+      await items.addToInventory(db, slime.id, {
+        typeKey: recipe.output, quantity: 1, quality, rarity, makerSlimeId: slime.id, makerName: slime.name
+      });
+      const after = await applySkill(db, slime, recipe.skill, true, now);
+      await players.updateSlimeNeeds(db, slime.id, { fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes) });
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: 'craft.done', params: { recipe: act.recipe, quality, rarity }
+      });
+      await finish(db, slime);
+      await notify(db, slime, 'craft.done', {}, {
+        keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` },
+        buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+      });
+      await afterSkillNotes(db, slime, recipe.skill, after, {});
+      return 'done';
+    }
+
+    if (act.type === 'sleep') {
+      const max = needs.maxStats(slime.food_slots, now).stamina;
+      const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now, sleeping: true });
+      await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now });
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done' });
+      await finish(db, slime);
+      await notify(db, slime, 'sleep.done', {}, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });
+      return 'done';
+    }
+
+    await finish(db, slime);
+    return 'cancelled';
+  }
+
+  async function finish(db, slime) {
+    await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+  }
+
+  /** Дополнительные сообщения: освоение, упор в веху, полный инвентарь. */
+  async function afterSkillNotes(db, slime, skill, after, { full }) {
+    const keys = { skill: `skill.${skill}` };
+    if (after.justMastered) await notify(db, slime, 'skill.mastered', {}, { keys });
+    if (full) await notify(db, slime, 'gather.inventory_full');
+  }
+
+  return { startGather, startCraft, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+}
+
+module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

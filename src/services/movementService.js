@@ -7,13 +7,15 @@ const { planMove, advanceMove } = require('../sim/movement');
 const world = require('../repositories/world');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
+const needs = require('../sim/needs');
+const { stepMinutes } = require('../sim/terrain');
 
 const STEP_EVENT = 'slime.step';
 
 class MovementError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // no_path | busy_other | not_found | already_moving
+    this.code = code; // no_path | busy_other | not_found | already_moving | exhausted | dead
   }
 }
 
@@ -23,7 +25,9 @@ function createMovementService({ database, clock }) {
     return database.transaction(async (db) => {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       if (!slime) throw new MovementError('not_found');
+      if (slime.state === 'dead') throw new MovementError('dead');
       if (slime.activity && slime.activity.type !== 'move') throw new MovementError('busy_other');
+      if (needs.isExhausted(slime.fatigue)) throw new MovementError('exhausted');
       // Повторное нажатие той же цели не должно сбрасывать таймер текущего шага.
       const current = slime.activity?.target;
       if (current && current.q === target.q && current.r === target.r) throw new MovementError('already_moving');
@@ -72,6 +76,11 @@ function createMovementService({ database, clock }) {
     }
     const terrainAt = await world.loadTerrainMap(db);
     const result = advanceMove(slime.activity, terrainAt);
+    // Ходьба утомляет (техдизайн слоя 2, §3.1).
+    const stepTerrain = terrainAt(result.position.q, result.position.r);
+    await players.updateSlimeNeeds(db, slime.id, {
+      fatigue: needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain))
+    });
 
     if (result.arrived) {
       await players.updateSlimeState(db, slime.id, {

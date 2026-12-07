@@ -1,0 +1,183 @@
+// Интеграция подслоя 2a: добыча, навыки и освоение, готовка, еда, усталость и сон.
+// Нужна DATABASE_URL_TEST (все таблицы в ней очищаются!). Без неё — пропуск.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService, ActivityError } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { ensurePlayer } = require('../../src/services/playerService');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { MASTERY_SUCCESSES } = require('../../src/constants/skills');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const HOUR = 60 * 60 * 1000;
+
+// Бросок «всегда удача»: rng.next() = 0.
+const luckyRng = () => ({ next: () => 0 });
+
+describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
+  let clock;
+  let activity;
+  let movement;
+  let scheduler;
+  let meadowCell;
+  let groveCell;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    const { rows: m } = await database.query("SELECT q, r FROM cells WHERE terrain = 'meadow' ORDER BY abs(q) + abs(r) LIMIT 1");
+    const { rows: g } = await database.query("SELECT q, r FROM cells WHERE terrain = 'grove' ORDER BY abs(q) + abs(r) LIMIT 1");
+    meadowCell = m[0];
+    groveCell = g[0];
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  beforeEach(() => {
+    clock = createFakeClock('2026-12-08T10:00:00Z');
+    activity = createActivityService({ database, clock, rngFor: luckyRng });
+    movement = createMovementService({ database, clock });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: { [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, [movement.STEP_EVENT]: movement.handleStepEvent }
+    });
+  });
+
+  let nextUser = 3000;
+  async function slimeAt(cell) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
+    return players.getSlime(database, slime.id);
+  }
+
+  async function finishActivity() {
+    clock.advance(10 * HOUR);
+    await scheduler.runOnce();
+  }
+
+  test('добыча ягод: ресурс в инвентаре, практика растёт, приходит сообщение с «Ещё раз»', async () => {
+    const slime = await slimeAt(meadowCell);
+    await activity.startGather(slime.id, 'berries');
+    expect((await players.getSlime(database, slime.id)).activity.type).toBe('gather');
+    await finishActivity();
+
+    const counts = await items.countByType(database, slime.id);
+    expect(counts.berries).toBeGreaterThanOrEqual(1);
+    const skill = await items.getSkill(database, slime.id, 'foraging');
+    expect(skill.practice).toBeGreaterThan(0);
+    expect(skill.manual_successes).toBe(1);
+    const after = await players.getSlime(database, slime.id);
+    expect(after.activity).toBeNull();
+    expect(Number(after.fatigue)).toBeGreaterThan(0);
+    const { rows } = await database.query(
+      "SELECT payload FROM outbox WHERE payload->>'key' = 'gather.success' ORDER BY id DESC LIMIT 1"
+    );
+    expect(rows[0].payload.buttons[0].data).toBe('a:ga:berries');
+  });
+
+  test(`освоение после ${MASTERY_SUCCESSES} удачных сборов — отдельное сообщение`, async () => {
+    const slime = await slimeAt(meadowCell);
+    for (let i = 0; i < MASTERY_SUCCESSES; i++) {
+      await activity.startGather(slime.id, 'herbs');
+      await finishActivity();
+    }
+    const skill = await items.getSkill(database, slime.id, 'foraging');
+    expect(skill.mastered_at).not.toBeNull();
+    const { rows } = await database.query(
+      `SELECT count(*)::int AS n FROM outbox o JOIN houses h ON h.user_id = o.chat_id
+        WHERE h.id = $1 AND o.payload->>'key' = 'skill.mastered'`, [slime.house_id]
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  test('ресурс не с этого ландшафта — отказ; занятой слайм не начинает второе дело', async () => {
+    const slime = await slimeAt(meadowCell);
+    await expect(activity.startGather(slime.id, 'wood')).rejects.toMatchObject({ code: 'not_here' });
+    await activity.startGather(slime.id, 'berries');
+    await expect(activity.startGather(slime.id, 'herbs')).rejects.toMatchObject({ code: 'busy' });
+  });
+
+  test('готовка забирает материалы и даёт блюдо с подписью мастера; отмена возвращает материалы', async () => {
+    const slime = await slimeAt(groveCell);
+    await items.addToInventory(database, slime.id, { typeKey: 'mushrooms', quantity: 4 });
+
+    await activity.startCraft(slime.id, 'baked_mushrooms');
+    expect((await items.countByType(database, slime.id)).mushrooms).toBe(2);
+    await activity.stop(slime.id);
+    expect((await items.countByType(database, slime.id)).mushrooms).toBe(4);
+
+    await activity.startCraft(slime.id, 'baked_mushrooms');
+    await finishActivity();
+    const inv = await items.listInventory(database, slime.id);
+    const dish = inv.find((i) => i.type_key === 'baked_mushrooms');
+    expect(dish.maker_name).toBe(slime.name);
+    expect(dish.quality).toBeGreaterThanOrEqual(1);
+    await expect(activity.startCraft(slime.id, 'fried_fish')).rejects.toMatchObject({ code: 'no_inputs' });
+  });
+
+  test('еда занимает слот и поднимает максимумы; ту же еду второй раз — нельзя', async () => {
+    const slime = await slimeAt(meadowCell);
+    await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 2 });
+    const [berries] = await items.listInventory(database, slime.id);
+    await activity.eat(slime.id, berries.id);
+    const fed = await players.getSlime(database, slime.id);
+    expect(fed.food_slots).toHaveLength(1);
+    expect((await items.countByType(database, slime.id)).berries).toBe(1);
+    const [rest] = await items.listInventory(database, slime.id);
+    await expect(activity.eat(slime.id, rest.id)).rejects.toMatchObject({ code: 'same_food' });
+  });
+
+  test('полная усталость: нельзя ни добывать, ни идти — только спать; сон снимает усталость', async () => {
+    const slime = await slimeAt(meadowCell);
+    await players.updateSlimeNeeds(database, slime.id, { fatigue: 100 });
+    await expect(activity.startGather(slime.id, 'berries')).rejects.toMatchObject({ code: 'exhausted' });
+    await expect(movement.startStep(slime.id, 'e', slime)).rejects.toMatchObject({ code: 'exhausted' });
+
+    await activity.startSleep(slime.id);
+    await finishActivity();
+    const rested = await players.getSlime(database, slime.id);
+    expect(Number(rested.fatigue)).toBe(0);
+    await expect(activity.startSleep(slime.id)).rejects.toBeInstanceOf(ActivityError);
+  });
+
+  test('ходьба утомляет', async () => {
+    const slime = await slimeAt(meadowCell);
+    const terrainAt = await world.loadTerrainMap(database);
+    const hex = require('../../src/sim/hex');
+    const dir = hex.DIRECTION_KEYS.find((d) => {
+      const n = hex.neighbor(slime.q, slime.r, d);
+      return terrainAt(n.q, n.r) && !['river', 'mountain', 'sea'].includes(terrainAt(n.q, n.r));
+    });
+    await movement.startStep(slime.id, dir, slime);
+    await finishActivity();
+    expect(Number((await players.getSlime(database, slime.id)).fatigue)).toBeGreaterThan(0);
+  });
+
+  test('сбор начинается и во время пути: путь прерывается', async () => {
+    const slime = await slimeAt(meadowCell);
+    const target = await world.getSpawnCell(database);
+    if (target.q !== slime.q || target.r !== slime.r) {
+      await movement.startMove(slime.id, target);
+      await activity.startGather(slime.id, 'berries');
+      const s = await players.getSlime(database, slime.id);
+      expect(s.activity.type).toBe('gather');
+      expect({ q: s.q, r: s.r }).toEqual(meadowCell);
+    }
+  });
+});

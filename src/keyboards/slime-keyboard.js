@@ -5,13 +5,16 @@ const { InlineKeyboard } = require('grammy');
 // Кнопки направлений — роза из 6 гексовых направлений вокруг кнопки «Стоп» (GDD §15.5).
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
 
-function slimeScreenKeyboard(t, { moving }) {
+/** @param {{busy:boolean}} state busy — у слайма есть занятие (путь, добыча, сон…) */
+function slimeScreenKeyboard(t, { busy }) {
   return new InlineKeyboard()
     .text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
     .text(ARROWS.w, 's:mv:w')
-    .text(moving ? t('slime.btn_stop') : '·', moving ? 's:stop' : 's:refresh')
+    .text(busy ? t('slime.btn_stop') : '·', busy ? 's:stop' : 's:refresh')
     .text(ARROWS.e, 's:mv:e').row()
     .text(ARROWS.sw, 's:mv:sw').text(ARROWS.se, 's:mv:se').row()
+    .text(t('action.btn_menu'), 'a:menu').text(t('action.btn_inventory'), 'a:inv').row()
+    .text(t('action.btn_cook'), 'a:cook').text(t('action.btn_skills'), 'a:skills').row()
     .text(t('slime.btn_goto'), 's:goto').text(t('slime.btn_refresh'), 's:refresh').row()
     .text(t('slime.btn_rename'), 's:rename');
 }

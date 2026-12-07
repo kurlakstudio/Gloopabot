@@ -26,7 +26,12 @@
     "goto_starter": "🛡 Starter zone center",
     "rename_prompt": "Type your slime's name ({{min}}–{{max}} characters: letters, digits, space, hyphen).",
     "rename_invalid": "That name won't do. Use {{min}}–{{max}} characters: letters, digits, space, hyphen.",
-    "renamed": "Your slime is now called <b>{{name}}</b>.\n<i>“Sounds good! I like it.”</i>"
+    "renamed": "Your slime is now called <b>{{name}}</b>.\n<i>“Sounds good! I like it.”</i>",
+    "status": "❤️ {{hp}}/{{hpMax}} · ⚡ {{stamina}}/{{staminaMax}} · 😴 {{fatigue}}/100 · 🍽 {{food}}/{{foodMax}}",
+    "gathering": "🧺 Gathering: {{resource}} — {{left}} left",
+    "crafting": "🍳 Cooking: {{item}} — {{left}} left",
+    "sleeping": "💤 Sleeping — {{left}} left",
+    "exhausted": "🥱 Completely worn out — needs sleep"
   },
   "move": {
     "started": "Let's go!",
@@ -36,7 +41,9 @@
     "error_busy_other": "The slime is busy with something else.",
     "error_already_moving": "Already heading there — hang on.",
     "error_not_found": "Slime not found.",
-    "arrived": "🟢 {{name}} reached “{{territory}}” · {{terrain}} ({{q}}, {{r}}).\n<i>“We're here! I have no feet, but they're tired anyway.”</i>"
+    "arrived": "🟢 {{name}} reached “{{territory}}” · {{terrain}} ({{q}}, {{r}}).\n<i>“We're here! I have no feet, but they're tired anyway.”</i>",
+    "error_exhausted": "The slime is worn out — sleep first.",
+    "error_dead": "The slime has fallen and awaits revival."
   },
   "terrain": {
     "field": "Field",
@@ -51,5 +58,99 @@
     "river": "River",
     "mountain": "Mountains",
     "sea": "Sea"
+  },
+  "action": {
+    "btn_menu": "🧺 Actions",
+    "btn_inventory": "🎒 Inventory",
+    "btn_cook": "🍳 Cooking",
+    "btn_skills": "📜 Skills",
+    "btn_again": "🔁 Again",
+    "menu_title": "What shall we do here? ({{terrain}})",
+    "menu_nothing": "Nothing to gather here ({{terrain}}). You can sleep or move on.",
+    "gather": "{{resource}} · {{minutes}} min",
+    "sleep": "💤 Sleep",
+    "started": "On it!",
+    "sleep_started": "Sweet dreams…"
+  },
+  "activity": {
+    "error_not_found": "Slime not found.",
+    "error_dead": "The slime has fallen and awaits revival.",
+    "error_busy": "The slime is busy. Stop the current activity with ⏹.",
+    "error_exhausted": "The slime is worn out — sleep first.",
+    "error_not_here": "That can't be gathered here.",
+    "error_inventory_full": "Inventory is full — can't carry more.",
+    "error_no_inputs": "Not enough materials.",
+    "error_not_food": "That's not edible.",
+    "error_same_food": "Already eaten — try again when it wears off.",
+    "error_slots_full": "All three food slots are taken.",
+    "error_not_tired": "The slime is wide awake — not sleepy."
+  },
+  "gather": {
+    "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
+    "fail": "🧺 {{name}} found nothing ({{resource}}).\n<i>“It's not a failure, it's practice.”</i>",
+    "inventory_full": "🎒 Inventory full — had to leave some behind."
+  },
+  "craft": {
+    "done": "🍳 {{name}} cooked: {{item}} ({{quality}}).\n<i>“Smells… edible!”</i>"
+  },
+  "sleep": {
+    "done": "☀️ {{name}} woke up refreshed.\n<i>“The rock was hard, but I slept well.”</i>"
+  },
+  "skill": {
+    "mastered": "🎓 {{name}} mastered “{{skill}}”! Now it can do this on its own (AFK — coming soon).",
+    "foraging": "Foraging",
+    "woodcutting": "Woodcutting",
+    "mining": "Mining",
+    "fishing": "Fishing",
+    "cooking": "Cooking",
+    "carpentry": "Carpentry",
+    "hunting": "Hunting",
+    "melee": "Lunge",
+    "ranged": "Spit",
+    "defense": "Defense"
+  },
+  "skills": {
+    "title": "📜 <b>Skills</b>",
+    "empty": "Knows nothing yet. Get to work!",
+    "item": "• {{skill}}: {{practice}}/{{cap}} · {{mastery}}",
+    "mastered": "mastered ✅",
+    "mastery_progress": "mastery {{n}}/{{max}}"
+  },
+  "inventory": {
+    "title": "🎒 <b>Inventory</b> · {{weight}}/{{weightMax}} kg · slots {{slots}}/{{slotsMax}}",
+    "empty": "Empty.",
+    "item": "• {{item}} ×{{quantity}} — {{quality}}{{maker}}",
+    "maker": " · made by {{maker}}",
+    "eat": "🍽 Eat: {{item}}",
+    "eaten": "Yum!"
+  },
+  "cook": {
+    "title": "🍳 <b>Cooking</b>",
+    "recipe_ready": "✅ {{item}}: {{inputs}} · {{minutes}} min",
+    "recipe_missing": "▫️ {{item}}: {{inputs}} · {{minutes}} min",
+    "make": "Cook: {{item}}"
+  },
+  "item": {
+    "berries": "Berries",
+    "herbs": "Herbs",
+    "wild_grain": "Wild grain",
+    "mushrooms": "Mushrooms",
+    "reed": "Reed",
+    "clay": "Clay",
+    "wood": "Wood",
+    "fish": "Fish",
+    "stone": "Stone",
+    "tin_ore": "Tin ore",
+    "copper_ore": "Copper ore",
+    "baked_mushrooms": "Baked mushrooms",
+    "fried_fish": "Fried fish",
+    "berry_mix": "Berry mix"
+  },
+  "quality": {
+    "1": "very poor",
+    "2": "poor",
+    "3": "normal",
+    "4": "good",
+    "5": "very good"
   }
 }

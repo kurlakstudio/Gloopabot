@@ -12,6 +12,8 @@ const { startWebServer } = require('./src/services/webServer');
 const { localeMiddleware } = require('./src/locales');
 const { registerSlimeHandlers } = require('./src/handlers/slime-handlers');
 const { createMovementService } = require('./src/services/movementService');
+const { createActivityService } = require('./src/services/activityService');
+const { registerLifeHandlers } = require('./src/handlers/life-handlers');
 const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
@@ -30,7 +32,9 @@ bot.use(sequentialize((ctx) => ctx.chat?.id.toString()));
 bot.use(localeMiddleware);
 
 const movement = createMovementService({ database, clock: systemClock });
-registerSlimeHandlers(bot, { database, movement });
+const activity = createActivityService({ database, clock: systemClock });
+const screen = registerSlimeHandlers(bot, { database, movement, activity });
+registerLifeHandlers(bot, { database, activity, ...screen });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

@@ -8,6 +8,9 @@ const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { createFakeClock } = require('../../src/sim/clock');
 const { createMovementService } = require('../../src/services/movementService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
+const { createActivityService } = require('../../src/services/activityService');
+const items = require('../../src/repositories/items');
 const { translate } = require('../../src/locales');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
@@ -66,14 +69,17 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
     await database.init(TEST_DB);
     await applyMigrations(database, { log: () => {} });
-    await database.query(`TRUNCATE outbox, journal_entries, slimes, houses, scheduled_events,
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, slimes, houses, scheduled_events,
       cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
     await database.query('DELETE FROM users');
     await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
     world.resetTerrainCache();
     bot = createFakeBot();
-    const movement = createMovementService({ database, clock: createFakeClock() });
-    registerSlimeHandlers(bot, { database, movement });
+    const clock = createFakeClock();
+    const movement = createMovementService({ database, clock });
+    const activity = createActivityService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, ...screen });
   });
 
   afterAll(async () => {
@@ -145,5 +151,30 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const me = createCtx(2001);
     await bot.sendCommand(me, 'slime');
     expect(me.out.replies[0].text).toContain('Bloop');
+  });
+
+  test('экран слайма показывает строку состояния и кнопки действий', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCommand(ctx, 'slime');
+    const screen = ctx.out.replies[0];
+    expect(screen.text).toMatch(/❤️ \d+\/\d+ · ⚡ \d+\/\d+ · 😴 \d+\/100 · 🍽 0\/3/);
+    expect(buttons(screen.extra)).toEqual(expect.arrayContaining(['a:menu', 'a:inv', 'a:cook', 'a:skills']));
+  });
+
+  test('«Действия» — ресурсы ландшафта и сон; «Инвентарь» — еда с кнопкой «Съесть»', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCallback(ctx, 'a:menu');
+    const menu = buttons(ctx.out.edits[0].extra);
+    expect(menu).toContain('a:sleep');
+
+    const user = await players.getUser(database, 2001);
+    await items.addToInventory(database, user.selected_slime_id, { typeKey: 'berries', quantity: 3 });
+    await bot.sendCallback(ctx, 'a:inv');
+    const inv = ctx.out.edits[1];
+    expect(inv.text).toContain('Ягоды ×3');
+    const eat = buttons(inv.extra).find((b) => b.startsWith('a:eat:'));
+    await bot.sendCallback(ctx, eat);
+    expect(ctx.out.answers.pop()).toBe('Ням!');
+    expect(ctx.out.edits[2].text).toContain('Ягоды ×2');
   });
 });

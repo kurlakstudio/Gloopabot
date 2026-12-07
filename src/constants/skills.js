@@ -1,0 +1,35 @@
+'use strict';
+
+// Навыки (GDD §5, техдизайн слоя 2, §5). Стартовые значения баланса.
+
+// Навыки слоя 2 и их ветки (GDD §5.2).
+const SKILLS = Object.freeze({
+  foraging:    { branch: 'work' },
+  woodcutting: { branch: 'work' },
+  mining:      { branch: 'work' },
+  fishing:     { branch: 'work' },
+  cooking:     { branch: 'work' },
+  carpentry:   { branch: 'work' },
+  hunting:     { branch: 'pve' },
+  melee:       { branch: 'combat_core' },
+  ranged:      { branch: 'combat_core' },
+  defense:     { branch: 'combat_core' }
+});
+
+const PRACTICE_MAX = 1000;
+
+// Вехи практики (GDD §5.1.2). Первую веху тестовый сервер поднимает до 100 —
+// книг нет до слоя 8 (техдизайн слоя 2, §12). Боевое значение — 20.
+const FIRST_MILESTONE = Number(process.env.SKILL_FIRST_MILESTONE) || 20;
+const MILESTONES = Object.freeze(
+  [FIRST_MILESTONE, 50, 100, 200, 350, 500, 700, 1000]
+    .filter((m, i, arr) => i === 0 || m > arr[0])
+);
+
+// Освоение: N удачных ручных действий (GDD §3.4.2).
+const MASTERY_SUCCESSES = 5;
+
+// Прирост за удачное действие: base / (1 + practice / softness) — каждый пункт дольше (GDD §5.1.1).
+const PRACTICE_GAIN = Object.freeze({ base: 1.0, softness: 100, failureShare: 0.5 });
+
+module.exports = { SKILLS, PRACTICE_MAX, MILESTONES, MASTERY_SUCCESSES, PRACTICE_GAIN };
