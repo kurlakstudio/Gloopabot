@@ -136,6 +136,7 @@
     "berries": "Ягоды",
     "herbs": "Травы",
     "wild_grain": "Дикие злаки",
+    "flax": "Лён",
     "mushrooms": "Грибы",
     "reed": "Тростник",
     "clay": "Глина",
@@ -146,7 +147,8 @@
     "copper_ore": "Медная руда",
     "baked_mushrooms": "Печёные грибы",
     "fried_fish": "Жареная рыба",
-    "berry_mix": "Ягодный сбор"
+    "berry_mix": "Ягодный сбор",
+    "flatbread": "Лепёшка"
   },
   "quality": {
     "1": "очень плохое",

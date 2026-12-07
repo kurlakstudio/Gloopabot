@@ -77,8 +77,20 @@ const TERRITORY_SIZE = { min: 5, max: 9, target: { min: 6, max: 8 } };
 // Стартовая зона (GDD §15.4): территории, чей центр ближе этого радиуса к (0, 0).
 const STARTER_ZONE_RADIUS = 3;
 
+// Ландшафт стартовой зоны задаётся темами территорий, а не долями региона: новичок должен
+// с первых шагов найти ягоды, грибы, злаки и тростник (GDD §9.2). Каждая территория зоны
+// получает тему по кругу; клетка — ландшафт темы (основной) или её примесь.
+const STARTER_THEMES = Object.freeze([
+  { main: 'meadow', mix: { grove: 0.2, field: 0.1 } },
+  { main: 'grove', mix: { meadow: 0.3 } },
+  { main: 'field', mix: { meadow: 0.3 } },
+  { main: 'floodplain', mix: { meadow: 0.3, grove: 0.1 } },
+  { main: 'meadow', mix: { hill: 0.25, field: 0.1 } }
+]);
+const STARTER_MAIN_SHARE = 0.65;
+
 module.exports = {
   COLS, ROWS, MOUNTAIN_ROWS, SEA_FROM_ROW, COAST_ROW, NORTH_LAST_ROW, DELTA_FIRST_ROW,
   RIVERLANDS_WIDTH, BORDER_WIGGLE, RIVER_HALF_WIDTH, westRiverX, eastRiverX,
-  REGIONS, DISTRICT_NAMES, BIOME, TERRITORY_SIZE, STARTER_ZONE_RADIUS
+  REGIONS, DISTRICT_NAMES, BIOME, TERRITORY_SIZE, STARTER_ZONE_RADIUS, STARTER_THEMES, STARTER_MAIN_SHARE
 };

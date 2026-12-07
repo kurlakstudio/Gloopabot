@@ -103,6 +103,22 @@ describe('генерация Междуречья (техдизайн слоя 1
     }
   });
 
+  test('в стартовой зоне смесь ландшафтов: луг, роща, поле, пойма; поле не больше 40 %', () => {
+    const starterKeys = new Set(world.territories.filter((t) => t.is_starter_zone).map((t) => t.key));
+    const counts = {};
+    let total = 0;
+    for (const c of world.cells) {
+      if (!starterKeys.has(c.territoryKey)) continue;
+      counts[c.terrain] = (counts[c.terrain] || 0) + 1;
+      total++;
+    }
+    expect(counts.meadow).toBeGreaterThanOrEqual(3);
+    expect(counts.grove).toBeGreaterThanOrEqual(3);
+    expect(counts.field).toBeGreaterThanOrEqual(3);
+    expect(counts.floodplain).toBeGreaterThanOrEqual(1);
+    expect(counts.field / total).toBeLessThanOrEqual(0.4);
+  });
+
   test('стартовая зона — несколько территорий в Срединных полях', () => {
     const starter = world.territories.filter((t) => t.is_starter_zone);
     expect(starter.length).toBeGreaterThanOrEqual(1);

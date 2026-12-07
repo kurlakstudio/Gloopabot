@@ -136,6 +136,7 @@
     "berries": "Berries",
     "herbs": "Herbs",
     "wild_grain": "Wild grain",
+    "flax": "Flax",
     "mushrooms": "Mushrooms",
     "reed": "Reed",
     "clay": "Clay",
@@ -146,7 +147,8 @@
     "copper_ore": "Copper ore",
     "baked_mushrooms": "Baked mushrooms",
     "fried_fish": "Fried fish",
-    "berry_mix": "Berry mix"
+    "berry_mix": "Berry mix",
+    "flatbread": "Flatbread"
   },
   "quality": {
     "1": "very poor",

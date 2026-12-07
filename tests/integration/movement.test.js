@@ -4,7 +4,7 @@
 
 const database = require('../../src/services/database');
 const { applyMigrations } = require('../../scripts/migrate');
-const { writeWorld, updateNames } = require('../../scripts/generate-world');
+const { writeWorld, updateNames, updateTerrain } = require('../../scripts/generate-world');
 const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { createFakeClock } = require('../../src/sim/clock');
 const { createMovementService } = require('../../src/services/movementService');
@@ -158,6 +158,18 @@ describeDb('слой 1: перемещение через планировщик
     expect(n).toBe(w.regions.length + w.districts.length + w.territories.length);
     const { rows } = await database.query("SELECT name_ru FROM territories WHERE key = 't001'");
     expect(rows[0].name_ru).toBe(w.territories[0].name_ru);
+  });
+
+  test('обновление ландшафта на живом мире: меняет клетки, но не при другой раскладке', async () => {
+    const w = generateMezhdurechye();
+    await database.query("UPDATE cells SET terrain = 'marsh' WHERE q = 0 AND r = 0");
+    const res = await database.transaction((db) => updateTerrain(db, w));
+    expect(res.changed).toBe(1);
+    const { rows } = await database.query('SELECT terrain FROM cells WHERE q = 0 AND r = 0');
+    expect(rows[0].terrain).toBe(w.cells.find((c) => c.q === 0 && c.r === 0).terrain);
+
+    const other = generateMezhdurechye(w.seed + 1);
+    await expect(database.transaction((db) => updateTerrain(db, other))).rejects.toThrow('перегенерация');
   });
 
   test('перезапись мира со слаймами запрещена', async () => {

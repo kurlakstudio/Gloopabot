@@ -98,6 +98,7 @@ describe('добыча (техдизайн слоя 2, §4)', () => {
     expect(gathering.gatherablesAt('meadow')).toEqual(['berries', 'herbs']);
     expect(gathering.gatherablesAt('grove')).toEqual(['mushrooms', 'wood']);
     expect(gathering.gatherablesAt('river')).toEqual([]);
+    expect(gathering.gatherablesAt('field')).toEqual(['wild_grain', 'flax']);
   });
 
   test('шанс успеха растёт с практикой и упирается в 95 %', () => {

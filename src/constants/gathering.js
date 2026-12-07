@@ -6,6 +6,7 @@ const GATHERABLES = Object.freeze({
   berries:    { terrains: ['meadow'],                  skill: 'foraging',    minutes: 2,  heavy: false },
   herbs:      { terrains: ['meadow', 'floodplain'],    skill: 'foraging',    minutes: 3,  heavy: false },
   wild_grain: { terrains: ['field'],                   skill: 'foraging',    minutes: 3,  heavy: false },
+  flax:       { terrains: ['field'],                   skill: 'foraging',    minutes: 4,  heavy: false },
   mushrooms:  { terrains: ['grove'],                   skill: 'foraging',    minutes: 4,  heavy: false },
   reed:       { terrains: ['floodplain', 'riverbank'], skill: 'foraging',    minutes: 5,  heavy: false },
   clay:       { terrains: ['floodplain', 'riverbank'], skill: 'foraging',    minutes: 6,  heavy: false },

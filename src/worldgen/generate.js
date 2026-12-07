@@ -252,6 +252,25 @@ function assignTerritories(cells, districts, rng) {
 }
 
 /**
+ * Шаг 5. Ландшафт стартовой зоны — по темам территорий (T.STARTER_THEMES).
+ * Территории зоны упорядочены по ключу, чтобы темы раздавались детерминированно.
+ * Береговые клетки (riverbank, coast) не трогаем.
+ */
+function themeStarterZone(groups, isStarter, seed) {
+  const rng = createRng((seed ^ 0x1b873593) >>> 0);
+  const starter = groups.filter(isStarter);
+  starter.forEach((g, i) => {
+    const theme = T.STARTER_THEMES[i % T.STARTER_THEMES.length];
+    for (const c of g.cells) {
+      if (c.terrain === 'riverbank' || c.terrain === 'coast') continue;
+      c.terrain = rng.next() < T.STARTER_MAIN_SHARE
+        ? theme.main
+        : rng.weighted({ [theme.main]: 0.0001, ...theme.mix });
+    }
+  });
+}
+
+/**
  * Сгенерировать Междуречье.
  * @returns {{biome, regions, districts, territories, cells}} cells: {q, r, terrain, territoryKey|null}
  */
@@ -261,6 +280,12 @@ function generateMezhdurechye(seed = DEFAULT_SEED) {
   assignTerrain(cells, rng);
   const districts = assignDistricts(cells, rng);
   const groups = assignTerritories(cells, districts, rng);
+  const centerOf = (g) => ({
+    q: Math.round(g.cells.reduce((s, c) => s + c.q, 0) / g.cells.length),
+    r: Math.round(g.cells.reduce((s, c) => s + c.r, 0) / g.cells.length)
+  });
+  const isStarter = (g) => hex.distance(centerOf(g), { q: 0, r: 0 }) <= T.STARTER_ZONE_RADIUS;
+  themeStarterZone(groups, isStarter, seed);
   // Имена — отдельным потоком случайности: не сдвигают остальную генерацию.
   const nameRng = createRng((seed ^ 0x27d4eb2d) >>> 0);
   const usedNames = new Set();
@@ -268,15 +293,13 @@ function generateMezhdurechye(seed = DEFAULT_SEED) {
   const territories = groups.map((g, i) => {
     const key = `t${String(i + 1).padStart(3, '0')}`;
     const name = territoryName(nameRng, dominantTerrain(g.cells), usedNames);
-    const cq = g.cells.reduce((s, c) => s + c.q, 0) / g.cells.length;
-    const cr = g.cells.reduce((s, c) => s + c.r, 0) / g.cells.length;
     g.cells.forEach((c) => { c.territoryKey = key; });
     return {
       key,
       district: g.district,
       name_ru: name.name_ru,
       name_en: name.name_en,
-      is_starter_zone: hex.distance({ q: Math.round(cq), r: Math.round(cr) }, { q: 0, r: 0 }) <= T.STARTER_ZONE_RADIUS,
+      is_starter_zone: isStarter(g),
       cellCount: g.cells.length
     };
   });

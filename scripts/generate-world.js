@@ -5,6 +5,8 @@
 // Отказывается перезаписывать мир, в котором уже есть слаймы.
 // npm run world:generate -- --names-only — обновить только названия территорий, районов и
 // регионов (по ключам), не трогая клетки и игроков: безопасно на живом мире.
+// npm run world:generate -- --update-terrain — обновить ландшафт клеток и названия на живом
+// мире; разрешено, только если раскладка клеток по территориям не изменилась.
 
 require('dotenv').config();
 const database = require('../src/services/database');
@@ -79,8 +81,44 @@ async function updateNames(db, world) {
   return updated;
 }
 
+/**
+ * Обновить ландшафт клеток (и названия) на живом мире. Раскладка клеток по территориям
+ * должна совпадать с новой генерацией — иначе отказ: тогда нужна полная перегенерация.
+ * @returns {{ changed: number, names: number }}
+ */
+async function updateTerrain(db, world) {
+  const { rows } = await db.query(
+    'SELECT c.q, c.r, c.terrain, t.key AS territory_key FROM cells c LEFT JOIN territories t ON t.id = c.territory_id'
+  );
+  const current = new Map(rows.map((c) => [`${c.q},${c.r}`, c]));
+  if (current.size !== world.cells.length) {
+    throw new Error(`[WORLD] В базе ${current.size} клеток, в генерации ${world.cells.length} — нужна полная перегенерация`);
+  }
+  const changes = [];
+  for (const c of world.cells) {
+    const cur = current.get(`${c.q},${c.r}`);
+    if (!cur || (cur.territory_key || null) !== (c.territoryKey || null)) {
+      throw new Error(`[WORLD] Клетка (${c.q}, ${c.r}) в другой территории — нужна полная перегенерация`);
+    }
+    if (cur.terrain !== c.terrain) changes.push(c);
+  }
+  for (const c of changes) {
+    await db.query('UPDATE cells SET terrain = $3 WHERE q = $1 AND r = $2', [c.q, c.r, c.terrain]);
+  }
+  const names = await updateNames(db, world);
+  return { changed: changes.length, names };
+}
+
 async function main() {
   const seed = Number(argValue('--seed')) || DEFAULT_SEED;
+  if (process.argv.includes('--update-terrain')) {
+    await database.init();
+    if (!database.isEnabled()) throw new Error('Нужен DATABASE_URL');
+    const res = await database.transaction((db) => updateTerrain(db, generateMezhdurechye(seed)));
+    console.log(`[WORLD] Ландшафт обновлён (seed ${seed}): ${res.changed} клеток, названий ${res.names}`);
+    await database.close();
+    return;
+  }
   if (process.argv.includes('--names-only')) {
     await database.init();
     if (!database.isEnabled()) throw new Error('Нужен DATABASE_URL');
@@ -105,4 +143,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { writeWorld, updateNames };
+module.exports = { writeWorld, updateNames, updateTerrain };
