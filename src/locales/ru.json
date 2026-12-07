@@ -140,7 +140,9 @@
     "title": "🍳 <b>Ремесло</b>",
     "recipe_ready": "✅ {{item}}: {{inputs}} · {{minutes}} мин",
     "recipe_missing": "▫️ {{item}}: {{inputs}} · {{minutes}} мин",
-    "make": "Сделать: {{item}}"
+    "make": "Сделать: {{item}}",
+    "skill_header": "📜 <b>{{skill}}</b> — {{practice}}/{{cap}} · {{mastery}}",
+    "quality_hint": "<i>Чем выше навык, тем лучше качество изделий. Каждое изделие растит навык своего ремесла.</i>"
   },
   "item": {
     "berries": "Ягоды",

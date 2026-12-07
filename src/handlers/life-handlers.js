@@ -124,17 +124,33 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, cur
   bot.callbackQuery('a:cook', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const counts = await items.countByType(database, slime.id);
+    const known = Object.fromEntries((await items.listSkills(database, slime.id)).map((s) => [s.skill, s]));
     const lines = [ctx.t('cook.title')];
     const kb = new InlineKeyboard();
-    for (const key of Object.keys(RECIPES)) {
-      const r = RECIPES[key];
-      const inputs = Object.entries(r.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
-      const missing = crafting.missingInputs(key, counts);
-      lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', {
-        item: ctx.t(`item.${key}`), inputs, minutes: r.minutes
+    // Рецепты сгруппированы по навыку ремесла: заголовок — навык, практика и освоение.
+    const bySkill = {};
+    for (const key of Object.keys(RECIPES)) (bySkill[RECIPES[key].skill] ||= []).push(key);
+    for (const [skill, keys] of Object.entries(bySkill)) {
+      const s = known[skill];
+      lines.push('', ctx.t('cook.skill_header', {
+        skill: ctx.t(`skill.${skill}`),
+        practice: fmt1(s ? s.practice : 0),
+        cap: skillsSim.practiceCap(0),
+        mastery: s?.mastered_at
+          ? ctx.t('skills.mastered')
+          : ctx.t('skills.mastery_progress', { n: s ? s.manual_successes : 0, max: MASTERY_SUCCESSES })
       }));
-      if (!missing.length) kb.text(ctx.t('cook.make', { item: ctx.t(`item.${key}`) }), `a:c:${key}`).row();
+      for (const key of keys) {
+        const r = RECIPES[key];
+        const inputs = Object.entries(r.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+        const missing = crafting.missingInputs(key, counts);
+        lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', {
+          item: ctx.t(`item.${key}`), inputs, minutes: r.minutes
+        }));
+        if (!missing.length) kb.text(ctx.t('cook.make', { item: ctx.t(`item.${key}`) }), `a:c:${key}`).row();
+      }
     }
+    lines.push('', ctx.t('cook.quality_hint'));
     kb.text(ctx.t('common.back'), 's:refresh');
     await edit(ctx, lines.join('\n'), kb);
   }));

@@ -140,7 +140,9 @@
     "title": "🍳 <b>Crafting</b>",
     "recipe_ready": "✅ {{item}}: {{inputs}} · {{minutes}} min",
     "recipe_missing": "▫️ {{item}}: {{inputs}} · {{minutes}} min",
-    "make": "Make: {{item}}"
+    "make": "Make: {{item}}",
+    "skill_header": "📜 <b>{{skill}}</b> — {{practice}}/{{cap}} · {{mastery}}",
+    "quality_hint": "<i>The higher the skill, the better the quality. Every item crafted trains its craft skill.</i>"
   },
   "item": {
     "berries": "Berries",

@@ -249,4 +249,16 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'a:uq:weapon');
     expect(ctx.out.edits.pop().text).not.toContain('Дубина');
   });
+
+  test('«Ремесло»: рецепты сгруппированы по навыку с практикой и освоением', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCallback(ctx, 'a:cook');
+    const text = ctx.out.edits.pop().text;
+    expect(text).toMatch(/📜 <b>Кулинария<\/b> — [\d.]+\/\d+ · (освоение \d\/5|освоен ✅)/);
+    expect(text).toContain('<b>Плотничество</b>');
+    expect(text).toContain('<b>Выделка</b>');
+    // Рецепт стоит под своим навыком: дубина — после заголовка «Плотничество», до «Выделки».
+    expect(text.indexOf('Дубина')).toBeGreaterThan(text.indexOf('<b>Плотничество</b>'));
+    expect(text.indexOf('Дубина')).toBeLessThan(text.indexOf('<b>Выделка</b>'));
+  });
 });
