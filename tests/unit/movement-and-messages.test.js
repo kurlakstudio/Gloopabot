@@ -1,6 +1,6 @@
 const hex = require('../../src/sim/hex');
 const { planMove, advanceMove, stepDurationMs, remainingSteps } = require('../../src/sim/movement');
-const { renderMessage } = require('../../src/worker/sender');
+const { renderMessage, renderButtons } = require('../../src/worker/sender');
 const { normalizeSlimeName } = require('../../src/services/playerService');
 
 const line = new Map(['field', 'grove', 'marsh', 'field'].map((t, q) => [hex.key(q, 0), t]));
@@ -56,6 +56,20 @@ describe('сообщения outbox', () => {
     expect(renderMessage(payload, 'ru')).toContain('Дубрава · 1');
     expect(renderMessage(payload, 'en')).toContain('Oakwood · 1');
     expect(renderMessage(payload, 'en')).toContain('reached');
+  });
+
+  test('координаты, ландшафт по ключу локали и кнопка «Открыть экран»', () => {
+    const full = {
+      ...payload,
+      params: { name: 'Буль', q: 4, r: 0 },
+      keys: { terrain: 'terrain.field' },
+      buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+    };
+    expect(renderMessage(full, 'ru')).toContain('Поле (4, 0)');
+    expect(renderMessage(full, 'en')).toContain('Field (4, 0)');
+    const kb = renderButtons(full, 'ru');
+    expect(kb.inline_keyboard[0][0]).toMatchObject({ text: '🟢 Открыть экран', callback_data: 's:open' });
+    expect(renderButtons(payload, 'ru')).toBeUndefined();
   });
 
   test('неизвестный язык — английский, пустой — русский', () => {

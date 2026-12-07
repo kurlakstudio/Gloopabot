@@ -117,6 +117,12 @@ function registerSlimeHandlers(bot, { database, movement }) {
     await showScreen(ctx, { edit: true });
   });
 
+  // Из уведомления («дошёл до…»): новый экран слайма отдельным сообщением.
+  bot.callbackQuery('s:open', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await showScreen(ctx);
+  });
+
   bot.callbackQuery(/^s:mv:(e|ne|nw|w|sw|se)$/, async (ctx) => {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery();

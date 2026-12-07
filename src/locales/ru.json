@@ -17,6 +17,7 @@
     "nearby": "👀 Рядом: {{list}}",
     "nearby_item": "{{name}} ({{house}})",
     "nearby_none": "👀 Рядом никого",
+    "btn_open": "🟢 Открыть экран",
     "btn_stop": "⏹",
     "btn_goto": "🧭 Идти к…",
     "btn_refresh": "🔄 Обновить",
@@ -33,8 +34,9 @@
     "already_here": "Мы уже здесь.",
     "error_no_path": "Туда не пройти.",
     "error_busy_other": "Слайм занят другим делом.",
+    "error_already_moving": "Уже идём туда — подожди немного.",
     "error_not_found": "Слайм не найден.",
-    "arrived": "🟢 {{name}} дошёл до «{{territory}}».\n<i>«Пришли! Лапок у меня нет, но они всё равно устали.»</i>"
+    "arrived": "🟢 {{name}} дошёл до «{{territory}}» · {{terrain}} ({{q}}, {{r}}).\n<i>«Пришли! Лапок у меня нет, но они всё равно устали.»</i>"
   },
   "terrain": {
     "field": "Поле",

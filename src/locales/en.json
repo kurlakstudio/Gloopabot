@@ -17,6 +17,7 @@
     "nearby": "👀 Nearby: {{list}}",
     "nearby_item": "{{name}} ({{house}})",
     "nearby_none": "👀 Nobody around",
+    "btn_open": "🟢 Open screen",
     "btn_stop": "⏹",
     "btn_goto": "🧭 Go to…",
     "btn_refresh": "🔄 Refresh",
@@ -33,8 +34,9 @@
     "already_here": "We're already here.",
     "error_no_path": "Can't get there.",
     "error_busy_other": "The slime is busy with something else.",
+    "error_already_moving": "Already heading there — hang on.",
     "error_not_found": "Slime not found.",
-    "arrived": "🟢 {{name}} reached “{{territory}}”.\n<i>“We're here! I have no feet, but they're tired anyway.”</i>"
+    "arrived": "🟢 {{name}} reached “{{territory}}” · {{terrain}} ({{q}}, {{r}}).\n<i>“We're here! I have no feet, but they're tired anyway.”</i>"
   },
   "terrain": {
     "field": "Field",

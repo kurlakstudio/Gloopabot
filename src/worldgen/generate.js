@@ -7,7 +7,8 @@ const { createRng } = require('../sim/rng');
 const { isPassable } = require('../sim/terrain');
 const T = require('./mezhdurechye');
 
-const DEFAULT_SEED = 20261207;
+// Seed выбран так, чтобы вышло ровно 150 территорий (GDD §15.4) и районы по 4–7 территорий.
+const DEFAULT_SEED = 26;
 
 function axialFromGrid(col, row) {
   const a = hex.fromOffset(col, row);

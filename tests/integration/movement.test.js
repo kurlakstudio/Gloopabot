@@ -86,6 +86,21 @@ describeDb('слой 1: перемещение через планировщик
     expect(rows).toHaveLength(1);
   });
 
+  test('повторное нажатие той же стрелки не сбрасывает таймер шага (баг 2026-12-07)', async () => {
+    const slime = await newSlime(1005);
+    const terrainAt = await world.loadTerrainMap(database);
+    const dir = hex.DIRECTION_KEYS.find((d) => {
+      const n = hex.neighbor(slime.q, slime.r, d);
+      return terrainAt(n.q, n.r) && terrainAt(n.q, n.r) !== 'river';
+    });
+    await movement.startStep(slime.id, dir, slime);
+    const first = await players.getSlime(database, slime.id);
+    clock.advance(5 * 1000);
+    await expect(movement.startStep(slime.id, dir, slime)).rejects.toMatchObject({ code: 'already_moving' });
+    const second = await players.getSlime(database, slime.id);
+    expect(second.activity_event_id).toBe(first.activity_event_id);
+  });
+
   test('остановка отменяет событие: слайм не двигается', async () => {
     const slime = await newSlime(1003);
     const terrainAt = await world.loadTerrainMap(database);

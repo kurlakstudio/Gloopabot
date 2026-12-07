@@ -3,19 +3,36 @@
 // Отправитель исходящих сообщений из outbox (техдизайн слоя 1, §2).
 // Текст переводится на языке игрока в момент отправки; троттлинг — в api бота.
 
+const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
 const { translate, normalizeLanguage } = require('../locales');
 const { SENDER } = require('../constants/sim');
 
-/** Собрать текст сообщения из payload { key, params, localized }. */
+/**
+ * Собрать текст сообщения из payload:
+ * - key, params — ключ локали и параметры;
+ * - localized — значения на двух языках (названия мест из БД): берётся язык игрока;
+ * - keys — параметры, которые сами являются ключами локали (ландшафт и т. п.).
+ */
 function renderMessage(payload, language) {
   const lang = normalizeLanguage(language);
   const params = { ...(payload.params || {}) };
-  // localized: значения на двух языках (названия мест из БД) — берём язык игрока.
   for (const [name, variants] of Object.entries(payload.localized || {})) {
     params[name] = (variants && (variants[lang] || variants.ru)) || '';
   }
+  for (const [name, key] of Object.entries(payload.keys || {})) {
+    params[name] = translate(lang, key);
+  }
   return translate(lang, payload.key, params);
+}
+
+/** Кнопки сообщения: payload.buttons = [{ key, data }]. */
+function renderButtons(payload, language) {
+  if (!payload.buttons || !payload.buttons.length) return undefined;
+  const lang = normalizeLanguage(language);
+  const kb = new InlineKeyboard();
+  for (const b of payload.buttons) kb.text(translate(lang, b.key), b.data).row();
+  return kb;
 }
 
 function createSender({ database, api, config = SENDER, logger = console }) {
@@ -27,7 +44,10 @@ function createSender({ database, api, config = SENDER, logger = console }) {
       const batch = await events.claimOutboxBatch(db, config.batchSize);
       for (const msg of batch) {
         try {
-          await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.language), { parse_mode: 'HTML' });
+          await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.language), {
+            parse_mode: 'HTML',
+            reply_markup: renderButtons(msg.payload, msg.language)
+          });
           await events.markOutboxSent(db, msg.id);
         } catch (err) {
           logger.error(`[SENDER] Не отправлено сообщение #${msg.id}:`, err.message);
@@ -61,4 +81,4 @@ function createSender({ database, api, config = SENDER, logger = console }) {
   return { runOnce, start, stop };
 }
 
-module.exports = { createSender, renderMessage };
+module.exports = { createSender, renderMessage, renderButtons };

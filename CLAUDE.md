@@ -6,7 +6,7 @@ Guidance for Claude Code in this repository.
 
 **Development of layers 1–2 (GDD §14.4: simulation core, slime life) may start.** Game code is
 written only for GDD sections marked «✅ утверждён» in [docs/gdd/README.md](docs/gdd/README.md) —
-as of 2026-12-07: §3.1–3.5, §3.12, §5, §13, §15. Everything else is still a draft. Do not invent
+as of 2026-12-08: §3.1–3.5, §3.12, §3.13, §5, §13, §15. Everything else is still a draft. Do not invent
 mechanics in code — propose them in the GDD first. Architecture rules (scheduled events, no
 global tick, pure `src/sim/`, relational backbone) are in GDD §13.
 

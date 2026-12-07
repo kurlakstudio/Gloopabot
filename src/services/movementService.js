@@ -13,7 +13,7 @@ const STEP_EVENT = 'slime.step';
 class MovementError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // no_path | busy_other | not_found
+    this.code = code; // no_path | busy_other | not_found | already_moving
   }
 }
 
@@ -24,6 +24,9 @@ function createMovementService({ database, clock }) {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       if (!slime) throw new MovementError('not_found');
       if (slime.activity && slime.activity.type !== 'move') throw new MovementError('busy_other');
+      // Повторное нажатие той же цели не должно сбрасывать таймер текущего шага.
+      const current = slime.activity?.target;
+      if (current && current.q === target.q && current.r === target.r) throw new MovementError('already_moving');
 
       const terrainAt = await world.loadTerrainMap(db);
       const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt);
@@ -84,8 +87,10 @@ function createMovementService({ database, clock }) {
         chatId: owner.user_id,
         payload: {
           key: 'move.arrived',
-          params: { name: slime.name },
-          localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } }
+          params: { name: slime.name, q: result.position.q, r: result.position.r },
+          localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } },
+          keys: { terrain: `terrain.${cell?.terrain}` },
+          buttons: [{ key: 'slime.btn_open', data: 's:open' }]
         }
       });
       return 'done';

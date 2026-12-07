@@ -18,9 +18,8 @@ describe('генерация Междуречья (техдизайн слоя 1
     expect(other.cells).not.toEqual(world.cells);
   });
 
-  test('≈150 территорий, 5 регионов, ≈25 районов (GDD §15.4)', () => {
-    expect(world.territories.length).toBeGreaterThanOrEqual(135);
-    expect(world.territories.length).toBeLessThanOrEqual(165);
+  test('ровно 150 территорий, 5 регионов, 25 районов (GDD §15.4)', () => {
+    expect(world.territories.length).toBe(150);
     expect(world.regions).toHaveLength(5);
     expect(world.districts).toHaveLength(25);
   });
@@ -42,10 +41,10 @@ describe('генерация Междуречья (техдизайн слоя 1
     }
   });
 
-  test('районы связны и содержат 3–8 территорий', () => {
+  test('районы связны и содержат 4–8 территорий', () => {
     for (const d of world.districts) {
       const ts = world.territories.filter((t) => t.district === d.key);
-      expect(ts.length).toBeGreaterThanOrEqual(3);
+      expect(ts.length).toBeGreaterThanOrEqual(4);
       expect(ts.length).toBeLessThanOrEqual(8);
       const keys = new Set(ts.map((t) => t.key));
       expect(isConnected(world.cells.filter((c) => keys.has(c.territoryKey)))).toBe(true);
