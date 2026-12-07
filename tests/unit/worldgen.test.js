@@ -69,6 +69,17 @@ describe('генерация Междуречья (техдизайн слоя 1
     expect(northRows.size).toBeGreaterThanOrEqual(3);
   });
 
+  test('у территорий собственные имена: уникальные на обоих языках, без номеров', () => {
+    const ru = world.territories.map((t) => t.name_ru);
+    const en = world.territories.map((t) => t.name_en);
+    expect(new Set(ru).size).toBe(ru.length);
+    expect(new Set(en).size).toBe(en.length);
+    for (const name of [...ru, ...en]) {
+      expect(name).not.toMatch(/·|\d/);
+      expect(name.split(' ').length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   test('из центра (стартовая зона) достижима любая проходимая клетка', () => {
     expect(isPassable(cellAt.get(hex.key(0, 0)).terrain)).toBe(true);
     const seen = new Set([hex.key(0, 0)]);

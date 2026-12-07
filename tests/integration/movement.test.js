@@ -4,7 +4,7 @@
 
 const database = require('../../src/services/database');
 const { applyMigrations } = require('../../scripts/migrate');
-const { writeWorld } = require('../../scripts/generate-world');
+const { writeWorld, updateNames } = require('../../scripts/generate-world');
 const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { createFakeClock } = require('../../src/sim/clock');
 const { createMovementService } = require('../../src/services/movementService');
@@ -149,6 +149,15 @@ describeDb('слой 1: перемещение через планировщик
     await failing.runOnce();
     const { rows } = await database.query('SELECT status, attempts FROM scheduled_events WHERE id = $1', [ev.id]);
     expect(rows[0]).toEqual({ status: 'pending', attempts: 1 });
+  });
+
+  test('обновление названий работает на живом мире со слаймами', async () => {
+    const w = generateMezhdurechye();
+    await database.query("UPDATE territories SET name_ru = 'старое', name_en = 'old'");
+    const n = await database.transaction((db) => updateNames(db, w));
+    expect(n).toBe(w.regions.length + w.districts.length + w.territories.length);
+    const { rows } = await database.query("SELECT name_ru FROM territories WHERE key = 't001'");
+    expect(rows[0].name_ru).toBe(w.territories[0].name_ru);
   });
 
   test('перезапись мира со слаймами запрещена', async () => {

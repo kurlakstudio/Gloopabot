@@ -3,6 +3,8 @@
 // Сгенерировать Междуречье и записать в БД (техдизайн слоя 1, §6).
 // Запуск: npm run world:generate [-- --seed 123]
 // Отказывается перезаписывать мир, в котором уже есть слаймы.
+// npm run world:generate -- --names-only — обновить только названия территорий, районов и
+// регионов (по ключам), не трогая клетки и игроков: безопасно на живом мире.
 
 require('dotenv').config();
 const database = require('../src/services/database');
@@ -65,8 +67,28 @@ async function writeWorld(db, world) {
   return { territories: world.territories.length, cells: world.cells.length };
 }
 
+/** Обновить только названия (по ключам). Экспортируется для тестов. */
+async function updateNames(db, world) {
+  let updated = 0;
+  for (const [table, list] of [['regions', world.regions], ['districts', world.districts], ['territories', world.territories]]) {
+    for (const x of list) {
+      const res = await db.query(`UPDATE ${table} SET name_ru = $2, name_en = $3 WHERE key = $1`, [x.key, x.name_ru, x.name_en]);
+      updated += res.rowCount;
+    }
+  }
+  return updated;
+}
+
 async function main() {
   const seed = Number(argValue('--seed')) || DEFAULT_SEED;
+  if (process.argv.includes('--names-only')) {
+    await database.init();
+    if (!database.isEnabled()) throw new Error('Нужен DATABASE_URL');
+    const n = await database.transaction((db) => updateNames(db, generateMezhdurechye(seed)));
+    console.log(`[WORLD] Названия обновлены (seed ${seed}): ${n} записей`);
+    await database.close();
+    return;
+  }
   await database.init();
   if (!database.isEnabled()) throw new Error('Нужен DATABASE_URL');
   const world = generateMezhdurechye(seed);
@@ -83,4 +105,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { writeWorld };
+module.exports = { writeWorld, updateNames };

@@ -6,6 +6,7 @@ const hex = require('../sim/hex');
 const { createRng } = require('../sim/rng');
 const { isPassable } = require('../sim/terrain');
 const T = require('./mezhdurechye');
+const { territoryName, dominantTerrain } = require('./names');
 
 // Seed выбран так, чтобы вышло ровно 150 территорий (GDD §15.4), районы по 4–8 территорий,
 // связные регионы и стартовая зона из 5 территорий вокруг (0, 0).
@@ -260,19 +261,21 @@ function generateMezhdurechye(seed = DEFAULT_SEED) {
   assignTerrain(cells, rng);
   const districts = assignDistricts(cells, rng);
   const groups = assignTerritories(cells, districts, rng);
+  // Имена — отдельным потоком случайности: не сдвигают остальную генерацию.
+  const nameRng = createRng((seed ^ 0x27d4eb2d) >>> 0);
+  const usedNames = new Set();
 
   const territories = groups.map((g, i) => {
     const key = `t${String(i + 1).padStart(3, '0')}`;
-    const district = districts.find((d) => d.key === g.district);
-    const n = groups.slice(0, i + 1).filter((x) => x.district === g.district).length;
+    const name = territoryName(nameRng, dominantTerrain(g.cells), usedNames);
     const cq = g.cells.reduce((s, c) => s + c.q, 0) / g.cells.length;
     const cr = g.cells.reduce((s, c) => s + c.r, 0) / g.cells.length;
     g.cells.forEach((c) => { c.territoryKey = key; });
     return {
       key,
       district: g.district,
-      name_ru: `${district.name_ru} · ${n}`,
-      name_en: `${district.name_en} · ${n}`,
+      name_ru: name.name_ru,
+      name_en: name.name_en,
       is_starter_zone: hex.distance({ q: Math.round(cq), r: Math.round(cr) }, { q: 0, r: 0 }) <= T.STARTER_ZONE_RADIUS,
       cellCount: g.cells.length
     };
