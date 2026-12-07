@@ -102,12 +102,14 @@ async function slimeSection(db, ctx, slime) {
   const lines = [
     ctx.t('slime.title', { name: escapeHtml(slime.name) }),
     statusLine(ctx, slime),
+    inspirationText(ctx.t, slime),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
   const kb = new InlineKeyboard();
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
+    .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
     .text(ctx.t('notify.btn_digest'), 'n:digest').text(ctx.t('notify.btn_settings'), 'n:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
@@ -232,7 +234,8 @@ async function afkSection(db, ctx, slime) {
   lines.push('', ctx.t('afk.hint'));
 
   const kb = new InlineKeyboard();
-  kb.text(ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on').row();
+  kb.text(ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on')
+    .text(ctx.t('inspiration.btn_open'), 'i:open').row();
   behavior.scenarios.forEach((sc, i) => kb.text(ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`).row());
   if (behavior.scenarios.length < limits.scenarios) kb.text(ctx.t('afk.btn_add'), 'k:add').row();
   kb.text(ctx.t('afk.btn_reactions'), 'k:r').text(ctx.t('slime.btn_refresh'), 'm:afk');

@@ -63,7 +63,7 @@ function inQuietHours(now, offsetMin, dnd) {
 function alertCategory(key, kind) {
   if (kind === 'digest' || kind === 'feed') return null; // сводка и лента не фильтруются
   if (key === 'skill.mastered') return 'mastery';
-  if (key.startsWith('afk.')) return 'afk';
+  if (key.startsWith('afk.') || key.startsWith('inspiration.')) return 'afk';
   if (['fight.dead_afk', 'fight.revived'].includes(key)) return 'death';
   return 'results';
 }

@@ -9,6 +9,7 @@ const events = require('../repositories/events');
 const world = require('../repositories/world');
 const behaviorSim = require('../sim/behavior');
 const needs = require('../sim/needs');
+const inspirationSim = require('../sim/inspiration');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
 
@@ -27,12 +28,8 @@ async function scheduleThink(db, slimeId, dueAt) {
   await events.scheduleEvent(db, { type: THINK_EVENT, dueAt, payload: { slimeId } });
 }
 
-/** Активно ли вдохновение (до слоя 5 — режимом сервера, техдизайн слоя 3, §2). */
-function inspirationActive(slime, now) {
-  if (process.env.INSPIRATION_MODE === 'test') return true;
-  const born = new Date(slime.created_at).getTime();
-  return now.getTime() - born < AFK.trialDays * 24 * 60 * 60 * 1000;
-}
+/** Активно ли вдохновение слайма (техдизайн слоя 5). */
+const inspirationActive = (slime, now) => inspirationSim.isActive(slime, now);
 
 function createAfkService({ database, clock, movement, activity, combat }) {
   const masteredSet = (skills) => new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));

@@ -1,10 +1,11 @@
 'use strict';
 
+const inspirationSim = require('../sim/inspiration');
+
 // Тексты раздела 🧠 АФК: описание шагов, сценариев, вдохновения (техдизайн слоя 3, §10).
 
 const behaviorSim = require('../sim/behavior');
 const { escapeHtml } = require('../utils/html');
-const { AFK } = require('../constants/afk');
 
 /** Шаг сценария одной строкой. */
 function stepText(t, step, targetsNames = {}) {
@@ -31,11 +32,21 @@ function stepText(t, step, targetsNames = {}) {
   return '?';
 }
 
-/** Состояние вдохновения (до слоя 5 — режимом сервера). */
+/** Сколько осталось до даты: «23 дн.» / «5 ч» / «40 мин». */
+function leftText(t, until, now = new Date()) {
+  const ms = new Date(until).getTime() - new Date(now).getTime();
+  const min = Math.max(1, Math.ceil(ms / 60000));
+  if (min >= 48 * 60) return t('inspiration.left_days', { n: Math.floor(min / 1440) });
+  if (min >= 60) return t('inspiration.left_hours', { n: Math.floor(min / 60) });
+  return t('inspiration.left_minutes', { n: min });
+}
+
+/** Состояние вдохновения слайма одной строкой (техдизайн слоя 5). */
 function inspirationText(t, slime, now = new Date()) {
-  if (process.env.INSPIRATION_MODE === 'test') return t('afk.inspiration_test');
-  const left = AFK.trialDays - Math.floor((now - new Date(slime.created_at)) / (24 * 60 * 60 * 1000));
-  return left > 0 ? t('afk.inspiration_trial', { days: left }) : t('afk.inspiration_none');
+  if (inspirationSim.testMode()) return t('afk.inspiration_test');
+  if (!inspirationSim.isActive(slime, now)) return t('afk.inspiration_none');
+  const key = slime.inspiration_source === 'trial' ? 'afk.inspiration_trial' : 'afk.inspiration_active';
+  return t(key, { left: leftText(t, slime.inspired_until, now) });
 }
 
 /** Пометка сценария: включён, выключен или заблокирован неосвоенными навыками. */
@@ -45,4 +56,4 @@ function scenarioMark(t, sc, mastered) {
   return sc.enabled ? '✅' : '⏸';
 }
 
-module.exports = { stepText, inspirationText, scenarioMark };
+module.exports = { stepText, inspirationText, scenarioMark, leftText };

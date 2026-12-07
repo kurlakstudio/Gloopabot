@@ -48,6 +48,9 @@ async function ensurePlayer(database, { userId, username, firstName, language, r
       r: spawn.r
     });
     await players.setSelectedSlime(db, userId, slime.id);
+    // Пробное вдохновение — первому слайму, один раз на игрока (GDD §7.1).
+    const { createInspirationService } = require('./inspirationService');
+    await createInspirationService({ database, clock: { now: () => new Date() } }).grantTrial(db, userId, slime);
     // Первая сводка — по расписанию (у старых игроков её ставит worker при запуске).
     const { createDigestService } = require('./digestService');
     await createDigestService({ database, clock: { now: () => new Date() } }).reschedule(db, userId);
@@ -63,4 +66,4 @@ function normalizeSlimeName(raw) {
   return name;
 }
 
-module.exports = { ensurePlayer, normalizeSlimeName, randomSlimeName };
+module.exports = { ensurePlayer, normalizeSlimeName, randomSlimeName, uniqueRandomName };

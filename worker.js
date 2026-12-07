@@ -15,6 +15,7 @@ const { createActivityService } = require('./src/services/activityService');
 const { createCombatService } = require('./src/services/combatService');
 const { createAfkService } = require('./src/services/afkService');
 const { createDigestService } = require('./src/services/digestService');
+const { createInspirationService } = require('./src/services/inspirationService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 
@@ -32,6 +33,7 @@ async function main() {
   const combat = createCombatService({ database, clock: systemClock });
   const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
   const digest = createDigestService({ database, clock: systemClock });
+  const inspiration = createInspirationService({ database, clock: systemClock });
   const scheduler = createScheduler({
     database,
     clock: systemClock,
@@ -41,7 +43,9 @@ async function main() {
       [combat.TURN_EVENT]: combat.handleTurnEvent,
       [combat.REVIVE_EVENT]: combat.handleReviveEvent,
       [afk.THINK_EVENT]: afk.handleThinkEvent,
-      [digest.DIGEST_EVENT]: digest.handleDigestEvent
+      [digest.DIGEST_EVENT]: digest.handleDigestEvent,
+      [inspiration.END_EVENT]: inspiration.handleEndEvent,
+      [inspiration.WARN_EVENT]: inspiration.handleWarnEvent
     }
   });
   const sender = createSender({ database, api });

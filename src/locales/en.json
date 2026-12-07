@@ -165,7 +165,10 @@
     "club": "Club",
     "reed_hat": "Reed hat",
     "hide_armor": "Hide armor",
-    "fried_meat": "Fried meat"
+    "fried_meat": "Fried meat",
+    "inspiration_1d": "1 day",
+    "inspiration_7d": "7 days",
+    "inspiration_30d": "30 days"
   },
   "quality": {
     "1": "very poor",
@@ -256,7 +259,7 @@
     "status_on": "Now: <b>living on its own</b> ▶️",
     "status_off": "Now: <b>waiting for orders</b> ⏸",
     "inspiration_test": "✨ Inspiration: test (everyone during the test)",
-    "inspiration_trial": "✨ Inspiration: trial, days left: {{days}}",
+    "inspiration_trial": "✨ Inspiration: trial, {{left}} left",
     "inspiration_none": "✨ No inspiration — AFK unavailable",
     "now": "Busy: “{{scenario}}” — {{step}}",
     "scenarios_title": "<b>Scenarios</b> ({{n}}/{{max}}), top is more important:",
@@ -349,7 +352,8 @@
     "fail_no_monsters": "🏹 {{name}}: nothing to hunt here for “{{scenario}}”.",
     "fail_unknown_step": "❓ {{name}}: “{{scenario}}” has an unknown step.",
     "fail_start": "⚠️ {{name}}: couldn't start a task ({{reason}}). Will try later.",
-    "inspiration_ended": "✨ {{name}}: inspiration ended — AFK is off."
+    "inspiration_ended": "✨ {{name}}: inspiration ended — AFK is off.",
+    "inspiration_active": "✨ Inspiration: {{left}} left"
   },
   "journal": {
     "gather_success": [
@@ -480,5 +484,59 @@
   },
   "feed": {
     "first_mastery": "🏆 <b>{{name}}</b> is the first in the world to master {{skill}}!"
+  },
+  "inspiration": {
+    "btn_open": "✨ Inspiration",
+    "title": "✨ <b>Inspiration · {{name}}</b>",
+    "auto_on": "🔁 Auto-renew from house stock: on",
+    "auto_off": "🔁 Auto-renew from house stock: off",
+    "stock_title": "📦 <b>House stock</b>",
+    "stock_line": "✨ {{item}} ×{{n}}",
+    "stock_empty": "empty",
+    "hint": "Inspiration enables a slime’s AFK mode. Activating while active adds time to the end.",
+    "hint_test": "Test phase: inspiration is free for everyone, purchases are off. Items in stock can still be activated.",
+    "btn_activate": "✨ Activate: {{item}}",
+    "btn_auto_on": "🔁 Turn on auto-renew",
+    "btn_auto_off": "🔁 Turn off auto-renew",
+    "btn_buy": "⭐ Buy",
+    "buy_off_test": "Purchases are off during the test — inspiration is free for everyone.",
+    "buy_title": "⭐ <b>Buy inspiration</b>\nThe item goes to your house stock — activate it on any slime.",
+    "btn_price": "{{item}} — {{price}} ⭐",
+    "invoice_title": "Inspiration: {{item}}",
+    "invoice_desc": "An Inspiration item for your house stock: {{days}} d of AFK mode for one slime once activated.",
+    "pay_unavailable": "Purchase is unavailable right now. Please try later.",
+    "bought": "✨ <b>Inspiration ({{item}})</b> is in your house stock. Activate it on the selected slime?",
+    "activated": "✨ Activated: {{left}} left",
+    "left_days": "{{n}} d",
+    "left_hours": "{{n}} h",
+    "left_minutes": "{{n}} min",
+    "renewed": "✨ {{name}}: inspiration renewed from house stock for {{days}} d.",
+    "ended": "✨ {{name}}: inspiration has ended — AFK is off. The current task will be finished.",
+    "warn": "✨ {{name}}: inspiration ends in {{hours}} h and there is nothing in house stock to renew it.",
+    "error_not_found": "Not found.",
+    "error_no_item": "There is no such inspiration in house stock.",
+    "error_unknown_item": "Unknown item.",
+    "error_threshold": "A new slime is not available yet — see the conditions on screen.",
+    "refund_format": "Format: /refund charge_id user_id",
+    "refund_not_found": "Payment not found for this player.",
+    "refund_already": "This payment has already been refunded.",
+    "refund_activated": "Refund impossible: the purchased inspiration has already been activated.",
+    "refund_done": "✅ Refund done\nPayment: {{charge}}\nPlayer: {{user}}",
+    "refund_notify": "✅ Your Stars for inspiration have been refunded.",
+    "refund_error": "❌ Refund error — see logs.",
+    "given": "Given to player {{user}}: inspiration ({{item}}) ×{{n}}",
+    "give_format": "Format: /give_inspiration user_id inspiration_1d|inspiration_7d|inspiration_30d [n]"
+  },
+  "slimes": {
+    "btn_list": "🔁 Slimes",
+    "title": "🔁 <b>House slimes</b>",
+    "next_title": "🥚 <b>New slime</b>",
+    "next_ready": "All conditions met — you can call a new slime!",
+    "next_mastered": "{{mark}} the latest slime has mastered skills: {{n}} of {{need}}",
+    "next_inspired": "{{mark}} every slime has active inspiration from an item (trial does not count)",
+    "next_missing": "No item inspiration: {{names}}",
+    "btn_new": "🥚 New slime",
+    "selected": "Selected: {{name}}",
+    "born": "🥚 A new slime joins the house — <b>{{name}}</b>! It appeared in the starter zone. You can rename it in 🟢."
   }
 }
