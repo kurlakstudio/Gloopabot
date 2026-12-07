@@ -10,7 +10,9 @@ const { apiThrottler } = require('@grammyjs/transformer-throttler');
 const database = require('./src/services/database');
 const { startWebServer } = require('./src/services/webServer');
 const { localeMiddleware } = require('./src/locales');
-const { registerStartHandlers } = require('./src/handlers/start-handlers');
+const { registerSlimeHandlers } = require('./src/handlers/slime-handlers');
+const { createMovementService } = require('./src/services/movementService');
+const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
   console.error('[BOOT] BOT_TOKEN не задан — см. .env.example');
@@ -27,7 +29,8 @@ bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
 bot.use(sequentialize((ctx) => ctx.chat?.id.toString()));
 bot.use(localeMiddleware);
 
-registerStartHandlers(bot);
+const movement = createMovementService({ database, clock: systemClock });
+registerSlimeHandlers(bot, { database, movement });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

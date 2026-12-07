@@ -7,16 +7,17 @@ const { Pool } = require('pg');
 let pool = null;
 
 function isEnabled() {
-  return Boolean(process.env.DATABASE_URL);
+  return Boolean(pool || process.env.DATABASE_URL);
 }
 
-async function init() {
-  if (!isEnabled()) {
+/** @param {string} [connectionString] по умолчанию DATABASE_URL (тесты передают свою БД) */
+async function init(connectionString = process.env.DATABASE_URL) {
+  if (!connectionString) {
     console.warn('[DATABASE] DATABASE_URL не задан — работаем без БД');
     return;
   }
   pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
+    connectionString,
     ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
     max: 20,
     idleTimeoutMillis: 10000,

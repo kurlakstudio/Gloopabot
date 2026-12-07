@@ -1,0 +1,107 @@
+'use strict';
+
+// Перемещение слаймов: команды игрока и обработка события «шаг» (техдизайн слоя 1, §3).
+
+const hex = require('../sim/hex');
+const { planMove, advanceMove } = require('../sim/movement');
+const world = require('../repositories/world');
+const players = require('../repositories/players');
+const events = require('../repositories/events');
+
+const STEP_EVENT = 'slime.step';
+
+class MovementError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code; // no_path | busy_other | not_found
+  }
+}
+
+function createMovementService({ database, clock }) {
+  /** Начать путь к клетке target. Прерывает текущий путь. */
+  async function startMove(slimeId, target) {
+    return database.transaction(async (db) => {
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new MovementError('not_found');
+      if (slime.activity && slime.activity.type !== 'move') throw new MovementError('busy_other');
+
+      const terrainAt = await world.loadTerrainMap(db);
+      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt);
+      if (!plan) throw new MovementError('no_path');
+
+      await events.cancelEvent(db, slime.activity_event_id);
+      const dueAt = new Date(clock.now().getTime() + plan.firstStepMs);
+      const eventId = await events.scheduleEvent(db, {
+        type: STEP_EVENT, dueAt, payload: { slimeId }
+      });
+      await players.updateSlimeState(db, slimeId, {
+        q: slime.q, r: slime.r, activity: plan.activity, activityEventId: eventId
+      });
+      return { activity: plan.activity, firstStepAt: dueAt };
+    });
+  }
+
+  /** Шаг на соседнюю клетку в направлении dir. */
+  async function startStep(slimeId, dir, { q, r }) {
+    return startMove(slimeId, hex.neighbor(q, r, dir));
+  }
+
+  /** Остановиться на текущей клетке. */
+  async function stop(slimeId) {
+    return database.transaction(async (db) => {
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime || !slime.activity || slime.activity.type !== 'move') return false;
+      await events.cancelEvent(db, slime.activity_event_id);
+      await players.updateSlimeState(db, slimeId, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+      return true;
+    });
+  }
+
+  /**
+   * Обработчик события «шаг» (вызывается планировщиком внутри транзакции события).
+   * Идемпотентен: событие, которое больше не является текущим занятием слайма, игнорируется.
+   * @returns {'done'|'cancelled'}
+   */
+  async function handleStepEvent(db, event) {
+    const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
+    if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.activity?.type !== 'move') {
+      return 'cancelled';
+    }
+    const terrainAt = await world.loadTerrainMap(db);
+    const result = advanceMove(slime.activity, terrainAt);
+
+    if (result.arrived) {
+      await players.updateSlimeState(db, slime.id, {
+        q: result.position.q, r: result.position.r, activity: null, activityEventId: null
+      });
+      const owner = await players.getSlimeOwner(db, slime.id);
+      const cell = await world.getCellInfo(db, result.position.q, result.position.r);
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: 'move.arrived',
+        params: { q: result.position.q, r: result.position.r, territoryId: cell?.territory_id || null }
+      });
+      await events.enqueueMessage(db, {
+        chatId: owner.user_id,
+        payload: {
+          key: 'move.arrived',
+          params: { name: slime.name },
+          localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } }
+        }
+      });
+      return 'done';
+    }
+
+    const dueAt = new Date(clock.now().getTime() + result.nextStepMs);
+    const nextEventId = await events.scheduleEvent(db, {
+      type: STEP_EVENT, dueAt, payload: { slimeId: slime.id }
+    });
+    await players.updateSlimeState(db, slime.id, {
+      q: result.position.q, r: result.position.r, activity: result.activity, activityEventId: nextEventId
+    });
+    return 'done';
+  }
+
+  return { startMove, startStep, stop, handleStepEvent, STEP_EVENT };
+}
+
+module.exports = { createMovementService, MovementError, STEP_EVENT };

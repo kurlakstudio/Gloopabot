@@ -1,5 +1,53 @@
 {
+  "common": {
+    "back": "← Back",
+    "not_ready": "The world is still being made. Come back a bit later."
+  },
   "start": {
-    "welcome": "Hi, {{name}}! The game is still in development — something interesting will start here soon."
+    "welcome_new": "Somewhere in the Interfluve, in the soft grass, something went bloop — and the slime <b>{{name}}</b> appeared.\n\n<i>“Do I… exist? Seems so. I wonder what my name is?”</i>",
+    "need_start": "Tap /start first — your slime hasn't appeared yet."
+  },
+  "slime": {
+    "title": "🟢 <b>{{name}}</b>",
+    "address": "📍 {{region}} › {{district}} › {{territory}}",
+    "terrain": "🌿 {{terrain}} · ({{q}}, {{r}})",
+    "starter_zone": "🛡 Starter zone — it's safe here",
+    "moving": "🚶 Heading to “{{target}}”, steps left: {{steps}}",
+    "idle": "😌 Standing still",
+    "nearby": "👀 Nearby: {{list}}",
+    "nearby_item": "{{name}} ({{house}})",
+    "nearby_none": "👀 Nobody around",
+    "btn_stop": "⏹",
+    "btn_goto": "🧭 Go to…",
+    "btn_refresh": "🔄 Refresh",
+    "btn_rename": "✏️ Name",
+    "goto_title": "Where shall we go?",
+    "goto_starter": "🛡 Starter zone center",
+    "rename_prompt": "Type your slime's name ({{min}}–{{max}} characters: letters, digits, space, hyphen).",
+    "rename_invalid": "That name won't do. Use {{min}}–{{max}} characters: letters, digits, space, hyphen.",
+    "renamed": "Your slime is now called <b>{{name}}</b>.\n<i>“Sounds good! I like it.”</i>"
+  },
+  "move": {
+    "started": "Let's go!",
+    "stopped": "Stopped.",
+    "already_here": "We're already here.",
+    "error_no_path": "Can't get there.",
+    "error_busy_other": "The slime is busy with something else.",
+    "error_not_found": "Slime not found.",
+    "arrived": "🟢 {{name}} reached “{{territory}}”.\n<i>“We're here! I have no feet, but they're tired anyway.”</i>"
+  },
+  "terrain": {
+    "field": "Field",
+    "meadow": "Meadow",
+    "grove": "Grove",
+    "hill": "Hill",
+    "foothill": "Foothill",
+    "floodplain": "Floodplain",
+    "marsh": "Marsh",
+    "coast": "Coast",
+    "riverbank": "Riverbank",
+    "river": "River",
+    "mountain": "Mountains",
+    "sea": "Sea"
   }
 }

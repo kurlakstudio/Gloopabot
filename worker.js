@@ -1,0 +1,52 @@
+'use strict';
+
+// Процесс worker (GDD §13.3): планировщик событий и отправка исходящих сообщений.
+
+require('dotenv').config();
+
+const { Api } = require('grammy');
+const { autoRetry } = require('@grammyjs/auto-retry');
+const { apiThrottler } = require('@grammyjs/transformer-throttler');
+
+const database = require('./src/services/database');
+const { systemClock } = require('./src/sim/clock');
+const { createMovementService } = require('./src/services/movementService');
+const { createScheduler } = require('./src/worker/scheduler');
+const { createSender } = require('./src/worker/sender');
+
+async function main() {
+  if (!process.env.BOT_TOKEN) throw new Error('BOT_TOKEN не задан');
+  await database.init();
+  if (!database.isEnabled()) throw new Error('Worker не работает без DATABASE_URL');
+
+  const api = new Api(process.env.BOT_TOKEN);
+  api.config.use(apiThrottler());
+  api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
+
+  const movement = createMovementService({ database, clock: systemClock });
+  const scheduler = createScheduler({
+    database,
+    clock: systemClock,
+    handlers: { [movement.STEP_EVENT]: movement.handleStepEvent }
+  });
+  const sender = createSender({ database, api });
+
+  scheduler.start();
+  sender.start();
+  console.log('[WORKER] Запущен');
+
+  const shutdown = async (signal) => {
+    console.log(`[WORKER] ${signal}, останавливаемся…`);
+    await scheduler.stop();
+    await sender.stop();
+    await database.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((err) => {
+  console.error('[WORKER] Не удалось запустить:', err);
+  process.exit(1);
+});

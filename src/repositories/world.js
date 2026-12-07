@@ -1,0 +1,76 @@
+'use strict';
+
+// Мир (клетки, территории, районы, регионы). db — пул (database) или клиент транзакции.
+
+const hex = require('../sim/hex');
+
+// Мир в слое 1 статичен: ландшафт кэшируется в памяти процесса (≈1 300 клеток).
+let terrainCache = null;
+
+async function loadTerrainMap(db) {
+  if (terrainCache) return terrainCache;
+  const { rows } = await db.query('SELECT q, r, terrain FROM cells');
+  const map = new Map(rows.map((c) => [hex.key(c.q, c.r), c.terrain]));
+  terrainCache = (q, r) => map.get(hex.key(q, r)) || null;
+  return terrainCache;
+}
+
+function resetTerrainCache() {
+  terrainCache = null;
+}
+
+/** Клетка с адресом «регион › район › территория». */
+async function getCellInfo(db, q, r) {
+  const { rows } = await db.query(
+    `SELECT c.q, c.r, c.terrain,
+            t.id AS territory_id, t.name_ru AS territory_ru, t.name_en AS territory_en, t.is_starter_zone,
+            d.id AS district_id, d.name_ru AS district_ru, d.name_en AS district_en,
+            g.name_ru AS region_ru, g.name_en AS region_en
+       FROM cells c
+       LEFT JOIN territories t ON t.id = c.territory_id
+       LEFT JOIN districts d ON d.id = t.district_id
+       LEFT JOIN regions g ON g.id = d.region_id
+      WHERE c.q = $1 AND c.r = $2`,
+    [q, r]
+  );
+  return rows[0] || null;
+}
+
+async function listTerritoriesOfDistrict(db, districtId) {
+  const { rows } = await db.query(
+    'SELECT id, name_ru, name_en, is_starter_zone FROM territories WHERE district_id = $1 ORDER BY id',
+    [districtId]
+  );
+  return rows;
+}
+
+/** Клетка территории, ближайшая к её середине, — цель для «Идти к…». */
+async function getTerritoryCenterCell(db, territoryId) {
+  const { rows } = await db.query('SELECT q, r FROM cells WHERE territory_id = $1', [territoryId]);
+  if (!rows.length) return null;
+  const mq = rows.reduce((s, c) => s + c.q, 0) / rows.length;
+  const mr = rows.reduce((s, c) => s + c.r, 0) / rows.length;
+  return rows.reduce((best, c) =>
+    (Math.hypot(c.q - mq, c.r - mr) < Math.hypot(best.q - mq, best.r - mr) ? c : best));
+}
+
+/** Клетка появления нового слайма: центр мира (0, 0) — середина стартовой зоны. */
+async function getSpawnCell(db) {
+  const { rows } = await db.query(
+    `SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) + abs(c.q + c.r), c.q, c.r LIMIT 1`
+  );
+  if (!rows[0]) throw new Error('[WORLD] Мир не сгенерирован: нет стартовой зоны (npm run world:generate)');
+  return rows[0];
+}
+
+async function getStarterTerritory(db) {
+  const spawn = await getSpawnCell(db);
+  const { rows } = await db.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [spawn.q, spawn.r]);
+  return rows[0].territory_id;
+}
+
+module.exports = {
+  loadTerrainMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
+  getTerritoryCenterCell, getSpawnCell, getStarterTerritory
+};

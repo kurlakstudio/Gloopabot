@@ -1,0 +1,92 @@
+const hex = require('../../src/sim/hex');
+const { isPassable } = require('../../src/sim/terrain');
+const { generateMezhdurechye, DEFAULT_SEED, isConnected } = require('../../src/worldgen/generate');
+
+describe('генерация Междуречья (техдизайн слоя 1, §6)', () => {
+  const world = generateMezhdurechye(DEFAULT_SEED);
+  const cellAt = new Map(world.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const passable = world.cells.filter((c) => isPassable(c.terrain));
+
+  test('детерминизм: один seed — один мир', () => {
+    const again = generateMezhdurechye(DEFAULT_SEED);
+    expect(again.cells).toEqual(world.cells);
+    expect(again.territories).toEqual(world.territories);
+  });
+
+  test('другой seed — другой мир', () => {
+    const other = generateMezhdurechye(DEFAULT_SEED + 1);
+    expect(other.cells).not.toEqual(world.cells);
+  });
+
+  test('≈150 территорий, 5 регионов, ≈25 районов (GDD §15.4)', () => {
+    expect(world.territories.length).toBeGreaterThanOrEqual(135);
+    expect(world.territories.length).toBeLessThanOrEqual(165);
+    expect(world.regions).toHaveLength(5);
+    expect(world.districts).toHaveLength(25);
+  });
+
+  test('каждая проходимая клетка в территории, непроходимая — нет', () => {
+    for (const c of world.cells) {
+      if (isPassable(c.terrain)) expect(c.territoryKey).toBeTruthy();
+      else expect(c.territoryKey).toBeNull();
+    }
+  });
+
+  test('территории связны и размером 5–9 клеток', () => {
+    for (const t of world.territories) {
+      const cells = world.cells.filter((c) => c.territoryKey === t.key);
+      expect(cells.length).toBe(t.cellCount);
+      expect(cells.length).toBeGreaterThanOrEqual(5);
+      expect(cells.length).toBeLessThanOrEqual(9);
+      expect(isConnected(cells)).toBe(true);
+    }
+  });
+
+  test('районы связны и содержат 3–8 территорий', () => {
+    for (const d of world.districts) {
+      const ts = world.territories.filter((t) => t.district === d.key);
+      expect(ts.length).toBeGreaterThanOrEqual(3);
+      expect(ts.length).toBeLessThanOrEqual(8);
+      const keys = new Set(ts.map((t) => t.key));
+      expect(isConnected(world.cells.filter((c) => keys.has(c.territoryKey)))).toBe(true);
+    }
+  });
+
+  test('из центра (стартовая зона) достижима любая проходимая клетка', () => {
+    expect(isPassable(cellAt.get(hex.key(0, 0)).terrain)).toBe(true);
+    const seen = new Set([hex.key(0, 0)]);
+    const stack = [{ q: 0, r: 0 }];
+    while (stack.length) {
+      const c = stack.pop();
+      for (const n of hex.neighbors(c.q, c.r)) {
+        const k = hex.key(n.q, n.r);
+        const nc = cellAt.get(k);
+        if (nc && isPassable(nc.terrain) && !seen.has(k)) { seen.add(k); stack.push(n); }
+      }
+    }
+    expect(seen.size).toBe(passable.length);
+  });
+
+  test('реки, горы и море окружают проходимую землю: за край карты не выйти', () => {
+    for (const c of passable) {
+      for (const n of hex.neighbors(c.q, c.r)) {
+        expect(cellAt.has(hex.key(n.q, n.r))).toBe(true);
+      }
+    }
+  });
+
+  test('стартовая зона — несколько территорий в Срединных полях', () => {
+    const starter = world.territories.filter((t) => t.is_starter_zone);
+    expect(starter.length).toBeGreaterThanOrEqual(1);
+    expect(starter.length).toBeLessThanOrEqual(8);
+    starter.forEach((t) => expect(t.district.startsWith('mid_')).toBe(true));
+    const center = cellAt.get(hex.key(0, 0));
+    expect(starter.map((t) => t.key)).toContain(center.territoryKey);
+  });
+
+  test('руда (холмы и предгорья) — прежде всего на севере', () => {
+    const rows = passable.filter((c) => c.terrain === 'foothill');
+    expect(rows.length).toBeGreaterThan(0);
+    rows.forEach((c) => expect(c.r).toBeLessThan(0));
+  });
+});

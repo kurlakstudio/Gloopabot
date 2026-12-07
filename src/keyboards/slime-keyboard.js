@@ -1,0 +1,28 @@
+'use strict';
+
+const { InlineKeyboard } = require('grammy');
+
+// Кнопки направлений — роза из 6 гексовых направлений вокруг кнопки «Стоп» (GDD §15.5).
+const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
+
+function slimeScreenKeyboard(t, { moving }) {
+  return new InlineKeyboard()
+    .text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
+    .text(ARROWS.w, 's:mv:w')
+    .text(moving ? t('slime.btn_stop') : '·', moving ? 's:stop' : 's:refresh')
+    .text(ARROWS.e, 's:mv:e').row()
+    .text(ARROWS.sw, 's:mv:sw').text(ARROWS.se, 's:mv:se').row()
+    .text(t('slime.btn_goto'), 's:goto').text(t('slime.btn_refresh'), 's:refresh').row()
+    .text(t('slime.btn_rename'), 's:rename');
+}
+
+/** «Идти к…»: стартовая зона и территории текущего района. */
+function gotoKeyboard(t, territories, lang) {
+  const kb = new InlineKeyboard().text(t('slime.goto_starter'), 's:goto:start').row();
+  for (const tr of territories) {
+    kb.text(lang === 'en' ? tr.name_en : tr.name_ru, `s:goto:t:${tr.id}`).row();
+  }
+  return kb.text(t('common.back'), 's:refresh');
+}
+
+module.exports = { slimeScreenKeyboard, gotoKeyboard, ARROWS };

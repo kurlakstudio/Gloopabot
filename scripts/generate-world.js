@@ -1,0 +1,86 @@
+'use strict';
+
+// Сгенерировать Междуречье и записать в БД (техдизайн слоя 1, §6).
+// Запуск: npm run world:generate [-- --seed 123]
+// Отказывается перезаписывать мир, в котором уже есть слаймы.
+
+require('dotenv').config();
+const database = require('../src/services/database');
+const { generateMezhdurechye, DEFAULT_SEED } = require('../src/worldgen/generate');
+
+function argValue(name) {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
+/** Записать сгенерированный мир. Экспортируется для интеграционных тестов. */
+async function writeWorld(db, world) {
+  const { rows } = await db.query('SELECT count(*)::int AS n FROM slimes');
+  if (rows[0].n > 0) throw new Error(`[WORLD] В мире уже ${rows[0].n} слаймов — перезапись запрещена`);
+
+  await db.query('DELETE FROM cells');
+  await db.query('DELETE FROM territories');
+  await db.query('DELETE FROM districts');
+  await db.query('DELETE FROM regions');
+  await db.query('DELETE FROM biomes');
+
+  const biome = (await db.query(
+    'INSERT INTO biomes (key, name_ru, name_en) VALUES ($1, $2, $3) RETURNING id',
+    [world.biome.key, world.biome.name_ru, world.biome.name_en]
+  )).rows[0];
+
+  const regionId = {};
+  for (const r of world.regions) {
+    regionId[r.key] = (await db.query(
+      'INSERT INTO regions (biome_id, key, name_ru, name_en) VALUES ($1, $2, $3, $4) RETURNING id',
+      [biome.id, r.key, r.name_ru, r.name_en]
+    )).rows[0].id;
+  }
+  const districtId = {};
+  for (const d of world.districts) {
+    districtId[d.key] = (await db.query(
+      'INSERT INTO districts (region_id, key, name_ru, name_en) VALUES ($1, $2, $3, $4) RETURNING id',
+      [regionId[d.region], d.key, d.name_ru, d.name_en]
+    )).rows[0].id;
+  }
+  const territoryId = {};
+  for (const t of world.territories) {
+    territoryId[t.key] = (await db.query(
+      `INSERT INTO territories (district_id, key, name_ru, name_en, is_starter_zone)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [districtId[t.district], t.key, t.name_ru, t.name_en, t.is_starter_zone]
+    )).rows[0].id;
+  }
+  // Клетки — одним запросом через unnest.
+  await db.query(
+    `INSERT INTO cells (q, r, terrain, territory_id)
+     SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::int[])`,
+    [
+      world.cells.map((c) => c.q),
+      world.cells.map((c) => c.r),
+      world.cells.map((c) => c.terrain),
+      world.cells.map((c) => (c.territoryKey ? territoryId[c.territoryKey] : null))
+    ]
+  );
+  return { territories: world.territories.length, cells: world.cells.length };
+}
+
+async function main() {
+  const seed = Number(argValue('--seed')) || DEFAULT_SEED;
+  await database.init();
+  if (!database.isEnabled()) throw new Error('Нужен DATABASE_URL');
+  const world = generateMezhdurechye(seed);
+  const stats = await database.transaction((db) => writeWorld(db, world));
+  console.log(`[WORLD] Междуречье записано (seed ${seed}): ${stats.territories} территорий, ${stats.cells} клеток`);
+  await database.close();
+}
+
+if (require.main === module) {
+  main().catch(async (err) => {
+    console.error(err.message || err);
+    await database.close();
+    process.exit(1);
+  });
+}
+
+module.exports = { writeWorld };

@@ -1,0 +1,149 @@
+// Интеграция: экраны бота слоя 1 (старт, экран слайма, движение, имя) на PostgreSQL.
+// Нужна DATABASE_URL_TEST (все таблицы в ней очищаются!). Без неё — пропуск.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createMovementService } = require('../../src/services/movementService');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { translate } = require('../../src/locales');
+const players = require('../../src/repositories/players');
+const world = require('../../src/repositories/world');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+
+/** Минимальный бот: запоминает обработчики и вызывает их по апдейту. */
+function createFakeBot() {
+  const commands = {};
+  const callbacks = [];
+  const textHandlers = [];
+  return {
+    command: (name, fn) => { commands[name] = fn; },
+    callbackQuery: (pattern, fn) => { callbacks.push({ pattern, fn }); },
+    on: (filter, fn) => { if (filter === 'message:text') textHandlers.push(fn); },
+    async sendCommand(ctx, name) { await commands[name](ctx); },
+    async sendCallback(ctx, data) {
+      for (const { pattern, fn } of callbacks) {
+        const match = typeof pattern === 'string' ? (pattern === data ? [data] : null) : data.match(pattern);
+        if (match) { ctx.match = match; return fn(ctx); }
+      }
+      throw new Error(`Нет обработчика для ${data}`);
+    },
+    async sendText(ctx, text) {
+      ctx.message = { text };
+      let i = 0;
+      const next = async () => { const h = textHandlers[i++]; if (h) await h(ctx, next); };
+      await next();
+    }
+  };
+}
+
+function createCtx(userId, lang = 'ru') {
+  const out = { replies: [], edits: [], answers: [] };
+  const ctx = {
+    from: { id: userId, first_name: 'Тест', username: `u${userId}` },
+    lang,
+    t: (key, params) => translate(lang, key, params),
+    reply: async (text, extra) => { out.replies.push({ text, extra }); },
+    editMessageText: async (text, extra) => { out.edits.push({ text, extra }); },
+    answerCallbackQuery: async (arg) => { out.answers.push(arg); },
+    out
+  };
+  return ctx;
+}
+
+function buttons(extra) {
+  return extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+}
+
+describeDb('слой 1: экраны бота (PostgreSQL)', () => {
+  let bot;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    bot = createFakeBot();
+    const movement = createMovementService({ database, clock: createFakeClock() });
+    registerSlimeHandlers(bot, { database, movement });
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  test('/start: приветствие и просьба дать имя; имя сохраняется и показывается экран', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCommand(ctx, 'start');
+    expect(ctx.out.replies[0].text).toContain('Буль');
+    expect(ctx.out.replies[1].text).toContain('имя слайма');
+
+    await bot.sendText(ctx, '<b>');
+    expect(ctx.out.replies[2].text).toContain('не подходит');
+
+    await bot.sendText(ctx, 'Тягучик');
+    expect(ctx.out.replies[3].text).toContain('Тягучик');
+    const screen = ctx.out.replies[4];
+    expect(screen.text).toContain('Тягучик');
+    expect(screen.text).toContain('Срединные поля');
+    expect(screen.text).toContain('Стартовая зона');
+    expect(buttons(screen.extra)).toEqual(expect.arrayContaining(['s:mv:nw', 's:mv:e', 's:goto', 's:rename']));
+  });
+
+  test('повторный /start показывает экран, а не создаёт нового слайма', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCommand(ctx, 'start');
+    expect(ctx.out.replies).toHaveLength(1);
+    expect(ctx.out.replies[0].text).toContain('Тягучик');
+    const house = await players.getHouseByUser(database, 2001);
+    expect(await players.listSlimesOfHouse(database, house.id)).toHaveLength(1);
+  });
+
+  test('шаг кнопкой: слайм идёт, на экране «идёт» и кнопка «Стоп»; стоп — снова стоит', async () => {
+    const ctx = createCtx(2001);
+    const terrainAt = await world.loadTerrainMap(database);
+    const user = await players.getUser(database, 2001);
+    const slime = await players.getSlime(database, user.selected_slime_id);
+    const hex = require('../../src/sim/hex');
+    const dir = hex.DIRECTION_KEYS.find((d) => {
+      const n = hex.neighbor(slime.q, slime.r, d);
+      return terrainAt(n.q, n.r) && terrainAt(n.q, n.r) !== 'river';
+    });
+
+    await bot.sendCallback(ctx, `s:mv:${dir}`);
+    expect(ctx.out.answers[0]).toBe('Пошли!');
+    const moving = ctx.out.edits[0];
+    expect(moving.text).toContain('Идёт к');
+    expect(buttons(moving.extra)).toContain('s:stop');
+
+    await bot.sendCallback(ctx, 's:stop');
+    expect(ctx.out.edits[1].text).toContain('Стоит на месте');
+  });
+
+  test('«Идти к…»: список территорий района; к стартовой зоне, когда мы в ней, — «уже здесь»', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCallback(ctx, 's:goto');
+    const menu = buttons(ctx.out.edits[0].extra);
+    expect(menu).toContain('s:goto:start');
+    expect(menu.some((b) => /^s:goto:t:\d+$/.test(b))).toBe(true);
+
+    await bot.sendCallback(ctx, 's:goto:start');
+    expect(ctx.out.answers.pop()).toBe('Мы уже здесь.');
+  });
+
+  test('чужой слайм на той же клетке виден в «Рядом»', async () => {
+    const other = createCtx(2002, 'en');
+    await bot.sendCommand(other, 'start');
+    const me = createCtx(2001);
+    await bot.sendCommand(me, 'slime');
+    expect(me.out.replies[0].text).toContain('Bloop');
+  });
+});

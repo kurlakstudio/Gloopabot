@@ -1,0 +1,97 @@
+'use strict';
+
+// Игроки, роды, слаймы. db — пул (database) или клиент транзакции.
+
+async function upsertUser(db, { userId, username, firstName, language }) {
+  const { rows } = await db.query(
+    `INSERT INTO users (user_id, username, first_name, language)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id) DO UPDATE
+       SET username = EXCLUDED.username, first_name = EXCLUDED.first_name,
+           language = EXCLUDED.language, updated_at = now()
+     RETURNING *`,
+    [userId, username || null, firstName || null, language]
+  );
+  return rows[0];
+}
+
+async function getUser(db, userId) {
+  const { rows } = await db.query('SELECT * FROM users WHERE user_id = $1', [userId]);
+  return rows[0] || null;
+}
+
+async function setSelectedSlime(db, userId, slimeId) {
+  await db.query('UPDATE users SET selected_slime_id = $2 WHERE user_id = $1', [userId, slimeId]);
+}
+
+async function getHouseByUser(db, userId) {
+  const { rows } = await db.query('SELECT * FROM houses WHERE user_id = $1', [userId]);
+  return rows[0] || null;
+}
+
+async function createHouse(db, userId) {
+  const { rows } = await db.query('INSERT INTO houses (user_id) VALUES ($1) RETURNING *', [userId]);
+  return rows[0];
+}
+
+async function createSlime(db, { houseId, name, q, r }) {
+  const { rows } = await db.query(
+    `INSERT INTO slimes (house_id, name, ordinal, q, r)
+     VALUES ($1, $2, (SELECT COALESCE(MAX(ordinal), 0) + 1 FROM slimes WHERE house_id = $1), $3, $4)
+     RETURNING *`,
+    [houseId, name, q, r]
+  );
+  return rows[0];
+}
+
+/** @param {boolean} [forUpdate] заблокировать строку до конца транзакции */
+async function getSlime(db, slimeId, { forUpdate = false } = {}) {
+  const { rows } = await db.query(
+    `SELECT * FROM slimes WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [slimeId]
+  );
+  return rows[0] || null;
+}
+
+async function listSlimesOfHouse(db, houseId) {
+  const { rows } = await db.query('SELECT * FROM slimes WHERE house_id = $1 ORDER BY ordinal', [houseId]);
+  return rows;
+}
+
+/** Чужие (и свои другие) слаймы на клетке — для экрана «кто рядом». */
+async function listSlimesAtCell(db, q, r, excludeSlimeId) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.name, s.house_id, h.name AS house_name, h.user_id, s.activity
+       FROM slimes s JOIN houses h ON h.id = s.house_id
+      WHERE s.q = $1 AND s.r = $2 AND s.id <> $3
+      ORDER BY s.id LIMIT 20`,
+    [q, r, excludeSlimeId]
+  );
+  return rows;
+}
+
+async function renameSlime(db, slimeId, name) {
+  await db.query('UPDATE slimes SET name = $2 WHERE id = $1', [slimeId, name]);
+}
+
+async function updateSlimeState(db, slimeId, { q, r, activity, activityEventId }) {
+  await db.query(
+    'UPDATE slimes SET q = $2, r = $3, activity = $4, activity_event_id = $5 WHERE id = $1',
+    [slimeId, q, r, activity ? JSON.stringify(activity) : null, activityEventId || null]
+  );
+}
+
+/** Владелец слайма: user_id и язык — для сообщений. */
+async function getSlimeOwner(db, slimeId) {
+  const { rows } = await db.query(
+    `SELECT u.user_id, u.language, h.id AS house_id
+       FROM slimes s JOIN houses h ON h.id = s.house_id JOIN users u ON u.user_id = h.user_id
+      WHERE s.id = $1`,
+    [slimeId]
+  );
+  return rows[0] || null;
+}
+
+module.exports = {
+  upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
+  listSlimesOfHouse, listSlimesAtCell, renameSlime, updateSlimeState, getSlimeOwner
+};

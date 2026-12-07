@@ -1,0 +1,196 @@
+'use strict';
+
+// Экран слайма (он же экран клетки) и перемещение — техдизайн слоя 1, §7.
+
+const players = require('../repositories/players');
+const world = require('../repositories/world');
+const { ensurePlayer, normalizeSlimeName } = require('../services/playerService');
+const { MovementError } = require('../services/movementService');
+const { slimeScreenKeyboard, gotoKeyboard } = require('../keyboards/slime-keyboard');
+const { remainingSteps } = require('../sim/movement');
+const hex = require('../sim/hex');
+const { escapeHtml } = require('../utils/html');
+const { SLIME_NAME } = require('../constants/sim');
+
+const RENAME_TTL_MS = 5 * 60 * 1000;
+
+function pick(lang, ru, en) {
+  return lang === 'en' ? (en || ru) : (ru || en);
+}
+
+/** Текст экрана слайма. */
+async function buildSlimeScreen(db, ctx, slime) {
+  const lang = ctx.lang;
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
+
+  const lines = [
+    ctx.t('slime.title', { name: escapeHtml(slime.name) }),
+    ctx.t('slime.address', {
+      region: escapeHtml(pick(lang, cell.region_ru, cell.region_en)),
+      district: escapeHtml(pick(lang, cell.district_ru, cell.district_en)),
+      territory: escapeHtml(pick(lang, cell.territory_ru, cell.territory_en))
+    }),
+    ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r })
+  ];
+  if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
+  lines.push('');
+
+  if (slime.activity?.type === 'move') {
+    const target = slime.activity.target;
+    const targetCell = await world.getCellInfo(db, target.q, target.r);
+    lines.push(ctx.t('slime.moving', {
+      steps: remainingSteps(slime.activity),
+      target: escapeHtml(pick(lang, targetCell?.territory_ru, targetCell?.territory_en))
+    }));
+  } else {
+    lines.push(ctx.t('slime.idle'));
+  }
+
+  lines.push('');
+  if (nearby.length) {
+    const list = nearby.map((s) => ctx.t('slime.nearby_item', {
+      name: escapeHtml(s.name), house: escapeHtml(s.house_name || '—')
+    })).join(', ');
+    lines.push(ctx.t('slime.nearby', { list }));
+  } else {
+    lines.push(ctx.t('slime.nearby_none'));
+  }
+  return lines.join('\n');
+}
+
+function registerSlimeHandlers(bot, { database, movement }) {
+  const awaitingRename = new Map(); // userId → { slimeId, until }
+
+  async function currentSlime(db, userId) {
+    const user = await players.getUser(db, userId);
+    if (!user || !user.selected_slime_id) return null;
+    return players.getSlime(db, user.selected_slime_id);
+  }
+
+  async function showScreen(ctx, { edit = false, slime = null } = {}) {
+    const s = slime || await currentSlime(database, ctx.from.id);
+    if (!s) return ctx.reply(ctx.t('start.need_start'));
+    const text = await buildSlimeScreen(database, ctx, s);
+    const reply_markup = slimeScreenKeyboard(ctx.t, { moving: s.activity?.type === 'move' });
+    if (edit) {
+      try {
+        return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup });
+      } catch (err) {
+        if (String(err.description || err.message).includes('message is not modified')) return undefined;
+        throw err;
+      }
+    }
+    return ctx.reply(text, { parse_mode: 'HTML', reply_markup });
+  }
+
+  function requireDb(ctx) {
+    if (database.isEnabled()) return true;
+    ctx.reply(ctx.t('common.not_ready'));
+    return false;
+  }
+
+  bot.command('start', async (ctx) => {
+    if (!requireDb(ctx)) return;
+    const { slime, created } = await ensurePlayer(database, {
+      userId: ctx.from.id,
+      username: ctx.from.username,
+      firstName: ctx.from.first_name,
+      language: ctx.lang
+    });
+    if (created) {
+      await ctx.reply(ctx.t('start.welcome_new', { name: escapeHtml(slime.name) }), { parse_mode: 'HTML' });
+      awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
+      await ctx.reply(ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+      return;
+    }
+    await showScreen(ctx, { slime });
+  });
+
+  bot.command('slime', async (ctx) => {
+    if (!requireDb(ctx)) return;
+    await showScreen(ctx);
+  });
+
+  bot.callbackQuery('s:refresh', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await showScreen(ctx, { edit: true });
+  });
+
+  bot.callbackQuery(/^s:mv:(e|ne|nw|w|sw|se)$/, async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery();
+    try {
+      await movement.startStep(slime.id, ctx.match[1], { q: slime.q, r: slime.r });
+      await ctx.answerCallbackQuery(ctx.t('move.started'));
+    } catch (err) {
+      if (!(err instanceof MovementError)) throw err;
+      await ctx.answerCallbackQuery({ text: ctx.t(`move.error_${err.code}`), show_alert: true });
+      return;
+    }
+    await showScreen(ctx, { edit: true });
+  });
+
+  bot.callbackQuery('s:stop', async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (slime) await movement.stop(slime.id);
+    await ctx.answerCallbackQuery(ctx.t('move.stopped'));
+    await showScreen(ctx, { edit: true });
+  });
+
+  bot.callbackQuery('s:goto', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return;
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    const territories = await world.listTerritoriesOfDistrict(database, cell.district_id);
+    await ctx.editMessageText(ctx.t('slime.goto_title'), {
+      reply_markup: gotoKeyboard(ctx.t, territories, ctx.lang)
+    });
+  });
+
+  bot.callbackQuery(/^s:goto:(start|t:\d+)$/, async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery();
+    const target = ctx.match[1] === 'start'
+      ? await world.getSpawnCell(database)
+      : await world.getTerritoryCenterCell(database, Number(ctx.match[1].slice(2)));
+    if (!target) return ctx.answerCallbackQuery({ text: ctx.t('move.error_no_path'), show_alert: true });
+    if (hex.distance(target, slime) === 0) {
+      await ctx.answerCallbackQuery(ctx.t('move.already_here'));
+      return showScreen(ctx, { edit: true });
+    }
+    try {
+      await movement.startMove(slime.id, { q: target.q, r: target.r });
+      await ctx.answerCallbackQuery(ctx.t('move.started'));
+    } catch (err) {
+      if (!(err instanceof MovementError)) throw err;
+      await ctx.answerCallbackQuery({ text: ctx.t(`move.error_${err.code}`), show_alert: true });
+    }
+    await showScreen(ctx, { edit: true });
+  });
+
+  bot.callbackQuery('s:rename', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return;
+    awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
+    await ctx.reply(ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+  });
+
+  bot.on('message:text', async (ctx, next) => {
+    const pending = awaitingRename.get(ctx.from.id);
+    if (!pending || pending.until < Date.now() || ctx.message.text.startsWith('/')) return next();
+    const name = normalizeSlimeName(ctx.message.text);
+    if (!name) {
+      await ctx.reply(ctx.t('slime.rename_invalid', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+      return undefined;
+    }
+    awaitingRename.delete(ctx.from.id);
+    await players.renameSlime(database, pending.slimeId, name);
+    await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    return showScreen(ctx);
+  });
+}
+
+module.exports = { registerSlimeHandlers, buildSlimeScreen };

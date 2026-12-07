@@ -10,18 +10,30 @@ Express · node-cron · Amplitude · Jest · Heroku. Тот же, что у Farm
 ## Запуск локально
 
 ```bash
-cp .env.example .env   # вписать BOT_TOKEN, при необходимости DATABASE_URL
+cp .env.example .env   # вписать BOT_TOKEN и DATABASE_URL
 npm install
-npm run migrate        # если задан DATABASE_URL
-npm run dev
+npm run migrate        # схема БД
+npm run world:generate # сгенерировать Междуречье (один раз)
+npm run dev            # бот
+npm run dev:worker     # в соседнем терминале: планировщик событий и отправка сообщений
 ```
 
-Без `DATABASE_URL` бот стартует и отвечает на `/start`, но ничего не сохраняет.
+Для отладки задайте `SIM_TIME_SCALE=60` — минута игры пройдёт за секунду.
+Интеграционные тесты запускаются при заданном `DATABASE_URL_TEST` (отдельная БД!).
 
 ## Деплой (Heroku)
 
-`Procfile` и `app.json` готовы; нужны `BOT_TOKEN` и аддон Heroku Postgres. После первого деплоя:
+`Procfile` содержит два процесса: `web` (бот) и `worker` (симуляция). Нужны `BOT_TOKEN` и
+аддон Heroku Postgres. После первого деплоя:
 
 ```bash
 heroku run npm run migrate
+```
+
+```bash
+heroku run npm run world:generate
+```
+
+```bash
+heroku ps:scale worker=1
 ```

@@ -15,8 +15,8 @@ describe('locales', () => {
   });
 
   test('translate подставляет параметры и оставляет неизвестные видимыми', () => {
-    expect(translate('en', 'start.welcome', { name: 'Ann' })).toContain('Ann');
-    expect(translate('en', 'start.welcome')).toContain('{{name}}');
+    expect(translate('en', 'slime.title', { name: 'Ann' })).toContain('Ann');
+    expect(translate('en', 'slime.title')).toContain('{{name}}');
   });
 
   test('неизвестный ключ возвращается как есть', () => {

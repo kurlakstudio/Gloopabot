@@ -17,9 +17,11 @@ look at how Farm-tg does it — and at its CLAUDE.md for the hard-won rules behi
 ## Commands
 
 ```bash
-npm run dev          # nodemon, needs .env (see .env.example)
-npm start            # production
+npm run dev          # bot (nodemon), needs .env (see .env.example)
+npm run dev:worker   # worker: scheduler + outbox sender
+npm start            # production bot; `npm run worker` — production worker
 npm run migrate      # apply sql/migrations/*.sql once each
+npm run world:generate  # generate Mezhdurechye into the DB (refuses if slimes exist)
 npm test             # Jest
 npm run lint:bugs    # bug-only ESLint rules (eslint-bugs.json)
 ```
@@ -31,7 +33,11 @@ npm run lint:bugs    # bug-only ESLint rules (eslint-bugs.json)
 | `index.js` | bot init, middleware, handler registration, graceful shutdown |
 | `src/handlers/` | `registerXxxHandlers(bot)` per section |
 | `src/keyboards/` | inline keyboards |
-| `src/services/` | `database.js` (pool, `query`, `transaction`), `webServer.js` |
+| `worker.js` | worker process: scheduler (`src/worker/scheduler.js`) + outbox sender |
+| `src/sim/` | pure rules (hex, pathfind, movement, clock, rng) — no DB, no Telegram |
+| `src/worldgen/` | Mezhdurechye template + deterministic generator |
+| `src/repositories/` | all SQL (world, players, events/journal/outbox); handlers never write SQL |
+| `src/services/` | `database.js` (pool, `query`, `transaction`), movement, player, `webServer.js` |
 | `src/models/`, `src/constants/` | data models, game constants (numbers from the GDD live here) |
 | `src/locales/` | `ru.json` / `en.json`, `ctx.t(key, params)`; key sets must match (tested) |
 | `sql/migrations/` | numbered SQL migrations, applied by `scripts/migrate.js` |

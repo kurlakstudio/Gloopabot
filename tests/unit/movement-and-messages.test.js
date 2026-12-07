@@ -1,0 +1,79 @@
+const hex = require('../../src/sim/hex');
+const { planMove, advanceMove, stepDurationMs, remainingSteps } = require('../../src/sim/movement');
+const { renderMessage } = require('../../src/worker/sender');
+const { normalizeSlimeName } = require('../../src/services/playerService');
+
+const line = new Map(['field', 'grove', 'marsh', 'field'].map((t, q) => [hex.key(q, 0), t]));
+const terrainAt = (q, r) => line.get(hex.key(q, r)) || null;
+
+describe('движение (GDD §15.2)', () => {
+  test('план пути: занятие move и длительность первого шага по ландшафту', () => {
+    const plan = planMove({ q: 0, r: 0 }, { q: 3, r: 0 }, terrainAt);
+    expect(plan.activity.type).toBe('move');
+    expect(plan.activity.path).toHaveLength(3);
+    expect(plan.activity.step).toBe(0);
+    expect(plan.firstStepMs).toBe(stepDurationMs('grove'));
+    expect(plan.firstStepMs).toBe(12 * 60 * 1000);
+  });
+
+  test('пути нет или цель = старт — null', () => {
+    expect(planMove({ q: 0, r: 0 }, { q: 9, r: 0 }, terrainAt)).toBeNull();
+    expect(planMove({ q: 0, r: 0 }, { q: 0, r: 0 }, terrainAt)).toBeNull();
+  });
+
+  test('шаги ведут до цели, последний — прибытие', () => {
+    let { activity } = planMove({ q: 0, r: 0 }, { q: 3, r: 0 }, terrainAt);
+    const visited = [];
+    for (;;) {
+      const res = advanceMove(activity, terrainAt);
+      visited.push(res.position);
+      if (res.arrived) {
+        expect(res.activity).toBeNull();
+        expect(res.nextStepMs).toBeNull();
+        break;
+      }
+      expect(res.nextStepMs).toBe(stepDurationMs(terrainAt(activity.path[activity.step + 1].q, 0)));
+      activity = res.activity;
+    }
+    expect(visited).toEqual([{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]);
+  });
+
+  test('оставшиеся шаги', () => {
+    const { activity } = planMove({ q: 0, r: 0 }, { q: 3, r: 0 }, terrainAt);
+    expect(remainingSteps(activity)).toBe(3);
+    expect(remainingSteps({ ...activity, step: 2 })).toBe(1);
+  });
+});
+
+describe('сообщения outbox', () => {
+  const payload = {
+    key: 'move.arrived',
+    params: { name: 'Буль' },
+    localized: { territory: { ru: 'Дубрава · 1', en: 'Oakwood · 1' } }
+  };
+
+  test('переводятся на языке игрока, названия мест — на его языке', () => {
+    expect(renderMessage(payload, 'ru')).toContain('Дубрава · 1');
+    expect(renderMessage(payload, 'en')).toContain('Oakwood · 1');
+    expect(renderMessage(payload, 'en')).toContain('reached');
+  });
+
+  test('неизвестный язык — английский, пустой — русский', () => {
+    expect(renderMessage(payload, 'de')).toContain('reached');
+    expect(renderMessage(payload, null)).toContain('дошёл');
+  });
+});
+
+describe('имя слайма', () => {
+  test('нормальные имена принимаются и чистятся от лишних пробелов', () => {
+    expect(normalizeSlimeName('  Буль   Буль ')).toBe('Буль Буль');
+    expect(normalizeSlimeName("O'Bloop-2")).toBe("O'Bloop-2");
+  });
+
+  test('слишком короткие, длинные и с разметкой — нет', () => {
+    expect(normalizeSlimeName('Б')).toBeNull();
+    expect(normalizeSlimeName('Б'.repeat(21))).toBeNull();
+    expect(normalizeSlimeName('<b>Буль</b>')).toBeNull();
+    expect(normalizeSlimeName('')).toBeNull();
+  });
+});

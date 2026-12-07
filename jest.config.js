@@ -10,6 +10,8 @@ module.exports = {
   },
   setupFilesAfterEnv: ['<rootDir>/tests/setup.js'],
   testTimeout: 20000,
+  // Интеграционные наборы делят одну тестовую БД (DATABASE_URL_TEST) — только последовательно.
+  maxWorkers: process.env.DATABASE_URL_TEST ? 1 : '50%',
   clearMocks: true,
   restoreMocks: true,
   verbose: true

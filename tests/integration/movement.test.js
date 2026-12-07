@@ -1,0 +1,143 @@
+// Интеграция: мир в PostgreSQL, планировщик и перемещение слайма (техдизайн слоя 1, §8).
+// Нужна отдельная тестовая БД: DATABASE_URL_TEST (все таблицы в ней очищаются!).
+// Без неё тесты пропускаются.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createMovementService } = require('../../src/services/movementService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { ensurePlayer } = require('../../src/services/playerService');
+const players = require('../../src/repositories/players');
+const world = require('../../src/repositories/world');
+const hex = require('../../src/sim/hex');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+
+const HOUR = 60 * 60 * 1000;
+
+describeDb('слой 1: перемещение через планировщик (PostgreSQL)', () => {
+  let clock;
+  let movement;
+  let scheduler;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('UPDATE users SET selected_slime_id = NULL');
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  beforeEach(() => {
+    clock = createFakeClock('2026-12-07T10:00:00Z');
+    movement = createMovementService({ database, clock });
+    scheduler = createScheduler({
+      database, clock, logger: { error: () => {} },
+      handlers: { [movement.STEP_EVENT]: movement.handleStepEvent }
+    });
+  });
+
+  async function newSlime(userId) {
+    const { slime } = await ensurePlayer(database, { userId, firstName: 'T', language: 'ru' });
+    return slime;
+  }
+
+  test('/start создаёт род и слайма в стартовой зоне; повторный — не дублирует', async () => {
+    const slime = await newSlime(1001);
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    expect(cell.is_starter_zone).toBe(true);
+    const again = await ensurePlayer(database, { userId: 1001, language: 'ru' });
+    expect(again.created).toBe(false);
+    expect(again.slime.id).toBe(slime.id);
+  });
+
+  test('путь из нескольких шагов завершается по мере хода времени', async () => {
+    const slime = await newSlime(1002);
+    const terrainAt = await world.loadTerrainMap(database);
+    // Цель — проходимая клетка в нескольких шагах.
+    const target = [hex.neighbor(slime.q, slime.r, 'e'), { q: slime.q + 3, r: slime.r }]
+      .reverse().find((c) => terrainAt(c.q, c.r) && terrainAt(c.q, c.r) !== 'river');
+    await movement.startMove(slime.id, target);
+
+    expect(await scheduler.runOnce()).toBe(0); // время ещё не пришло
+    for (let i = 0; i < 10; i++) {
+      clock.advance(HOUR);
+      await scheduler.runOnce();
+    }
+    const after = await players.getSlime(database, slime.id);
+    expect({ q: after.q, r: after.r }).toEqual({ q: target.q, r: target.r });
+    expect(after.activity).toBeNull();
+
+    const { rows } = await database.query(
+      "SELECT payload FROM outbox WHERE chat_id = 1002 AND payload->>'key' = 'move.arrived'"
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  test('остановка отменяет событие: слайм не двигается', async () => {
+    const slime = await newSlime(1003);
+    const terrainAt = await world.loadTerrainMap(database);
+    const dir = hex.DIRECTION_KEYS.find((d) => {
+      const n = hex.neighbor(slime.q, slime.r, d);
+      return terrainAt(n.q, n.r) && terrainAt(n.q, n.r) !== 'river';
+    });
+    await movement.startStep(slime.id, dir, slime);
+    await movement.stop(slime.id);
+    clock.advance(HOUR);
+    await scheduler.runOnce();
+    const after = await players.getSlime(database, slime.id);
+    expect({ q: after.q, r: after.r }).toEqual({ q: slime.q, r: slime.r });
+  });
+
+  test('повтор устаревшего события не двигает слайма второй раз', async () => {
+    const slime = await newSlime(1004);
+    const terrainAt = await world.loadTerrainMap(database);
+    const dir = hex.DIRECTION_KEYS.find((d) => {
+      const n = hex.neighbor(slime.q, slime.r, d);
+      return terrainAt(n.q, n.r) && terrainAt(n.q, n.r) !== 'river';
+    });
+    await movement.startStep(slime.id, dir, slime);
+    const { activity_event_id: eventId } = await players.getSlime(database, slime.id);
+    clock.advance(HOUR);
+    await scheduler.runOnce();
+    const moved = await players.getSlime(database, slime.id);
+
+    // Подменяем статус события обратно на pending — как если бы его выдали повторно.
+    await database.query("UPDATE scheduled_events SET status = 'pending' WHERE id = $1", [eventId]);
+    await scheduler.runOnce();
+    const again = await players.getSlime(database, slime.id);
+    expect({ q: again.q, r: again.r }).toEqual({ q: moved.q, r: moved.r });
+    const { rows } = await database.query('SELECT status FROM scheduled_events WHERE id = $1', [eventId]);
+    expect(rows[0].status).toBe('cancelled');
+  });
+
+  test('ошибка обработчика не теряет событие: попытка записана, повтор позже', async () => {
+    const failing = createScheduler({
+      database, clock, logger: { error: () => {} },
+      handlers: { boom: async () => { throw new Error('boom'); } }
+    });
+    const { rows: [ev] } = await database.query(
+      "INSERT INTO scheduled_events (type, due_at) VALUES ('boom', $1) RETURNING id", [clock.now()]
+    );
+    await failing.runOnce();
+    const { rows } = await database.query('SELECT status, attempts FROM scheduled_events WHERE id = $1', [ev.id]);
+    expect(rows[0]).toEqual({ status: 'pending', attempts: 1 });
+  });
+
+  test('перезапись мира со слаймами запрещена', async () => {
+    await expect(database.transaction((db) => writeWorld(db, generateMezhdurechye())))
+      .rejects.toThrow('перезапись запрещена');
+  });
+});
