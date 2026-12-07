@@ -13,6 +13,7 @@ const { systemClock } = require('./src/sim/clock');
 const { createMovementService } = require('./src/services/movementService');
 const { createActivityService } = require('./src/services/activityService');
 const { createCombatService } = require('./src/services/combatService');
+const { createAfkService } = require('./src/services/afkService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 
@@ -28,6 +29,7 @@ async function main() {
   const movement = createMovementService({ database, clock: systemClock });
   const activity = createActivityService({ database, clock: systemClock });
   const combat = createCombatService({ database, clock: systemClock });
+  const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
   const scheduler = createScheduler({
     database,
     clock: systemClock,
@@ -35,7 +37,8 @@ async function main() {
       [movement.STEP_EVENT]: movement.handleStepEvent,
       [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
       [combat.TURN_EVENT]: combat.handleTurnEvent,
-      [combat.REVIVE_EVENT]: combat.handleReviveEvent
+      [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+      [afk.THINK_EVENT]: afk.handleThinkEvent
     }
   });
   const sender = createSender({ database, api });

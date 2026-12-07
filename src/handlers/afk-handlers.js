@@ -1,0 +1,303 @@
+'use strict';
+
+// Раздел 🧠 АФК: включение, сценарии (заготовки, правка мастером на кнопках), реакции
+// (техдизайн слоя 3, §10). Текст не вводится — только выбор из коротких списков.
+//
+// Callback-данные: k:on | k:off | k:add | k:p:<preset> | k:s:<id> | k:en|up|rep|hp|del|delok:<id>
+//   k:sd:<id>:<i> — удалить шаг; мастер шага: k:as:<id> → k:at:<id>:<type> → k:a?:<id>:…
+//   k:r | k:rh | k:rt — реакции.
+
+const { InlineKeyboard } = require('grammy');
+const players = require('../repositories/players');
+const items = require('../repositories/items');
+const world = require('../repositories/world');
+const behaviorSim = require('../sim/behavior');
+const { AfkError } = require('../services/afkService');
+const { stepText, scenarioMark } = require('./afk-view');
+const { escapeHtml } = require('../utils/html');
+const { PRESETS, STEP_CHOICES, TACTICS } = require('../constants/afk');
+const { GATHERABLES } = require('../constants/gathering');
+const { RECIPES } = require('../constants/recipes');
+
+function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) {
+  async function edit(ctx, text, kb) {
+    try {
+      await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb });
+    } catch (err) {
+      if (!String(err.description || err.message).includes('message is not modified')) throw err;
+    }
+  }
+
+  /** Выполнить правку; ошибку — всплывающим сообщением. @returns {boolean} удалось ли */
+  async function attempt(ctx, fn, okKey = null) {
+    try {
+      await fn();
+      await ctx.answerCallbackQuery(okKey ? ctx.t(okKey) : undefined);
+      return true;
+    } catch (err) {
+      if (!(err instanceof AfkError)) throw err;
+      const missing = (err.details.missing || []).map((s) => ctx.t(`skill.${s}`)).join(', ');
+      await ctx.answerCallbackQuery({ text: ctx.t(`afk.error_${err.code}`, { missing, max: err.details.max }), show_alert: true });
+      return false;
+    }
+  }
+
+  async function withSlime(ctx, fn) {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    return fn(slime);
+  }
+
+  // ── Включение ───────────────────────────────────────────────────────────────
+  bot.callbackQuery(/^k:(on|off)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const on = ctx.match[1] === 'on';
+    if (await attempt(ctx, () => afk.setAfk(slime.id, on), on ? 'afk.turned_on' : 'afk.turned_off')) {
+      await showSection(ctx, 'afk', { edit: true });
+    }
+  }));
+
+  // ── Заготовки ───────────────────────────────────────────────────────────────
+  bot.callbackQuery('k:add', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard();
+    for (const key of Object.keys(PRESETS)) kb.text(ctx.t(`afk.preset_${key}`), `k:p:${key}`).row();
+    kb.text(ctx.t('common.back'), 'm:afk');
+    await edit(ctx, ctx.t('afk.presets_title'), kb);
+  });
+
+  bot.callbackQuery(/^k:p:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let id;
+    if (await attempt(ctx, async () => { id = await afk.addPreset(slime.id, ctx.match[1], ctx.t(`afk.preset_${ctx.match[1]}`)); })) {
+      await showScenario(ctx, slime.id, id);
+    }
+  }));
+
+  // ── Экран сценария ──────────────────────────────────────────────────────────
+  async function showScenario(ctx, slimeId, id) {
+    const slime = await players.getSlime(database, slimeId);
+    const behavior = behaviorSim.normalizeBehavior(slime.behavior);
+    const sc = behavior.scenarios.find((s) => s.id === id);
+    if (!sc) return showSection(ctx, 'afk', { edit: true });
+    const skills = await items.listSkills(database, slime.id);
+    const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
+    const limits = behaviorSim.behaviorLimits(skills);
+    const names = await territoryNames(sc);
+    const stopHp = (sc.refine?.stop_if || []).find((c) => c.field === 'hp_pct')?.n || 0;
+
+    const lines = [
+      ctx.t('afk.scenario_title', { name: escapeHtml(sc.name), mark: scenarioMark(ctx.t, sc, mastered) }),
+      '',
+      ctx.t('afk.steps_title', { n: sc.steps.length, max: limits.steps })
+    ];
+    if (!sc.steps.length) lines.push(ctx.t('afk.steps_empty'));
+    sc.steps.forEach((step, i) => {
+      const skill = behaviorSim.stepSkill(step);
+      const lock = skill && !mastered.has(skill) ? ' 🔒' : '';
+      lines.push(`${i + 1}. ${stepText(ctx.t, step, names)}${lock}`);
+    });
+    lines.push('', ctx.t(sc.refine?.repeat ? 'afk.repeat_on' : 'afk.repeat_off'));
+    lines.push(stopHp ? ctx.t('afk.stop_hp', { n: stopHp }) : ctx.t('afk.stop_none'));
+
+    const kb = new InlineKeyboard()
+      .text(ctx.t(sc.enabled ? 'afk.btn_disable' : 'afk.btn_enable'), `k:en:${id}`)
+      .text(ctx.t('afk.btn_up'), `k:up:${id}`).row();
+    if (sc.steps.length < limits.steps) kb.text(ctx.t('afk.btn_add_step'), `k:as:${id}`).row();
+    sc.steps.forEach((_, i) => kb.text(ctx.t('afk.btn_del_step', { n: i + 1 }), `k:sd:${id}:${i}`));
+    if (sc.steps.length) kb.row();
+    kb.text(ctx.t(sc.refine?.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off'), `k:rep:${id}`)
+      .text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`).row()
+      .text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  async function territoryNames(sc) {
+    const names = {};
+    for (const step of sc.steps) {
+      if (step.type === 'go' && step.target.kind === 'territory') {
+        const { rows } = await database.query('SELECT name_ru, name_en FROM territories WHERE id = $1', [step.target.id]);
+        names[step.target.id] = rows[0]?.name_ru;
+      }
+    }
+    return names;
+  }
+
+  bot.callbackQuery(/^k:s:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    await showScenario(ctx, slime.id, ctx.match[1]);
+  }));
+
+  const scenarioOps = {
+    en: (s, id) => afk.toggleScenario(s, id),
+    up: (s, id) => afk.moveScenarioUp(s, id),
+    rep: (s, id) => afk.toggleRepeat(s, id),
+    hp: (s, id) => afk.cycleStopHp(s, id)
+  };
+  bot.callbackQuery(/^k:(en|up|rep|hp):(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => scenarioOps[ctx.match[1]](slime.id, ctx.match[2]))) {
+      await showScenario(ctx, slime.id, ctx.match[2]);
+    }
+  }));
+
+  bot.callbackQuery(/^k:del:(\w+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard().text(ctx.t('afk.btn_delete_yes'), `k:delok:${ctx.match[1]}`)
+      .text(ctx.t('common.back'), `k:s:${ctx.match[1]}`);
+    await edit(ctx, ctx.t('afk.delete_confirm'), kb);
+  });
+
+  bot.callbackQuery(/^k:delok:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => afk.deleteScenario(slime.id, ctx.match[1]), 'afk.deleted')) {
+      await showSection(ctx, 'afk', { edit: true });
+    }
+  }));
+
+  bot.callbackQuery(/^k:sd:(\w+):(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => afk.deleteStep(slime.id, ctx.match[1], Number(ctx.match[2])))) {
+      await showScenario(ctx, slime.id, ctx.match[1]);
+    }
+  }));
+
+  // ── Мастер шага ─────────────────────────────────────────────────────────────
+  bot.callbackQuery(/^k:as:(\w+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const id = ctx.match[1];
+    const kb = new InlineKeyboard()
+      .text(ctx.t('afk.type_go'), `k:at:${id}:go`).text(ctx.t('afk.type_gather'), `k:at:${id}:gather`).row()
+      .text(ctx.t('afk.type_craft'), `k:at:${id}:craft`).text(ctx.t('afk.type_hunt'), `k:at:${id}:hunt`).row()
+      .text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
+      .text(ctx.t('common.back'), `k:s:${id}`);
+    await edit(ctx, ctx.t('afk.wizard_type'), kb);
+  });
+
+  bot.callbackQuery(/^k:at:(\w+):(go|gather|craft|hunt)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const [, id, type] = ctx.match;
+    const kb = new InlineKeyboard();
+    let title;
+    if (type === 'go') {
+      title = ctx.t('afk.wizard_go');
+      kb.text(ctx.t('afk.target_starter'), `k:ag:${id}:start`).row().text(ctx.t('afk.target_origin'), `k:ag:${id}:origin`).row();
+      const cell = await world.getCellInfo(database, slime.q, slime.r);
+      for (const tr of await world.listTerritoriesOfDistrict(database, cell.district_id)) {
+        kb.text(ctx.lang === 'en' ? tr.name_en : tr.name_ru, `k:ag:${id}:t${tr.id}`).row();
+      }
+    } else if (type === 'gather') {
+      title = ctx.t('afk.wizard_gather');
+      Object.keys(GATHERABLES).forEach((res, i) => {
+        kb.text(ctx.t(`item.${res}`), `k:ar:${id}:${res}`);
+        if (i % 2 === 1) kb.row();
+      });
+      kb.row();
+    } else if (type === 'craft') {
+      title = ctx.t('afk.wizard_craft');
+      Object.keys(RECIPES).forEach((rec, i) => {
+        kb.text(ctx.t(`item.${rec}`), `k:ac:${id}:${rec}`);
+        if (i % 2 === 1) kb.row();
+      });
+      kb.row();
+    } else {
+      title = ctx.t('afk.wizard_hunt');
+      for (const n of STEP_CHOICES.huntWins) kb.text(ctx.t('afk.until_wins', { n }), `k:ah:${id}:w${n}`);
+      kb.row();
+      for (const n of STEP_CHOICES.huntHpAbove) kb.text(ctx.t('afk.until_hp', { n }), `k:ah:${id}:h${n}`);
+      kb.row();
+    }
+    kb.text(ctx.t('common.back'), `k:as:${id}`);
+    await edit(ctx, title, kb);
+  }));
+
+  async function addStep(ctx, slimeId, id, step) {
+    if (await attempt(ctx, () => afk.addStep(slimeId, id, step), 'afk.step_added')) await showScenario(ctx, slimeId, id);
+  }
+
+  bot.callbackQuery(/^k:ae:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'eat' })));
+
+  bot.callbackQuery(/^k:ag:(\w+):(start|origin|t\d+)$/, (ctx) => withSlime(ctx, (slime) => {
+    const v = ctx.match[2];
+    const target = v === 'start' ? { kind: 'starter' } : v === 'origin' ? { kind: 'origin' } : { kind: 'territory', id: Number(v.slice(1)) };
+    return addStep(ctx, slime.id, ctx.match[1], { type: 'go', target });
+  }));
+
+  bot.callbackQuery(/^k:ar:(\w+):([a-z_]+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, res] = ctx.match;
+    const kb = new InlineKeyboard();
+    for (const n of STEP_CHOICES.gatherCount) kb.text(ctx.t('afk.until_count', { n }), `k:au:${id}:${res}:c${n}`);
+    kb.row();
+    for (const n of STEP_CHOICES.gatherTimes) kb.text(ctx.t('afk.until_times', { n }), `k:au:${id}:${res}:t${n}`);
+    kb.row().text(ctx.t('common.back'), `k:at:${id}:gather`);
+    await edit(ctx, ctx.t('afk.wizard_until', { item: ctx.t(`item.${res}`) }), kb);
+  });
+
+  bot.callbackQuery(/^k:au:(\w+):([a-z_]+):(c|t)(\d+)$/, (ctx) => withSlime(ctx, (slime) => {
+    const [, id, res, kind, n] = ctx.match;
+    return addStep(ctx, slime.id, id, {
+      type: 'gather', resource: res, until: { kind: kind === 'c' ? 'count' : 'times', n: Number(n) }
+    });
+  }));
+
+  bot.callbackQuery(/^k:ac:(\w+):([a-z_]+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, rec] = ctx.match;
+    const kb = new InlineKeyboard();
+    for (const n of STEP_CHOICES.craftTimes) kb.text(ctx.t('afk.until_times', { n }), `k:av:${id}:${rec}:t${n}`);
+    kb.row().text(ctx.t('afk.until_materials'), `k:av:${id}:${rec}:m`).row()
+      .text(ctx.t('common.back'), `k:at:${id}:craft`);
+    await edit(ctx, ctx.t('afk.wizard_until', { item: ctx.t(`item.${rec}`) }), kb);
+  });
+
+  bot.callbackQuery(/^k:av:(\w+):([a-z_]+):(m|t\d+)$/, (ctx) => withSlime(ctx, (slime) => {
+    const [, id, rec, u] = ctx.match;
+    const until = u === 'm' ? { kind: 'materials' } : { kind: 'times', n: Number(u.slice(1)) };
+    return addStep(ctx, slime.id, id, { type: 'craft', recipe: rec, until });
+  }));
+
+  bot.callbackQuery(/^k:ah:(\w+):(w|h)(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, kind, n] = ctx.match;
+    const kb = new InlineKeyboard();
+    TACTICS.forEach((tac, i) => {
+      kb.text(ctx.t(`afk.tactic_${tac}`), `k:ak:${id}:${kind}${n}:${tac}`);
+      if (i % 2 === 1) kb.row();
+    });
+    kb.row().text(ctx.t('common.back'), `k:at:${id}:hunt`);
+    await edit(ctx, ctx.t('afk.wizard_tactic'), kb);
+  });
+
+  bot.callbackQuery(/^k:ak:(\w+):(w|h)(\d+):([a-z]+)$/, (ctx) => withSlime(ctx, (slime) => {
+    const [, id, kind, n, tactic] = ctx.match;
+    const until = kind === 'w' ? { kind: 'wins', n: Number(n) } : { kind: 'hp_above', pct: Number(n) };
+    return addStep(ctx, slime.id, id, { type: 'hunt', until, tactic });
+  }));
+
+  // ── Реакции ─────────────────────────────────────────────────────────────────
+  async function showReactions(ctx, slimeId) {
+    const slime = await players.getSlime(database, slimeId);
+    const r = behaviorSim.normalizeBehavior(slime.behavior).reactions;
+    const lines = [
+      ctx.t('afk.reactions_title'),
+      '',
+      r.hpLow.threshold ? ctx.t('afk.reaction_hp', { n: r.hpLow.threshold }) : ctx.t('afk.reaction_hp_off'),
+      ctx.t('afk.reaction_full'),
+      ctx.t(r.toolBroken.action === 'skip' ? 'afk.reaction_tool_skip' : 'afk.reaction_tool_continue'),
+      ctx.t('afk.reaction_sleep')
+    ];
+    const kb = new InlineKeyboard()
+      .text(ctx.t('afk.btn_reaction_hp', { n: r.hpLow.threshold || '—' }), 'k:rh').row()
+      .text(ctx.t('afk.btn_reaction_tool'), 'k:rt').row()
+      .text(ctx.t('common.back'), 'm:afk');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery('k:r', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    await showReactions(ctx, slime.id);
+  }));
+
+  bot.callbackQuery(/^k:(rh|rt)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const fn = ctx.match[1] === 'rh' ? afk.cycleHpReaction : afk.toggleToolReaction;
+    if (await attempt(ctx, () => fn(slime.id))) await showReactions(ctx, slime.id);
+  }));
+}
+
+module.exports = { registerAfkHandlers };

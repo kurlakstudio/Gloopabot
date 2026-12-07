@@ -107,6 +107,19 @@ async function updateSlimeNeeds(db, slimeId, fields) {
   await db.query(`UPDATE slimes SET ${sets} WHERE id = $1`, [slimeId, ...values]);
 }
 
+/** Поведение (сценарии, реакции) — документ одного слайма. */
+async function setBehavior(db, slimeId, behavior) {
+  await db.query('UPDATE slimes SET behavior = $2 WHERE id = $1', [slimeId, JSON.stringify(behavior)]);
+}
+
+async function setAfk(db, slimeId, afk) {
+  await db.query('UPDATE slimes SET afk = $2, afk_state = NULL WHERE id = $1', [slimeId, afk]);
+}
+
+async function setAfkState(db, slimeId, state) {
+  await db.query('UPDATE slimes SET afk_state = $2 WHERE id = $1', [slimeId, state ? JSON.stringify(state) : null]);
+}
+
 /** Владелец слайма: user_id и язык — для сообщений. */
 async function getSlimeOwner(db, slimeId) {
   const { rows } = await db.query(
@@ -120,5 +133,6 @@ async function getSlimeOwner(db, slimeId) {
 
 module.exports = {
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
-  listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner
+  listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
+  setBehavior, setAfk, setAfkState
 };

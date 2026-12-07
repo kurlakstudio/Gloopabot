@@ -11,6 +11,8 @@ const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
 const { createActivityService } = require('../../src/services/activityService');
 const { createCombatService } = require('../../src/services/combatService');
+const { createAfkService } = require('../../src/services/afkService');
+const { registerAfkHandlers } = require('../../src/handlers/afk-handlers');
 const items = require('../../src/repositories/items');
 const { translate } = require('../../src/locales');
 const players = require('../../src/repositories/players');
@@ -91,6 +93,8 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const combat = createCombatService({ database, clock });
     const screen = registerSlimeHandlers(bot, { database, movement, activity });
     registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    const afk = createAfkService({ database, clock, movement, activity, combat });
+    registerAfkHandlers(bot, { database, afk, ...screen });
   });
 
   afterAll(async () => {
@@ -295,5 +299,60 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     // Рецепт стоит под своим навыком: дубина — после заголовка «Плотничество», до «Выделки».
     expect(text.indexOf('Дубина')).toBeGreaterThan(text.indexOf('<b>Плотничество</b>'));
     expect(text.indexOf('Дубина')).toBeLessThan(text.indexOf('<b>Выделка</b>'));
+  });
+
+  test('🧠 АФК: заготовка, мастер шага, освоение, включение, реакции', async () => {
+    process.env.INSPIRATION_MODE = 'test';
+    const ctx = createCtx(2003);
+    await bot.sendCommand(ctx, 'start');
+    const user = await players.getUser(database, 2003);
+    const slimeId = user.selected_slime_id;
+
+    await bot.sendHears(ctx, '🧠');
+    const section = ctx.out.replies.pop();
+    expect(section.text).toContain('ждёт команд');
+    expect(buttons(section.extra)).toEqual(expect.arrayContaining(['k:on', 'k:add', 'k:r']));
+
+    // Включить без сценариев нельзя.
+    await bot.sendCallback(ctx, 'k:on');
+    expect(ctx.out.answers.pop().text).toContain('хотя бы один');
+
+    // Заготовка «Собирать и есть» → экран сценария.
+    await bot.sendCallback(ctx, 'k:add');
+    await bot.sendCallback(ctx, 'k:p:forage_eat');
+    let screen = ctx.out.edits.pop();
+    expect(screen.text).toContain('Собирать и есть');
+    expect(screen.text).toContain('Добывать: Ягоды — пока в инвентаре < 20 🔒');
+    const sid = buttons(screen.extra).find((b) => b.startsWith('k:en:')).slice(5);
+
+    // Неосвоенный шаг не даёт включить сценарий.
+    await bot.sendCallback(ctx, `k:en:${sid}`);
+    expect(ctx.out.answers.pop().text).toContain('освой вручную: Собирательство');
+
+    // Мастер: добавить шаг «Добывать травы 5 раз».
+    await bot.sendCallback(ctx, `k:as:${sid}`);
+    await bot.sendCallback(ctx, `k:at:${sid}:gather`);
+    await bot.sendCallback(ctx, `k:ar:${sid}:herbs`);
+    await bot.sendCallback(ctx, `k:au:${sid}:herbs:t5`);
+    screen = ctx.out.edits.pop();
+    expect(screen.text).toContain('3. 🧺 Добывать: Травы — 5 раз');
+
+    // Освоили собирательство — сценарий включается, АФК тоже.
+    await items.saveSkill(database, slimeId, 'foraging', { practice: 5, manual_successes: 5, mastered_at: new Date() }, new Date());
+    await bot.sendCallback(ctx, `k:en:${sid}`);
+    expect(ctx.out.edits.pop().text).toContain('✅');
+    await bot.sendCallback(ctx, 'k:on');
+    expect(ctx.out.answers.pop()).toContain('АФК включён');
+    expect(ctx.out.edits.pop().text).toContain('живёт сам');
+    expect((await players.getSlime(database, slimeId)).afk).toBe(true);
+
+    // Реакции: порог здоровья меняется по кругу.
+    await bot.sendCallback(ctx, 'k:r');
+    expect(ctx.out.edits.pop().text).toContain('Здоровье < 30 %');
+    await bot.sendCallback(ctx, 'k:rh');
+    expect(ctx.out.edits.pop().text).toContain('Здоровье < 50 %');
+
+    await bot.sendCallback(ctx, 'k:off');
+    delete process.env.INSPIRATION_MODE;
   });
 });

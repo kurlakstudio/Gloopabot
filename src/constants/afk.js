@@ -1,0 +1,65 @@
+'use strict';
+
+// АФК и поведение (GDD §3.5; техдизайн слоя 3). Стартовые значения баланса.
+
+const AFK = Object.freeze({
+  sleepAtFatigue: 90,      // в АФК слайм ложится спать заранее, не доводя до 100
+  idleRecheckMinutes: 15,  // делать нечего — подумать снова через 15 игровых минут
+  restMinutes: 15,         // мало здоровья и нечего есть — отдыхать порциями по 15 минут
+  roundMinutes: 1,         // бой в АФК: один раунд — одна игровая минута
+  maxThinkLoops: 20,       // защита от зацикливания внутри одного решения
+  trialDays: 7             // пробное вдохновение (GDD §7.1), пока нет предмета (слой 5)
+});
+
+// Лимиты сложности поведения (GDD §3.5.5, техдизайн слоя 3, §9).
+const LIMITS = Object.freeze({
+  scenarios: { base: 2, max: 6 },  // +1 за каждый освоенный навык добычи или ремесла
+  steps: { base: 4, max: 8 }       // +1 за каждую пройденную веху любого навыка
+});
+
+// Реакции по умолчанию (GDD §3.5.4). hpLow.threshold — проценты; 0 — реакция выключена.
+const DEFAULT_REACTIONS = Object.freeze({
+  hpLow: { threshold: 30 },
+  inventoryFull: { action: 'stop' },
+  toolBroken: { action: 'skip' }
+});
+
+const HP_THRESHOLDS = Object.freeze([0, 30, 50, 70]);
+const STOP_HP_CHOICES = Object.freeze([0, 30, 50, 70]);
+
+// Варианты «до какого момента» для шагов мастера (кнопки, без ввода текста).
+const STEP_CHOICES = Object.freeze({
+  gatherCount: [10, 20, 40],
+  gatherTimes: [5, 10, 20],
+  craftTimes: [1, 3, 5],
+  huntWins: [1, 3, 5],
+  huntHpAbove: [50]
+});
+
+const TACTICS = Object.freeze(['counter', 'melee', 'ranged', 'defense']);
+
+// Заготовки сценариев (GDD §3.5.6): стартовая точка, которую игрок правит.
+const PRESETS = Object.freeze({
+  forage_eat: {
+    steps: [
+      { type: 'gather', resource: 'berries', until: { kind: 'count', n: 20 } },
+      { type: 'eat' }
+    ],
+    repeat: true
+  },
+  hunt_cook: {
+    steps: [
+      { type: 'hunt', until: { kind: 'wins', n: 3 }, tactic: 'counter' },
+      { type: 'craft', recipe: 'fried_meat', until: { kind: 'materials' } }
+    ],
+    repeat: true
+  },
+  craft_all: {
+    steps: [
+      { type: 'craft', recipe: 'flatbread', until: { kind: 'materials' } }
+    ],
+    repeat: false
+  }
+});
+
+module.exports = { AFK, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, TACTICS, PRESETS };

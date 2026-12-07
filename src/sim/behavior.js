@@ -1,0 +1,240 @@
+'use strict';
+
+// Поведение слайма в АФК (GDD §3.5; техдизайн слоя 3, §7). Чистая функция выбора следующего
+// занятия: реакции → сон → еда → сценарий. Исполняют решение готовые сервисы (движение,
+// занятия, бой) — у АФК нет своих правил добычи и боя, только выбор.
+
+const needs = require('./needs');
+const gathering = require('./gathering');
+const crafting = require('./crafting');
+const combatSim = require('./combat');
+const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
+const { GATHERABLES } = require('../constants/gathering');
+const { RECIPES, INVENTORY } = require('../constants/recipes');
+const { FOODS } = require('../constants/items');
+const { GEAR } = require('../constants/equipment');
+const { MILESTONES } = require('../constants/skills');
+
+const GATHER_SKILLS = new Set(Object.values(GATHERABLES).map((g) => g.skill));
+const CRAFT_SKILLS = new Set(Object.values(RECIPES).map((r) => r.skill));
+
+/** Поведение по умолчанию: без сценариев, с базовыми реакциями. */
+function normalizeBehavior(behavior) {
+  return {
+    scenarios: Array.isArray(behavior?.scenarios) ? behavior.scenarios : [],
+    reactions: { ...DEFAULT_REACTIONS, ...(behavior?.reactions || {}) }
+  };
+}
+
+/** Навык, который нужно освоить для шага (null — не нужен). */
+function stepSkill(step) {
+  if (step.type === 'gather') return GATHERABLES[step.resource]?.skill || null;
+  if (step.type === 'craft') return RECIPES[step.recipe]?.skill || null;
+  if (step.type === 'hunt') return 'hunting';
+  return null;
+}
+
+/** Неосвоенные навыки сценария: пусто — сценарий можно включать в АФК (GDD §3.5.3). */
+function missingMastery(scenario, mastered) {
+  const missing = new Set();
+  for (const step of scenario.steps || []) {
+    const skill = stepSkill(step);
+    if (skill && !mastered.has(skill)) missing.add(skill);
+  }
+  return [...missing];
+}
+
+/** Лимиты сложности поведения от навыков (GDD §3.5.5). skills — [{skill, practice, mastered_at}] */
+function behaviorLimits(skills) {
+  const masteredWork = skills.filter((s) => s.mastered_at && (GATHER_SKILLS.has(s.skill) || CRAFT_SKILLS.has(s.skill))).length;
+  const milestones = skills.reduce((n, s) => n + MILESTONES.filter((m) => Number(s.practice) >= m).length, 0);
+  return {
+    scenarios: Math.min(LIMITS.scenarios.max, LIMITS.scenarios.base + masteredWork),
+    steps: Math.min(LIMITS.steps.max, LIMITS.steps.base + milestones)
+  };
+}
+
+function countOf(inventory, typeKey) {
+  return inventory.filter((i) => i.type_key === typeKey).reduce((s, i) => s + Number(i.quantity), 0);
+}
+
+/** Свободные ячейки инвентаря (ячейка — стопка одного типа). */
+function freeSlots(inventory) {
+  return Math.max(0, INVENTORY.baseSlots - gathering.inventoryLoad(inventory).slots);
+}
+
+/** Условие уточнения сценария. */
+function checkCondition(cond, w) {
+  switch (cond.field) {
+    case 'item_count': {
+      const c = countOf(w.inventory, cond.item);
+      return cond.op === '<' ? c < cond.n : c >= cond.n;
+    }
+    case 'free_slots': return freeSlots(w.inventory) >= cond.n;
+    case 'hp_pct': return w.hpPct < cond.n;
+    case 'fatigue': return Number(w.fatigue) >= cond.n;
+    case 'inventory_full': return freeSlots(w.inventory) === 0;
+    default: return false;
+  }
+}
+
+function allTrue(conds, w) {
+  return (conds || []).every((c) => checkCondition(c, w));
+}
+
+function anyTrue(conds, w) {
+  return (conds || []).some((c) => checkCondition(c, w));
+}
+
+/** Лучшая еда из инвентаря, которую можно съесть сейчас. */
+function bestFood(inventory, foodSlots, now) {
+  return inventory
+    .filter((i) => FOODS[i.type_key] && !needs.eatRefusal(foodSlots, i.type_key, now))
+    .sort((a, b) => (FOODS[b.type_key].hp + FOODS[b.type_key].stamina) - (FOODS[a.type_key].hp + FOODS[a.type_key].stamina))[0] || null;
+}
+
+/** У слайма есть инструмент для навыка, но он сломан, и рабочего нет. */
+function toolBroken(equipped, skill) {
+  const tools = (equipped || []).filter((i) => GEAR[i.type_key]?.tool?.skill === skill);
+  return tools.length > 0 && tools.every((i) => Number(i.durability) <= 0);
+}
+
+/**
+ * Шаг сценария: что делать сейчас.
+ * @returns {{done:true}|{fail:string}|{action:object}}
+ */
+function evalStep(step, i, state, w) {
+  const started = state.started || 0;
+  const skill = stepSkill(step);
+  if (skill && !w.mastered.has(skill)) return { fail: 'not_mastered' };
+
+  if (step.type === 'go') {
+    const target = w.targets[`${state.scenario_id}:${i}`];
+    if (!target) return { fail: 'no_target' };
+    if (target.q === w.q && target.r === w.r) return { done: true };
+    if (started >= 1) return { fail: 'no_path' }; // уже пытались — и не дошли
+    return { action: { type: 'move', to: target } };
+  }
+
+  if (step.type === 'gather') {
+    const g = GATHERABLES[step.resource];
+    if (step.until?.kind === 'count' && countOf(w.inventory, step.resource) >= step.until.n) return { done: true };
+    if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
+    if (!g || !g.terrains.includes(w.cell.terrain)) return { fail: 'not_here' };
+    if (gathering.inventoryFits(w.inventory, step.resource, 1)) {
+      return w.reactions.inventoryFull.action === 'stop' ? { fail: 'inventory_full' } : { done: true };
+    }
+    if (g.heavy && toolBroken(w.equipped, g.skill) && w.reactions.toolBroken.action === 'skip') return { done: true };
+    return { action: { type: 'gather', resource: step.resource } };
+  }
+
+  if (step.type === 'craft') {
+    if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
+    if (crafting.missingInputs(step.recipe, w.counts).length) return { done: true };
+    return { action: { type: 'craft', recipe: step.recipe } };
+  }
+
+  if (step.type === 'hunt') {
+    if (step.until?.kind === 'wins' && started >= step.until.n) return { done: true };
+    if (step.until?.kind === 'hp_above' && w.hpPct <= step.until.pct) return { done: true };
+    const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key });
+    if (!monsters.length) return { fail: 'no_monsters' };
+    if (freeSlots(w.inventory) === 0 && w.reactions.inventoryFull.action === 'stop') return { fail: 'inventory_full' };
+    return { action: { type: 'hunt', tactic: step.tactic || 'counter' } };
+  }
+
+  if (step.type === 'eat') {
+    if (started >= 1) return { done: true };
+    const food = bestFood(w.inventory, w.foodSlots, w.now);
+    return food ? { action: { type: 'eat', itemId: food.id } } : { done: true };
+  }
+
+  return { fail: 'unknown_step' };
+}
+
+/**
+ * Решить, что делать слайму в АФК.
+ * @param {object} w мир слайма: behavior, afkState, hpPct, fatigue, foodSlots, q, r, cell,
+ *   inventory [{id,type_key,quantity}], counts {type_key: n}, equipped, mastered Set,
+ *   targets {'<scenarioId>:<stepIndex>': {q,r}} — клетки шагов «Идти», now
+ * @returns {{ action: object, state: object|null, note: {key, params}|null }}
+ */
+function decide(w) {
+  const behavior = normalizeBehavior(w.behavior);
+  const world = { ...w, reactions: behavior.reactions };
+  let state = w.afkState || null;
+  let note = null;
+
+  // 1. Реакция «мало здоровья»: прервать дело, поесть или отдохнуть.
+  const hpThreshold = behavior.reactions.hpLow.threshold;
+  if (hpThreshold > 0 && w.hpPct < hpThreshold) {
+    if (state) note = { key: 'afk.stopped_hp', params: {} };
+    const food = bestFood(w.inventory, w.foodSlots, w.now);
+    if (food) return { action: { type: 'eat', itemId: food.id }, state: null, note };
+    return { action: { type: 'wait', minutes: AFK.restMinutes }, state: null, note };
+  }
+
+  // 2. Сон: в АФК — заранее, на пороге sleepAtFatigue.
+  if (Number(w.fatigue) >= AFK.sleepAtFatigue) return { action: { type: 'sleep' }, state, note };
+
+  // 3. Еда: пустой слот и есть что съесть.
+  if (needs.activeSlots(w.foodSlots, w.now).length < 3) {
+    const food = bestFood(w.inventory, w.foodSlots, w.now);
+    if (food) return { action: { type: 'eat', itemId: food.id }, state, note };
+  }
+
+  // 4. Сценарии по приоритету.
+  const enabled = behavior.scenarios.filter((s) => s.enabled && !missingMastery(s, w.mastered).length);
+  const tried = new Set();
+  for (let loop = 0; loop < AFK.maxThinkLoops; loop++) {
+    let sc = state && enabled.find((s) => s.id === state.scenario_id);
+    if (!sc) {
+      state = null;
+      sc = enabled.find((s) => !tried.has(s.id) && allTrue(s.refine?.start_if, world));
+      if (!sc) return { action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, note };
+      state = { scenario_id: sc.id, step: 0, started: 0, origin: { q: w.q, r: w.r }, acted: false };
+    }
+
+    if (anyTrue(sc.refine?.stop_if, world)) {
+      note = { key: 'afk.stopped_cond', params: { scenario: sc.name } };
+      tried.add(sc.id);
+      state = null;
+      continue;
+    }
+
+    if (state.step >= sc.steps.length) {
+      // Конец сценария: повтор, если он что-то делал за проход (иначе — зацикливание).
+      if (sc.refine?.repeat && state.acted && allTrue(sc.refine?.start_if, world)) {
+        state = { ...state, step: 0, started: 0, acted: false };
+      } else {
+        tried.add(sc.id);
+        state = null;
+      }
+      continue;
+    }
+
+    const res = evalStep(sc.steps[state.step], state.step, state, world);
+    if (res.done) {
+      state = { ...state, step: state.step + 1, started: 0 };
+      continue;
+    }
+    if (res.fail) {
+      note = { key: `afk.fail_${res.fail}`, params: { scenario: sc.name } };
+      tried.add(sc.id);
+      state = null;
+      continue;
+    }
+    return { action: res.action, state: { ...state, started: (state.started || 0) + 1, acted: true }, note };
+  }
+  return { action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, note };
+}
+
+/** Действие боя в АФК по тактике (GDD §3.12, техдизайн слоя 3, §6). */
+function tacticAction(tactic, monsterHabit, beats) {
+  if (tactic === 'counter') return Object.keys(beats).find((a) => beats[a] === monsterHabit) || 'defense';
+  return ['melee', 'ranged', 'defense'].includes(tactic) ? tactic : 'defense';
+}
+
+module.exports = {
+  decide, normalizeBehavior, missingMastery, behaviorLimits, stepSkill, checkCondition, tacticAction, bestFood
+};

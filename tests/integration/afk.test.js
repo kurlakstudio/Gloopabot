@@ -1,0 +1,172 @@
+// Интеграция слоя 3: АФК-режим — слайм живёт сам по сценариям (техдизайн слоя 3).
+// Нужна DATABASE_URL_TEST (все таблицы в ней очищаются!). Без неё — пропуск.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createCombatService } = require('../../src/services/combatService');
+const { createAfkService } = require('../../src/services/afkService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { ensurePlayer } = require('../../src/services/playerService');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { AFK } = require('../../src/constants/afk');
+const { minutesToMs } = require('../../src/sim/time');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const MIN = 60 * 1000;
+
+describeDb('слой 3: АФК (PostgreSQL)', () => {
+  let clock;
+  let afk;
+  let scheduler;
+  let meadow;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    process.env.INSPIRATION_MODE = 'test';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    meadow = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+  });
+
+  afterAll(async () => {
+    delete process.env.INSPIRATION_MODE;
+    await database.close();
+  });
+
+  beforeEach(() => {
+    clock = createFakeClock('2026-12-08T12:00:00Z');
+    const movement = createMovementService({ database, clock });
+    const activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
+    const combat = createCombatService({ database, clock });
+    afk = createAfkService({ database, clock, movement, activity, combat });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: {
+        [movement.STEP_EVENT]: movement.handleStepEvent,
+        [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
+        [combat.TURN_EVENT]: combat.handleTurnEvent,
+        [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+        [afk.THINK_EVENT]: afk.handleThinkEvent
+      }
+    });
+  });
+
+  let nextUser = 7000;
+  async function slimeAt(cell, mastered = []) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
+    for (const skill of mastered) {
+      await items.saveSkill(database, slime.id, skill, { practice: 5, manual_successes: 5, mastered_at: clock.now() }, clock.now());
+    }
+    return players.getSlime(database, slime.id);
+  }
+
+  /** Прокрутить мир: шаги времени + обработка всех созревших событий. */
+  async function run(minutes, stepMinutes = 1) {
+    for (let t = 0; t < minutes; t += stepMinutes) {
+      clock.advance(stepMinutes * MIN);
+      while (await scheduler.runOnce()) { /* пока есть созревшие события */ }
+    }
+  }
+
+  test('без сценариев АФК не включается; неосвоенный сценарий не включить', async () => {
+    const slime = await slimeAt(meadow);
+    await expect(afk.setAfk(slime.id, true)).rejects.toMatchObject({ code: 'no_scenarios' });
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await expect(afk.toggleScenario(slime.id, id)).rejects.toMatchObject({ code: 'not_mastered' });
+  });
+
+  test('«Собирать и есть» в АФК: слайм сам собирает ягоды, без сообщений о каждом сборе, освоение не растёт', async () => {
+    const slime = await slimeAt(meadow, ['foraging']);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await afk.toggleScenario(slime.id, id);
+    await afk.setAfk(slime.id, true);
+
+    await run(60);
+    const counts = await items.countByType(database, slime.id);
+    expect(counts.berries).toBeGreaterThanOrEqual(5);
+    const skill = await items.getSkill(database, slime.id, 'foraging');
+    expect(skill.practice).toBeGreaterThan(5);
+    expect(skill.manual_successes).toBe(5); // в АФК не считается
+    const { rows } = await database.query(
+      `SELECT count(*)::int AS n FROM outbox o JOIN houses h ON h.user_id = o.chat_id
+        WHERE h.id = $1 AND o.payload->>'key' = 'gather.success'`, [slime.house_id]
+    );
+    expect(rows[0].n).toBe(0);
+  });
+
+  test('усталость на пороге — спит сам, потом продолжает', async () => {
+    const slime = await slimeAt(meadow, ['foraging']);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await afk.toggleScenario(slime.id, id);
+    await players.updateSlimeNeeds(database, slime.id, { fatigue: AFK.sleepAtFatigue });
+    await afk.setAfk(slime.id, true);
+    await run(1);
+    expect((await players.getSlime(database, slime.id)).activity?.type).toBe('sleep');
+    await run(6 * 60, 10);
+    const after = await players.getSlime(database, slime.id);
+    expect(Number(after.fatigue)).toBeLessThan(AFK.sleepAtFatigue);
+  });
+
+  test('сценарий не может продолжаться — сообщение с причиной', async () => {
+    const slime = await slimeAt(meadow, ['foraging']);
+    await afk.addPreset(slime.id, 'forage_eat', 'Грибы');
+    // Заменяем ресурс на грибы — их на лугу нет.
+    const s = await players.getSlime(database, slime.id);
+    s.behavior.scenarios[0].steps[0].resource = 'mushrooms';
+    s.behavior.scenarios[0].enabled = true;
+    await players.setBehavior(database, slime.id, s.behavior);
+    await afk.setAfk(slime.id, true);
+    await run(2);
+    const { rows } = await database.query(
+      `SELECT o.payload->>'key' AS key FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1`, [slime.house_id]
+    );
+    expect(rows.map((r) => r.key)).toContain('afk.fail_not_here');
+  });
+
+  test('охота в АФК идёт по раундам — раунд в игровую минуту, не мгновенно', async () => {
+    const slime = await slimeAt(meadow, ['hunting', 'cooking']); // заготовка: охота + жарка
+    const id = await afk.addPreset(slime.id, 'hunt_cook', 'Охота');
+    await afk.toggleScenario(slime.id, id);
+    await afk.setAfk(slime.id, true);
+    await run(1);
+    const fighting = await players.getSlime(database, slime.id);
+    expect(fighting.activity?.type).toBe('fight');
+    expect(fighting.activity.afk).toBe(true);
+    const round1 = fighting.activity.round;
+    // Через пол игровой минуты раунд ещё не сыгран (с учётом SIM_TIME_SCALE из .env).
+    clock.advance(minutesToMs(AFK.roundMinutes) / 2);
+    await scheduler.runOnce();
+    expect((await players.getSlime(database, slime.id)).activity?.round).toBe(round1);
+    await run(60);
+    const { rows } = await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type IN ('fight.win', 'death')", [slime.id]);
+    expect(rows[0].n).toBeGreaterThanOrEqual(1);
+  });
+
+  test('выключение АФК: слайм перестаёт брать новые дела', async () => {
+    const slime = await slimeAt(meadow, ['foraging']);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await afk.toggleScenario(slime.id, id);
+    await afk.setAfk(slime.id, true);
+    await run(1);
+    await afk.setAfk(slime.id, false);
+    await run(30);
+    const s = await players.getSlime(database, slime.id);
+    expect(s.afk).toBe(false);
+    expect(s.activity).toBeNull();
+  });
+});

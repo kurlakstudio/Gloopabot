@@ -18,6 +18,8 @@ const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
 const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
+const behaviorSim = require('../sim/behavior');
+const { stepText, inspirationText, scenarioMark } = require('./afk-view');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
 
@@ -204,8 +206,35 @@ async function itemsSection(db, ctx, slime) {
 
 // ── 🧠 АФК ────────────────────────────────────────────────────────────────────
 async function afkSection(db, ctx, slime) {
-  const lines = [ctx.t('afk.title', { name: escapeHtml(slime.name) }), '', ctx.t('afk.coming_soon')];
-  const kb = new InlineKeyboard().text(ctx.t('slime.btn_refresh'), 'm:afk');
+  const behavior = behaviorSim.normalizeBehavior(slime.behavior);
+  const skills = await items.listSkills(db, slime.id);
+  const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
+  const limits = behaviorSim.behaviorLimits(skills);
+  const lines = [
+    ctx.t('afk.title', { name: escapeHtml(slime.name) }),
+    ctx.t(slime.afk ? 'afk.status_on' : 'afk.status_off'),
+    inspirationText(ctx.t, slime),
+    ''
+  ];
+  const active = behavior.scenarios.find((sc) => sc.id === slime.afk_state?.scenario_id);
+  if (slime.afk && active) {
+    const step = active.steps[slime.afk_state.step];
+    lines.push(ctx.t('afk.now', { scenario: escapeHtml(active.name), step: step ? stepText(ctx.t, step) : '—' }), '');
+  }
+  lines.push(ctx.t('afk.scenarios_title', { n: behavior.scenarios.length, max: limits.scenarios }));
+  if (!behavior.scenarios.length) lines.push(ctx.t('afk.scenarios_empty'));
+  behavior.scenarios.forEach((sc, i) => {
+    lines.push(ctx.t('afk.scenario_line', {
+      n: i + 1, mark: scenarioMark(ctx.t, sc, mastered), name: escapeHtml(sc.name), steps: sc.steps.length
+    }));
+  });
+  lines.push('', ctx.t('afk.hint'));
+
+  const kb = new InlineKeyboard();
+  kb.text(ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on').row();
+  behavior.scenarios.forEach((sc, i) => kb.text(ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`).row());
+  if (behavior.scenarios.length < limits.scenarios) kb.text(ctx.t('afk.btn_add'), 'k:add').row();
+  kb.text(ctx.t('afk.btn_reactions'), 'k:r').text(ctx.t('slime.btn_refresh'), 'm:afk');
   return { text: lines.join('\n'), keyboard: kb };
 }
 

@@ -1,0 +1,160 @@
+const behavior = require('../../src/sim/behavior');
+const { COMBAT } = require('../../src/constants/monsters');
+const { PRESETS, AFK } = require('../../src/constants/afk');
+
+const NOW = new Date('2026-12-08T12:00:00Z');
+
+/** Мир слайма для decide(): по умолчанию сыт, здоров, на лугу стартовой зоны. */
+function world(over = {}) {
+  return {
+    behavior: { scenarios: [] },
+    afkState: null,
+    hpPct: 100,
+    fatigue: 0,
+    foodSlots: [
+      { food: 'berries', eaten_at: NOW.toISOString() },
+      { food: 'fried_fish', eaten_at: NOW.toISOString() },
+      { food: 'baked_mushrooms', eaten_at: NOW.toISOString() }
+    ],
+    q: 0, r: 0,
+    cell: { terrain: 'meadow', is_starter_zone: true, region_key: 'mid' },
+    inventory: [],
+    counts: {},
+    equipped: [],
+    mastered: new Set(['foraging', 'hunting', 'cooking']),
+    targets: {},
+    now: NOW,
+    ...over
+  };
+}
+
+const scenario = (steps, refine = {}, extra = {}) => ({ id: 's1', name: 'Тест', enabled: true, steps, refine, ...extra });
+
+describe('решение АФК: реакции, сон, еда (техдизайн слоя 3, §7)', () => {
+  test('нечего делать — подумать позже', () => {
+    expect(behavior.decide(world()).action).toEqual({ type: 'wait', minutes: AFK.idleRecheckMinutes });
+  });
+
+  test('усталость на пороге — спать', () => {
+    expect(behavior.decide(world({ fatigue: AFK.sleepAtFatigue })).action.type).toBe('sleep');
+  });
+
+  test('пустой слот еды и есть еда — поесть лучшую', () => {
+    const w = world({
+      foodSlots: [],
+      inventory: [{ id: 1, type_key: 'berries', quantity: 2 }, { id: 2, type_key: 'fried_fish', quantity: 1 }]
+    });
+    expect(behavior.decide(w).action).toEqual({ type: 'eat', itemId: 2 });
+  });
+
+  test('мало здоровья: сценарий прерван, отдых, уведомление', () => {
+    const w = world({
+      hpPct: 20,
+      afkState: { scenario_id: 's1', step: 0, started: 1 },
+      behavior: { scenarios: [scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 5 } }])] }
+    });
+    const d = behavior.decide(w);
+    expect(d.action).toEqual({ type: 'wait', minutes: AFK.restMinutes });
+    expect(d.state).toBeNull();
+    expect(d.note.key).toBe('afk.stopped_hp');
+  });
+});
+
+describe('сценарии: шаги, уточнения, приоритет', () => {
+  test('заготовка «Собирать и есть»: собирать ягоды, пока их меньше 20', () => {
+    const w = world({ behavior: { scenarios: [scenario(PRESETS.forage_eat.steps, { repeat: true })] } });
+    const d = behavior.decide(w);
+    expect(d.action).toEqual({ type: 'gather', resource: 'berries' });
+    expect(d.state).toMatchObject({ scenario_id: 's1', step: 0, started: 1 });
+  });
+
+  test('шаг выполнен (ягод уже 20) — следующий шаг', () => {
+    const w = world({
+      foodSlots: [],
+      behavior: { scenarios: [scenario(PRESETS.forage_eat.steps)] },
+      inventory: [{ id: 7, type_key: 'berries', quantity: 20 }]
+    });
+    // Пустой слот еды: сначала потребность «еда» (до сценария).
+    expect(behavior.decide(w).action).toEqual({ type: 'eat', itemId: 7 });
+  });
+
+  test('«N раз»: после N запусков шаг завершён', () => {
+    const sc = scenario([{ type: 'gather', resource: 'herbs', until: { kind: 'times', n: 2 } }]);
+    const w = world({ behavior: { scenarios: [sc] }, afkState: { scenario_id: 's1', step: 0, started: 2, acted: true } });
+    const d = behavior.decide(w);
+    expect(d.action.type).toBe('wait'); // сценарий закончен, повтора нет
+    expect(d.state).toBeNull();
+  });
+
+  test('повтор: сценарий начинается заново, если за проход что-то делал', () => {
+    const sc = scenario([{ type: 'gather', resource: 'herbs', until: { kind: 'times', n: 1 } }], { repeat: true });
+    const w = world({ behavior: { scenarios: [sc] }, afkState: { scenario_id: 's1', step: 1, started: 0, acted: true } });
+    expect(behavior.decide(w).action).toEqual({ type: 'gather', resource: 'herbs' });
+  });
+
+  test('ресурса нет на клетке — сценарий остановлен с причиной', () => {
+    const sc = scenario([{ type: 'gather', resource: 'mushrooms', until: { kind: 'times', n: 1 } }]);
+    const d = behavior.decide(world({ behavior: { scenarios: [sc] } }));
+    expect(d.note.key).toBe('afk.fail_not_here');
+    expect(d.action.type).toBe('wait');
+  });
+
+  test('неосвоенный шаг — сценарий не запускается вовсе', () => {
+    const sc = scenario([{ type: 'gather', resource: 'wood', until: { kind: 'times', n: 1 } }]);
+    expect(behavior.missingMastery(sc, new Set(['foraging']))).toEqual(['woodcutting']);
+    expect(behavior.decide(world({ behavior: { scenarios: [sc] } })).action.type).toBe('wait');
+  });
+
+  test('приоритет и «запускать, если»: первый подходящий сценарий', () => {
+    const a = scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 1 } }],
+      { start_if: [{ field: 'item_count', item: 'berries', op: '<', n: 5 }] }, { id: 'a' });
+    const b = scenario([{ type: 'gather', resource: 'herbs', until: { kind: 'times', n: 1 } }], {}, { id: 'b' });
+    const rich = world({ behavior: { scenarios: [a, b] }, inventory: [{ id: 1, type_key: 'berries', quantity: 9 }] });
+    expect(behavior.decide(rich).action).toEqual({ type: 'gather', resource: 'herbs' });
+    const poor = world({ behavior: { scenarios: [a, b] } });
+    expect(behavior.decide(poor).action).toEqual({ type: 'gather', resource: 'berries' });
+  });
+
+  test('«остановить, если здоровье < 50 %» прерывает сценарий', () => {
+    const sc = scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 9 } }],
+      { stop_if: [{ field: 'hp_pct', op: '<', n: 50 }] });
+    const d = behavior.decide(world({ hpPct: 40, behavior: { scenarios: [sc] }, afkState: { scenario_id: 's1', step: 0 } }));
+    expect(d.note.key).toBe('afk.stopped_cond');
+  });
+
+  test('«Идти»: двигаться к цели, на месте — шаг выполнен', () => {
+    const sc = scenario([{ type: 'go', target: { kind: 'starter' } }, { type: 'gather', resource: 'berries', until: { kind: 'times', n: 1 } }]);
+    const far = world({ behavior: { scenarios: [sc] }, targets: { 's1:0': { q: 3, r: 0 } } });
+    expect(behavior.decide(far).action).toEqual({ type: 'move', to: { q: 3, r: 0 } });
+    const here = world({ behavior: { scenarios: [sc] }, targets: { 's1:0': { q: 0, r: 0 } } });
+    expect(behavior.decide(here).action).toEqual({ type: 'gather', resource: 'berries' });
+  });
+
+  test('«Охотиться» с тактикой; полный инвентарь — стоп', () => {
+    const sc = scenario([{ type: 'hunt', until: { kind: 'wins', n: 3 }, tactic: 'counter' }]);
+    expect(behavior.decide(world({ behavior: { scenarios: [sc] } })).action).toEqual({ type: 'hunt', tactic: 'counter' });
+    const full = Array.from({ length: 12 }, (_, i) => ({ id: i, type_key: ['berries', 'herbs', 'wild_grain', 'flax', 'mushrooms', 'reed', 'clay', 'wood', 'fish', 'stone', 'tin_ore', 'copper_ore'][i], quantity: 1 }));
+    const d = behavior.decide(world({ behavior: { scenarios: [sc] }, inventory: full }));
+    expect(d.note.key).toBe('afk.fail_inventory_full');
+  });
+});
+
+describe('тактика боя и лимиты', () => {
+  test('«по повадке» бьёт любимый ход монстра', () => {
+    expect(behavior.tacticAction('counter', 'defense', COMBAT.beats)).toBe('melee');
+    expect(behavior.tacticAction('counter', 'melee', COMBAT.beats)).toBe('ranged');
+    expect(behavior.tacticAction('ranged', 'melee', COMBAT.beats)).toBe('ranged');
+  });
+
+  test('лимиты растут от освоенных навыков и вех', () => {
+    expect(behavior.behaviorLimits([])).toEqual({ scenarios: 2, steps: 4 });
+    const skills = [
+      { skill: 'foraging', practice: 25, mastered_at: NOW },
+      { skill: 'cooking', practice: 3, mastered_at: NOW },
+      { skill: 'melee', practice: 60, mastered_at: NOW }
+    ];
+    const l = behavior.behaviorLimits(skills);
+    expect(l.scenarios).toBe(4); // foraging, cooking — работа; melee не считается
+    expect(l.steps).toBeGreaterThan(4);
+  });
+});

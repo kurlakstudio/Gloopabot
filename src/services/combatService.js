@@ -19,6 +19,9 @@ const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { MONSTERS, COMBAT, DEATH } = require('../constants/monsters');
 const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
+const { AFK } = require('../constants/afk');
+const behaviorSim = require('../sim/behavior');
+const { scheduleThink } = require('./afkService');
 const { ITEM_TYPES } = require('../constants/items');
 
 const TURN_EVENT = 'slime.fight_turn';
@@ -43,13 +46,21 @@ function createCombatService({ database, clock, rng = null }) {
     };
   }
 
-  async function scheduleTurn(db, slimeId) {
-    const dueAt = new Date(clock.now().getTime() + COMBAT.manualTurnSeconds * 1000);
+  /** Таймер хода: вручную — 30 реальных секунд на выбор; в АФК — раунд в игровую минуту. */
+  function turnDelayMs(afk) {
+    return afk ? minutesToMs(AFK.roundMinutes) : COMBAT.manualTurnSeconds * 1000;
+  }
+
+  async function scheduleTurn(db, slimeId, afk = false) {
+    const dueAt = new Date(clock.now().getTime() + turnDelayMs(afk));
     return events.scheduleEvent(db, { type: TURN_EVENT, dueAt, payload: { slimeId } });
   }
 
-  /** Начать охоту: встреча с монстром ландшафта текущей клетки. */
-  async function startHunt(slimeId) {
+  /**
+   * Начать охоту: встреча с монстром ландшафта текущей клетки.
+   * @param {{afk?:boolean, tactic?:string}} opts afk — бой ведёт тактика, раунд в игровую минуту
+   */
+  async function startHunt(slimeId, { afk = false, tactic = 'defense' } = {}) {
     return database.transaction(async (db) => {
       const now = clock.now();
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
@@ -65,19 +76,19 @@ function createCombatService({ database, clock, rng = null }) {
       const monster = pool[Math.floor(rngFor().next() * pool.length)];
       const v = vitals(slime, now);
       await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
-      const eventId = await scheduleTurn(db, slime.id);
+      const eventId = await scheduleTurn(db, slime.id, afk);
       const activity = {
-        type: 'fight', monster, monster_hp: MONSTERS[monster].hp, round: 1, last: null,
-        started_at: now.toISOString(), turn_until: new Date(now.getTime() + COMBAT.manualTurnSeconds * 1000).toISOString()
+        type: 'fight', monster, monster_hp: MONSTERS[monster].hp, round: 1, last: null, afk, tactic,
+        started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(afk)).toISOString()
       };
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
       return { activity, hp: v.hp, hpMax: v.max.hp };
     });
   }
 
-  async function addPractice(db, slime, skill, success, now) {
+  async function addPractice(db, slime, skill, success, now, manual = true) {
     const before = await items.getSkill(db, slime.id, skill);
-    const after = skills.applyAction(before, { success, manual: true, now });
+    const after = skills.applyAction(before, { success, manual, now });
     await items.saveSkill(db, slime.id, skill, after, now);
     return after;
   }
@@ -119,7 +130,7 @@ function createCombatService({ database, clock, rng = null }) {
       monsterHp -= res.damageToMonster;
       hp -= res.damageToSlime;
       stamina = Math.max(0, stamina - res.staminaSpent);
-      const after = await addPractice(db, slime, res.slimeAction, true, now);
+      const after = await addPractice(db, slime, res.slimeAction, true, now, !act.afk);
       if (after.justMastered) mastered.push(res.slimeAction);
     }
 
@@ -136,7 +147,7 @@ function createCombatService({ database, clock, rng = null }) {
           taken.push({ typeKey: l.typeKey, quantity: q });
         }
       }
-      const hunt = await addPractice(db, slime, 'hunting', true, now);
+      const hunt = await addPractice(db, slime, 'hunting', true, now, !act.afk);
       if (hunt.justMastered) mastered.push('hunting');
       await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
       const owner = await players.getSlimeOwner(db, slime.id);
@@ -158,10 +169,10 @@ function createCombatService({ database, clock, rng = null }) {
     }
 
     await events.cancelEvent(db, slime.activity_event_id);
-    const eventId = await scheduleTurn(db, slime.id);
+    const eventId = await scheduleTurn(db, slime.id, act.afk);
     const next = {
       ...act, monster_hp: monsterHp, round: act.round + 1, last: round,
-      turn_until: new Date(now.getTime() + COMBAT.manualTurnSeconds * 1000).toISOString()
+      turn_until: new Date(now.getTime() + turnDelayMs(act.afk)).toISOString()
     };
     await players.updateSlimeNeeds(db, slime.id, { hp, hp_at: now, stamina, stamina_at: now });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: next, activityEventId: eventId });
@@ -177,6 +188,7 @@ function createCombatService({ database, clock, rng = null }) {
       fatigue: needs.fatigueAfter(slime.fatigue, 'fight', rounds * COMBAT.minutesPerRound)
     });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+    if (slime.afk) await scheduleThink(db, slime.id, now);
   }
 
   /** Гибель: штраф и воскрешение через 30 игровых минут (GDD §3.3). */
@@ -207,11 +219,30 @@ function createCombatService({ database, clock, rng = null }) {
     });
   }
 
-  /** Таймаут хода (worker): игрок не выбрал — защита; результат — сообщением. */
+  /**
+   * Раунд по таймеру (worker). В АФК — ход по тактике (и бегство по реакции «мало здоровья»);
+   * вручную — игрок не выбрал за 30 с, значит «Защита», результат — сообщением.
+   */
   async function handleTurnEvent(db, event) {
     const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
     if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.activity?.type !== 'fight') return 'cancelled';
     const monster = slime.activity.monster;
+    if (slime.activity.afk) {
+      const now = clock.now();
+      const v = vitals(slime, now);
+      const reactions = behaviorSim.normalizeBehavior(slime.behavior).reactions;
+      const flee = reactions.hpLow.threshold > 0 && (v.hp / v.max.hp) * 100 < reactions.hpLow.threshold;
+      const action = flee ? 'flee' : behaviorSim.tacticAction(slime.activity.tactic, MONSTERS[monster].habit, COMBAT.beats);
+      const result = await playRound(db, slime, action);
+      if (result.outcome === 'dead') {
+        const owner = await players.getSlimeOwner(db, slime.id);
+        await events.enqueueMessage(db, {
+          chatId: owner.user_id,
+          payload: { key: 'fight.dead_afk', params: { name: slime.name }, keys: { monster: `monster.${monster}` } }
+        });
+      }
+      return 'done';
+    }
     const result = await playRound(db, slime, 'defense');
     const owner = await players.getSlimeOwner(db, slime.id);
     await events.enqueueMessage(db, {
@@ -239,6 +270,7 @@ function createCombatService({ database, clock, rng = null }) {
       chatId: owner.user_id,
       payload: { key: 'fight.revived', params: { name: slime.name }, buttons: [{ key: 'slime.btn_open', data: 's:open' }] }
     });
+    if (slime.afk) await scheduleThink(db, slime.id, now);
     return 'done';
   }
 

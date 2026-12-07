@@ -17,8 +17,12 @@ const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
+const { scheduleThink } = require('./afkService');
 
 const ACTIVITY_EVENT = 'slime.activity';
+
+// В АФК результаты отдельных занятий не присылаются (техдизайн слоя 3, §8) — только журнал.
+const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'gather.inventory_full']);
 
 class ActivityError extends Error {
   constructor(code, details = {}) {
@@ -153,6 +157,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   async function notify(db, slime, key, params = {}, extra = {}) {
     const owner = await players.getSlimeOwner(db, slime.id);
+    if (slime.afk && AFK_SILENT.has(key)) return owner;
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       payload: { key, params: { name: slime.name, ...params }, ...extra }
@@ -162,7 +167,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   async function applySkill(db, slime, skill, success, now) {
     const before = await items.getSkill(db, slime.id, skill);
-    const after = skills.applyAction(before, { success, manual: true, now });
+    // Освоение — только ручными действиями (GDD §3.4.2): в АФК практика растёт, освоение — нет.
+    const after = skills.applyAction(before, { success, manual: !slime.afk, now });
     await items.saveSkill(db, slime.id, skill, after, now);
     return after;
   }
@@ -250,6 +256,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   async function finish(db, slime) {
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+    if (slime.afk) await scheduleThink(db, slime.id, clock.now());
   }
 
   /** Дополнительные сообщения: освоение, упор в веху, полный инвентарь. */

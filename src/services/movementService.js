@@ -9,6 +9,7 @@ const players = require('../repositories/players');
 const events = require('../repositories/events');
 const needs = require('../sim/needs');
 const { stepMinutes } = require('../sim/terrain');
+const { scheduleThink } = require('./afkService');
 
 const STEP_EVENT = 'slime.step';
 
@@ -94,6 +95,11 @@ function createMovementService({ database, clock }) {
         houseId: owner.house_id, slimeId: slime.id, type: 'move.arrived',
         params: { q: result.position.q, r: result.position.r, territoryId: cell?.territory_id || null }
       });
+      // В АФК — не сообщать о каждом приходе, а думать дальше.
+      if (slime.afk) {
+        await scheduleThink(db, slime.id, clock.now());
+        return 'done';
+      }
       await events.enqueueMessage(db, {
         chatId: owner.user_id,
         payload: {
