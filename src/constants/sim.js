@@ -22,6 +22,7 @@ const SENDER = Object.freeze({
 });
 
 // Имя слайма.
-const SLIME_NAME = Object.freeze({ minLength: 2, maxLength: 20 });
+// 28 — чтобы влезало самое длинное случайное имя («Мечтательный Головастик 1234»).
+const SLIME_NAME = Object.freeze({ minLength: 2, maxLength: 28 });
 
 module.exports = { SIM_TIME_SCALE, SCHEDULER, SENDER, SLIME_NAME };

@@ -91,7 +91,8 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
   test('/start: приветствие и просьба дать имя; имя сохраняется и показывается экран', async () => {
     const ctx = createCtx(2001);
     await bot.sendCommand(ctx, 'start');
-    expect(ctx.out.replies[0].text).toContain('Буль');
+    // Стартовое имя — случайное «Прилагательное Существительное 1234».
+    expect(ctx.out.replies[0].text).toMatch(/<b>[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+ \d{4}<\/b>/);
     expect(ctx.out.replies[1].text).toContain('имя слайма');
 
     await bot.sendText(ctx, '<b>');
@@ -153,7 +154,21 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCommand(other, 'start');
     const me = createCtx(2001);
     await bot.sendCommand(me, 'slime');
-    expect(me.out.replies[0].text).toContain('Bloop');
+    const otherUser = await players.getUser(database, 2002);
+    const otherSlime = await players.getSlime(database, otherUser.selected_slime_id);
+    expect(otherSlime.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ \d{4}$/);
+    expect(me.out.replies[0].text).toContain(otherSlime.name);
+  });
+
+  test('имя уникально: занятое имя (в любом регистре) не дают, слайм остаётся со своим', async () => {
+    const other = await players.getSlime(database, (await players.getUser(database, 2002)).selected_slime_id);
+    const ctx = createCtx(2001);
+    await bot.sendCallback(ctx, 's:rename');
+    await bot.sendText(ctx, other.name.toUpperCase());
+    expect(ctx.out.replies.pop().text).toContain('уже занято');
+    const mine = await players.getSlime(database, (await players.getUser(database, 2001)).selected_slime_id);
+    expect(mine.name).toBe('Тягучик');
+    await bot.sendText(ctx, 'Тягучик');
   });
 
   test('экран слайма показывает строку состояния и кнопки действий', async () => {

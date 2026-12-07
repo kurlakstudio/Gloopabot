@@ -69,8 +69,22 @@ async function listSlimesAtCell(db, q, r, excludeSlimeId) {
   return rows;
 }
 
+async function isSlimeNameTaken(db, name, exceptSlimeId = null) {
+  const { rows } = await db.query(
+    'SELECT 1 FROM slimes WHERE lower(name) = lower($1) AND id IS DISTINCT FROM $2 LIMIT 1', [name, exceptSlimeId]
+  );
+  return rows.length > 0;
+}
+
+/** Переименовать. @returns {boolean} false — имя уже занято другим слаймом */
 async function renameSlime(db, slimeId, name) {
-  await db.query('UPDATE slimes SET name = $2 WHERE id = $1', [slimeId, name]);
+  try {
+    await db.query('UPDATE slimes SET name = $2 WHERE id = $1', [slimeId, name]);
+    return true;
+  } catch (err) {
+    if (err.code === '23505') return false; // unique_violation: slimes_name_lower_uq
+    throw err;
+  }
 }
 
 async function updateSlimeState(db, slimeId, { q, r, activity, activityEventId }) {
@@ -106,5 +120,5 @@ async function getSlimeOwner(db, slimeId) {
 
 module.exports = {
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
-  listSlimesOfHouse, listSlimesAtCell, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner
+  listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner
 };

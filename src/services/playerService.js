@@ -5,14 +5,32 @@
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const { SLIME_NAME } = require('../constants/sim');
+const { SLIME_NAME_PARTS, NAME_NUMBER } = require('../constants/slime-names');
 
-const DEFAULT_SLIME_NAME = { ru: 'Буль', en: 'Bloop' };
+const NAME_ATTEMPTS = 20;
+
+/** Случайное имя «Прилагательное Существительное 1234» на языке игрока. */
+function randomSlimeName(language, random = Math.random) {
+  const parts = SLIME_NAME_PARTS[language] || SLIME_NAME_PARTS.ru;
+  const pick = (arr) => arr[Math.floor(random() * arr.length)];
+  const number = NAME_NUMBER.min + Math.floor(random() * (NAME_NUMBER.max - NAME_NUMBER.min + 1));
+  return `${pick(parts.adjectives)} ${pick(parts.nouns)} ${number}`;
+}
+
+/** Уникальное случайное имя (имена слаймов уникальны во всём мире, без учёта регистра). */
+async function uniqueRandomName(db, language, random) {
+  for (let i = 0; i < NAME_ATTEMPTS; i++) {
+    const name = randomSlimeName(language, random);
+    if (!(await players.isSlimeNameTaken(db, name))) return name;
+  }
+  throw new Error('[PLAYER] Не удалось подобрать уникальное имя слайма');
+}
 
 /**
  * Найти или создать игрока, род и первого слайма.
  * @returns {{ user, house, slime, created: boolean }}
  */
-async function ensurePlayer(database, { userId, username, firstName, language }) {
+async function ensurePlayer(database, { userId, username, firstName, language, random = Math.random }) {
   return database.transaction(async (db) => {
     const user = await players.upsertUser(db, { userId, username, firstName, language });
     let house = await players.getHouseByUser(db, userId);
@@ -25,7 +43,7 @@ async function ensurePlayer(database, { userId, username, firstName, language })
     const spawn = await world.getSpawnCell(db);
     const slime = await players.createSlime(db, {
       houseId: house.id,
-      name: DEFAULT_SLIME_NAME[language] || DEFAULT_SLIME_NAME.ru,
+      name: await uniqueRandomName(db, language, random),
       q: spawn.q,
       r: spawn.r
     });
@@ -42,4 +60,4 @@ function normalizeSlimeName(raw) {
   return name;
 }
 
-module.exports = { ensurePlayer, normalizeSlimeName, DEFAULT_SLIME_NAME };
+module.exports = { ensurePlayer, normalizeSlimeName, randomSlimeName };

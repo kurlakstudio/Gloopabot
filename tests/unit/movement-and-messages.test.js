@@ -1,7 +1,8 @@
 const hex = require('../../src/sim/hex');
 const { planMove, advanceMove, stepDurationMs, remainingSteps } = require('../../src/sim/movement');
 const { renderMessage, renderButtons } = require('../../src/worker/sender');
-const { normalizeSlimeName } = require('../../src/services/playerService');
+const { normalizeSlimeName, randomSlimeName } = require('../../src/services/playerService');
+const { SLIME_NAME_PARTS } = require('../../src/constants/slime-names');
 
 const line = new Map(['field', 'grove', 'marsh', 'field'].map((t, q) => [hex.key(q, 0), t]));
 const terrainAt = (q, r) => line.get(hex.key(q, r)) || null;
@@ -86,8 +87,28 @@ describe('имя слайма', () => {
 
   test('слишком короткие, длинные и с разметкой — нет', () => {
     expect(normalizeSlimeName('Б')).toBeNull();
-    expect(normalizeSlimeName('Б'.repeat(21))).toBeNull();
+    expect(normalizeSlimeName('Б'.repeat(29))).toBeNull();
     expect(normalizeSlimeName('<b>Буль</b>')).toBeNull();
     expect(normalizeSlimeName('')).toBeNull();
+  });
+});
+
+describe('случайное стартовое имя', () => {
+  test('по 100 прилагательных и существительных на язык, без повторов', () => {
+    for (const lang of ['ru', 'en']) {
+      expect(new Set(SLIME_NAME_PARTS[lang].adjectives).size).toBe(100);
+      expect(new Set(SLIME_NAME_PARTS[lang].nouns).size).toBe(100);
+    }
+  });
+
+  test('формат «Прилагательное Существительное 1234» на языке игрока и проходит проверку имени', () => {
+    for (let i = 0; i < 200; i++) {
+      const ru = randomSlimeName('ru');
+      expect(ru).toMatch(/^[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+ [1-9]\d{3}$/);
+      expect(normalizeSlimeName(ru)).toBe(ru);
+      const en = randomSlimeName('en');
+      expect(en).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}$/);
+      expect(normalizeSlimeName(en)).toBe(en);
+    }
   });
 });

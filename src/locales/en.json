@@ -24,7 +24,7 @@
     "btn_rename": "✏️ Name",
     "goto_title": "Where shall we go?",
     "goto_starter": "🛡 Starter zone center",
-    "rename_prompt": "Type your slime's name ({{min}}–{{max}} characters: letters, digits, space, hyphen).",
+    "rename_prompt": "That's the name it was born with. Want your own? Type a name ({{min}}–{{max}} characters: letters, digits, space, hyphen) — or just keep it.",
     "rename_invalid": "That name won't do. Use {{min}}–{{max}} characters: letters, digits, space, hyphen.",
     "renamed": "Your slime is now called <b>{{name}}</b>.\n<i>“Sounds good! I like it.”</i>",
     "status": "❤️ {{hp}}/{{hpMax}} · ⚡ {{stamina}}/{{staminaMax}} · 😴 {{fatigue}}/100 · 🍽 {{food}}/{{foodMax}}",
@@ -36,7 +36,8 @@
     "moving_step": "🚶 Stepping {{dir}} — {{next}} left",
     "fighting": "⚔️ Fighting: {{monster}}",
     "dead": "💀 Fallen. Revives in {{left}} at the starter zone center",
-    "making": "🔨 Making: {{item}} — {{left}} left"
+    "making": "🔨 Making: {{item}} — {{left}} left",
+    "rename_taken": "The name <b>{{name}}</b> is already taken by another slime. Try another."
   },
   "move": {
     "started": "Let's go!",

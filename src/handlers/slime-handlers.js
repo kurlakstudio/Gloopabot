@@ -256,8 +256,11 @@ function registerSlimeHandlers(bot, { database, movement, activity }) {
       await ctx.reply(ctx.t('slime.rename_invalid', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
       return undefined;
     }
+    if (!(await players.renameSlime(database, pending.slimeId, name))) {
+      await ctx.reply(ctx.t('slime.rename_taken', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+      return undefined;
+    }
     awaitingRename.delete(ctx.from.id);
-    await players.renameSlime(database, pending.slimeId, name);
     await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return showScreen(ctx);
   });
