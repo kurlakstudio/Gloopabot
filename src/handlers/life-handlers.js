@@ -30,7 +30,10 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
       await ctx.answerCallbackQuery(ctx.t(okKey));
     } catch (err) {
       if (!(err instanceof ActivityError)) throw err;
-      await ctx.answerCallbackQuery({ text: ctx.t(`activity.error_${err.code}`), show_alert: true });
+      // Подробности ошибки — в текст (пошлина: металл и сумма; стройка: нужная практика).
+      const d = err.details || {};
+      const params = { amount: d.amount, min: d.min, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined };
+      await ctx.answerCallbackQuery({ text: ctx.t(`activity.error_${err.code}`, params), show_alert: true });
       return false;
     }
     return true;

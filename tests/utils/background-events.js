@@ -5,10 +5,11 @@ const { DIGEST_EVENT } = require('../../src/services/digestService');
 const { END_EVENT, WARN_EVENT } = require('../../src/services/inspirationService');
 const { SEASON_EVENT } = require('../../src/services/worldService');
 const { EXPIRE_EVENT } = require('../../src/services/tradeService');
+const { LAND_CHECK_EVENT } = require('../../src/services/landService');
 
 const noop = async () => 'done';
 const BACKGROUND_NOOP = Object.freeze({
-  [DIGEST_EVENT]: noop, [END_EVENT]: noop, [WARN_EVENT]: noop, [SEASON_EVENT]: noop, [EXPIRE_EVENT]: noop
+  [DIGEST_EVENT]: noop, [END_EVENT]: noop, [WARN_EVENT]: noop, [SEASON_EVENT]: noop, [EXPIRE_EVENT]: noop, [LAND_CHECK_EVENT]: noop
 });
 
 module.exports = { BACKGROUND_NOOP };

@@ -1,0 +1,141 @@
+'use strict';
+
+// Земля и постройки (GDD §3.8.1, §3.9; техдизайн слоя 7). Снесённое на стройку — items в
+// контейнере 'site' (id постройки); кто что снёс — site_contributions (для возврата).
+
+const SITE = 'site';
+
+async function getTerritory(db, territoryId, { forUpdate = false } = {}) {
+  const { rows } = await db.query(`SELECT * FROM territories WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [territoryId]);
+  return rows[0] || null;
+}
+
+/** Владелец территории для экрана: id рода, его имя и имя первого слайма. */
+async function ownerInfo(db, territoryId) {
+  const { rows } = await db.query(
+    `SELECT t.owner_house_id, t.access, t.toll_coin, t.toll_amount, h.name AS house_name,
+            (SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1) AS first_slime
+       FROM territories t LEFT JOIN houses h ON h.id = t.owner_house_id WHERE t.id = $1`,
+    [territoryId]
+  );
+  return rows[0] || null;
+}
+
+async function setOwner(db, territoryId, houseId, at) {
+  await db.query(
+    `UPDATE territories SET owner_house_id = $2, claimed_at = $3,
+            access = CASE WHEN $2::int IS NULL THEN 'open' ELSE access END
+      WHERE id = $1`,
+    [territoryId, houseId, houseId ? at : null]
+  );
+}
+
+async function setAccess(db, territoryId, { access, tollCoin = null, tollAmount = null }) {
+  await db.query('UPDATE territories SET access = $2, toll_coin = $3, toll_amount = $4 WHERE id = $1',
+    [territoryId, access, tollCoin, tollAmount]);
+}
+
+async function listOwnedTerritories(db) {
+  const { rows } = await db.query('SELECT * FROM territories WHERE owner_house_id IS NOT NULL ORDER BY id');
+  return rows;
+}
+
+async function createBuilding(db, { territoryId, q, r, kind, houseId }) {
+  const { rows } = await db.query(
+    'INSERT INTO buildings (territory_id, q, r, kind, house_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+    [territoryId, q, r, kind, houseId]
+  );
+  return rows[0];
+}
+
+async function getBuilding(db, id, { forUpdate = false } = {}) {
+  const { rows } = await db.query(`SELECT * FROM buildings WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [id]);
+  return rows[0] || null;
+}
+
+/** Постройка на клетке (кроме разрушенных и отменённых). */
+async function buildingAt(db, q, r) {
+  const { rows } = await db.query("SELECT * FROM buildings WHERE q = $1 AND r = $2 AND status NOT IN ('ruined', 'cancelled')", [q, r]);
+  return rows[0] || null;
+}
+
+async function listBuildings(db, territoryId) {
+  const { rows } = await db.query(
+    "SELECT * FROM buildings WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') ORDER BY id",
+    [territoryId]
+  );
+  return rows;
+}
+
+async function setUsed(db, id, used) {
+  await db.query('UPDATE buildings SET used = $2 WHERE id = $1', [id, JSON.stringify(used)]);
+}
+
+async function setStatus(db, id, status, { completedAt, durability } = {}) {
+  await db.query(
+    `UPDATE buildings SET status = $2, completed_at = COALESCE($3, completed_at), durability = COALESCE($4, durability)
+      WHERE id = $1`,
+    [id, status, completedAt || null, durability ?? null]
+  );
+}
+
+/** Снесённое на стройку: { type: n }. */
+async function siteStock(db, buildingId) {
+  const { rows } = await db.query(
+    'SELECT type_key, SUM(quantity)::int AS n FROM items WHERE container_type = $1 AND container_id = $2 GROUP BY type_key',
+    [SITE, buildingId]
+  );
+  return Object.fromEntries(rows.map((r) => [r.type_key, r.n]));
+}
+
+async function addSiteStock(db, buildingId, typeKey, quantity) {
+  const { rows } = await db.query(
+    'UPDATE items SET quantity = quantity + $3 WHERE id = (SELECT id FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $4 LIMIT 1 FOR UPDATE) RETURNING id',
+    [SITE, buildingId, quantity, typeKey]
+  );
+  if (!rows[0]) {
+    await db.query('INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)',
+      [typeKey, quantity, SITE, buildingId]);
+  }
+}
+
+/** Взять со стройки take = { type: n } (вложено в постройку — исчезает). */
+async function takeSiteStock(db, buildingId, take) {
+  for (const [typeKey, n] of Object.entries(take)) {
+    let left = n;
+    const { rows } = await db.query(
+      'SELECT id, quantity FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 ORDER BY id FOR UPDATE',
+      [SITE, buildingId, typeKey]
+    );
+    for (const r of rows) {
+      if (left <= 0) break;
+      const q = Number(r.quantity);
+      if (q <= left) { await db.query('DELETE FROM items WHERE id = $1', [r.id]); left -= q; } else {
+        await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [r.id, left]);
+        left = 0;
+      }
+    }
+  }
+}
+
+async function clearSiteStock(db, buildingId) {
+  await db.query('DELETE FROM items WHERE container_type = $1 AND container_id = $2', [SITE, buildingId]);
+}
+
+async function addContribution(db, buildingId, slimeId, typeKey, quantity) {
+  await db.query(
+    `INSERT INTO site_contributions (building_id, slime_id, type_key, quantity) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (building_id, slime_id, type_key) DO UPDATE SET quantity = site_contributions.quantity + EXCLUDED.quantity`,
+    [buildingId, slimeId, typeKey, quantity]
+  );
+}
+
+async function listContributions(db, buildingId) {
+  const { rows } = await db.query('SELECT * FROM site_contributions WHERE building_id = $1 ORDER BY slime_id, type_key', [buildingId]);
+  return rows;
+}
+
+module.exports = {
+  getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
+  listBuildings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions
+};

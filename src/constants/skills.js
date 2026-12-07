@@ -12,6 +12,7 @@ const SKILLS = Object.freeze({
   carpentry:   { branch: 'work' },
   tanning:     { branch: 'work' },
   smithing:    { branch: 'work' },
+  construction: { branch: 'work' },
   hunting:     { branch: 'pve' },
   melee:       { branch: 'combat_core' },
   ranged:      { branch: 'combat_core' },

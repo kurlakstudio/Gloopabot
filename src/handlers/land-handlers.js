@@ -1,0 +1,216 @@
+'use strict';
+
+// Земля и стройка (GDD §3.8.1, §3.9; техдизайн слоя 7, §3–§4).
+//
+// Callback-данные: l:open — земля территории, где стоит слайм; l:new:<kind> — заложить на этой
+//   клетке; l:s:<id> — стройплощадка; l:dl:<id> — снести ресурсы; l:b:<id> — строить;
+//   l:x:<id> — отменить стройку (свой род); l:acc — доступ; l:am:<mode> — режим;
+//   l:tc — металл пошлины; l:ta — размер пошлины.
+
+const { InlineKeyboard } = require('grammy');
+const world = require('../repositories/world');
+const land = require('../repositories/land');
+const buildingSim = require('../sim/building');
+const inspirationRepo = require('../repositories/inspiration');
+const landService = require('../services/landService');
+const { ActivityError } = require('../services/activityService');
+const { escapeHtml } = require('../utils/html');
+const { ownerLine, accessText } = require('./land-view');
+const { pick } = require('./screens');
+const { BUILDINGS, LAND } = require('../constants/buildings');
+
+function registerLandHandlers(bot, { database, activity, showSection, currentSlime }) {
+  async function edit(ctx, text, keyboard) {
+    try {
+      await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (!String(err.description || err.message).includes('message is not modified')) throw err;
+    }
+  }
+
+  async function withSlime(ctx, fn) {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    return fn(slime);
+  }
+
+  async function fail(ctx, err) {
+    if (err instanceof landService.LandError || err instanceof ActivityError) {
+      const prefix = err instanceof ActivityError ? 'activity' : 'land';
+      return ctx.answerCallbackQuery({ text: ctx.t(`${prefix}.error_${err.code}`, { max: err.details?.max, min: err.details?.min }), show_alert: true });
+    }
+    throw err;
+  }
+
+  // ── Земля территории ────────────────────────────────────────────────────────
+  async function showLand(ctx, slime) {
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    const info = cell.territory_id ? await land.ownerInfo(database, cell.territory_id) : null;
+    const buildings = cell.territory_id ? await land.listBuildings(database, cell.territory_id) : [];
+    const mine = info?.owner_house_id === slime.house_id;
+    const lines = [
+      ctx.t('land.title', { territory: escapeHtml(pick(ctx.lang, cell.territory_ru, cell.territory_en)) }),
+      ownerLine(ctx, cell, info),
+      ''
+    ];
+    if (!buildings.length) lines.push(ctx.t('land.no_buildings'));
+    const kb = new InlineKeyboard();
+    for (const b of buildings) {
+      const kind = ctx.t(`building.${b.kind}`);
+      if (b.status === 'site') {
+        const pct = Math.floor(buildingSim.progress(b.kind, b.used) * 100);
+        lines.push(ctx.t('land.site_line', { kind, pct, q: b.q, r: b.r }));
+        kb.text(ctx.t('land.btn_site', { kind, pct }), `l:s:${b.id}`).row();
+      } else {
+        lines.push(ctx.t(`land.building_${b.status}`, { kind, q: b.q, r: b.r }));
+      }
+    }
+    if (!cell.is_starter_zone && cell.territory_id) {
+      if (!info.owner_house_id) lines.push('', ctx.t('land.hint_free'));
+      if (!info.owner_house_id && !(await land.buildingAt(database, slime.q, slime.r))) {
+        kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
+      }
+      if (mine) {
+        kb.text(ctx.t('land.btn_access'), 'l:acc').row();
+        // Пошлины копятся в запасе рода (до склада рода, слой 7b).
+        const coins = (await inspirationRepo.listStock(database, slime.house_id)).filter((x) => x.type_key.startsWith('coin_'));
+        if (coins.length) {
+          lines.push('', ctx.t('land.tolls', { list: coins.map((c) => `${ctx.t(`item.${c.type_key}`)} ×${c.quantity}`).join(', ') }));
+        }
+      }
+    }
+    kb.text(ctx.t('common.back'), 'm:map');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery('l:open', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showLand(ctx, slime);
+  }));
+
+  bot.callbackQuery(/^l:new:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let site;
+    try {
+      site = await database.transaction((db) => landService.startSite(db, slime, ctx.match[1]));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    await ctx.answerCallbackQuery(ctx.t('land.site_started'));
+    return showSite(ctx, slime, site.id);
+  }));
+
+  // ── Стройплощадка ───────────────────────────────────────────────────────────
+  async function showSite(ctx, slime, id) {
+    const b = await land.getBuilding(database, id);
+    if (!b || b.status !== 'site') return showLand(ctx, slime);
+    const stock = await land.siteStock(database, b.id);
+    const lines = [
+      ctx.t('land.site_title', { kind: ctx.t(`building.${b.kind}`), pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100) }),
+      ctx.t('land.site_where', { q: b.q, r: b.r, min: BUILDINGS[b.kind].builder }),
+      ''
+    ];
+    for (const [type, n] of Object.entries(BUILDINGS[b.kind].cost)) {
+      lines.push(ctx.t('land.need_line', { item: ctx.t(`item.${type}`), used: b.used[type] || 0, stock: stock[type] || 0, total: n }));
+    }
+    lines.push('', `<i>${ctx.t('land.site_hint')}</i>`);
+    const kb = new InlineKeyboard();
+    if (b.q === slime.q && b.r === slime.r) {
+      kb.text(ctx.t('land.btn_deliver'), `l:dl:${b.id}`).text(ctx.t('land.btn_build'), `l:b:${b.id}`).row();
+    }
+    if (b.house_id === slime.house_id) kb.text(ctx.t('land.btn_cancel'), `l:x:${b.id}`).row();
+    kb.text(ctx.t('common.back'), 'l:open');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery(/^l:s:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showSite(ctx, slime, Number(ctx.match[1]));
+  }));
+
+  bot.callbackQuery(/^l:dl:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let moved;
+    try {
+      moved = await database.transaction((db) => landService.deliver(db, slime, Number(ctx.match[1])));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    const list = Object.entries(moved).map(([type, n]) => `${ctx.t(`item.${type}`)} ×${n}`).join(', ');
+    await ctx.answerCallbackQuery(ctx.t('land.delivered', { list }));
+    return showSite(ctx, slime, Number(ctx.match[1]));
+  }));
+
+  bot.callbackQuery(/^l:b:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    try {
+      await activity.startBuild(slime.id, Number(ctx.match[1]));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    await ctx.answerCallbackQuery(ctx.t('action.started'));
+    // Со стройплощадки — на месте; «Ещё раз» из уведомления — новым сообщением.
+    const fromSite = ctx.callbackQuery?.message?.reply_markup?.inline_keyboard?.flat().some((x) => x.callback_data === 'l:open');
+    return showSection(ctx, 'work', { edit: Boolean(fromSite) });
+  }));
+
+  bot.callbackQuery(/^l:x:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const ok = await database.transaction(async (db) => {
+      const b = await land.getBuilding(db, Number(ctx.match[1]), { forUpdate: true });
+      if (!b || b.status !== 'site' || b.house_id !== slime.house_id) return false;
+      await landService.cancelSite(db, b, new Date());
+      return true;
+    });
+    await ctx.answerCallbackQuery(ok ? ctx.t('land.site_cancelled') : ctx.t('land.error_not_site'));
+    return showLand(ctx, slime);
+  }));
+
+  // ── Доступ для чужих ────────────────────────────────────────────────────────
+  async function myTerritory(slime) {
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    if (!cell?.territory_id) return null;
+    const t = await land.getTerritory(database, cell.territory_id);
+    return t.owner_house_id === slime.house_id ? t : null;
+  }
+
+  async function showAccess(ctx, slime) {
+    const t = await myTerritory(slime);
+    if (!t) return showLand(ctx, slime);
+    const info = await land.ownerInfo(database, t.id);
+    const kb = new InlineKeyboard();
+    for (const mode of LAND.accessModes) {
+      kb.text(`${t.access === mode ? '✅ ' : ''}${ctx.t(`land.mode_${mode}`)}`, `l:am:${mode}`);
+    }
+    kb.row();
+    if (t.access === 'toll') {
+      kb.text(ctx.t('land.btn_toll_coin', { coin: ctx.t(`item.${t.toll_coin}`) }), 'l:tc')
+        .text(ctx.t('land.btn_toll_amount', { amount: t.toll_amount }), 'l:ta').row();
+    }
+    kb.text(ctx.t('common.back'), 'l:open');
+    return edit(ctx, [ctx.t('land.access_title'), accessText(ctx, info), '', `<i>${ctx.t('land.access_hint')}</i>`].join('\n'), kb);
+  }
+
+  async function changeAccess(ctx, slime, fn) {
+    const t = await myTerritory(slime);
+    if (!t) return ctx.answerCallbackQuery({ text: ctx.t('land.error_not_owner'), show_alert: true });
+    await land.setAccess(database, t.id, fn(t));
+    await ctx.answerCallbackQuery(ctx.t('notify.saved'));
+    return showAccess(ctx, slime);
+  }
+
+  const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
+
+  bot.callbackQuery('l:acc', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showAccess(ctx, slime);
+  }));
+  bot.callbackQuery(/^l:am:(open|toll|closed)$/, (ctx) => withSlime(ctx, (slime) => changeAccess(ctx, slime, (t) => ({
+    access: ctx.match[1], tollCoin: t.toll_coin || LAND.tollCoins[0], tollAmount: t.toll_amount || LAND.tollAmounts[0]
+  }))));
+  bot.callbackQuery('l:tc', (ctx) => withSlime(ctx, (slime) => changeAccess(ctx, slime, (t) => ({
+    access: t.access, tollCoin: next(LAND.tollCoins, t.toll_coin), tollAmount: t.toll_amount
+  }))));
+  bot.callbackQuery('l:ta', (ctx) => withSlime(ctx, (slime) => changeAccess(ctx, slime, (t) => ({
+    access: t.access, tollCoin: t.toll_coin, tollAmount: next(LAND.tollAmounts, t.toll_amount)
+  }))));
+
+}
+
+module.exports = { registerLandHandlers };

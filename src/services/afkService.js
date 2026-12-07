@@ -12,6 +12,7 @@ const needs = require('../sim/needs');
 const inspirationSim = require('../sim/inspiration');
 const gathering = require('../sim/gathering');
 const worldService = require('./worldService');
+const landService = require('./landService');
 const { SEASONS } = require('../constants/world');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
@@ -57,9 +58,12 @@ function createAfkService({ database, clock, movement, activity, combat }) {
   }
 
   /** Ресурсы клетки, которых сейчас не добыть: не сезон или запас истощён (слой 6). */
-  async function blockedResources(cell, now) {
+  async function blockedResources(cell, now, slime) {
     const out = {};
+    // Чужая закрытая земля или нечем платить пошлину — добывать нельзя ничего (слой 7).
+    const access = await landService.gatherAccess(database, cell, slime);
     for (const resource of gathering.gatherablesAt(cell.terrain)) {
+      if (access.blocker) { out[resource] = access.blocker; continue; }
       const reason = await worldService.gatherBlocker(database, cell, resource, now);
       if (reason) out[resource] = reason;
     }
@@ -113,7 +117,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       cell, inventory, counts, equipped,
       mastered: masteredSet(skills),
       targets: await resolveTargets(database, behavior, slime.afk_state, slime),
-      blocked: await blockedResources(cell, now),
+      blocked: await blockedResources(cell, now, slime),
       now
     });
 

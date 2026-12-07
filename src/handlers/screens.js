@@ -23,6 +23,8 @@ const { stepText, inspirationText, scenarioMark } = require('./afk-view');
 const worldSim = require('../sim/world');
 const equipment = require('../sim/equipment');
 const reserves = require('../repositories/reserves');
+const land = require('../repositories/land');
+const { ownerLine } = require('./land-view');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
 
@@ -83,6 +85,7 @@ async function activityLine(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'build') return ctx.t('slime.building', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'repair') return ctx.t('slime.repairing', { item: ctx.t(`item.${act.typeKey}`), left: remainingText(act) });
   if (act?.type === 'fight') return ctx.t('slime.fighting', { monster: ctx.t(`monster.${act.monster}`) });
   if (act?.type === 'dead') return ctx.t('slime.dead', { left: untilText(act.revive_at) });
@@ -134,6 +137,7 @@ async function mapSection(db, ctx, slime) {
     ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r })
   ];
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
+  else if (cell.territory_id) lines.push(ownerLine(ctx, cell, await land.ownerInfo(db, cell.territory_id)));
   lines.push(seasonLine(ctx, new Date()));
   if (slime.activity?.type === 'move') lines.push('', await movingLine(db, ctx, slime, cell));
   const nature = await natureLines(db, ctx, cell);
@@ -161,6 +165,7 @@ async function mapSection(db, ctx, slime) {
     .text(ARROWS.e, 's:mv:e').row()
     .text(ARROWS.sw, 's:mv:sw').text(ARROWS.se, 's:mv:se').row()
     .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
+    .text(ctx.t('land.btn_open'), 'l:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
 }

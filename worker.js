@@ -17,6 +17,7 @@ const { createAfkService } = require('./src/services/afkService');
 const { createDigestService } = require('./src/services/digestService');
 const { createInspirationService } = require('./src/services/inspirationService');
 const worldService = require('./src/services/worldService');
+const landService = require('./src/services/landService');
 const { createTradeService } = require('./src/services/tradeService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
@@ -50,6 +51,7 @@ async function main() {
       [inspiration.END_EVENT]: inspiration.handleEndEvent,
       [inspiration.WARN_EVENT]: inspiration.handleWarnEvent,
       [trade.EXPIRE_EVENT]: trade.handleExpireEvent,
+      [landService.LAND_CHECK_EVENT]: (db, event) => landService.handleLandCheckEvent(db, event, systemClock.now()),
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }
   });
@@ -59,6 +61,7 @@ async function main() {
   console.log(`[WORKER] Сводок поставлено: ${await digest.bootstrap()}`);
   await digest.cleanupJournal();
   await database.transaction((db) => worldService.scheduleNextSeason(db, systemClock.now()));
+  await database.transaction((db) => landService.scheduleLandCheck(db, systemClock.now()));
   const cleanup = setInterval(() => digest.cleanupJournal().catch((err) => console.error('[WORKER] Очистка журнала:', err)), 6 * 60 * 60 * 1000);
 
   scheduler.start();

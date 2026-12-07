@@ -1,0 +1,189 @@
+'use strict';
+
+// Земля и стройка (GDD §3.8.1, §3.9; техдизайн слоя 7, §3–§5). Функции работают внутри
+// транзакции вызывающего (обработчик кнопки, занятие «строить», worker).
+
+const players = require('../repositories/players');
+const items = require('../repositories/items');
+const events = require('../repositories/events');
+const land = require('../repositories/land');
+const world = require('../repositories/world');
+const buildingSim = require('../sim/building');
+const inspirationSim = require('../sim/inspiration');
+const worldFeed = require('./worldFeedService');
+const { BUILDINGS, LAND } = require('../constants/buildings');
+const { INSPIRATION } = require('../constants/inspiration');
+
+const LAND_CHECK_EVENT = 'world.land_check';
+const DAY = 24 * 60 * 60 * 1000;
+
+class LandError extends Error {
+  constructor(code, details = {}) {
+    super(code);
+    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | already_site | not_site | not_here | nothing_needed | dead
+    this.details = details;
+  }
+}
+
+function names(t) {
+  return { territory: { ru: t.name_ru, en: t.name_en } };
+}
+
+/** Заложить постройку на клетке слайма. На ничьей земле — только усадьба. */
+async function startSite(db, slime, kind) {
+  if (!BUILDINGS[kind]) throw new LandError('unknown');
+  if (slime.state === 'dead') throw new LandError('dead');
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  if (!cell?.territory_id || cell.is_starter_zone) throw new LandError('starter_zone');
+  const t = await land.getTerritory(db, cell.territory_id, { forUpdate: true });
+  const buildings = await land.listBuildings(db, t.id);
+  if (BUILDINGS[kind].claims) {
+    if (t.owner_house_id) throw new LandError('owned');
+    if (buildings.some((b) => b.kind === kind && b.house_id === slime.house_id)) throw new LandError('already_site');
+  } else {
+    if (t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
+    const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims);
+    if (others.length >= LAND.extraBuildings) throw new LandError('limit', { max: LAND.extraBuildings });
+  }
+  if (await land.buildingAt(db, slime.q, slime.r)) throw new LandError('cell_taken');
+  return land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
+}
+
+/**
+ * Снести на стройку всё нужное из сумки слайма (стоя на её клетке). Помогать может любой род.
+ * @returns {Object<string, number>} сколько чего снесено
+ */
+async function deliver(db, slime, buildingId) {
+  const b = await land.getBuilding(db, buildingId, { forUpdate: true });
+  if (!b || b.status !== 'site') throw new LandError('not_site');
+  if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
+  const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(db, b.id));
+  const have = await items.countByType(db, slime.id);
+  const moved = {};
+  for (const [type, n] of Object.entries(need)) {
+    const q = Math.min(n, have[type] || 0);
+    if (q <= 0) continue;
+    await items.takeFromInventory(db, slime.id, type, q);
+    await land.addSiteStock(db, b.id, type, q);
+    await land.addContribution(db, b.id, slime.id, type, q);
+    moved[type] = q;
+  }
+  if (!Object.keys(moved).length) throw new LandError('nothing_needed');
+  const owner = await players.getSlimeOwner(db, slime.id);
+  await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'build.delivered', params: { kind: b.kind, moved } });
+  return moved;
+}
+
+/** Отменить стройку: снесённое — вкладчикам в сумки, стройплощадка исчезает. */
+async function cancelSite(db, building, now, { reason = 'cancelled' } = {}) {
+  for (const c of await land.listContributions(db, building.id)) {
+    const s = await players.getSlime(db, c.slime_id);
+    if (!s) continue;
+    await items.addToInventory(db, s.id, { typeKey: c.type_key, quantity: c.quantity });
+  }
+  await land.clearSiteStock(db, building.id);
+  await land.setStatus(db, building.id, 'cancelled');
+  const owner = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
+  if (owner.rows[0]) {
+    await events.enqueueMessage(db, {
+      chatId: owner.rows[0].user_id,
+      payload: { key: `build.${reason}`, params: {}, keys: { kind: `building.${building.kind}` } }
+    });
+  }
+  return now;
+}
+
+/** Постройка готова. Усадьба делает род владельцем земли; чужие стройки усадеб отменяются. */
+async function completeBuilding(db, building, now) {
+  const def = BUILDINGS[building.kind];
+  await land.clearSiteStock(db, building.id);
+  await land.setStatus(db, building.id, 'active', { completedAt: now, durability: def.durability });
+  const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });
+  const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
+  if (def.claims) {
+    await land.setOwner(db, t.id, building.house_id, now);
+    for (const other of await land.listBuildings(db, t.id)) {
+      if (other.id !== building.id && other.status === 'site') await cancelSite(db, other, now, { reason: 'lost_race' });
+    }
+    await worldFeed.publish(db, { key: 'feed.land_claimed', localized: names(t), params: {} });
+  }
+  await events.enqueueMessage(db, {
+    chatId: house.user_id,
+    payload: { key: 'build.done', localized: names(t), keys: { kind: `building.${building.kind}` }, params: {} }
+  });
+}
+
+/**
+ * Доступ чужого слайма к добыче на земле (GDD §3.8.1).
+ * @returns {{ blocker: string|null, toll: {coin, amount, houseId}|null }}
+ */
+async function gatherAccess(db, cell, slime) {
+  if (!cell?.territory_id) return { blocker: null, toll: null };
+  const t = await land.getTerritory(db, cell.territory_id);
+  if (!t.owner_house_id || t.owner_house_id === slime.house_id || t.access === 'open') return { blocker: null, toll: null };
+  if (t.access === 'closed') return { blocker: 'land_closed', toll: null };
+  const toll = { coin: t.toll_coin, amount: t.toll_amount, houseId: t.owner_house_id };
+  const have = (await items.countByType(db, slime.id))[toll.coin] || 0;
+  return { blocker: have >= toll.amount ? null : 'toll_unpaid', toll };
+}
+
+/** Заплатить пошлину: монеты из сумки — в запас рода владельца. */
+async function payToll(db, slime, toll) {
+  if (!(await items.takeFromInventory(db, slime.id, toll.coin, toll.amount))) throw new LandError('toll_unpaid');
+  await db.query(
+    `INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (container_id, type_key) WHERE container_type = '${INSPIRATION.stockContainer}'
+     DO UPDATE SET quantity = items.quantity + EXCLUDED.quantity`,
+    [toll.coin, toll.amount, INSPIRATION.stockContainer, toll.houseId]
+  );
+}
+
+/** Земля рода без вдохновения больше 3 дней становится ничьей (пока господ нет — слой 9). */
+async function checkLand(db, now) {
+  if (inspirationSim.testMode()) return 0;
+  let lost = 0;
+  for (const t of await land.listOwnedTerritories(db)) {
+    const { rows: [h] } = await db.query(
+      'SELECT max(inspired_until) AS until FROM slimes WHERE house_id = $1',
+      [t.owner_house_id]
+    );
+    const until = h.until ? new Date(h.until).getTime() : 0;
+    if (until > now.getTime() - LAND.unclaimAfterDays * DAY) continue;
+    await unclaim(db, t, now);
+    lost++;
+  }
+  return lost;
+}
+
+async function unclaim(db, t, now) {
+  const houseId = t.owner_house_id;
+  for (const b of await land.listBuildings(db, t.id)) {
+    if (b.status === 'site') await cancelSite(db, b, now);
+    else await land.setStatus(db, b.id, 'abandoned');
+  }
+  await land.setOwner(db, t.id, null, now);
+  const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [houseId]);
+  if (house) {
+    await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'land.lost', localized: names(t), params: {} } });
+  }
+  await worldFeed.publish(db, { key: 'feed.land_lost', localized: names(t), params: {} });
+}
+
+/** Поставить проверку земли, если её нет (запуск worker'а). */
+async function scheduleLandCheck(db, now) {
+  const { rows } = await db.query("SELECT 1 FROM scheduled_events WHERE type = $1 AND status = 'pending' LIMIT 1", [LAND_CHECK_EVENT]);
+  if (rows.length) return false;
+  await events.scheduleEvent(db, { type: LAND_CHECK_EVENT, dueAt: new Date(now.getTime() + LAND.checkHours * 3600 * 1000), payload: {} });
+  return true;
+}
+
+async function handleLandCheckEvent(db, event, now) {
+  await checkLand(db, now);
+  await events.scheduleEvent(db, { type: LAND_CHECK_EVENT, dueAt: new Date(now.getTime() + LAND.checkHours * 3600 * 1000), payload: {} });
+  return 'done';
+}
+
+module.exports = {
+  LandError, startSite, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand,
+  scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT
+};

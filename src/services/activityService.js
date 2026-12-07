@@ -11,6 +11,10 @@ const needs = require('../sim/needs');
 const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
 const worldService = require('./worldService');
+const landService = require('./landService');
+const land = require('../repositories/land');
+const buildingSim = require('../sim/building');
+const { BUILDINGS, CONSTRUCTION } = require('../constants/buildings');
 const crafting = require('../sim/crafting');
 const equipment = require('../sim/equipment');
 const { GEAR, WEAR_PER_USE, REPAIR } = require('../constants/equipment');
@@ -74,9 +78,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain).includes(resource)) {
         throw new ActivityError('not_here');
       }
-      // Сезон и запас территории (GDD §3.6.1, §3.11; слой 6).
+      // Сезон и запас территории (GDD §3.6.1, §3.11; слой 6), доступ к чужой земле (слой 7).
       const blocker = await worldService.gatherBlocker(db, cell, resource, now);
       if (blocker) throw new ActivityError(blocker);
+      const access = await landService.gatherAccess(db, cell, slime);
+      if (access.blocker) throw new ActivityError(access.blocker, access.toll ? { coin: access.toll.coin, amount: access.toll.amount } : {});
       const inv = await items.listInventory(db, slime.id);
       if (gathering.inventoryFits(inv, resource, 1)) throw new ActivityError('inventory_full');
       const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
@@ -85,6 +91,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const minutes = gathering.gatherMinutes({
         resource, staminaEnough, hasTool: equipment.hasToolFor(equipped, skill), foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
       }) * equipment.gatherSpeedMultiplier(equipped, skill) * worldSim.effectsAt(now).gatherMultiplier;
+      if (access.toll) await landService.payToll(db, slime, access.toll); // пошлина — за каждую добычу
       return schedule(db, slime, { type: 'gather', resource, staminaEnough }, minutes);
     });
   }
@@ -126,6 +133,27 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       const minutes = REPAIR.minutes * needs.durationMultiplier(slime.food_slots, now);
       return schedule(db, slime, { type: 'repair', itemId: Number(itemId), typeKey: rows[0].type_key, material: plan.material, cost: plan.cost }, minutes);
+    });
+  }
+
+  /**
+   * Строить (GDD §3.9.2; слой 7a): строитель на клетке стройки вкладывает снесённое в прогресс.
+   * Навык «Строительство»; у постройки — минимальная практика строителя.
+   */
+  async function startBuild(slimeId, buildingId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      const b = await land.getBuilding(db, buildingId);
+      if (!b || b.status !== 'site') throw new ActivityError('not_site');
+      if (b.q !== slime.q || b.r !== slime.r) throw new ActivityError('not_here');
+      const skill = await items.getSkill(db, slime.id, 'construction');
+      const min = BUILDINGS[b.kind].builder;
+      if (skill.practice < min) throw new ActivityError('builder_skill', { min });
+      const step = buildingSim.buildStep(b.kind, b.used, await land.siteStock(db, b.id), skill.practice);
+      if (!Object.keys(step.take).length) throw new ActivityError('nothing_to_build');
+      const minutes = CONSTRUCTION.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'build', buildingId: Number(b.id), kind: b.kind }, minutes);
     });
   }
 
@@ -283,6 +311,37 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'build') {
+      const b = await land.getBuilding(db, act.buildingId, { forUpdate: true });
+      const skillRow = await items.getSkill(db, slime.id, 'construction');
+      let pct = null;
+      let complete = false;
+      if (b && b.status === 'site') {
+        const step = buildingSim.buildStep(b.kind, b.used, await land.siteStock(db, b.id), skillRow.practice);
+        await land.takeSiteStock(db, b.id, step.take);
+        await land.setUsed(db, b.id, step.used);
+        pct = Math.floor(buildingSim.progress(b.kind, step.used) * 100);
+        complete = step.complete;
+        if (complete) await landService.completeBuilding(db, { ...b, used: step.used }, now);
+      }
+      const after = await applySkill(db, slime, 'construction', pct !== null, now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: complete ? 'build.complete' : 'build.step', params: { kind: act.kind, pct }
+      });
+      await finish(db, slime);
+      if (pct !== null && !complete) {
+        await notify(db, slime, 'build.progress', { pct }, {
+          keys: { kind: `building.${act.kind}` },
+          buttons: [{ key: 'build.btn_again', data: `l:b:${act.buildingId}` }, { key: 'slime.btn_open', data: 's:open' }]
+        });
+      }
+      await afterSkillNotes(db, slime, 'construction', after, {});
+      return 'done';
+    }
+
     if (act.type === 'repair') {
       const { rows } = await db.query(
         "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 FOR UPDATE",
@@ -342,7 +401,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };
