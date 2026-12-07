@@ -14,6 +14,7 @@ const { createCombatService } = require('../../src/services/combatService');
 const { createAfkService } = require('../../src/services/afkService');
 const { registerAfkHandlers } = require('../../src/handlers/afk-handlers');
 const items = require('../../src/repositories/items');
+const { assertTelegramHtml } = require('../utils/telegram-html');
 const { translate } = require('../../src/locales');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
@@ -62,8 +63,9 @@ function createCtx(userId, lang = 'ru') {
     from: { id: userId, first_name: 'Тест', username: `u${userId}` },
     lang,
     t: (key, params) => translate(lang, key, params),
-    reply: async (text, extra) => { out.replies.push({ text, extra }); },
-    editMessageText: async (text, extra) => { out.edits.push({ text, extra }); },
+    // Каждый текст с parse_mode: HTML проверяется так, как его разбирает Telegram.
+    reply: async (text, extra) => { assertTelegramHtml(text, extra); out.replies.push({ text, extra }); },
+    editMessageText: async (text, extra) => { assertTelegramHtml(text, extra); out.edits.push({ text, extra }); },
     answerCallbackQuery: async (arg) => { out.answers.push(arg); },
     out
   };
@@ -322,7 +324,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'k:p:forage_eat');
     let screen = ctx.out.edits.pop();
     expect(screen.text).toContain('Собирать и есть');
-    expect(screen.text).toContain('Добывать: Ягоды — пока в инвентаре < 20 🔒');
+    expect(screen.text).toContain('Добывать: Ягоды — пока в инвентаре меньше 20 🔒');
     const sid = buttons(screen.extra).find((b) => b.startsWith('k:en:')).slice(5);
 
     // Неосвоенный шаг не даёт включить сценарий.
@@ -348,9 +350,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
 
     // Реакции: порог здоровья меняется по кругу.
     await bot.sendCallback(ctx, 'k:r');
-    expect(ctx.out.edits.pop().text).toContain('Здоровье < 30 %');
+    expect(ctx.out.edits.pop().text).toContain('Здоровье ниже 30 %');
     await bot.sendCallback(ctx, 'k:rh');
-    expect(ctx.out.edits.pop().text).toContain('Здоровье < 50 %');
+    expect(ctx.out.edits.pop().text).toContain('Здоровье ниже 50 %');
 
     await bot.sendCallback(ctx, 'k:off');
     delete process.env.INSPIRATION_MODE;
