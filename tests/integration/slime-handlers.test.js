@@ -127,7 +127,8 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `s:mv:${dir}`);
     expect(ctx.out.answers[0]).toBe('Пошли!');
     const moving = ctx.out.edits[0];
-    expect(moving.text).toContain('Идёт к');
+    // Шаг стрелкой: направление и таймер, а не имя территории, в которой слайм и так стоит.
+    expect(moving.text).toMatch(/Шаг на [а-я-]+ . — ещё \d+:\d\d/);
     expect(buttons(moving.extra)).toContain('s:stop');
 
     await bot.sendCallback(ctx, 's:stop');
@@ -176,5 +177,27 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, eat);
     expect(ctx.out.answers.pop()).toBe('Ням!');
     expect(ctx.out.edits[2].text).toContain('Ягоды ×2');
+  });
+
+  test('путь в другую территорию показывает её имя; путь внутри своей — клетку', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const slime = await players.getSlime(database, user.selected_slime_id);
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    const others = (await world.listTerritoriesOfDistrict(database, cell.district_id))
+      .filter((t) => t.id !== cell.territory_id);
+    await bot.sendCallback(ctx, `s:goto:t:${others[0].id}`);
+    expect(ctx.out.edits.pop().text).toContain(`Идёт в «${others[0].name_ru}»`);
+    await bot.sendCallback(ctx, 's:stop');
+
+    const { rows } = await database.query(
+      'SELECT q, r FROM cells WHERE territory_id = $1 AND NOT (q = $2 AND r = $3) LIMIT 1',
+      [cell.territory_id, slime.q, slime.r]
+    );
+    const movement = createMovementService({ database, clock: createFakeClock() });
+    await movement.startMove(slime.id, rows[0]);
+    await bot.sendCommand(ctx, 'slime');
+    expect(ctx.out.replies.pop().text).toContain(`Идёт к клетке (${rows[0].q}, ${rows[0].r})`);
+    await movement.stop(slime.id);
   });
 });

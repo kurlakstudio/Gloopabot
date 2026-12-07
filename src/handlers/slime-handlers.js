@@ -40,6 +40,30 @@ function remainingText(activity, now = new Date()) {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
+/** «м:сс» до момента iso. */
+function untilText(iso, now = new Date()) {
+  const sec = Math.max(0, Math.round((new Date(iso).getTime() - now.getTime()) / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Строка пути: шаг стрелкой — направление; путь внутри своей территории — клетка цели;
+ * в другую территорию — её имя. Плюс время до следующей клетки.
+ */
+async function movingLine(db, ctx, slime, cell) {
+  const act = slime.activity;
+  const next = act.next_at ? untilText(act.next_at) : '—';
+  if (act.dir) return ctx.t('slime.moving_step', { dir: ctx.t(`dir.${act.dir}`), next });
+  const targetCell = await world.getCellInfo(db, act.target.q, act.target.r);
+  const steps = remainingSteps(act);
+  if (targetCell?.territory_id === cell.territory_id) {
+    return ctx.t('slime.moving_cell', { q: act.target.q, r: act.target.r, steps, next });
+  }
+  return ctx.t('slime.moving', {
+    target: escapeHtml(pick(ctx.lang, targetCell?.territory_ru, targetCell?.territory_en)), steps, next
+  });
+}
+
 /** Текст экрана слайма. */
 async function buildSlimeScreen(db, ctx, slime) {
   const lang = ctx.lang;
@@ -60,12 +84,7 @@ async function buildSlimeScreen(db, ctx, slime) {
   lines.push('');
 
   if (slime.activity?.type === 'move') {
-    const target = slime.activity.target;
-    const targetCell = await world.getCellInfo(db, target.q, target.r);
-    lines.push(ctx.t('slime.moving', {
-      steps: remainingSteps(slime.activity),
-      target: escapeHtml(pick(lang, targetCell?.territory_ru, targetCell?.territory_en))
-    }));
+    lines.push(await movingLine(db, ctx, slime, cell));
   } else if (slime.activity?.type === 'gather') {
     lines.push(ctx.t('slime.gathering', { resource: ctx.t(`item.${slime.activity.resource}`), left: remainingText(slime.activity) }));
   } else if (slime.activity?.type === 'craft') {

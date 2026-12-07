@@ -12,7 +12,7 @@
     "address": "📍 {{region}} › {{district}} › {{territory}}",
     "terrain": "🌿 {{terrain}} · ({{q}}, {{r}})",
     "starter_zone": "🛡 Starter zone — it's safe here",
-    "moving": "🚶 Heading to “{{target}}”, steps left: {{steps}}",
+    "moving": "🚶 Heading to “{{target}}” — steps: {{steps}}, next cell in {{next}}",
     "idle": "😌 Standing still",
     "nearby": "👀 Nearby: {{list}}",
     "nearby_item": "{{name}} ({{house}})",
@@ -31,7 +31,9 @@
     "gathering": "🧺 Gathering: {{resource}} — {{left}} left",
     "crafting": "🍳 Cooking: {{item}} — {{left}} left",
     "sleeping": "💤 Sleeping — {{left}} left",
-    "exhausted": "🥱 Completely worn out — needs sleep"
+    "exhausted": "🥱 Completely worn out — needs sleep",
+    "moving_cell": "🚶 Heading to cell ({{q}}, {{r}}) — steps: {{steps}}, next in {{next}}",
+    "moving_step": "🚶 Stepping {{dir}} — {{next}} left"
   },
   "move": {
     "started": "Let's go!",
@@ -152,5 +154,13 @@
     "3": "normal",
     "4": "good",
     "5": "very good"
+  },
+  "dir": {
+    "e": "east →",
+    "w": "west ←",
+    "ne": "north-east ↗",
+    "nw": "north-west ↖",
+    "se": "south-east ↘",
+    "sw": "south-west ↙"
   }
 }

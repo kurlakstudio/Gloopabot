@@ -21,7 +21,7 @@ class MovementError extends Error {
 
 function createMovementService({ database, clock }) {
   /** Начать путь к клетке target. Прерывает текущий путь. */
-  async function startMove(slimeId, target) {
+  async function startMove(slimeId, target, { dir = null } = {}) {
     return database.transaction(async (db) => {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       if (!slime) throw new MovementError('not_found');
@@ -41,16 +41,18 @@ function createMovementService({ database, clock }) {
       const eventId = await events.scheduleEvent(db, {
         type: STEP_EVENT, dueAt, payload: { slimeId }
       });
+      // dir — шаг стрелкой (на экране «Шаг на запад»); next_at — когда слайм будет в следующей клетке.
+      const activity = { ...plan.activity, dir, next_at: dueAt.toISOString() };
       await players.updateSlimeState(db, slimeId, {
-        q: slime.q, r: slime.r, activity: plan.activity, activityEventId: eventId
+        q: slime.q, r: slime.r, activity, activityEventId: eventId
       });
-      return { activity: plan.activity, firstStepAt: dueAt };
+      return { activity, firstStepAt: dueAt };
     });
   }
 
   /** Шаг на соседнюю клетку в направлении dir. */
   async function startStep(slimeId, dir, { q, r }) {
-    return startMove(slimeId, hex.neighbor(q, r, dir));
+    return startMove(slimeId, hex.neighbor(q, r, dir), { dir });
   }
 
   /** Остановиться на текущей клетке. */
@@ -110,7 +112,8 @@ function createMovementService({ database, clock }) {
       type: STEP_EVENT, dueAt, payload: { slimeId: slime.id }
     });
     await players.updateSlimeState(db, slime.id, {
-      q: result.position.q, r: result.position.r, activity: result.activity, activityEventId: nextEventId
+      q: result.position.q, r: result.position.r,
+      activity: { ...result.activity, next_at: dueAt.toISOString() }, activityEventId: nextEventId
     });
     return 'done';
   }
