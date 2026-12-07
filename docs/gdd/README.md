@@ -16,7 +16,7 @@ GDD разбит на файлы по разделам, чтобы правки 
 | 5 | Прогрессия | [05-progression.md](05-progression.md) | ✏️ черновик |
 | 6 | Социальные механики | [06-social.md](06-social.md) | ✏️ черновик |
 | 7 | Монетизация | [07-monetization.md](07-monetization.md) | ✏️ черновик |
-| 8 | Интерфейс в Telegram (UX) | [08-ux-telegram.md](08-ux-telegram.md) | ⬜ пусто |
+| 8 | Интерфейс в Telegram (UX) | [08-ux-telegram.md](08-ux-telegram.md) | ✏️ черновик |
 | 9 | Онбординг и туториал | [09-onboarding.md](09-onboarding.md) | ⬜ пусто |
 | 10 | Сеттинг, нарратив, контент | [10-narrative.md](10-narrative.md) | ⬜ пусто |
 | 11 | LiveOps и события | [11-liveops.md](11-liveops.md) | ⬜ пусто |
