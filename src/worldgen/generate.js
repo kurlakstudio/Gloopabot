@@ -7,8 +7,9 @@ const { createRng } = require('../sim/rng');
 const { isPassable } = require('../sim/terrain');
 const T = require('./mezhdurechye');
 
-// Seed выбран так, чтобы вышло ровно 150 территорий (GDD §15.4) и районы по 4–7 территорий.
-const DEFAULT_SEED = 26;
+// Seed выбран так, чтобы вышло ровно 150 территорий (GDD §15.4), районы по 4–8 территорий,
+// связные регионы и стартовая зона из 5 территорий вокруг (0, 0).
+const DEFAULT_SEED = 82;
 
 function axialFromGrid(col, row) {
   const a = hex.fromOffset(col, row);
@@ -16,8 +17,32 @@ function axialFromGrid(col, row) {
   return { q: a.q - c.q, r: a.r - c.r };
 }
 
+/**
+ * Плавная извилистая линия: значения в [-1, 1] вдоль t ∈ [0, 1].
+ * Две октавы шума по опорным точкам с косинусной интерполяцией.
+ */
+function wiggleLine(rng, knots) {
+  const octave = (n) => Array.from({ length: n + 1 }, () => rng.next() * 2 - 1);
+  const coarse = octave(knots);
+  const fine = octave(knots * 3);
+  const sample = (pts, t) => {
+    const x = Math.min(0.999999, Math.max(0, t)) * (pts.length - 1);
+    const i = Math.floor(x);
+    const f = (1 - Math.cos((x - i) * Math.PI)) / 2;
+    return pts[i] * (1 - f) + pts[i + 1] * f;
+  };
+  return (t) => (sample(coarse, t) * 0.75 + sample(fine, t) * 0.25);
+}
+
 /** Шаг 1. Границы и регионы: какая клетка чем является. */
-function layoutCells() {
+function layoutCells(seed) {
+  // Отдельный поток случайности для границ — не сдвигает остальную генерацию.
+  const borderRng = createRng((seed ^ 0x5bd1e995) >>> 0);
+  const W = T.BORDER_WIGGLE;
+  const northEdge = wiggleLine(borderRng, W.knots);
+  const deltaEdge = wiggleLine(borderRng, W.knots);
+  const westEdge = wiggleLine(borderRng, W.knots);
+  const eastEdge = wiggleLine(borderRng, W.knots);
   const cells = new Map();
   for (let row = 0; row < T.ROWS; row++) {
     const y = row / (T.ROWS - 1);
@@ -33,10 +58,10 @@ function layoutCells() {
       if (row < T.MOUNTAIN_ROWS) terrain = 'mountain';
       else if (row >= T.SEA_FROM_ROW) terrain = 'sea';
       else if (Math.abs(x - wx) <= T.RIVER_HALF_WIDTH || Math.abs(x - ex) <= T.RIVER_HALF_WIDTH) terrain = 'river';
-      else if (row <= T.NORTH_LAST_ROW) region = 'north';
-      else if (row >= T.DELTA_FIRST_ROW) region = 'delta';
-      else if (x < wx + T.RIVERLANDS_WIDTH) region = 'west';
-      else if (x > ex - T.RIVERLANDS_WIDTH) region = 'east';
+      else if (row <= T.NORTH_LAST_ROW + W.rows * northEdge(x)) region = 'north';
+      else if (row >= T.DELTA_FIRST_ROW + W.rows * deltaEdge(x)) region = 'delta';
+      else if (x < wx + T.RIVERLANDS_WIDTH + W.width * westEdge(y)) region = 'west';
+      else if (x > ex - T.RIVERLANDS_WIDTH + W.width * eastEdge(y)) region = 'east';
       else region = 'mid';
       cells.set(hex.key(q, r), { q, r, row, terrain, region });
     }
@@ -231,7 +256,7 @@ function assignTerritories(cells, districts, rng) {
  */
 function generateMezhdurechye(seed = DEFAULT_SEED) {
   const rng = createRng(seed);
-  const cells = layoutCells();
+  const cells = layoutCells(seed);
   assignTerrain(cells, rng);
   const districts = assignDistricts(cells, rng);
   const groups = assignTerritories(cells, districts, rng);

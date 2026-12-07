@@ -19,10 +19,19 @@ const westRiverX = (y) => 0.08 + 0.02 * Math.sin(y * 6);
 const eastRiverX = (y) => 0.92 + 0.02 * Math.sin(y * 5 + 1);
 const RIVER_HALF_WIDTH = 0.6 / COLS;
 
-// Полосы регионов по рядам и ширине.
-const NORTH_LAST_ROW = 8;   // Предгорья: row 3..8
-const DELTA_FIRST_ROW = 26; // Дельта: row 26..31
-const RIVERLANDS_WIDTH = 0.17; // ширина поречий от реки
+// Полосы регионов: средние положения границ. Сами границы извилистые — к ним добавляется
+// плавный шум (BORDER_WIGGLE), детерминированный по seed.
+const NORTH_LAST_ROW = 8;   // Предгорья: в среднем row 3..8
+const DELTA_FIRST_ROW = 26; // Дельта: в среднем row 26..31
+const RIVERLANDS_WIDTH = 0.17; // средняя ширина поречий от реки
+
+// Размах извилистости границ регионов: в рядах (север, юг) и в долях ширины карты (поречья).
+// knots — число опорных точек шума вдоль границы: больше — чаще изгибы.
+const BORDER_WIGGLE = Object.freeze({
+  rows: 2.5,
+  width: 0.06,
+  knots: 7
+});
 
 // Регионы (рабочие названия, GDD §15.4) и доли ландшафтов — стартовые значения баланса.
 const REGIONS = [
@@ -70,6 +79,6 @@ const STARTER_ZONE_RADIUS = 3;
 
 module.exports = {
   COLS, ROWS, MOUNTAIN_ROWS, SEA_FROM_ROW, COAST_ROW, NORTH_LAST_ROW, DELTA_FIRST_ROW,
-  RIVERLANDS_WIDTH, RIVER_HALF_WIDTH, westRiverX, eastRiverX,
+  RIVERLANDS_WIDTH, BORDER_WIGGLE, RIVER_HALF_WIDTH, westRiverX, eastRiverX,
   REGIONS, DISTRICT_NAMES, BIOME, TERRITORY_SIZE, STARTER_ZONE_RADIUS
 };

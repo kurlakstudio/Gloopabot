@@ -51,6 +51,24 @@ describe('генерация Междуречья (техдизайн слоя 1
     }
   });
 
+  test('регионы связны, а границы между ними не прямые', () => {
+    const tByKey = new Map(world.territories.map((t) => [t.key, t]));
+    const regionOf = (c) => tByKey.get(c.territoryKey).district.split('_')[0];
+    const land = world.cells.filter((c) => c.territoryKey);
+    for (const r of world.regions) {
+      expect(isConnected(land.filter((c) => regionOf(c) === r.key))).toBe(true);
+    }
+    // Нижний край Предгорий: в разных колонках он на разной широте.
+    const northRows = new Set();
+    const byCol = new Map();
+    for (const c of land.filter((x) => regionOf(x) === 'north')) {
+      const col = hex.toOffset(c.q, c.r).col;
+      byCol.set(col, Math.max(byCol.get(col) ?? -Infinity, c.r));
+    }
+    byCol.forEach((r) => northRows.add(r));
+    expect(northRows.size).toBeGreaterThanOrEqual(3);
+  });
+
   test('из центра (стартовая зона) достижима любая проходимая клетка', () => {
     expect(isPassable(cellAt.get(hex.key(0, 0)).terrain)).toBe(true);
     const seen = new Set([hex.key(0, 0)]);
