@@ -1,7 +1,7 @@
 'use strict';
 
 // Каталог типов предметов (техдизайн слоя 2, §4, §6, §7). Экземпляры — в таблице items.
-// kind: resource | food | gear. Съедобность — наличие ключа в FOODS (сырые ягоды тоже едят).
+// kind: resource | food | gear | coin. Съедобность — наличие ключа в FOODS (сырые ягоды тоже едят).
 // Снаряжение (gear) — слоты и эффекты в constants/equipment.js.
 
 const ITEM_TYPES = Object.freeze({
@@ -22,7 +22,14 @@ const ITEM_TYPES = Object.freeze({
   meat:       { kind: 'resource', weight: 1.0 },
   hide:       { kind: 'resource', weight: 1.5 },
   chitin:     { kind: 'resource', weight: 0.3 },
-  // Снаряжение (подслой 2b)
+  // Монеты (GDD §4.1; слой 6b): одинаковы по форме, ценность — по металлу, курс рыночный.
+  // Не «ресурс»: не теряются при гибели от монстра (штраф гибели — только ресурсы).
+  coin_tin:    { kind: 'coin', weight: 0.01 },
+  coin_copper: { kind: 'coin', weight: 0.01 },
+  coin_bronze: { kind: 'coin', weight: 0.01 },
+  // Снаряжение (подслой 2b; медное — слой 6b)
+  copper_pick: { kind: 'gear', weight: 3.0 },
+  copper_axe:  { kind: 'gear', weight: 2.5 },
   stone_axe:  { kind: 'gear', weight: 2.5 },
   stone_pick: { kind: 'gear', weight: 3.0 },
   club:       { kind: 'gear', weight: 2.0 },

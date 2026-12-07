@@ -13,7 +13,7 @@ const worldSim = require('../sim/world');
 const worldService = require('./worldService');
 const crafting = require('../sim/crafting');
 const equipment = require('../sim/equipment');
-const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
+const { GEAR, WEAR_PER_USE, REPAIR } = require('../constants/equipment');
 const skills = require('../sim/skills');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
@@ -107,6 +107,28 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     });
   }
 
+  /**
+   * Починить предмет (GDD §4.2; слой 6b): материал списывается сразу и уничтожается, по таймеру
+   * прочность — до нового максимума (каждая починка −5 % максимума). Практика — навыку мастера.
+   */
+  async function startRepair(slimeId, itemId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      const { rows } = await db.query(
+        "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 FOR UPDATE",
+        [itemId, slime.id]
+      );
+      const plan = rows[0] && equipment.repairPlan(rows[0]);
+      if (!plan) throw new ActivityError('nothing_to_repair');
+      if (!(await items.takeFromInventory(db, slime.id, plan.material, plan.cost))) {
+        throw new ActivityError('no_inputs', { missing: [plan.material] });
+      }
+      const minutes = REPAIR.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'repair', itemId: Number(itemId), typeKey: rows[0].type_key, material: plan.material, cost: plan.cost }, minutes);
+    });
+  }
+
   /** Лечь спать «где придётся» (убежища — слой 7). */
   async function startSleep(slimeId) {
     return database.transaction(async (db) => {
@@ -149,6 +171,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe].inputs)) {
           await items.addToInventory(db, slime.id, { typeKey, quantity: n });
         }
+      }
+      if (slime.activity.type === 'repair') {
+        await items.addToInventory(db, slime.id, { typeKey: slime.activity.material, quantity: slime.activity.cost });
       }
       if (slime.activity.type === 'sleep') {
         // Прерванный сон снимает усталость пропорционально проспанному.
@@ -258,6 +283,36 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'repair') {
+      const { rows } = await db.query(
+        "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 FOR UPDATE",
+        [act.itemId, slime.id]
+      );
+      const plan = rows[0] && equipment.repairPlan(rows[0]);
+      const skill = GEAR[act.typeKey].repair.skill;
+      if (plan) {
+        await db.query(
+          `UPDATE items SET durability = $2, attrs = attrs || jsonb_build_object('max_durability', $2::numeric) WHERE id = $1`,
+          [act.itemId, plan.newMax]
+        );
+      }
+      const after = await applySkill(db, slime, skill, true, now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: 'repair.done',
+        params: { item: act.typeKey, material: act.material, cost: act.cost, max: plan?.newMax ?? null }
+      });
+      await finish(db, slime);
+      await notify(db, slime, 'repair.done', { cost: act.cost, max: plan?.newMax ?? 0 }, {
+        keys: { item: `item.${act.typeKey}`, material: `item.${act.material}` },
+        buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+      });
+      await afterSkillNotes(db, slime, skill, after, {});
+      return 'done';
+    }
+
     if (act.type === 'sleep') {
       const max = needs.maxStats(slime.food_slots, now).stamina;
       const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now, sleeping: true });
@@ -287,7 +342,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

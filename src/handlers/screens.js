@@ -21,6 +21,7 @@ const { GEAR } = require('../constants/equipment');
 const behaviorSim = require('../sim/behavior');
 const { stepText, inspirationText, scenarioMark } = require('./afk-view');
 const worldSim = require('../sim/world');
+const equipment = require('../sim/equipment');
 const reserves = require('../repositories/reserves');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
@@ -82,6 +83,7 @@ async function activityLine(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'repair') return ctx.t('slime.repairing', { item: ctx.t(`item.${act.typeKey}`), left: remainingText(act) });
   if (act?.type === 'fight') return ctx.t('slime.fighting', { monster: ctx.t(`monster.${act.monster}`) });
   if (act?.type === 'dead') return ctx.t('slime.dead', { left: untilText(act.revive_at) });
   if (needs.isExhausted(slime.fatigue)) return ctx.t('slime.exhausted');
@@ -150,6 +152,8 @@ async function mapSection(db, ctx, slime) {
   const kb = new InlineKeyboard();
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
   for (const boss of nature.bosses) kb.text(ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
+  // Обмен со слаймами других родов на этой клетке (GDD §6.1).
+  if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('trade.btn_list'), 't:list').row();
   // Роза из 6 гексовых направлений вокруг «Стоп» (GDD §15.5).
   kb.text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
     .text(ARROWS.w, 's:mv:w')
@@ -245,6 +249,11 @@ async function depleted(db, cell, res) {
   return Boolean(r) && r.amount <= 0;
 }
 
+/** «🔧 Починить: Медная кирка (Медная монета ×7)». */
+function repairLabel(ctx, it, plan) {
+  return ctx.t('repair.btn', { item: ctx.t(`item.${it.type_key}`), material: ctx.t(`item.${plan.material}`), n: plan.cost });
+}
+
 // ── 🎒 Вещи ───────────────────────────────────────────────────────────────────
 async function itemsSection(db, ctx, slime) {
   const inv = await items.listInventory(db, slime.id);
@@ -259,9 +268,11 @@ async function itemsSection(db, ctx, slime) {
     if (GEAR[it.type_key]) {
       lines.push(ctx.t('inventory.gear_item', {
         item: ctx.t(`item.${it.type_key}`), quality: ctx.t(`quality.${it.quality}`), maker,
-        dur: Math.round(Number(it.durability)), durMax: GEAR[it.type_key].durability
+        dur: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it)
       }));
       kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
+      const plan = equipment.repairPlan(it);
+      if (plan) kb.text(repairLabel(ctx, it, plan), `a:rp:${it.id}`).row();
       continue;
     }
     lines.push(ctx.t('inventory.item', {
@@ -311,5 +322,5 @@ async function afkSection(db, ctx, slime) {
 const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, movingLine, remainingText, untilText, fmt1, pick, forecastScreen, seasonLine
+  SECTION_BUILDERS, statusLine, activityLine, movingLine, remainingText, untilText, fmt1, pick, forecastScreen, seasonLine, repairLabel
 };

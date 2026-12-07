@@ -12,15 +12,24 @@ const SLOTS = Object.freeze({
 // tool.skill — ускоряет добычу этим навыком (без инструмента дерево и руда вдвое дольше);
 // gatherSpeed — множитель времени добычи навыком; damage — бонус урона действию;
 // armor — характеристика «броня» (GDD §3.12.2).
+// repair — починка (GDD §4.2; слой 6b): материал, из которого предмет сделан, сколько его на
+// полную починку и навык мастера. Металл чинится монетами того же металла. Потраченное уничтожается.
 const GEAR = Object.freeze({
-  stone_axe:    { slot: 'tool',     durability: 60, tool: { skill: 'woodcutting' } },
-  stone_pick:   { slot: 'tool',     durability: 60, tool: { skill: 'mining' } },
-  club:         { slot: 'weapon',   durability: 40, damage: { melee: 3 } },
-  reed_hat:     { slot: 'hat',      durability: 50, gatherSpeed: { foraging: 0.9 } },
-  hide_armor:   { slot: 'armor',    durability: 50, armor: 3 }
+  stone_axe:    { slot: 'tool',   durability: 60,  tool: { skill: 'woodcutting' }, repair: { material: 'stone', full: 2, skill: 'carpentry' } },
+  stone_pick:   { slot: 'tool',   durability: 60,  tool: { skill: 'mining' },      repair: { material: 'stone', full: 3, skill: 'carpentry' } },
+  club:         { slot: 'weapon', durability: 40,  damage: { melee: 3 },           repair: { material: 'wood', full: 4, skill: 'carpentry' } },
+  reed_hat:     { slot: 'hat',    durability: 50,  gatherSpeed: { foraging: 0.9 }, repair: { material: 'reed', full: 4, skill: 'carpentry' } },
+  hide_armor:   { slot: 'armor',  durability: 50,  armor: 3,                       repair: { material: 'hide', full: 3, skill: 'tanning' } },
+  copper_pick:  { slot: 'tool',   durability: 150, tool: { skill: 'mining' }, gatherSpeed: { mining: 0.75 },
+                  repair: { material: 'coin_copper', full: 20, skill: 'smithing' } },
+  copper_axe:   { slot: 'tool',   durability: 150, tool: { skill: 'woodcutting' }, gatherSpeed: { woodcutting: 0.75 },
+                  repair: { material: 'coin_copper', full: 20, skill: 'smithing' } }
 });
+
+// Починка: каждая снижает максимум прочности на 5 % — вечных вещей нет; занимает время.
+const REPAIR = Object.freeze({ maxLoss: 0.05, minutes: 5 });
 
 // Износ: −1 прочности за каждое использование (добыча — инструмент; бой — оружие и доспех).
 const WEAR_PER_USE = 1;
 
-module.exports = { SLOTS, GEAR, WEAR_PER_USE };
+module.exports = { SLOTS, GEAR, WEAR_PER_USE, REPAIR };

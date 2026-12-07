@@ -17,6 +17,7 @@ const { createAfkService } = require('./src/services/afkService');
 const { createDigestService } = require('./src/services/digestService');
 const { createInspirationService } = require('./src/services/inspirationService');
 const worldService = require('./src/services/worldService');
+const { createTradeService } = require('./src/services/tradeService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 
@@ -35,6 +36,7 @@ async function main() {
   const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
   const digest = createDigestService({ database, clock: systemClock });
   const inspiration = createInspirationService({ database, clock: systemClock });
+  const trade = createTradeService({ database, clock: systemClock });
   const scheduler = createScheduler({
     database,
     clock: systemClock,
@@ -47,6 +49,7 @@ async function main() {
       [digest.DIGEST_EVENT]: digest.handleDigestEvent,
       [inspiration.END_EVENT]: inspiration.handleEndEvent,
       [inspiration.WARN_EVENT]: inspiration.handleWarnEvent,
+      [trade.EXPIRE_EVENT]: trade.handleExpireEvent,
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }
   });

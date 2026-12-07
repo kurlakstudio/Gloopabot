@@ -64,6 +64,17 @@ function tryFlee(rng) {
   return rng.next() < COMBAT.fleeChance;
 }
 
+/** Встреча на охоте: случайный монстр по весу редкости (монетный голем — редкий). */
+function pickMonster(rng, pool) {
+  const total = pool.reduce((s, k) => s + (MONSTERS[k].rarity ?? 1), 0);
+  let x = rng.next() * total;
+  for (const k of pool) {
+    x -= MONSTERS[k].rarity ?? 1;
+    if (x < 0) return k;
+  }
+  return pool[pool.length - 1];
+}
+
 /** Добыча с побеждённого монстра. */
 function rollLoot(rng, monsterKey) {
   return MONSTERS[monsterKey].loot.map((l) => ({
@@ -72,4 +83,4 @@ function rollLoot(rng, monsterKey) {
   }));
 }
 
-module.exports = { monstersAt, matchupMultiplier, monsterAction, affordableAction, resolveRound, tryFlee, rollLoot };
+module.exports = { pickMonster, monstersAt, matchupMultiplier, monsterAction, affordableAction, resolveRound, tryFlee, rollLoot };

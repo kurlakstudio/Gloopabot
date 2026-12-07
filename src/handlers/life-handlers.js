@@ -14,7 +14,8 @@ const { CombatError } = require('../services/combatService');
 const { renderFight } = require('./fight-view');
 const { GEAR, SLOTS } = require('../constants/equipment');
 const needs = require('../sim/needs');
-const { fmt1, forecastScreen } = require('./screens');
+const { fmt1, forecastScreen, repairLabel } = require('./screens');
+const equipment = require('../sim/equipment');
 
 function registerLifeHandlers(bot, { database, activity, combat, showScreen, showSection, currentSlime }) {
   async function withSlime(ctx, fn) {
@@ -138,15 +139,23 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
         if (!it) continue;
         lines.push(ctx.t('gear.slot_item', {
           slot: ctx.t(`slot.${slot}`), item: ctx.t(`item.${it.type_key}`),
-          dur: Math.round(it.durability), durMax: GEAR[it.type_key].durability
+          dur: Math.round(it.durability), durMax: equipment.maxDurability(it)
         }));
         kb.text(ctx.t('gear.unequip', { item: ctx.t(`item.${it.type_key}`) }), `a:uq:${slot}`).row();
+        const plan = equipment.repairPlan(it);
+        if (plan) kb.text(repairLabel(ctx, it, plan), `a:rp:${it.id}`).row();
       }
       if (!SLOTS[set].some((slot) => bySlot[slot])) lines.push(ctx.t('gear.empty'));
     }
     kb.text(ctx.t('common.back'), 'm:items');
     await edit(ctx, lines.join('\n'), kb);
   }
+
+  // Починка (GDD §4.2; слой 6b).
+  bot.callbackQuery(/^a:rp:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const ok = await run(ctx, () => activity.startRepair(slime.id, Number(ctx.match[1])), 'action.started');
+    if (ok) await showSection(ctx, 'items', { edit: true });
+  }));
 
   bot.callbackQuery('a:gear', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();

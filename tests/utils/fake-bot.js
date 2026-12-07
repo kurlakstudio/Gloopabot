@@ -17,6 +17,14 @@ function createFakeBot() {
       ctx.message = { ...(ctx.message || {}), text };
       return commands[name](ctx);
     },
+    /** Текстовое сообщение: цепочка обработчиков 'message:text' с next(), как в grammY. */
+    async sendText(ctx, text) {
+      ctx.message = { ...(ctx.message || {}), text };
+      const chain = updates['message:text'] || [];
+      let i = 0;
+      const next = async () => { const h = chain[i++]; if (h) await h(ctx, next); };
+      await next();
+    },
     /** Апдейт по фильтру grammY ('pre_checkout_query', 'message:successful_payment'). */
     async sendUpdate(ctx, filter) {
       for (const fn of updates[filter] || []) await fn(ctx, async () => {});

@@ -77,7 +77,7 @@ function createCombatService({ database, clock, rng = null }) {
       if (!pool.length) throw new CombatError('no_monsters');
       if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
 
-      const monster = pool[Math.floor(rngFor().next() * pool.length)];
+      const monster = combat.pickMonster(rngFor(), pool);
       const v = vitals(slime, now);
       await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
       const eventId = await scheduleTurn(db, slime.id, afk);

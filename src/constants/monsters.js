@@ -29,6 +29,13 @@ const MONSTERS = Object.freeze({
     where: { terrains: ['meadow'], outsideStarter: true, region: 'east' },
     loot: [{ item: 'meat', min: 1, max: 2 }, { item: 'hide', min: 1, max: 2 }]
   },
+  // Монетный голем (GDD §4.1; слой 6b): редкий, в холмах вне стартовой зоны — холодный старт монет.
+  // rarity — вес при выборе монстра на охоте (у остальных 1).
+  coin_golem: {
+    hp: 60, damage: 7, armor: 4, habit: 'block', rarity: 0.15,
+    where: { terrains: ['hill', 'foothill'], outsideStarter: true },
+    loot: [{ item: 'coin_tin', min: 3, max: 8 }, { item: 'coin_copper', min: 1, max: 4 }, { item: 'coin_bronze', min: 0, max: 2 }]
+  },
   ...raidMonsters()
 });
 

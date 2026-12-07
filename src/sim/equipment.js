@@ -2,7 +2,7 @@
 
 // Эффекты надетого снаряжения (GDD §3.13). equipped — список надетых предметов {type_key, durability}.
 
-const { GEAR } = require('../constants/equipment');
+const { GEAR, REPAIR } = require('../constants/equipment');
 
 function working(equipped) {
   return (equipped || []).filter((i) => GEAR[i.type_key] && Number(i.durability) > 0);
@@ -40,4 +40,28 @@ function itemsWornBy(equipped, { gatherSkill = null, combat = false }) {
   });
 }
 
-module.exports = { hasToolFor, gatherSpeedMultiplier, combatBonuses, itemsWornBy };
+/** Текущий максимум прочности: каждая починка снижает его (attrs.max_durability). */
+function maxDurability(item) {
+  return Number(item.attrs?.max_durability ?? GEAR[item.type_key].durability);
+}
+
+/**
+ * План починки (GDD §4.2; слой 6b): материал тот же, из чего предмет сделан, количество — по доле
+ * недостающей прочности от исходной. null — чинить нечего или предмет не чинится.
+ * @returns {{material, cost, skill, newMax}|null}
+ */
+function repairPlan(item) {
+  const g = GEAR[item.type_key];
+  if (!g?.repair) return null;
+  const max = maxDurability(item);
+  const missing = max - Number(item.durability);
+  if (missing <= 0) return null;
+  return {
+    material: g.repair.material,
+    cost: Math.max(1, Math.ceil((g.repair.full * missing) / g.durability)),
+    skill: g.repair.skill,
+    newMax: Math.max(1, Math.floor(max * (1 - REPAIR.maxLoss)))
+  };
+}
+
+module.exports = { hasToolFor, gatherSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };

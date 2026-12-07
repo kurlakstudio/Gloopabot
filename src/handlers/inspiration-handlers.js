@@ -43,7 +43,9 @@ async function inspirationScreen(db, ctx, slime, house) {
   for (const h of have.filter((x) => x.n)) kb.text(ctx.t('inspiration.btn_activate', { item: ctx.t(`item.${h.key}`) }), `i:act:${h.key}`).row();
   kb.text(ctx.t(slime.auto_renew ? 'inspiration.btn_auto_off' : 'inspiration.btn_auto_on'), 'i:auto');
   if (!insp.testMode()) kb.text(ctx.t('inspiration.btn_buy'), 'i:buy');
-  kb.row().text(ctx.t('common.back'), 'm:slime');
+  kb.row();
+  if (have.some((h) => h.n)) kb.text(ctx.t('trade.btn_remote'), 't:remote').row();
+  kb.text(ctx.t('common.back'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
 }
 

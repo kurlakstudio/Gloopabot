@@ -37,7 +37,8 @@
     "fighting": "⚔️ Fighting: {{monster}}",
     "dead": "💀 Fallen. Revives in {{left}} at the starter zone center",
     "making": "🔨 Making: {{item}} — {{left}} left",
-    "rename_taken": "The name <b>{{name}}</b> is already taken by another slime. Try another."
+    "rename_taken": "The name <b>{{name}}</b> is already taken by another slime. Try another.",
+    "repairing": "🔧 Repairing: {{item}} — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -89,7 +90,8 @@
     "error_slots_full": "All three food slots are taken.",
     "error_not_tired": "The slime is wide awake — not sleepy.",
     "error_depleted": "This resource is depleted on the territory — the raid boss must be defeated first.",
-    "error_out_of_season": "This resource is out of season."
+    "error_out_of_season": "This resource is out of season.",
+    "error_nothing_to_repair": "Nothing to repair — the item is intact."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
@@ -116,7 +118,8 @@
     "melee": "Lunge",
     "ranged": "Spit",
     "tanning": "Tanning",
-    "block": "Block"
+    "block": "Block",
+    "smithing": "Smithing"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -171,7 +174,12 @@
     "fried_meat": "Fried meat",
     "inspiration_1d": "1 day",
     "inspiration_7d": "7 days",
-    "inspiration_30d": "30 days"
+    "inspiration_30d": "30 days",
+    "coin_tin": "Tin coin",
+    "coin_copper": "Copper coin",
+    "coin_bronze": "Bronze coin",
+    "copper_pick": "Copper pick",
+    "copper_axe": "Copper axe"
   },
   "quality": {
     "1": "very poor",
@@ -230,7 +238,8 @@
     "river_pike": "River Pike",
     "river_pike_young": "Pikelet",
     "ore_golem": "Ore Golem",
-    "ore_golem_young": "Ore Golemling"
+    "ore_golem_young": "Ore Golemling",
+    "coin_golem": "Coin Golem"
   },
   "gear": {
     "title": "🛡 <b>Gear</b>",
@@ -602,5 +611,62 @@
     "started": "Into battle with the raid boss!",
     "over": "🏁 {{monster}} has already fallen — {{name}} missed the final blow.",
     "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}."
+  },
+  "repair": {
+    "btn": "🔧 Repair: {{item}} ({{material}} ×{{n}})",
+    "done": "🔧 {{name}} repaired: {{item}}. Used: {{material}} ×{{cost}}. Durability — {{max}} (the maximum dropped a little)."
+  },
+  "trade": {
+    "btn_with": "🤝 Trade: {{name}}",
+    "btn_remote": "🎁 Give inspiration",
+    "btn_view": "🤝 Open trade",
+    "title": "🤝 <b>Trade</b>: {{me}} ⇄ {{other}}",
+    "title_remote": "🎁 <b>Inspiration trade</b>: {{me}} ⇄ {{other}}",
+    "you_give": "{{mark}} <b>You give:</b>",
+    "you_get": "{{mark}} <b>You get:</b>",
+    "nothing": "— nothing",
+    "item_line": "{{item}} ×{{n}}",
+    "gear_line": "{{item}} (durability {{dur}})",
+    "hint": "Items are held by the system while the trade is open. It completes when both sides confirm; any change clears confirmations. Both slimes must stand on the same cell.",
+    "hint_remote": "At a distance only inspiration from house stock can be traded. It completes when both sides confirm.",
+    "btn_add": "➕ Add item",
+    "btn_add_insp": "✨ Add inspiration",
+    "btn_remove": "↩️ Take back: {{item}}",
+    "btn_confirm": "✅ Confirm",
+    "btn_refresh": "🔄 Refresh",
+    "btn_cancel": "❌ Cancel trade",
+    "add_title": "➕ What do you offer?",
+    "add_empty": "Nothing to offer in the bag (unequip worn items first).",
+    "insp_title": "✨ Which inspiration to add?",
+    "insp_empty": "No inspiration in house stock.",
+    "insp_item": "✨ {{item}} (in stock ×{{n}})",
+    "opened": "Trade offered",
+    "confirmed": "Confirmed — waiting for the other side",
+    "done_short": "Trade complete!",
+    "cancelled_short": "Trade cancelled",
+    "status_done": "✅ Trade complete.",
+    "status_cancelled": "❌ Trade cancelled — items returned to owners.",
+    "status_expired": "⌛ Trade expired — items returned to owners.",
+    "invite": "🤝 {{from}} offers {{to}} a trade.",
+    "invite_remote": "🎁 {{from}} offers {{to}} an inspiration trade.",
+    "other_confirmed": "✅ {{name}} confirmed the trade. Your confirmation is left.",
+    "done": "🤝 Trade with {{name}} is complete.",
+    "cancelled": "❌ {{name}} cancelled the trade — items returned.",
+    "expired": "⌛ Trade with {{name}} expired — items returned.",
+    "remote_prompt": "🎁 Type the name of the slime you want to give inspiration to:",
+    "remote_not_found": "Slime “{{name}}” not found.",
+    "error_not_found": "Trade not found.",
+    "error_busy": "One of the slimes already has an open trade.",
+    "error_not_here": "Both slimes must stand on the same cell.",
+    "error_same_house": "That slime is from your own house.",
+    "error_dead": "One of the slimes has fallen and awaits revival.",
+    "error_closed": "The trade is already closed.",
+    "error_no_item": "No such item.",
+    "error_remote_only": "At a distance — inspiration only.",
+    "error_no_room": "Someone lacks bag space — confirmations cleared.",
+    "error_equipped": "Unequip the item first.",
+    "btn_list": "🤝 Trade with a slime nearby",
+    "list_title": "🤝 Who do you offer a trade?",
+    "list_empty": "No slimes of other houses nearby."
   }
 }
