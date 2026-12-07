@@ -4,10 +4,11 @@ Guidance for Claude Code in this repository.
 
 ## Project status
 
-**Pre-production: the GDD is being written.** Game code is written only for GDD sections marked
-«✅ утверждён» in [docs/gdd/README.md](docs/gdd/README.md). Until then the code is a bare bot
-skeleton (`/start`, healthcheck, migrations, i18n). Do not invent mechanics in code — propose them
-in the GDD first.
+**Development of layers 1–2 (GDD §14.4: simulation core, slime life) may start.** Game code is
+written only for GDD sections marked «✅ утверждён» in [docs/gdd/README.md](docs/gdd/README.md) —
+as of 2026-12-07: §3.1–3.5, §3.12, §5, §13, §15. Everything else is still a draft. Do not invent
+mechanics in code — propose them in the GDD first. Architecture rules (scheduled events, no
+global tick, pure `src/sim/`, relational backbone) are in GDD §13.
 
 Stack mirrors the sibling repo `../Farm-tg`: Node 22, grammY (+ runner, auto-retry, throttler),
 PostgreSQL via `pg`, Express, node-cron, Amplitude, Jest, Heroku. When in doubt about a pattern,

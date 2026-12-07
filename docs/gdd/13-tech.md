@@ -1,6 +1,6 @@
 # 13. Техническая архитектура
 
-> Статус: ✏️ черновик (предложение). Термины — только из [словаря](00-glossary.md).
+> Статус: ✅ утверждён (2026-12-07). Термины — только из [словаря](00-glossary.md).
 > Стек — как у Farm-tg (корневой [README](../../README.md)): Node 22, grammY, PostgreSQL, Express,
 > node-cron, canvas, Amplitude, Jest, Heroku.
 
