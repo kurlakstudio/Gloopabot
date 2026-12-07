@@ -1,30 +1,22 @@
 'use strict';
 
-// Экраны подслоя 2a: действия (добыча, сон), инвентарь и еда, готовка, навыки.
+// Действия разделов «Дела» и «Вещи»: добыча, охота и бой, сон, ремесло, еда, снаряжение, навыки.
+// Сами экраны разделов — screens.js.
 
 const { InlineKeyboard } = require('grammy');
 const items = require('../repositories/items');
-const world = require('../repositories/world');
-const gathering = require('../sim/gathering');
 const crafting = require('../sim/crafting');
 const skillsSim = require('../sim/skills');
 const { ActivityError } = require('../services/activityService');
-const { GATHERABLES } = require('../constants/gathering');
-const { RECIPES, INVENTORY } = require('../constants/recipes');
-const { FOODS } = require('../constants/items');
+const { RECIPES } = require('../constants/recipes');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
-const { escapeHtml } = require('../utils/html');
-const combatSim = require('../sim/combat');
 const { CombatError } = require('../services/combatService');
 const { renderFight } = require('./fight-view');
 const { GEAR, SLOTS } = require('../constants/equipment');
 const needs = require('../sim/needs');
+const { fmt1 } = require('./screens');
 
-function fmt1(n) {
-  return Math.round(n * 10) / 10;
-}
-
-function registerLifeHandlers(bot, { database, activity, combat, showScreen, currentSlime }) {
+function registerLifeHandlers(bot, { database, activity, combat, showScreen, showSection, currentSlime }) {
   async function withSlime(ctx, fn) {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
@@ -51,73 +43,27 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, cur
     }
   }
 
-  // «Действия»: что можно делать на этой клетке.
-  bot.callbackQuery('a:menu', (ctx) => withSlime(ctx, async (slime) => {
-    await ctx.answerCallbackQuery();
-    const cell = await world.getCellInfo(database, slime.q, slime.r);
-    const kb = new InlineKeyboard();
-    for (const res of gathering.gatherablesAt(cell.terrain)) {
-      kb.text(ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes }), `a:g:${res}`).row();
-    }
-    const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key });
-    if (monsters.length && combat) {
-      kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
-    }
-    kb.text(ctx.t('action.sleep'), 'a:sleep').row().text(ctx.t('common.back'), 's:refresh');
-    const text = gathering.gatherablesAt(cell.terrain).length || monsters.length
-      ? ctx.t('action.menu_title', { terrain: ctx.t(`terrain.${cell.terrain}`) })
-      : ctx.t('action.menu_nothing', { terrain: ctx.t(`terrain.${cell.terrain}`) });
-    await edit(ctx, text, kb);
-  }));
-
-  // Добыть ресурс: из меню действий (a:g — правим экран) или «Ещё раз» из уведомления
-  // (a:ga — уведомление оставляем, экран присылаем новым сообщением).
+  // Добыть ресурс: из раздела «Дела» (a:g — перерисовываем раздел) или «Ещё раз» из уведомления
+  // (a:ga — уведомление оставляем, раздел «Дела» присылаем новым сообщением).
   bot.callbackQuery(/^a:(g|ga):([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.startGather(slime.id, ctx.match[2]), 'action.started');
-    if (ok) await showScreen(ctx, { edit: ctx.match[1] === 'g' });
+    if (ok) await showSection(ctx, 'work', { edit: ctx.match[1] === 'g' });
   }));
 
   bot.callbackQuery('a:sleep', (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.startSleep(slime.id), 'action.sleep_started');
-    if (ok) await showScreen(ctx, { edit: true });
+    if (ok) await showSection(ctx, 'work', { edit: true });
   }));
 
-  // Инвентарь: вес, ячейки, предметы; съесть еду.
-  async function showInventory(ctx, slime) {
-    const inv = await items.listInventory(database, slime.id);
-    const load = gathering.inventoryLoad(inv);
-    const lines = [ctx.t('inventory.title', {
-      weight: fmt1(load.weight), weightMax: INVENTORY.baseWeightKg, slots: load.slots, slotsMax: INVENTORY.baseSlots
-    })];
-    const kb = new InlineKeyboard();
-    if (!inv.length) lines.push(ctx.t('inventory.empty'));
-    for (const it of inv) {
-      const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
-      if (GEAR[it.type_key]) {
-        lines.push(ctx.t('inventory.gear_item', {
-          item: ctx.t(`item.${it.type_key}`), quality: ctx.t(`quality.${it.quality}`), maker,
-          dur: Math.round(Number(it.durability)), durMax: GEAR[it.type_key].durability
-        }));
-        kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
-        continue;
-      }
-      lines.push(ctx.t('inventory.item', {
-        item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: ctx.t(`quality.${it.quality}`), maker
-      }));
-      if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: ctx.t(`item.${it.type_key}`) }), `a:eat:${it.id}`).row();
-    }
-    kb.text(ctx.t('common.back'), 's:refresh');
-    await edit(ctx, lines.join('\n'), kb);
-  }
-
-  bot.callbackQuery('a:inv', (ctx) => withSlime(ctx, async (slime) => {
+  // Раздел «Вещи» (инвентарь) — screens.js; совместимость со старой кнопкой a:inv.
+  bot.callbackQuery('a:inv', async (ctx) => {
     await ctx.answerCallbackQuery();
-    await showInventory(ctx, slime);
-  }));
+    await showSection(ctx, 'items', { edit: true });
+  });
 
   bot.callbackQuery(/^a:eat:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.eat(slime.id, ctx.match[1]), 'inventory.eaten');
-    if (ok) await showInventory(ctx, await currentSlime(database, ctx.from.id));
+    if (ok) await showSection(ctx, 'items', { edit: true });
   }));
 
   // Готовка: рецепты и чего не хватает.
@@ -151,13 +97,13 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, cur
       }
     }
     lines.push('', ctx.t('cook.quality_hint'));
-    kb.text(ctx.t('common.back'), 's:refresh');
+    kb.text(ctx.t('common.back'), 'm:work');
     await edit(ctx, lines.join('\n'), kb);
   }));
 
   bot.callbackQuery(/^a:c:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.startCraft(slime.id, ctx.match[1]), 'action.started');
-    if (ok) await showScreen(ctx, { edit: true });
+    if (ok) await showSection(ctx, 'work', { edit: true });
   }));
 
   // Навыки: практика, веха, освоение.
@@ -176,7 +122,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, cur
           : ctx.t('skills.mastery_progress', { n: s.manual_successes, max: MASTERY_SUCCESSES })
       }));
     }
-    await edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 's:refresh'));
+    await edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 'm:slime'));
   }));
 
   // Снаряжение: два набора, снять предмет.
@@ -198,7 +144,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, cur
       }
       if (!SLOTS[set].some((slot) => bySlot[slot])) lines.push(ctx.t('gear.empty'));
     }
-    kb.text(ctx.t('common.back'), 's:refresh');
+    kb.text(ctx.t('common.back'), 'm:items');
     await edit(ctx, lines.join('\n'), kb);
   }
 

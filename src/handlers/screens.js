@@ -1,0 +1,216 @@
+'use strict';
+
+// Экраны пяти разделов главного меню (техдизайн слоя 3, §13): 🟢 Слайм, 🗺 Карта, 🔨 Дела,
+// 🎒 Вещи, 🧠 АФК. Каждый — текст + своё инлайн-подменю. Чистая сборка: данные из репозиториев.
+
+const { InlineKeyboard } = require('grammy');
+const players = require('../repositories/players');
+const world = require('../repositories/world');
+const items = require('../repositories/items');
+const needs = require('../sim/needs');
+const gathering = require('../sim/gathering');
+const combatSim = require('../sim/combat');
+const { remainingSteps } = require('../sim/movement');
+const { minutesToMs } = require('../sim/time');
+const { escapeHtml } = require('../utils/html');
+const { FOOD } = require('../constants/needs');
+const { RECIPES, INVENTORY } = require('../constants/recipes');
+const { GATHERABLES } = require('../constants/gathering');
+const { FOODS } = require('../constants/items');
+const { GEAR } = require('../constants/equipment');
+
+const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
+
+function pick(lang, ru, en) {
+  return lang === 'en' ? (en || ru) : (ru || en);
+}
+
+function fmt1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+/** «м:сс» до момента iso. */
+function untilText(iso, now = new Date()) {
+  const sec = Math.max(0, Math.round((new Date(iso).getTime() - now.getTime()) / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+/** Сколько реального времени осталось до конца таймерного занятия, «м:сс». */
+function remainingText(activity, now = new Date()) {
+  return untilText(new Date(new Date(activity.started_at).getTime() + minutesToMs(activity.minutes)), now);
+}
+
+/** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
+function statusLine(ctx, slime, now = new Date()) {
+  const max = needs.maxStats(slime.food_slots, now);
+  const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now });
+  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now });
+  return ctx.t('slime.status', {
+    hp: Math.round(hp), hpMax: Math.round(max.hp),
+    stamina: Math.floor(stamina), staminaMax: Math.round(max.stamina),
+    fatigue: Math.round(Number(slime.fatigue)),
+    food: needs.activeSlots(slime.food_slots, now).length, foodMax: FOOD.slots
+  });
+}
+
+/** Строка пути: шаг стрелкой — направление; внутри своей территории — клетка; иначе — её имя. */
+async function movingLine(db, ctx, slime, cell) {
+  const act = slime.activity;
+  const next = act.next_at ? untilText(act.next_at) : '—';
+  if (act.dir) return ctx.t('slime.moving_step', { dir: ctx.t(`dir.${act.dir}`), next });
+  const targetCell = await world.getCellInfo(db, act.target.q, act.target.r);
+  const steps = remainingSteps(act);
+  if (targetCell?.territory_id === cell.territory_id) {
+    return ctx.t('slime.moving_cell', { q: act.target.q, r: act.target.r, steps, next });
+  }
+  return ctx.t('slime.moving', {
+    target: escapeHtml(pick(ctx.lang, targetCell?.territory_ru, targetCell?.territory_en)), steps, next
+  });
+}
+
+/** Что слайм делает сейчас. */
+async function activityLine(db, ctx, slime, cell) {
+  const act = slime.activity;
+  if (act?.type === 'move') return movingLine(db, ctx, slime, cell);
+  if (act?.type === 'gather') return ctx.t('slime.gathering', { resource: ctx.t(`item.${act.resource}`), left: remainingText(act) });
+  if (act?.type === 'craft') {
+    const cooking = RECIPES[act.recipe]?.skill === 'cooking';
+    return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${act.recipe}`), left: remainingText(act) });
+  }
+  if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'fight') return ctx.t('slime.fighting', { monster: ctx.t(`monster.${act.monster}`) });
+  if (act?.type === 'dead') return ctx.t('slime.dead', { left: untilText(act.revive_at) });
+  if (needs.isExhausted(slime.fatigue)) return ctx.t('slime.exhausted');
+  return ctx.t('slime.idle');
+}
+
+/** Можно ли остановить занятие кнопкой «Стоп» (бой и гибель — нельзя). */
+function stoppable(slime) {
+  return Boolean(slime.activity) && !['fight', 'dead'].includes(slime.activity.type);
+}
+
+function addCommonRows(kb, ctx, slime, section) {
+  if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
+  if (stoppable(slime)) kb.text(ctx.t('menu.btn_stop'), `s:stop:${section}`).row();
+}
+
+// ── 🟢 Слайм ──────────────────────────────────────────────────────────────────
+async function slimeSection(db, ctx, slime) {
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const lines = [
+    ctx.t('slime.title', { name: escapeHtml(slime.name) }),
+    statusLine(ctx, slime),
+    '',
+    await activityLine(db, ctx, slime, cell)
+  ];
+  const kb = new InlineKeyboard();
+  addCommonRows(kb, ctx, slime, 'slime');
+  kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
+    .text(ctx.t('slime.btn_refresh'), 'm:slime');
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+// ── 🗺 Карта ──────────────────────────────────────────────────────────────────
+async function mapSection(db, ctx, slime) {
+  const lang = ctx.lang;
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
+  const lines = [
+    ctx.t('map.title', { name: escapeHtml(slime.name) }),
+    ctx.t('slime.address', {
+      region: escapeHtml(pick(lang, cell.region_ru, cell.region_en)),
+      district: escapeHtml(pick(lang, cell.district_ru, cell.district_en)),
+      territory: escapeHtml(pick(lang, cell.territory_ru, cell.territory_en))
+    }),
+    ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r })
+  ];
+  if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
+  if (slime.activity?.type === 'move') lines.push('', await movingLine(db, ctx, slime, cell));
+  lines.push('');
+  if (nearby.length) {
+    // Род без названия — просто имя слайма.
+    const list = nearby.map((s) => (s.house_name
+      ? ctx.t('slime.nearby_item', { name: escapeHtml(s.name), house: escapeHtml(s.house_name) })
+      : escapeHtml(s.name))).join(', ');
+    lines.push(ctx.t('slime.nearby', { list }));
+  } else {
+    lines.push(ctx.t('slime.nearby_none'));
+  }
+  const moving = slime.activity?.type === 'move';
+  const kb = new InlineKeyboard();
+  if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
+  // Роза из 6 гексовых направлений вокруг «Стоп» (GDD §15.5).
+  kb.text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
+    .text(ARROWS.w, 's:mv:w')
+    .text(moving ? ctx.t('slime.btn_stop') : '·', moving ? 's:stop:map' : 'm:map')
+    .text(ARROWS.e, 's:mv:e').row()
+    .text(ARROWS.sw, 's:mv:sw').text(ARROWS.se, 's:mv:se').row()
+    .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('slime.btn_refresh'), 'm:map');
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+// ── 🔨 Дела ───────────────────────────────────────────────────────────────────
+async function workSection(db, ctx, slime, { hunting = true } = {}) {
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const resources = gathering.gatherablesAt(cell.terrain);
+  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key });
+  const lines = [
+    ctx.t('work.title', { terrain: ctx.t(`terrain.${cell.terrain}`) }),
+    statusLine(ctx, slime),
+    '',
+    await activityLine(db, ctx, slime, cell)
+  ];
+  if (!resources.length && !monsters.length) lines.push('', ctx.t('work.nothing_here'));
+  const kb = new InlineKeyboard();
+  addCommonRows(kb, ctx, slime, 'work');
+  for (const res of resources) {
+    kb.text(ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes }), `a:g:${res}`).row();
+  }
+  if (monsters.length && hunting) {
+    kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
+  }
+  kb.text(ctx.t('action.sleep'), 'a:sleep').text(ctx.t('action.btn_cook'), 'a:cook').row()
+    .text(ctx.t('slime.btn_refresh'), 'm:work');
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+// ── 🎒 Вещи ───────────────────────────────────────────────────────────────────
+async function itemsSection(db, ctx, slime) {
+  const inv = await items.listInventory(db, slime.id);
+  const load = gathering.inventoryLoad(inv);
+  const lines = [ctx.t('inventory.title', {
+    weight: fmt1(load.weight), weightMax: INVENTORY.baseWeightKg, slots: load.slots, slotsMax: INVENTORY.baseSlots
+  })];
+  const kb = new InlineKeyboard();
+  if (!inv.length) lines.push(ctx.t('inventory.empty'));
+  for (const it of inv) {
+    const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
+    if (GEAR[it.type_key]) {
+      lines.push(ctx.t('inventory.gear_item', {
+        item: ctx.t(`item.${it.type_key}`), quality: ctx.t(`quality.${it.quality}`), maker,
+        dur: Math.round(Number(it.durability)), durMax: GEAR[it.type_key].durability
+      }));
+      kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
+      continue;
+    }
+    lines.push(ctx.t('inventory.item', {
+      item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: ctx.t(`quality.${it.quality}`), maker
+    }));
+    if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: ctx.t(`item.${it.type_key}`) }), `a:eat:${it.id}`).row();
+  }
+  kb.text(ctx.t('action.btn_gear'), 'a:gear').text(ctx.t('slime.btn_refresh'), 'm:items');
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+// ── 🧠 АФК ────────────────────────────────────────────────────────────────────
+async function afkSection(db, ctx, slime) {
+  const lines = [ctx.t('afk.title', { name: escapeHtml(slime.name) }), '', ctx.t('afk.coming_soon')];
+  const kb = new InlineKeyboard().text(ctx.t('slime.btn_refresh'), 'm:afk');
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
+
+module.exports = {
+  SECTION_BUILDERS, statusLine, activityLine, movingLine, remainingText, untilText, fmt1, pick
+};

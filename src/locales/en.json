@@ -66,13 +66,9 @@
     "sea": "Sea"
   },
   "action": {
-    "btn_menu": "🧺 Actions",
-    "btn_inventory": "🎒 Inventory",
     "btn_cook": "🔨 Crafting",
     "btn_skills": "📜 Skills",
     "btn_again": "🔁 Again",
-    "menu_title": "What shall we do here? ({{terrain}})",
-    "menu_nothing": "Nothing to gather here ({{terrain}}). You can sleep or move on.",
     "gather": "{{resource}} · {{minutes}} min",
     "sleep": "💤 Sleep",
     "started": "On it!",
@@ -243,5 +239,19 @@
     "tentacles": "Tentacles",
     "tool": "Tool",
     "appearance": "Look"
+  },
+  "menu": {
+    "btn_stop": "⏹ Stop"
+  },
+  "map": {
+    "title": "🗺 <b>{{name}}</b> — where we are"
+  },
+  "work": {
+    "title": "🔨 <b>Work</b> · {{terrain}}",
+    "nothing_here": "Nothing to gather or hunt here — sleep, craft, or move on (🗺)."
+  },
+  "afk": {
+    "title": "🧠 <b>AFK: {{name}}</b>",
+    "coming_soon": "Here you will turn on AFK mode and set up behavior: scenarios and reactions. Coming soon."
   }
 }

@@ -24,8 +24,17 @@ function createFakeBot() {
   const commands = {};
   const callbacks = [];
   const textHandlers = [];
+  const hears = new Map();
   return {
     command: (name, fn) => { commands[name] = fn; },
+    hears: (text, fn) => { hears.set(text, fn); },
+    /** Нажать кнопку главного меню (reply-клавиатура). */
+    async sendHears(ctx, text) {
+      const fn = hears.get(text);
+      if (!fn) throw new Error(`Нет кнопки меню ${text}`);
+      ctx.message = { text };
+      await fn(ctx);
+    },
     callbackQuery: (pattern, fn) => { callbacks.push({ pattern, fn }); },
     on: (filter, fn) => { if (filter === 'message:text') textHandlers.push(fn); },
     async sendCommand(ctx, name) { await commands[name](ctx); },
@@ -98,20 +107,28 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendText(ctx, '<b>');
     expect(ctx.out.replies[2].text).toContain('не подходит');
 
+    // Приветствие приходит с постоянным главным меню, раздел «Слайм» отмечен 🔸.
+    expect(ctx.out.replies[0].extra.reply_markup.keyboard[0].map((b) => b.text)).toEqual(['🔸🟢', '🗺', '🔨', '🎒', '🧠']);
     await bot.sendText(ctx, 'Тягучик');
     expect(ctx.out.replies[3].text).toContain('Тягучик');
     const screen = ctx.out.replies[4];
     expect(screen.text).toContain('Тягучик');
-    expect(screen.text).toContain('Срединные поля');
-    expect(screen.text).toContain('Стартовая зона');
-    expect(buttons(screen.extra)).toEqual(expect.arrayContaining(['s:mv:nw', 's:mv:e', 's:goto', 's:rename']));
+    expect(buttons(screen.extra)).toEqual(expect.arrayContaining(['a:skills', 's:rename']));
+
+    // Карта — отдельный раздел: адрес, стартовая зона, роза направлений.
+    await bot.sendHears(ctx, '🗺');
+    expect(ctx.out.replies[5].extra.reply_markup.keyboard[0][1].text).toBe('🔸🗺');
+    const map = ctx.out.replies[6];
+    expect(map.text).toContain('Срединные поля');
+    expect(map.text).toContain('Стартовая зона');
+    expect(buttons(map.extra)).toEqual(expect.arrayContaining(['s:mv:nw', 's:mv:e', 's:goto']));
   });
 
   test('повторный /start показывает экран, а не создаёт нового слайма', async () => {
     const ctx = createCtx(2001);
     await bot.sendCommand(ctx, 'start');
-    expect(ctx.out.replies).toHaveLength(1);
-    expect(ctx.out.replies[0].text).toContain('Тягучик');
+    expect(ctx.out.replies).toHaveLength(2); // эмодзи раздела с главным меню + экран
+    expect(ctx.out.replies[1].text).toContain('Тягучик');
     const house = await players.getHouseByUser(database, 2001);
     expect(await players.listSlimesOfHouse(database, house.id)).toHaveLength(1);
   });
@@ -132,7 +149,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const moving = ctx.out.edits[0];
     // Шаг стрелкой: направление и таймер, а не имя территории, в которой слайм и так стоит.
     expect(moving.text).toMatch(/Шаг на [а-я-]+ . — ещё \d+:\d\d/);
-    expect(buttons(moving.extra)).toContain('s:stop');
+    expect(buttons(moving.extra)).toContain('s:stop:map');
 
     await bot.sendCallback(ctx, 's:stop');
     expect(ctx.out.edits[1].text).toContain('Стоит на месте');
@@ -153,11 +170,11 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const other = createCtx(2002, 'en');
     await bot.sendCommand(other, 'start');
     const me = createCtx(2001);
-    await bot.sendCommand(me, 'slime');
+    await bot.sendCallback(me, 'm:map');
     const otherUser = await players.getUser(database, 2002);
     const otherSlime = await players.getSlime(database, otherUser.selected_slime_id);
     expect(otherSlime.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ \d{4}$/);
-    expect(me.out.replies[0].text).toContain(otherSlime.name);
+    expect(me.out.edits[0].text).toContain(otherSlime.name);
   });
 
   test('имя уникально: занятое имя (в любом регистре) не дают, слайм остаётся со своим', async () => {
@@ -171,12 +188,30 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendText(ctx, 'Тягучик');
   });
 
-  test('экран слайма показывает строку состояния и кнопки действий', async () => {
+  test('пять разделов главного меню: у каждого свой экран и подменю', async () => {
     const ctx = createCtx(2001);
-    await bot.sendCommand(ctx, 'slime');
-    const screen = ctx.out.replies[0];
-    expect(screen.text).toMatch(/❤️ \d+\/\d+ · ⚡ \d+\/\d+ · 😴 \d+\/100 · 🍽 0\/3/);
-    expect(buttons(screen.extra)).toEqual(expect.arrayContaining(['a:menu', 'a:inv', 'a:cook', 'a:skills']));
+    await bot.sendHears(ctx, '🟢');
+    const slime = ctx.out.replies.pop();
+    expect(slime.text).toMatch(/❤️ \d+\/\d+ · ⚡ \d+\/\d+ · 😴 \d+\/100 · 🍽 \d\/3/);
+    expect(buttons(slime.extra)).toEqual(expect.arrayContaining(['a:skills', 's:rename', 'm:slime']));
+
+    await bot.sendHears(ctx, '🔨');
+    const work = ctx.out.replies.pop();
+    expect(work.text).toContain('Дела');
+    expect(buttons(work.extra)).toEqual(expect.arrayContaining(['a:sleep', 'a:cook', 'm:work']));
+
+    await bot.sendHears(ctx, '🎒');
+    const things = ctx.out.replies.pop();
+    expect(things.text).toContain('Инвентарь');
+    expect(buttons(things.extra)).toEqual(expect.arrayContaining(['a:gear', 'm:items']));
+
+    await bot.sendHears(ctx, '🧠');
+    expect(ctx.out.replies.pop().text).toContain('АФК');
+
+    // Повторное нажатие активной кнопки (с 🔸) — только экран, без смены клавиатуры.
+    const before = ctx.out.replies.length;
+    await bot.sendHears(ctx, '🔸🧠');
+    expect(ctx.out.replies.length).toBe(before + 1);
   });
 
   test('«Действия» — ресурсы ландшафта и сон; «Инвентарь» — еда с кнопкой «Съесть»', async () => {
