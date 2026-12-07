@@ -63,6 +63,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         kb.text(ctx.t('land.btn_site', { kind, pct }), `l:s:${b.id}`).row();
       } else {
         lines.push(ctx.t(`land.building_${b.status}`, { kind, q: b.q, r: b.r }));
+        if (['active', 'neglected'].includes(b.status)) kb.text(ctx.t('land.btn_building', { kind }), `h:bd:${b.id}`).row();
       }
     }
     if (!cell.is_starter_zone && cell.territory_id) {
@@ -71,8 +72,9 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
       }
       if (mine) {
+        if (!(await land.buildingAt(database, slime.q, slime.r))) kb.text(ctx.t('land.btn_new_building'), 'l:nk').row();
         kb.text(ctx.t('land.btn_access'), 'l:acc').row();
-        // Пошлины копятся в запасе рода (до склада рода, слой 7b).
+        // Доходы без склада рода копятся в запасе рода (со складом — на складе).
         const coins = (await inspirationRepo.listStock(database, slime.house_id)).filter((x) => x.type_key.startsWith('coin_'));
         if (coins.length) {
           lines.push('', ctx.t('land.tolls', { list: coins.map((c) => `${ctx.t(`item.${c.type_key}`)} ×${c.quantity}`).join(', ') }));
@@ -86,6 +88,22 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   bot.callbackQuery('l:open', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     return showLand(ctx, slime);
+  }));
+
+  // Что заложить на своей земле (клетка слайма).
+  bot.callbackQuery('l:nk', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard();
+    const lines = [ctx.t('land.new_title')];
+    for (const [kind, def] of Object.entries(BUILDINGS)) {
+      if (def.claims) continue;
+      const cost = Object.entries(def.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+      lines.push(ctx.t('land.new_line', { kind: ctx.t(`building.${kind}`), desc: ctx.t(`building.desc_${kind}`), cost, min: def.builder }));
+      kb.text(ctx.t(`building.${kind}`), `l:new:${kind}`);
+      if (kb.inline_keyboard[kb.inline_keyboard.length - 1].length >= 2) kb.row();
+    }
+    kb.row().text(ctx.t('common.back'), 'l:open');
+    return edit(ctx, lines.join('\n'), kb);
   }));
 
   bot.callbackQuery(/^l:new:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {

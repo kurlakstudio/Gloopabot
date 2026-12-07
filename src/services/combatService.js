@@ -18,6 +18,7 @@ const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
 const reserves = require('../repositories/reserves');
 const worldService = require('./worldService');
+const houseService = require('./houseService');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { MONSTERS, COMBAT, DEATH } = require('../constants/monsters');
@@ -123,7 +124,7 @@ function createCombatService({ database, clock, rng = null }) {
 
   async function addPractice(db, slime, skill, success, now, manual = true) {
     const before = await items.getSkill(db, slime.id, skill);
-    const after = skills.applyAction(before, { success, manual, now });
+    const after = skills.applyAction(before, { success, manual, now, multiplier: houseService.restMultiplier(slime, now) });
     await items.saveSkill(db, slime.id, skill, after, now);
     if (after.justMastered) await worldFeed.onSkillMastered(db, slime, skill);
     return after;

@@ -1,0 +1,265 @@
+// Интеграция слоя 7b: постройки рода — склад, монетный двор, мастерские, убежища и отдых,
+// таверна, ферма, содержание (техдизайн слоя 7, §6). Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerLandHandlers } = require('../../src/handlers/land-handlers');
+const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
+const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
+const { createCombatService } = require('../../src/services/combatService');
+const { ensurePlayer } = require('../../src/services/playerService');
+const landService = require('../../src/services/landService');
+const houseService = require('../../src/services/houseService');
+const land = require('../../src/repositories/land');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { BUILDINGS } = require('../../src/constants/buildings');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const HOUR = 60 * 60 * 1000;
+const zeroRng = { next: () => 0 };
+const SPRING = '2026-12-08T09:00:00Z';
+const SUMMER = '2026-12-15T09:00:00Z';
+const AUTUMN = '2026-12-22T09:00:00Z';
+
+describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
+  let clock;
+  let activity;
+  let scheduler;
+  let cells; // клетки одной ничьей территории вне стартовой зоны
+  let owner;
+  const B = {}; // постройки владельца по виду
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, world_firsts, payments, inspiration_activations,
+      trades, shelters, site_contributions, buildings, raid_damage, raid_bosses, territory_reserves, slimes, houses,
+      scheduled_events, cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    const { rows } = await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c WHERE c.territory_id =
+      (SELECT c2.territory_id FROM cells c2 JOIN territories t ON t.id = c2.territory_id
+        WHERE NOT t.is_starter_zone AND c2.terrain NOT IN ('river', 'mountain', 'sea')
+        GROUP BY c2.territory_id HAVING count(*) >= 7 ORDER BY c2.territory_id LIMIT 1)
+      AND c.terrain NOT IN ('river', 'mountain', 'sea') ORDER BY c.q, c.r`);
+    cells = rows;
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  beforeEach(async () => {
+    clock = createFakeClock(NEUTRAL_TIME);
+    activity = createActivityService({ database, clock, rngFor: () => zeroRng });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent }
+    });
+    await database.query('DELETE FROM outbox');
+  });
+
+  let nextUser = 9000;
+  async function slimeAt(cell) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
+    return { ...(await players.getSlime(database, slime.id)), userId: nextUser };
+  }
+  const moveTo = async (s, cell) => {
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [s.id, cell.q, cell.r]);
+    return { ...(await players.getSlime(database, s.id)), userId: s.userId };
+  };
+  const give = (s, typeKey, quantity) => items.addToInventory(database, s.id, { typeKey, quantity });
+  const count = async (s, typeKey) => (await items.countByType(database, s.id))[typeKey] || 0;
+  async function finishActivity() { clock.advance(HOUR); await scheduler.runOnce(); }
+  /** Готовая постройка без стройки (стройка проверена в land.test.js). */
+  async function built(kind, cell, houseId) {
+    const b = await land.createBuilding(database, { territoryId: cell.territory_id, q: cell.q, r: cell.r, kind, houseId });
+    await land.setStatus(database, b.id, 'active', { completedAt: clock.now(), durability: BUILDINGS[kind].durability });
+    return land.getBuilding(database, b.id);
+  }
+
+  test('своя земля: закладка построек, лимит 3, на чужой — нельзя', async () => {
+    owner = await slimeAt(cells[0]);
+    await land.setOwner(database, cells[0].territory_id, owner.house_id, clock.now());
+    B.manor = await built('manor', cells[0], owner.house_id);
+    const stranger = await slimeAt(cells[1]);
+    await expect(database.transaction((db) => landService.startSite(db, stranger, 'storage'))).rejects.toMatchObject({ code: 'not_owner' });
+
+    B.storage = await built('storage', cells[1], owner.house_id);
+    B.house_home = await built('house_home', cells[2], owner.house_id);
+    owner = await moveTo(owner, cells[3]);
+    const site = await database.transaction((db) => landService.startSite(db, owner, 'mint'));
+    expect(site.status).toBe('site');
+    owner = await moveTo(owner, cells[4]);
+    await expect(database.transaction((db) => landService.startSite(db, owner, 'tavern'))).rejects.toMatchObject({ code: 'limit' });
+    await database.transaction((db) => landService.cancelSite(db, site, clock.now()));
+  });
+
+  test('склад рода: положить, взять; пошлина ложится на склад', async () => {
+    owner = await moveTo(owner, cells[1]);
+    await give(owner, 'wood', 30);
+    const wood = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'wood');
+    await database.transaction((db) => houseService.putToStorage(db, owner, wood.id, 20));
+    expect(await count(owner, 'wood')).toBe(10);
+    const [stored] = await houseService.listStorage(database, B.storage.id);
+    expect(stored).toMatchObject({ type_key: 'wood', quantity: 20 });
+    await database.transaction((db) => houseService.takeFromStorage(db, owner, stored.id, 5));
+    expect(await count(owner, 'wood')).toBe(15);
+
+    await database.transaction((db) => houseService.income(db, owner.house_id, cells[1].territory_id, 'coin_tin', 3));
+    const content = await houseService.listStorage(database, B.storage.id);
+    expect(content.find((i) => i.type_key === 'coin_tin').quantity).toBe(3);
+    expect(content.find((i) => i.type_key === 'wood').quantity).toBe(15);
+  });
+
+  test('монетный двор: чеканка только на нём и только своим; кузница ускоряет и удешевляет починку', async () => {
+    await database.query("DELETE FROM buildings WHERE kind = 'house_home'");
+    B.mint = await built('mint', cells[2], owner.house_id);
+    owner = await moveTo(owner, cells[3]);
+    await give(owner, 'tin_ore', 10);
+    await expect(activity.startCraft(owner.id, 'mint_tin')).rejects.toMatchObject({ code: 'need_station' });
+    owner = await moveTo(owner, cells[2]);
+    await activity.startCraft(owner.id, 'mint_tin');
+    await finishActivity();
+    expect(await count(owner, 'coin_tin')).toBe(10);
+
+    const stranger = await slimeAt(cells[2]);
+    await give(stranger, 'tin_ore', 5);
+    await expect(activity.startCraft(stranger.id, 'mint_tin')).rejects.toMatchObject({ code: 'need_station' });
+
+    // Кузница вместо монетного двора на той же клетке.
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [B.mint.id]);
+    B.smithy = await built('smithy', cells[2], owner.house_id);
+    await give(owner, 'copper_ore', 4);
+    await give(owner, 'wood', 1);
+    await activity.startCraft(owner.id, 'copper_pick');
+    expect((await players.getSlime(database, owner.id)).activity.minutes).toBeCloseTo(25 * 0.75);
+    await finishActivity();
+    const pick = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'copper_pick');
+    await database.query('UPDATE items SET durability = 100 WHERE id = $1', [pick.id]);
+    await give(owner, 'coin_copper', 10);
+    await activity.startRepair(owner.id, pick.id);
+    expect(await count(owner, 'coin_copper')).toBe(4); // 7 × 0.75 → 6
+    await finishActivity();
+  });
+
+  test('дом рода: убежище и отдых после сна; таверна — комната чужим за монеты владельцу', async () => {
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'smithy'");
+    B.house_home = await built('house_home', cells[2], owner.house_id);
+    owner = await moveTo(owner, cells[2]);
+    await database.transaction((db) => houseService.settleHome(db, owner, B.house_home.id, clock.now()));
+    await database.query('UPDATE slimes SET fatigue = 50 WHERE id = $1', [owner.id]);
+    await activity.startSleep(owner.id);
+    clock.advance(10 * HOUR);
+    await scheduler.runOnce();
+    const rested = await players.getSlime(database, owner.id);
+    expect(new Date(rested.rested_until).getTime()).toBe(clock.now().getTime() + 4 * HOUR);
+    expect(houseService.restMultiplier(rested, clock.now())).toBeCloseTo(1.2);
+    const keys = (await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k);
+    expect(keys).toContain('sleep.done_rested');
+
+    // Таверна вместо дома: чужой снимает комнату.
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'house_home'");
+    B.tavern = await built('tavern', cells[2], owner.house_id);
+    const guest = await slimeAt(cells[2]);
+    await expect(database.transaction((db) => houseService.rentRoom(db, guest, B.tavern.id, clock.now()))).rejects.toMatchObject({ code: 'no_coins' });
+    await give(guest, 'coin_copper', 5);
+    const until = await database.transaction((db) => houseService.rentRoom(db, guest, B.tavern.id, clock.now()));
+    expect(until.getTime()).toBe(clock.now().getTime() + 24 * HOUR);
+    expect(await count(guest, 'coin_copper')).toBe(3);
+    const store = await houseService.listStorage(database, B.storage.id);
+    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(2);
+    expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(true);
+    clock.advance(25 * HOUR);
+    expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(false);
+  });
+
+  test('ферма: весной сев, летом полив, осенью жатва ×5 и +50 %', async () => {
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'tavern'");
+    B.farm = await built('farm', cells[2], owner.house_id);
+    owner = await moveTo(owner, cells[2]);
+    await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1", [owner.id]); // сумка — под урожай
+    await give(owner, 'wild_grain', 12);
+    await expect(activity.startFarm(owner.id, B.farm.id, 'sow')).rejects.toMatchObject({ code: 'farm_season' });
+    clock.set(SPRING);
+    await activity.startFarm(owner.id, B.farm.id, 'sow');
+    await finishActivity();
+    expect(await count(owner, 'wild_grain')).toBe(2);
+    clock.set(SUMMER);
+    await activity.startFarm(owner.id, B.farm.id, 'water');
+    await finishActivity();
+    await expect(activity.startFarm(owner.id, B.farm.id, 'water')).rejects.toMatchObject({ code: 'already_watered' });
+    clock.set(AUTUMN);
+    await activity.startFarm(owner.id, B.farm.id, 'harvest');
+    await finishActivity();
+    expect(await count(owner, 'wild_grain')).toBe(2 + 75);
+    await expect(activity.startFarm(owner.id, B.farm.id, 'harvest')).rejects.toMatchObject({ code: 'field_empty' });
+    expect((await items.getSkill(database, owner.id, 'farming')).practice).toBeGreaterThan(0);
+  });
+
+  test('содержание: со склада; не хватило — запустение; усадьба разрушена — земля ничья', async () => {
+    await database.query("DELETE FROM items WHERE container_type = 'storage'");
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('wood', 20, 'storage', $1)", [B.storage.id]);
+    // Действуют: усадьба (10), склад (5), ферма (5) = 20 дерева.
+    expect(await database.transaction((db) => houseService.collectUpkeep(db, clock.now()))).toEqual({ paid: 3, neglected: 0, ruined: 0 });
+    expect(await database.transaction((db) => houseService.collectUpkeep(db, clock.now()))).toEqual({ paid: 0, neglected: 3, ruined: 0 });
+    expect((await land.getBuilding(database, B.manor.id)).durability).toBe(375);
+    for (let i = 0; i < 3; i++) await database.transaction((db) => houseService.collectUpkeep(db, clock.now()));
+    expect((await land.getBuilding(database, B.manor.id)).status).toBe('ruined');
+    expect((await land.getTerritory(database, cells[0].territory_id)).owner_house_id).toBeNull();
+  });
+
+  test('экраны: закладка, постройка, склад в 🎒, убежище в 🟢', async () => {
+    const s = await slimeAt(cells[5]);
+    await land.setOwner(database, cells[5].territory_id, s.house_id, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE status <> 'ruined'");
+    const st = await built('storage', cells[5], s.house_id);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const combat = createCombatService({ database, clock, rng: zeroRng });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(s.userId);
+
+    await bot.sendCallback(ctx, 'l:open');
+    expect(buttons(ctx.out.edits[0].extra)).toContain(`h:bd:${st.id}`);
+    await bot.sendCallback(ctx, `h:bd:${st.id}`);
+    expect(ctx.out.edits[1].text).toContain('Склад рода');
+    expect(buttons(ctx.out.edits[1].extra)).toContain('h:st');
+    await bot.sendCallback(ctx, 'm:items');
+    expect(buttons(ctx.out.edits[2].extra)).toContain('h:st');
+    await give(s, 'berries', 3);
+    await bot.sendCallback(ctx, 'h:pt');
+    const berries = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'berries');
+    await bot.sendCallback(ctx, `h:p:${berries.id}:all`);
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ягоды ×3');
+    await bot.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Убежища нет');
+
+    const s2 = await moveTo(s, cells[6]);
+    await bot.sendCallback(ctx, 'l:open');
+    expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain('l:nk');
+    await bot.sendCallback(ctx, 'l:nk');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Монетный двор');
+    await bot.sendCallback(ctx, 'l:new:farm');
+    expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('farm');
+  });
+});

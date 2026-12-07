@@ -14,7 +14,8 @@ const worldService = require('./worldService');
 const landService = require('./landService');
 const land = require('../repositories/land');
 const buildingSim = require('../sim/building');
-const { BUILDINGS, CONSTRUCTION } = require('../constants/buildings');
+const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
+const houseService = require('./houseService');
 const crafting = require('../sim/crafting');
 const equipment = require('../sim/equipment');
 const { GEAR, WEAR_PER_USE, REPAIR } = require('../constants/equipment');
@@ -29,7 +30,7 @@ const worldFeed = require('./worldFeedService');
 const ACTIVITY_EVENT = 'slime.activity';
 
 // В АФК результаты отдельных занятий не присылаются (техдизайн слоя 3, §8) — только журнал.
-const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'gather.inventory_full']);
+const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'gather.inventory_full', 'farm.done']);
 
 class ActivityError extends Error {
   constructor(code, details = {}) {
@@ -106,11 +107,18 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const counts = await items.countByType(db, slime.id);
       const missing = crafting.missingInputs(recipeKey, counts);
       if (missing.length) throw new ActivityError('no_inputs', { missing });
+      // Мастерские (слой 7b): станок обязателен для чеканки и ткачества; мастерская навыка
+      // ускоряет и улучшает качество.
+      const here = await landService.buildingHere(db, slime);
+      const usable = here?.usable ? here : null;
+      if (recipe.station && usable?.def.station !== recipe.station) throw new ActivityError('need_station', { station: recipe.station });
+      const workshop = usable?.def.workshop?.skill === recipe.skill ? usable.def.workshop : null;
+      if (usable?.toll && (recipe.station || workshop)) await landService.payToll(db, slime, usable.toll);
       for (const [typeKey, n] of Object.entries(recipe.inputs)) {
         await items.takeFromInventory(db, slime.id, typeKey, n);
       }
-      const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now);
-      return schedule(db, slime, { type: 'craft', recipe: recipeKey }, minutes);
+      const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now) * (workshop?.speed || 1);
+      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: workshop?.quality || 0 }, minutes);
     });
   }
 
@@ -128,6 +136,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       );
       const plan = rows[0] && equipment.repairPlan(rows[0]);
       if (!plan) throw new ActivityError('nothing_to_repair');
+      // В кузнице и кожевне починка их навыка дешевле (слой 7b).
+      const here = await landService.buildingHere(db, slime);
+      const discount = here?.usable && here.def.workshop?.skill === plan.skill ? here.def.workshop.repairDiscount : 0;
+      if (discount) plan.cost = Math.max(1, Math.ceil(plan.cost * (1 - discount)));
       if (!(await items.takeFromInventory(db, slime.id, plan.material, plan.cost))) {
         throw new ActivityError('no_inputs', { missing: [plan.material] });
       }
@@ -157,12 +169,52 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     });
   }
 
+  /**
+   * Ферма (слой 7b): весной сев зерна, летом полив, осенью жатва — по календарю сезонов.
+   * op: sow | water | harvest. Семена берутся при начале; при отмене возвращаются.
+   */
+  async function startFarm(slimeId, buildingId, op) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      const here = await landService.buildingHere(db, slime);
+      if (!here || Number(here.building.id) !== Number(buildingId) || here.building.kind !== 'farm') throw new ActivityError('not_here');
+      if (!here.usable) throw new ActivityError('land_closed');
+      const def = here.def.farm;
+      const { season, field } = houseService.fieldNow(here.building, now);
+      const need = { sow: 'spring', water: 'summer', harvest: 'autumn' }[op];
+      if (!need) throw new ActivityError('not_here');
+      if (season !== need) throw new ActivityError('farm_season', { season: need });
+      let n = 0;
+      if (op === 'sow') {
+        if (field.sown >= def.plots) throw new ActivityError('field_full');
+        const have = (await items.countByType(db, slime.id))[def.seed] || 0;
+        n = Math.min(FARMING.sowPerAction, def.plots - field.sown, have);
+        if (n <= 0) throw new ActivityError('no_seed');
+        await items.takeFromInventory(db, slime.id, def.seed, n);
+      } else if (!field.sown) {
+        throw new ActivityError('field_empty');
+      } else if (op === 'water' && field.watered) {
+        throw new ActivityError('already_watered');
+      } else if (op === 'harvest') {
+        const total = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1));
+        if (total - field.harvested <= 0) throw new ActivityError('field_empty');
+        if (gathering.inventoryFits(await items.listInventory(db, slime.id), def.seed, 1)) throw new ActivityError('inventory_full');
+      }
+      if (here.toll) await landService.payToll(db, slime, here.toll);
+      const minutes = FARMING.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'farm', op, buildingId: Number(buildingId), seeds: n }, minutes);
+    });
+  }
+
   /** Лечь спать «где придётся» (убежища — слой 7). */
   async function startSleep(slimeId) {
     return database.transaction(async (db) => {
       const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
       if (Number(slime.fatigue) <= 0) throw new ActivityError('not_tired');
-      return schedule(db, slime, { type: 'sleep' }, needs.sleepMinutes(slime.fatigue));
+      // В своём убежище (стоя на его клетке) сон даёт отдых (GDD §3.5.1; слой 7b).
+      const shelter = await houseService.sleepsInShelter(db, slime, clock.now());
+      return schedule(db, slime, { type: 'sleep', shelter }, needs.sleepMinutes(slime.fatigue));
     });
   }
 
@@ -200,6 +252,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           await items.addToInventory(db, slime.id, { typeKey, quantity: n });
         }
       }
+      if (slime.activity.type === 'farm' && slime.activity.seeds) {
+        await items.addToInventory(db, slime.id, { typeKey: BUILDINGS.farm.farm.seed, quantity: slime.activity.seeds });
+      }
       if (slime.activity.type === 'repair') {
         await items.addToInventory(db, slime.id, { typeKey: slime.activity.material, quantity: slime.activity.cost });
       }
@@ -227,7 +282,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   async function applySkill(db, slime, skill, success, now) {
     const before = await items.getSkill(db, slime.id, skill);
     // Освоение — только ручными действиями (GDD §3.4.2): в АФК практика растёт, освоение — нет.
-    const after = skills.applyAction(before, { success, manual: !slime.afk, now });
+    const after = skills.applyAction(before, { success, manual: !slime.afk, now, multiplier: houseService.restMultiplier(slime, now) });
     await items.saveSkill(db, slime.id, skill, after, now);
     return after;
   }
@@ -289,11 +344,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (act.type === 'craft') {
       const recipe = RECIPES[act.recipe];
       const skill = await items.getSkill(db, slime.id, recipe.skill);
-      const quality = crafting.rollQuality(rng, skill.practice);
+      const quality = Math.min(5, crafting.rollQuality(rng, skill.practice) + (act.qualityBonus || 0));
       const rarity = crafting.rollRarity(rng);
       const product = { typeKey: recipe.output, quality, rarity, makerSlimeId: slime.id, makerName: slime.name };
       if (GEAR[recipe.output]) await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
-      else await items.addToInventory(db, slime.id, { ...product, quantity: 1 });
+      else await items.addToInventory(db, slime.id, { ...product, quantity: recipe.quantity || 1 });
       const after = await applySkill(db, slime, recipe.skill, true, now);
       await players.updateSlimeNeeds(db, slime.id, {
         fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
@@ -342,6 +397,38 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'farm') {
+      const b = await land.getBuilding(db, act.buildingId, { forUpdate: true });
+      const def = BUILDINGS.farm.farm;
+      let quantity = 0;
+      if (b && b.status === 'active') {
+        const { field } = houseService.fieldNow(b, now);
+        const next = { ...field };
+        if (act.op === 'sow') next.sown += act.seeds;
+        if (act.op === 'water') next.watered = true;
+        if (act.op === 'harvest') {
+          const total = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1));
+          const inv = await items.listInventory(db, slime.id);
+          quantity = total - field.harvested;
+          while (quantity > 0 && gathering.inventoryFits(inv, def.seed, quantity)) quantity -= 1;
+          if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: def.seed, quantity });
+          next.harvested += quantity;
+        }
+        await db.query("UPDATE buildings SET state = jsonb_set(state, '{field}', $2::jsonb) WHERE id = $1", [b.id, JSON.stringify(next)]);
+      }
+      const after = await applySkill(db, slime, 'farming', Boolean(b), now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'farm.done', params: { op: act.op, seeds: act.seeds, quantity } });
+      await finish(db, slime);
+      await notify(db, slime, 'farm.done', { quantity, seeds: act.seeds }, {
+        keys: { op: `farm.op_${act.op}` }, buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+      });
+      await afterSkillNotes(db, slime, 'farming', after, {});
+      return 'done';
+    }
+
     if (act.type === 'repair') {
       const { rows } = await db.query(
         "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 FOR UPDATE",
@@ -375,10 +462,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (act.type === 'sleep') {
       const max = needs.maxStats(slime.food_slots, now).stamina;
       const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now, sleeping: true });
-      await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now });
-      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done' });
+      const rested = act.shelter ? { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000) } : {};
+      await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now, ...rested });
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter) } });
       await finish(db, slime);
-      await notify(db, slime, 'sleep.done', {}, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });
+      await notify(db, slime, act.shelter ? 'sleep.done_rested' : 'sleep.done', { hours: REST.hours }, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });
       return 'done';
     }
 
@@ -401,7 +489,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

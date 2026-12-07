@@ -29,6 +29,8 @@ const ITEM_TYPES = Object.freeze({
   coin_bronze: { kind: 'coin', weight: 0.01 },
   // Снаряжение (подслой 2b; медное — слой 6b)
   copper_pick: { kind: 'gear', weight: 3.0 },
+  linen_shirt: { kind: 'gear', weight: 0.5 },
+  linen_cloth: { kind: 'resource', weight: 0.5 },
   copper_axe:  { kind: 'gear', weight: 2.5 },
   stone_axe:  { kind: 'gear', weight: 2.5 },
   stone_pick: { kind: 'gear', weight: 3.0 },

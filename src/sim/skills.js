@@ -21,12 +21,13 @@ function practiceGain(practice, success) {
 /**
  * Применить результат действия к навыку.
  * @param {{practice:number, manual_successes:number, mastered_at:Date|null}} skill
- * @param {{success:boolean, manual:boolean, now:Date, openedMilestones?:number}} action
+ * @param {{success:boolean, manual:boolean, now:Date, openedMilestones?:number, multiplier?:number}} action
+ *   multiplier — бонус к приросту (отдых после сна в убежище, слой 7b)
  * @returns {{practice, manual_successes, mastered_at, justMastered:boolean, atMilestone:boolean}}
  */
-function applyAction(skill, { success, manual, now, openedMilestones = 0 }) {
+function applyAction(skill, { success, manual, now, openedMilestones = 0, multiplier = 1 }) {
   const cap = practiceCap(openedMilestones);
-  const practice = Math.min(cap, Number(skill.practice) + practiceGain(Number(skill.practice), success));
+  const practice = Math.min(cap, Number(skill.practice) + practiceGain(Number(skill.practice), success) * multiplier);
   let manualSuccesses = skill.manual_successes;
   let masteredAt = skill.mastered_at;
   let justMastered = false;

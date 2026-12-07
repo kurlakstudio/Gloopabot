@@ -19,12 +19,13 @@ const { GATHERABLES } = require('../constants/gathering');
 const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
 const behaviorSim = require('../sim/behavior');
-const { stepText, inspirationText, scenarioMark } = require('./afk-view');
+const { stepText, inspirationText, scenarioMark, leftText } = require('./afk-view');
 const worldSim = require('../sim/world');
 const equipment = require('../sim/equipment');
 const reserves = require('../repositories/reserves');
 const land = require('../repositories/land');
 const { ownerLine } = require('./land-view');
+const houseService = require('../services/houseService');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
 
@@ -85,6 +86,7 @@ async function activityLine(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), left: remainingText(act) });
   if (act?.type === 'build') return ctx.t('slime.building', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'repair') return ctx.t('slime.repairing', { item: ctx.t(`item.${act.typeKey}`), left: remainingText(act) });
   if (act?.type === 'fight') return ctx.t('slime.fighting', { monster: ctx.t(`monster.${act.monster}`) });
@@ -110,6 +112,7 @@ async function slimeSection(db, ctx, slime) {
     ctx.t('slime.title', { name: escapeHtml(slime.name) }),
     statusLine(ctx, slime),
     inspirationText(ctx.t, slime),
+    await shelterLine(db, ctx, slime),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
@@ -168,6 +171,16 @@ async function mapSection(db, ctx, slime) {
     .text(ctx.t('land.btn_open'), 'l:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** Убежище и отдых (GDD §3.5.1; слой 7b). */
+async function shelterLine(db, ctx, slime) {
+  const now = new Date();
+  const s = await houseService.shelterOf(db, slime.id);
+  const rested = houseService.restMultiplier(slime, now) > 1
+    ? ` · ${ctx.t('house.rested', { left: leftText(ctx.t, slime.rested_until, now) })}` : '';
+  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return ctx.t('house.no_shelter') + rested;
+  return ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), q: s.q, r: s.r }) + rested;
 }
 
 /** «🌸 Весна, 2-й день · 🌧 дождь» (GDD §3.11). */
@@ -285,6 +298,8 @@ async function itemsSection(db, ctx, slime) {
     }));
     if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: ctx.t(`item.${it.type_key}`) }), `a:eat:${it.id}`).row();
   }
+  // Склад рода на этой территории (слой 7b).
+  if (await houseService.storageHere(db, slime)) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
   kb.text(ctx.t('action.btn_gear'), 'a:gear').text(ctx.t('slime.btn_refresh'), 'm:items');
   return { text: lines.join('\n'), keyboard: kb };
 }

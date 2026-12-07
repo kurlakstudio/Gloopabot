@@ -39,7 +39,8 @@
     "making": "🔨 Making: {{item}} — {{left}} left",
     "rename_taken": "The name <b>{{name}}</b> is already taken by another slime. Try another.",
     "repairing": "🔧 Repairing: {{item}} — {{left}}",
-    "building": "🔨 Building: {{kind}} — {{left}}"
+    "building": "🔨 Building: {{kind}} — {{left}}",
+    "farming": "🌾 Farm: {{op}} — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -97,7 +98,13 @@
     "error_toll_unpaid": "A toll is due to the owner: {{amount}} × {{coin}} — not enough in the bag.",
     "error_not_site": "No construction here.",
     "error_builder_skill": "Not enough experience: Construction practice {{min}} needed.",
-    "error_nothing_to_build": "Nothing to build with — deliver materials first."
+    "error_nothing_to_build": "Nothing to build with — deliver materials first.",
+    "error_need_station": "This craft is only possible here: {{station}}.",
+    "error_farm_season": "Wrong season: {{season}} is needed.",
+    "error_field_full": "The field is fully sown.",
+    "error_no_seed": "No grain to sow.",
+    "error_field_empty": "Nothing to do on the field.",
+    "error_already_watered": "The field is already watered."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
@@ -110,7 +117,8 @@
     "made": "🔨 {{name}} made: {{item}} ({{quality}}).\n<i>“Sturdy! Barely wobbles.”</i>"
   },
   "sleep": {
-    "done": "☀️ {{name}} woke up refreshed.\n<i>“The rock was hard, but I slept well.”</i>"
+    "done": "☀️ {{name}} woke up refreshed.\n<i>“The rock was hard, but I slept well.”</i>",
+    "done_rested": "🛏 {{name}} slept in shelter: no fatigue, rest gives +20% practice for {{hours}} h."
   },
   "skill": {
     "mastered": "🎓 {{name}} mastered “{{skill}}”! Now it can do this on its own (AFK — coming soon).",
@@ -126,7 +134,10 @@
     "tanning": "Tanning",
     "block": "Block",
     "smithing": "Smithing",
-    "construction": "Construction"
+    "construction": "Construction",
+    "minting": "Minting",
+    "weaving": "Weaving",
+    "farming": "Farming"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -151,7 +162,8 @@
     "recipe_missing": "▫️ {{item}}: {{inputs}} · {{minutes}} min",
     "make": "Make: {{item}}",
     "skill_header": "📜 <b>{{skill}}</b> — {{practice}}/{{cap}} · {{mastery}}",
-    "quality_hint": "<i>The higher the skill, the better the quality. Every item crafted trains its craft skill.</i>"
+    "quality_hint": "<i>The higher the skill, the better the quality. Every item crafted trains its craft skill.</i>",
+    "needs_station": "· needs a {{station}}"
   },
   "item": {
     "berries": "Berries",
@@ -186,7 +198,9 @@
     "coin_copper": "Copper coin",
     "coin_bronze": "Bronze coin",
     "copper_pick": "Copper pick",
-    "copper_axe": "Copper axe"
+    "copper_axe": "Copper axe",
+    "linen_cloth": "Linen cloth",
+    "linen_shirt": "Linen shirt"
   },
   "quality": {
     "1": "very poor",
@@ -681,7 +695,24 @@
     "list_empty": "No slimes of other houses nearby."
   },
   "building": {
-    "manor": "Manor"
+    "manor": "Manor",
+    "house_home": "House home",
+    "storage": "House storage",
+    "mint": "Mint",
+    "tavern": "Tavern",
+    "smithy": "Smithy",
+    "tannery": "Tannery",
+    "weaving": "Weaving house",
+    "farm": "Farm",
+    "desc_manor": "Claims the land.",
+    "desc_house_home": "Shelter for the house’s slimes: sleeping here gives rest.",
+    "desc_storage": "Shared house storage on this territory.",
+    "desc_mint": "Mints coins from ore — for your own house only.",
+    "desc_tavern": "Shelter rooms for other houses, for a fee.",
+    "desc_smithy": "Faster, better smithing; cheaper metal repairs.",
+    "desc_tannery": "Faster, better tanning; cheaper leather repairs.",
+    "desc_weaving": "Weaving: flax → cloth → shirt. No weaving without it.",
+    "desc_farm": "Farming: sow in spring, water in summer, harvest in autumn."
   },
   "land": {
     "btn_open": "🏰 Land",
@@ -731,7 +762,11 @@
     "error_nothing_needed": "Nothing in the bag that the site needs.",
     "error_dead": "The slime has fallen and awaits revival.",
     "error_unknown": "Unknown building.",
-    "tolls": "🪙 Tolls in house stock: {{list}}"
+    "tolls": "🪙 Tolls in house stock: {{list}}",
+    "btn_building": "🏠 {{kind}}",
+    "btn_new_building": "🏗 Start a building on this cell",
+    "new_title": "🏗 <b>What do we build on this cell?</b>",
+    "new_line": "\n<b>{{kind}}</b> — {{desc}}\nCost: {{cost}} · builder from {{min}}"
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
@@ -739,5 +774,58 @@
     "done": "🏠 {{kind}} in “{{territory}}” is built!",
     "cancelled": "❌ Construction of {{kind}} cancelled — materials returned to contributors.",
     "lost_race": "🏁 Construction of {{kind}} cancelled: another house claimed the land first. Materials returned to contributors."
+  },
+  "farm": {
+    "op_sow": "sowing",
+    "op_water": "watering",
+    "op_harvest": "harvest",
+    "done": "🌾 {{name}}: {{op}} done. Sown: {{seeds}}, harvested: {{quantity}}."
+  },
+  "house": {
+    "building_title": "🏠 <b>{{kind}}</b> (cell {{q}}, {{r}})",
+    "durability": "Durability: {{dur}}/{{max}}",
+    "upkeep": "Weekly upkeep (from house storage): {{list}}",
+    "neglected": "🏚 <b>Neglected</b>: upkeep unpaid — functions are off, durability is falling.",
+    "occupants": "🛏 Places taken: {{n}} of {{max}}",
+    "my_home": "This is your slime’s shelter.",
+    "my_room_until": "Your slime’s room is paid for {{left}} more.",
+    "btn_settle": "🛏 Make it the shelter",
+    "settled": "This is now the slime’s shelter",
+    "room_price": "Room: {{price}} × {{coin}} per day",
+    "btn_rent": "🛏 Rent a room ({{price}} × {{coin}})",
+    "rented": "Room paid — {{left}} more",
+    "btn_coin": "Metal: {{coin}}",
+    "btn_price": "Price: {{price}}",
+    "btn_storage": "📦 House storage",
+    "craft_hint": "This workshop’s crafts are in “🔨 Crafting” while standing here.",
+    "field": "🌾 Field: sown {{sown}}/{{plots}} · watered: {{watered}} · to harvest: {{left}} · now {{season}}",
+    "watered_yes": "yes",
+    "watered_no": "no",
+    "farm_hint": "Spring — sow grain (up to 10 at a time), summer — water (+50% yield), autumn — harvest (×5 sown). Whatever is not harvested by winter is lost.",
+    "btn_sow": "🌱 Sow",
+    "btn_water": "💧 Water",
+    "btn_harvest": "🌾 Harvest",
+    "go_there": "To use a building, the slime must stand on its cell.",
+    "storage_title": "📦 <b>House storage</b> — {{n}} of {{max}} slots",
+    "storage_empty": "Empty.",
+    "btn_take": "↩️ {{item}} ×{{n}}",
+    "btn_put": "➕ Put from bag",
+    "put_title": "➕ What to put into storage?",
+    "put_empty": "The bag is empty.",
+    "shelter_line": "🛏 Shelter: {{kind}} ({{q}}, {{r}})",
+    "no_shelter": "🛏 No shelter — sleeps anywhere, no rest",
+    "rested": "✨ rest {{left}} more",
+    "error_no_storage": "No storage of your house on this territory.",
+    "error_full": "Storage is full.",
+    "error_no_item": "No such item.",
+    "error_no_room": "Not enough room in the bag.",
+    "error_not_here": "Stand on the building’s cell.",
+    "error_no_access": "Not your house’s building.",
+    "error_capacity": "No places left (capacity {{max}}).",
+    "error_no_coins": "Not enough coins: {{amount}} × {{coin}}."
+  },
+  "upkeep": {
+    "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: house storage lacked the upkeep. Durability {{durability}}/{{max}}.",
+    "ruined": "💥 {{kind}} in “{{territory}}” is ruined: upkeep went unpaid."
   }
 }

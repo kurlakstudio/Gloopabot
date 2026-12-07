@@ -1,0 +1,195 @@
+'use strict';
+
+// Постройки рода (GDD §3.5.1, §3.7, §3.9.4; техдизайн слоя 7, §6).
+//
+// Callback-данные: h:bd:<id> — экран постройки; h:sh:<id> — дом рода убежищем; h:rent:<id> —
+//   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
+//   h:st — склад рода; h:pt — что положить; h:p:<itemId>:<1|all> — положить;
+//   h:tk:<itemId>:<1|all> — взять; h:f:<id>:<sow|water|harvest> — ферма.
+
+const { InlineKeyboard } = require('grammy');
+const land = require('../repositories/land');
+const items = require('../repositories/items');
+const houseService = require('../services/houseService');
+const { ActivityError } = require('../services/activityService');
+const { leftText } = require('./afk-view');
+const { BUILDINGS, TAVERN, LAND } = require('../constants/buildings');
+
+const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
+
+function registerBuildingHandlers(bot, { database, activity, showSection, currentSlime }) {
+  async function edit(ctx, text, keyboard) {
+    try {
+      await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (!String(err.description || err.message).includes('message is not modified')) throw err;
+    }
+  }
+
+  async function withSlime(ctx, fn) {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    return fn(slime);
+  }
+
+  async function attempt(ctx, fn, okKey, okParams) {
+    try {
+      const res = await fn();
+      await ctx.answerCallbackQuery(okKey ? ctx.t(okKey, okParams ? okParams(res) : {}) : undefined);
+      return true;
+    } catch (err) {
+      if (!(err instanceof houseService.HouseError || err instanceof ActivityError)) throw err;
+      const prefix = err instanceof ActivityError ? 'activity' : 'house';
+      const d = err.details || {};
+      await ctx.answerCallbackQuery({
+        text: ctx.t(`${prefix}.error_${err.code}`, {
+          max: d.max, amount: d.amount, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined,
+          season: d.season ? ctx.t(`season.${d.season}`) : undefined
+        }),
+        show_alert: true
+      });
+      return false;
+    }
+  }
+
+  // ── Экран постройки ─────────────────────────────────────────────────────────
+  async function showBuilding(ctx, slime, id) {
+    const b = await land.getBuilding(database, id);
+    if (!b) return undefined;
+    const def = BUILDINGS[b.kind];
+    const mine = b.house_id === slime.house_id;
+    const here = b.q === slime.q && b.r === slime.r;
+    const now = new Date();
+    const lines = [
+      ctx.t('house.building_title', { kind: ctx.t(`building.${b.kind}`), q: b.q, r: b.r }),
+      ctx.t(`building.desc_${b.kind}`),
+      ctx.t('house.durability', { dur: b.durability ?? def.durability, max: def.durability }),
+      ctx.t('house.upkeep', { list: Object.entries(def.upkeep).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') })
+    ];
+    if (b.status === 'neglected') lines.push(ctx.t('house.neglected'));
+    const kb = new InlineKeyboard();
+    const active = b.status === 'active';
+
+    if (def.shelter) {
+      lines.push(ctx.t('house.occupants', { n: await houseService.occupants(database, b.id, now), max: def.shelter.capacity }));
+      const my = await houseService.shelterOf(database, slime.id);
+      if (Number(my?.building_id) === Number(b.id)) {
+        lines.push(my.paid_until ? ctx.t('house.my_room_until', { left: leftText(ctx.t, my.paid_until, now) }) : ctx.t('house.my_home'));
+      }
+      if (b.kind === 'house_home' && mine && here && active) kb.text(ctx.t('house.btn_settle'), `h:sh:${b.id}`).row();
+      if (b.kind === 'tavern') {
+        const { coin, price } = houseService.tavernPrice(b);
+        lines.push(ctx.t('house.room_price', { price, coin: ctx.t(`item.${coin}`) }));
+        if (here && active) kb.text(ctx.t('house.btn_rent', { price, coin: ctx.t(`item.${coin}`) }), `h:rent:${b.id}`).row();
+        if (mine) kb.text(ctx.t('house.btn_coin', { coin: ctx.t(`item.${coin}`) }), `h:tc:${b.id}`).text(ctx.t('house.btn_price', { price }), `h:tp:${b.id}`).row();
+      }
+    }
+    if (b.kind === 'storage' && mine) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
+    if (def.station || def.workshop) {
+      lines.push('', ctx.t('house.craft_hint'));
+      kb.text(ctx.t('action.btn_cook'), 'a:cook').row();
+    }
+    if (def.farm) {
+      const { season, field } = houseService.fieldNow(b, now);
+      const total = Math.floor(field.sown * def.farm.yield * (field.watered ? 1 + def.farm.waterBonus : 1));
+      lines.push('', ctx.t('house.field', {
+        sown: field.sown, plots: def.farm.plots, watered: ctx.t(field.watered ? 'house.watered_yes' : 'house.watered_no'),
+        left: Math.max(0, total - field.harvested), season: ctx.t(`season.${season}`)
+      }), `<i>${ctx.t('house.farm_hint')}</i>`);
+      if (here && active) {
+        kb.text(ctx.t('house.btn_sow'), `h:f:${b.id}:sow`).text(ctx.t('house.btn_water'), `h:f:${b.id}:water`)
+          .text(ctx.t('house.btn_harvest'), `h:f:${b.id}:harvest`).row();
+      }
+    }
+    if (!here) lines.push('', `<i>${ctx.t('house.go_there')}</i>`);
+    kb.text(ctx.t('common.back'), 'l:open');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery(/^h:bd:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showBuilding(ctx, slime, Number(ctx.match[1]));
+  }));
+
+  bot.callbackQuery(/^h:sh:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => database.transaction((db) => houseService.settleHome(db, slime, Number(ctx.match[1]), new Date())), 'house.settled')) {
+      return showBuilding(ctx, slime, Number(ctx.match[1]));
+    }
+    return undefined;
+  }));
+
+  bot.callbackQuery(/^h:rent:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const ok = await attempt(ctx, () => database.transaction((db) => houseService.rentRoom(db, slime, Number(ctx.match[1]), new Date())),
+      'house.rented', (until) => ({ left: leftText(ctx.t, until) }));
+    if (ok) return showBuilding(ctx, slime, Number(ctx.match[1]));
+    return undefined;
+  }));
+
+  async function changePrice(ctx, slime, fn) {
+    const b = await land.getBuilding(database, Number(ctx.match[1]));
+    if (!b) return ctx.answerCallbackQuery();
+    const cur = houseService.tavernPrice(b);
+    if (await attempt(ctx, () => database.transaction((db) => houseService.setTavernPrice(db, slime, b.id, fn(cur))), 'notify.saved')) {
+      return showBuilding(ctx, slime, b.id);
+    }
+    return undefined;
+  }
+  bot.callbackQuery(/^h:tc:(\d+)$/, (ctx) => withSlime(ctx, (slime) => changePrice(ctx, slime, (c) => ({ ...c, coin: next(LAND.tollCoins, c.coin) }))));
+  bot.callbackQuery(/^h:tp:(\d+)$/, (ctx) => withSlime(ctx, (slime) => changePrice(ctx, slime, (c) => ({ ...c, price: next(TAVERN.prices, c.price) }))));
+
+  // ── Склад рода ──────────────────────────────────────────────────────────────
+  async function showStorage(ctx, slime) {
+    const st = await houseService.storageHere(database, slime);
+    if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
+    const content = await houseService.listStorage(database, st.id);
+    const types = new Set(content.map((i) => i.type_key)).size;
+    const lines = [ctx.t('house.storage_title', { n: types, max: BUILDINGS.storage.storage.slots })];
+    const kb = new InlineKeyboard();
+    if (!content.length) lines.push(ctx.t('house.storage_empty'));
+    for (const it of content) {
+      const name = ctx.t(`item.${it.type_key}`);
+      lines.push(`• ${name} ×${it.quantity}`);
+      kb.text(ctx.t('house.btn_take', { item: name, n: 1 }), `h:tk:${it.id}:1`);
+      if (it.quantity > 1) kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all`);
+      kb.row();
+    }
+    kb.text(ctx.t('house.btn_put'), 'h:pt').row().text(ctx.t('common.back'), 'm:items');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery('h:st', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showStorage(ctx, slime);
+  }));
+
+  bot.callbackQuery('h:pt', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const inv = await items.listInventory(database, slime.id);
+    const kb = new InlineKeyboard();
+    for (const it of inv) {
+      const name = ctx.t(`item.${it.type_key}`);
+      kb.text(`${name} ×1`, `h:p:${it.id}:1`);
+      if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all`);
+      kb.row();
+    }
+    kb.text(ctx.t('common.back'), 'h:st');
+    return edit(ctx, ctx.t(inv.length ? 'house.put_title' : 'house.put_empty'), kb);
+  }));
+
+  bot.callbackQuery(/^h:(p|tk):(\d+):(1|all)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const fn = ctx.match[1] === 'p' ? houseService.putToStorage : houseService.takeFromStorage;
+    const qty = ctx.match[3] === 'all' ? Infinity : 1;
+    if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty)))) return showStorage(ctx, slime);
+    return undefined;
+  }));
+
+  // ── Ферма ───────────────────────────────────────────────────────────────────
+  bot.callbackQuery(/^h:f:(\d+):(sow|water|harvest)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => activity.startFarm(slime.id, Number(ctx.match[1]), ctx.match[2]), 'action.started')) {
+      return showSection(ctx, 'work', { edit: true });
+    }
+    return undefined;
+  }));
+}
+
+module.exports = { registerBuildingHandlers };

@@ -16,6 +16,7 @@ const { GEAR, SLOTS } = require('../constants/equipment');
 const needs = require('../sim/needs');
 const { fmt1, forecastScreen, repairLabel } = require('./screens');
 const equipment = require('../sim/equipment');
+const landService = require('../services/landService');
 
 function registerLifeHandlers(bot, { database, activity, combat, showScreen, showSection, currentSlime }) {
   async function withSlime(ctx, fn) {
@@ -32,7 +33,10 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
       if (!(err instanceof ActivityError)) throw err;
       // Подробности ошибки — в текст (пошлина: металл и сумма; стройка: нужная практика).
       const d = err.details || {};
-      const params = { amount: d.amount, min: d.min, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined };
+      const params = {
+        amount: d.amount, min: d.min, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined,
+        station: d.station ? ctx.t(`building.${d.station}`) : undefined
+      };
       await ctx.answerCallbackQuery({ text: ctx.t(`activity.error_${err.code}`, params), show_alert: true });
       return false;
     }
@@ -74,6 +78,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
   bot.callbackQuery('a:cook', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const counts = await items.countByType(database, slime.id);
+    const station = await landService.buildingHere(database, slime);
     const known = Object.fromEntries((await items.listSkills(database, slime.id)).map((s) => [s.skill, s]));
     const lines = [ctx.t('cook.title')];
     const kb = new InlineKeyboard();
@@ -94,10 +99,12 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
         const r = RECIPES[key];
         const inputs = Object.entries(r.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
         const missing = crafting.missingInputs(key, counts);
-        lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', {
-          item: ctx.t(`item.${key}`), inputs, minutes: r.minutes
-        }));
-        if (!missing.length) kb.text(ctx.t('cook.make', { item: ctx.t(`item.${key}`) }), `a:c:${key}`).row();
+        const item = ctx.t(`item.${r.output}`) + (r.quantity ? ` ×${r.quantity}` : '');
+        // Чеканка и ткачество — только у своего станка (слой 7b).
+        const noStation = r.station && !(station?.usable && station.def.station === r.station);
+        lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', { item, inputs, minutes: r.minutes })
+          + (r.station ? ` ${ctx.t('cook.needs_station', { station: ctx.t(`building.${r.station}`) })}` : ''));
+        if (!missing.length && !noStation) kb.text(ctx.t('cook.make', { item }), `a:c:${key}`).row();
       }
     }
     lines.push('', ctx.t('cook.quality_hint'));

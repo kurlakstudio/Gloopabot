@@ -96,7 +96,7 @@ async function updateSlimeState(db, slimeId, { q, r, activity, activityEventId }
 
 /** Потребности слайма (документ одного слайма): только переданные поля. */
 async function updateSlimeNeeds(db, slimeId, fields) {
-  const allowed = ['hp', 'hp_at', 'stamina', 'stamina_at', 'fatigue', 'food_slots', 'state', 'revive_at'];
+  const allowed = ['hp', 'hp_at', 'stamina', 'stamina_at', 'fatigue', 'food_slots', 'state', 'revive_at', 'rested_until'];
   const unknown = Object.keys(fields).filter((k) => !allowed.includes(k));
   // Неизвестное поле — ошибка, а не тихий пропуск: так потерялось hp_at (2026-12-08).
   if (unknown.length) throw new Error(`updateSlimeNeeds: неизвестные поля ${unknown.join(', ')}`);

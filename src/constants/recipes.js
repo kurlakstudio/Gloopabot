@@ -15,7 +15,14 @@ const RECIPES = Object.freeze({
   hide_armor:      { skill: 'tanning',   minutes: 20, inputs: { hide: 3 },          output: 'hide_armor' },
   // Кузнечество (слой 6b): медные инструменты быстрее каменных, чинятся медными монетами.
   copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 4, wood: 1 }, output: 'copper_pick' },
-  copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 3, wood: 2 }, output: 'copper_axe' }
+  copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 3, wood: 2 }, output: 'copper_axe' },
+  // Чеканка — только на монетном дворе (слой 7b; GDD §4.1). quantity — сколько монет выходит.
+  mint_tin:        { skill: 'minting', minutes: 10, inputs: { tin_ore: 5 }, output: 'coin_tin', quantity: 10, station: 'mint' },
+  mint_copper:     { skill: 'minting', minutes: 10, inputs: { copper_ore: 5 }, output: 'coin_copper', quantity: 10, station: 'mint' },
+  mint_bronze:     { skill: 'minting', minutes: 15, inputs: { copper_ore: 2, tin_ore: 1 }, output: 'coin_bronze', quantity: 6, station: 'mint' },
+  // Ткачество — только в ткацкой (слой 7b).
+  linen_cloth:     { skill: 'weaving', minutes: 15, inputs: { flax: 4 }, output: 'linen_cloth', station: 'weaving' },
+  linen_shirt:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_shirt', station: 'weaving' }
 });
 
 const INVENTORY = Object.freeze({ baseSlots: 12, baseWeightKg: 30 });

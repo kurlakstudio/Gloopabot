@@ -4,10 +4,36 @@
 // cost — ресурсы стройки; builder — минимальная практика «Строительства»; upkeep — содержание
 // в неделю (со склада рода, с 7b); durability — прочность готовой постройки.
 
+// shelter — убежище (вместимость; rent — комнаты чужим за плату); storage — склад рода (ячейки);
+// station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
+// ownerOnly — пользоваться может только род-владелец; farm — поле фермы.
 const BUILDINGS = Object.freeze({
-  manor: { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true }
-  // 7b: house_home, storage, mint, tavern, smithy, tannery, weaving, farm; 7c: market
+  manor:      { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true },
+  house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true },
+  storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true },
+  mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 50, upkeep: { coin_copper: 10 }, durability: 400, station: 'mint', ownerOnly: true },
+  tavern:     { cost: { wood: 50, stone: 30, reed: 20 }, builder: 30, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4, rent: true } },
+  smithy:     { cost: { stone: 40, wood: 20, copper_ore: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300,
+                workshop: { skill: 'smithing', speed: 0.75, quality: 1, repairDiscount: 0.25 } },
+  tannery:    { cost: { wood: 40, stone: 20, hide: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
+                workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 } },
+  weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving' },
+  farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
+                farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } }
+  // 7c: market
 });
+
+// Отдых после сна в убежище (GDD §3.5.1): +20 % к приросту практики на 4 часа.
+const REST = Object.freeze({ bonus: 0.2, hours: 4 });
+
+// Таверна: цена комнаты за сутки (реального времени) — у владельца; по умолчанию 2 медных.
+const TAVERN = Object.freeze({ defaultCoin: 'coin_copper', defaultPrice: 2, prices: [1, 2, 5, 10], nightHours: 24 });
+
+// Содержание раз в неделю (понедельник 00:00 МСК); запустение — прочность −25 % в неделю.
+const UPKEEP = Object.freeze({ neglectLoss: 0.25 });
+
+// Ферма: сев — 10 игровых минут на до 10 зёрен, полив и жатва — 10 минут.
+const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
 
 const LAND = Object.freeze({
   extraBuildings: 3,         // усадьба + 3 постройки на территорию
@@ -22,4 +48,4 @@ const LAND = Object.freeze({
 // 20 практики «Строительства».
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20 });
 
-module.exports = { BUILDINGS, LAND, CONSTRUCTION };
+module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING };

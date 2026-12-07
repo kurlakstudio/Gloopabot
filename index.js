@@ -24,6 +24,7 @@ const { registerInspirationHandlers } = require('./src/handlers/inspiration-hand
 const { createTradeService } = require('./src/services/tradeService');
 const { registerTradeHandlers } = require('./src/handlers/trade-handlers');
 const { registerLandHandlers } = require('./src/handlers/land-handlers');
+const { registerBuildingHandlers } = require('./src/handlers/building-handlers');
 const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
@@ -54,6 +55,7 @@ const inspiration = createInspirationService({ database, clock: systemClock });
 registerInspirationHandlers(bot, { database, inspiration, ...screen });
 registerTradeHandlers(bot, { database, trade: createTradeService({ database, clock: systemClock }), ...screen });
 registerLandHandlers(bot, { database, activity, ...screen });
+registerBuildingHandlers(bot, { database, activity, ...screen });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

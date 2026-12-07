@@ -11,8 +11,8 @@ const world = require('../repositories/world');
 const buildingSim = require('../sim/building');
 const inspirationSim = require('../sim/inspiration');
 const worldFeed = require('./worldFeedService');
+const houseService = require('./houseService');
 const { BUILDINGS, LAND } = require('../constants/buildings');
-const { INSPIRATION } = require('../constants/inspiration');
 
 const LAND_CHECK_EVENT = 'world.land_check';
 const DAY = 24 * 60 * 60 * 1000;
@@ -122,20 +122,31 @@ async function gatherAccess(db, cell, slime) {
   const t = await land.getTerritory(db, cell.territory_id);
   if (!t.owner_house_id || t.owner_house_id === slime.house_id || t.access === 'open') return { blocker: null, toll: null };
   if (t.access === 'closed') return { blocker: 'land_closed', toll: null };
-  const toll = { coin: t.toll_coin, amount: t.toll_amount, houseId: t.owner_house_id };
+  const toll = { coin: t.toll_coin, amount: t.toll_amount, houseId: t.owner_house_id, territoryId: t.id };
   const have = (await items.countByType(db, slime.id))[toll.coin] || 0;
   return { blocker: have >= toll.amount ? null : 'toll_unpaid', toll };
 }
 
-/** Заплатить пошлину: монеты из сумки — в запас рода владельца. */
+/** Заплатить пошлину: монеты из сумки — владельцу (на склад рода, иначе в запас рода). */
 async function payToll(db, slime, toll) {
   if (!(await items.takeFromInventory(db, slime.id, toll.coin, toll.amount))) throw new LandError('toll_unpaid');
-  await db.query(
-    `INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (container_id, type_key) WHERE container_type = '${INSPIRATION.stockContainer}'
-     DO UPDATE SET quantity = items.quantity + EXCLUDED.quantity`,
-    [toll.coin, toll.amount, INSPIRATION.stockContainer, toll.houseId]
-  );
+  await houseService.income(db, toll.houseId, toll.territoryId, toll.coin, toll.amount);
+}
+
+/**
+ * Действующая постройка на клетке слайма и может ли он ею пользоваться (GDD §3.9.4):
+ * свой род — всегда; ownerOnly — только свой; чужим — по доступу земли (пошлина — платится).
+ * @returns {{ building, def, usable: boolean, toll: object|null }|null}
+ */
+async function buildingHere(db, slime) {
+  const b = await land.buildingAt(db, slime.q, slime.r);
+  if (!b || b.status !== 'active') return null;
+  const def = BUILDINGS[b.kind];
+  if (b.house_id === slime.house_id) return { building: b, def, usable: true, toll: null };
+  if (def.ownerOnly) return { building: b, def, usable: false, toll: null };
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const access = await gatherAccess(db, cell, slime);
+  return { building: b, def, usable: !access.blocker, toll: access.toll };
 }
 
 /** Земля рода без вдохновения больше 3 дней становится ничьей (пока господ нет — слой 9). */
@@ -184,6 +195,6 @@ async function handleLandCheckEvent(db, event, now) {
 }
 
 module.exports = {
-  LandError, startSite, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand,
+  LandError, startSite, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
   scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT
 };
