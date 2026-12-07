@@ -14,6 +14,7 @@ const { SLIME_NAME } = require('../constants/sim');
 const needs = require('../sim/needs');
 const { minutesToMs } = require('../sim/time');
 const { FOOD } = require('../constants/needs');
+const { RECIPES } = require('../constants/recipes');
 
 const RENAME_TTL_MS = 5 * 60 * 1000;
 
@@ -89,7 +90,10 @@ async function buildSlimeScreen(db, ctx, slime) {
   } else if (slime.activity?.type === 'gather') {
     lines.push(ctx.t('slime.gathering', { resource: ctx.t(`item.${slime.activity.resource}`), left: remainingText(slime.activity) }));
   } else if (slime.activity?.type === 'craft') {
-    lines.push(ctx.t('slime.crafting', { item: ctx.t(`item.${slime.activity.recipe}`), left: remainingText(slime.activity) }));
+    const cooking = RECIPES[slime.activity.recipe]?.skill === 'cooking';
+    lines.push(ctx.t(cooking ? 'slime.crafting' : 'slime.making', {
+      item: ctx.t(`item.${slime.activity.recipe}`), left: remainingText(slime.activity)
+    }));
   } else if (slime.activity?.type === 'sleep') {
     lines.push(ctx.t('slime.sleeping', { left: remainingText(slime.activity) }));
   } else if (slime.activity?.type === 'fight') {
@@ -104,9 +108,10 @@ async function buildSlimeScreen(db, ctx, slime) {
 
   lines.push('');
   if (nearby.length) {
-    const list = nearby.map((s) => ctx.t('slime.nearby_item', {
-      name: escapeHtml(s.name), house: escapeHtml(s.house_name || '—')
-    })).join(', ');
+    // Род без названия — просто имя слайма, без «(—)».
+    const list = nearby.map((s) => (s.house_name
+      ? ctx.t('slime.nearby_item', { name: escapeHtml(s.name), house: escapeHtml(s.house_name) })
+      : escapeHtml(s.name))).join(', ');
     lines.push(ctx.t('slime.nearby', { list }));
   } else {
     lines.push(ctx.t('slime.nearby_none'));

@@ -35,7 +35,8 @@
     "moving_cell": "🚶 Heading to cell ({{q}}, {{r}}) — steps: {{steps}}, next in {{next}}",
     "moving_step": "🚶 Stepping {{dir}} — {{next}} left",
     "fighting": "⚔️ Fighting: {{monster}}",
-    "dead": "💀 Fallen. Revives in {{left}} at the starter zone center"
+    "dead": "💀 Fallen. Revives in {{left}} at the starter zone center",
+    "making": "🔨 Making: {{item}} — {{left}} left"
   },
   "move": {
     "started": "Let's go!",
@@ -97,7 +98,8 @@
     "inventory_full": "🎒 Inventory full — had to leave some behind."
   },
   "craft": {
-    "done": "🍳 {{name}} cooked: {{item}} ({{quality}}).\n<i>“Smells… edible!”</i>"
+    "done": "🍳 {{name}} cooked: {{item}} ({{quality}}).\n<i>“Smells… edible!”</i>",
+    "made": "🔨 {{name}} made: {{item}} ({{quality}}).\n<i>“Sturdy! Barely wobbles.”</i>"
   },
   "sleep": {
     "done": "☀️ {{name}} woke up refreshed.\n<i>“The rock was hard, but I slept well.”</i>"

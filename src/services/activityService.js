@@ -225,7 +225,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         houseId: owner.house_id, slimeId: slime.id, type: 'craft.done', params: { recipe: act.recipe, quality, rarity }
       });
       await finish(db, slime);
-      await notify(db, slime, 'craft.done', {}, {
+      // Готовка — «приготовил», остальное ремесло — «смастерил».
+      await notify(db, slime, recipe.skill === 'cooking' ? 'craft.done' : 'craft.made', {}, {
         keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` },
         buttons: [{ key: 'slime.btn_open', data: 's:open' }]
       });

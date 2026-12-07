@@ -80,6 +80,11 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const axe = (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'stone_axe');
     expect(Number(axe.durability)).toBe(GEAR.stone_axe.durability);
     expect(axe.maker_name).toBe(slime.name);
+    // Снаряжение — «смастерил», а не «приготовил» (баг 2026-12-08: «Пахнет… съедобно!» про дубину).
+    const { rows: msg } = await database.query(
+      "SELECT payload->>'key' AS key FROM outbox WHERE payload->'keys'->>'item' = 'item.stone_axe' ORDER BY id DESC LIMIT 1"
+    );
+    expect(msg[0].key).toBe('craft.made');
 
     const without = await activity.startGather(slime.id, 'wood');
     await activity.stop(slime.id);
