@@ -16,6 +16,7 @@ const { createCombatService } = require('./src/services/combatService');
 const { createAfkService } = require('./src/services/afkService');
 const { createDigestService } = require('./src/services/digestService');
 const { createInspirationService } = require('./src/services/inspirationService');
+const worldService = require('./src/services/worldService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 
@@ -45,7 +46,8 @@ async function main() {
       [afk.THINK_EVENT]: afk.handleThinkEvent,
       [digest.DIGEST_EVENT]: digest.handleDigestEvent,
       [inspiration.END_EVENT]: inspiration.handleEndEvent,
-      [inspiration.WARN_EVENT]: inspiration.handleWarnEvent
+      [inspiration.WARN_EVENT]: inspiration.handleWarnEvent,
+      [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }
   });
   const sender = createSender({ database, api });
@@ -53,6 +55,7 @@ async function main() {
   // Сводки всем игрокам без расписания; очистка старого журнала — сейчас и раз в 6 часов.
   console.log(`[WORKER] Сводок поставлено: ${await digest.bootstrap()}`);
   await digest.cleanupJournal();
+  await database.transaction((db) => worldService.scheduleNextSeason(db, systemClock.now()));
   const cleanup = setInterval(() => digest.cleanupJournal().catch((err) => console.error('[WORKER] Очистка журнала:', err)), 6 * 60 * 60 * 1000);
 
   scheduler.start();

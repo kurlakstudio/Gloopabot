@@ -1,0 +1,99 @@
+'use strict';
+
+// Запасы ресурсов территорий и рейд-боссы (GDD §3.6.1; техдизайн слоя 6, §2).
+
+const worldSim = require('../sim/world');
+
+/** Число клеток каждого ландшафта на территории. */
+async function terrainCounts(db, territoryId) {
+  const { rows } = await db.query(
+    'SELECT terrain, count(*)::int AS n FROM cells WHERE territory_id = $1 GROUP BY terrain',
+    [territoryId]
+  );
+  return Object.fromEntries(rows.map((r) => [r.terrain, r.n]));
+}
+
+/**
+ * Запас ресурса с блокировкой; строка создаётся при первом обращении (запас = максимум).
+ * @returns {{amount, max}|null} null — ресурса на территории нет вовсе
+ */
+async function lockReserve(db, territoryId, resource) {
+  const max = worldSim.reserveMax(resource, await terrainCounts(db, territoryId));
+  if (!max) return null;
+  await db.query(
+    `INSERT INTO territory_reserves (territory_id, resource, amount, max) VALUES ($1, $2, $3, $3)
+     ON CONFLICT (territory_id, resource) DO NOTHING`,
+    [territoryId, resource, max]
+  );
+  const { rows } = await db.query(
+    'SELECT amount, max FROM territory_reserves WHERE territory_id = $1 AND resource = $2 FOR UPDATE',
+    [territoryId, resource]
+  );
+  return rows[0];
+}
+
+/** Запасы территории без блокировки: [{resource, amount, max}] (только тронутые добычей). */
+async function listReserves(db, territoryId) {
+  const { rows } = await db.query(
+    'SELECT resource, amount, max FROM territory_reserves WHERE territory_id = $1 ORDER BY resource',
+    [territoryId]
+  );
+  return rows;
+}
+
+async function setReserve(db, territoryId, resource, amount, { depletedAt = null } = {}) {
+  await db.query(
+    'UPDATE territory_reserves SET amount = $3, depleted_at = $4 WHERE territory_id = $1 AND resource = $2',
+    [territoryId, resource, amount, depletedAt]
+  );
+}
+
+async function spawnBoss(db, { territoryId, resource, bossKey, hp, at }) {
+  const { rows } = await db.query(
+    `INSERT INTO raid_bosses (territory_id, resource, boss_key, hp, max_hp, spawned_at) VALUES ($1, $2, $3, $4, $4, $5)
+     ON CONFLICT (territory_id, resource) WHERE defeated_at IS NULL DO NOTHING RETURNING *`,
+    [territoryId, resource, bossKey, hp, at]
+  );
+  return rows[0] || null;
+}
+
+async function listAliveBosses(db, territoryId) {
+  const { rows } = await db.query(
+    'SELECT * FROM raid_bosses WHERE territory_id = $1 AND defeated_at IS NULL ORDER BY id',
+    [territoryId]
+  );
+  return rows;
+}
+
+async function getBoss(db, bossId) {
+  const { rows } = await db.query('SELECT * FROM raid_bosses WHERE id = $1', [bossId]);
+  return rows[0] || null;
+}
+
+/** Нанести урон живому боссу. @returns {object|null} босс после удара; null — уже повержен */
+async function hitBoss(db, bossId, slimeId, damage) {
+  const { rows } = await db.query(
+    `UPDATE raid_bosses SET hp = GREATEST(0, hp - $2) WHERE id = $1 AND defeated_at IS NULL RETURNING *`,
+    [bossId, damage]
+  );
+  if (!rows[0]) return null;
+  await db.query(
+    `INSERT INTO raid_damage (boss_id, slime_id, damage) VALUES ($1, $2, $3)
+     ON CONFLICT (boss_id, slime_id) DO UPDATE SET damage = raid_damage.damage + EXCLUDED.damage`,
+    [bossId, slimeId, damage]
+  );
+  return rows[0];
+}
+
+async function markDefeated(db, bossId, at) {
+  await db.query('UPDATE raid_bosses SET defeated_at = $2 WHERE id = $1', [bossId, at]);
+}
+
+async function listDamage(db, bossId) {
+  const { rows } = await db.query('SELECT slime_id, damage FROM raid_damage WHERE boss_id = $1 ORDER BY damage DESC', [bossId]);
+  return rows;
+}
+
+module.exports = {
+  terrainCounts, lockReserve, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
+};

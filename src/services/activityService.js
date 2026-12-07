@@ -9,6 +9,8 @@ const events = require('../repositories/events');
 const world = require('../repositories/world');
 const needs = require('../sim/needs');
 const gathering = require('../sim/gathering');
+const worldSim = require('../sim/world');
+const worldService = require('./worldService');
 const crafting = require('../sim/crafting');
 const equipment = require('../sim/equipment');
 const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
@@ -72,6 +74,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain).includes(resource)) {
         throw new ActivityError('not_here');
       }
+      // Сезон и запас территории (GDD §3.6.1, §3.11; слой 6).
+      const blocker = await worldService.gatherBlocker(db, cell, resource, now);
+      if (blocker) throw new ActivityError(blocker);
       const inv = await items.listInventory(db, slime.id);
       if (gathering.inventoryFits(inv, resource, 1)) throw new ActivityError('inventory_full');
       const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
@@ -79,7 +84,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const skill = GATHERABLES[resource].skill;
       const minutes = gathering.gatherMinutes({
         resource, staminaEnough, hasTool: equipment.hasToolFor(equipped, skill), foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
-      }) * equipment.gatherSpeedMultiplier(equipped, skill);
+      }) * equipment.gatherSpeedMultiplier(equipped, skill) * worldSim.effectsAt(now).gatherMultiplier;
       return schedule(db, slime, { type: 'gather', resource, staminaEnough }, minutes);
     });
   }
@@ -190,12 +195,19 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const g = GATHERABLES[act.resource];
       const skill = await items.getSkill(db, slime.id, g.skill);
       const roll = gathering.rollGather(rng, skill.practice);
-      let quantity = roll.quantity;
+      const fx = worldSim.effectsAt(now);
+      const wanted = roll.success ? worldSim.seasonalYield(roll.quantity, fx.yieldMultiplier(act.resource), rng.next) : 0;
+      let quantity = wanted;
       let full = false;
+      let exhausted = null;
       if (roll.success) {
         const inv = await items.listInventory(db, slime.id);
         while (quantity > 0 && gathering.inventoryFits(inv, act.resource, quantity)) quantity -= 1;
-        full = quantity < roll.quantity;
+        full = quantity < wanted;
+        // Запас территории: забрать добытое; кончился — истощение и рейд-босс (слой 6).
+        const cell = await world.getCellInfo(db, slime.q, slime.r);
+        exhausted = await worldService.takeFromReserve(db, cell, act.resource, quantity, now);
+        quantity = exhausted.taken;
         if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity });
       }
       const after = await applySkill(db, slime, g.skill, roll.success, now);
@@ -203,7 +215,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
       const stamina = staminaOf(slime, now) - (g.heavy && act.staminaEnough ? GATHER_RULES.heavyStaminaCost : 0);
       await players.updateSlimeNeeds(db, slime.id, {
-        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes), stamina: Math.max(0, stamina), stamina_at: now
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * fx.fatigueMultiplier), stamina: Math.max(0, stamina), stamina_at: now
       });
       await events.addJournalEntry(db, {
         houseId: owner.house_id, slimeId: slime.id, type: roll.success ? 'gather.success' : 'gather.fail',
@@ -215,6 +227,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }, { key: 'slime.btn_open', data: 's:open' }]
       });
       await afterSkillNotes(db, slime, g.skill, after, { full });
+      if (exhausted?.depleted) {
+        await notify(db, slime, 'gather.depleted', {}, { keys: { resource: `item.${act.resource}` } });
+      }
       return 'done';
     }
 
@@ -227,7 +242,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (GEAR[recipe.output]) await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
       else await items.addToInventory(db, slime.id, { ...product, quantity: 1 });
       const after = await applySkill(db, slime, recipe.skill, true, now);
-      await players.updateSlimeNeeds(db, slime.id, { fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes) });
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
       await events.addJournalEntry(db, {
         houseId: owner.house_id, slimeId: slime.id, type: 'craft.done', params: { recipe: act.recipe, quality, rarity }
       });

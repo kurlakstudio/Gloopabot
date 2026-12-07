@@ -1,0 +1,224 @@
+// Интеграция слоя 6a: запасы и истощение, рейд-боссы, сезоны и погода (техдизайн слоя 6).
+// Нужна DATABASE_URL_TEST (все таблицы в ней очищаются!). Без неё — пропуск.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createCombatService } = require('../../src/services/combatService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
+const { registerAfkHandlers } = require('../../src/handlers/afk-handlers');
+const { createAfkService } = require('../../src/services/afkService');
+const { ensurePlayer } = require('../../src/services/playerService');
+const worldService = require('../../src/services/worldService');
+const reserves = require('../../src/repositories/reserves');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const HOUR = 60 * 60 * 1000;
+const zeroRng = { next: () => 0 };
+const WINTER = '2026-12-30T09:00:00Z';
+const SPRING = '2026-12-08T09:00:00Z';
+
+describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
+  let clock;
+  let activity;
+  let movement;
+  let combat;
+  let scheduler;
+  let meadow;
+  let territoryId;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, world_firsts, payments, inspiration_activations,
+      raid_damage, raid_bosses, territory_reserves, slimes, houses, scheduled_events, cells, territories, districts, regions, biomes
+      RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    meadow = (await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+    territoryId = meadow.territory_id;
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  beforeEach(async () => {
+    clock = createFakeClock(NEUTRAL_TIME);
+    activity = createActivityService({ database, clock, rngFor: () => zeroRng });
+    movement = createMovementService({ database, clock });
+    combat = createCombatService({ database, clock, rng: zeroRng });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, [combat.TURN_EVENT]: combat.handleTurnEvent }
+    });
+    await database.query('DELETE FROM outbox');
+  });
+
+  let nextUser = 6000;
+  async function slimeAt(cell) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
+    return players.getSlime(database, slime.id);
+  }
+
+  async function gatherOnce(slimeId, resource) {
+    await activity.startGather(slimeId, resource);
+    clock.advance(HOUR);
+    await scheduler.runOnce();
+  }
+
+  const outboxKeys = async () => (await database.query("SELECT payload->>'key' AS k FROM outbox ORDER BY id")).rows.map((r) => r.k);
+
+  test('добыча убавляет запас; истощение — рейд-босс, дальше добывать нельзя', async () => {
+    const slime = await slimeAt(meadow);
+    await gatherOnce(slime.id, 'berries');
+    const [row] = await reserves.listReserves(database, territoryId);
+    expect(row.resource).toBe('berries');
+    expect(row.amount).toBeLessThan(row.max);
+
+    await reserves.setReserve(database, territoryId, 'berries', 1);
+    await gatherOnce(slime.id, 'berries');
+    const inv = (await items.listInventory(database, slime.id)).filter((i) => i.type_key === 'berries');
+    expect(inv.reduce((s, i) => s + Number(i.quantity), 0)).toBeGreaterThanOrEqual(2);
+    expect((await reserves.listReserves(database, territoryId))[0].amount).toBe(0);
+    const [boss] = await reserves.listAliveBosses(database, territoryId);
+    expect(boss).toMatchObject({ resource: 'berries', boss_key: 'thorn_giant_young', hp: 100, max_hp: 100 });
+    expect(await outboxKeys()).toContain('gather.depleted');
+    await expect(activity.startGather(slime.id, 'berries')).rejects.toMatchObject({ code: 'depleted' });
+  });
+
+  test('рейд вдвоём: общий запас здоровья, урон по участникам, награда и восстановление запаса', async () => {
+    const [boss] = await reserves.listAliveBosses(database, territoryId);
+    await database.query('UPDATE raid_bosses SET hp = 30 WHERE id = $1', [boss.id]);
+    const a = await slimeAt(meadow);
+    const b = await slimeAt(meadow);
+    await combat.startRaid(a.id, boss.id);
+    await combat.startRaid(b.id, boss.id);
+
+    let resA = await combat.act(a.id, 'melee');
+    expect(resA.outcome).toBe('continue');
+    expect((await reserves.getBoss(database, boss.id)).hp).toBeLessThan(30);
+    let resB;
+    for (let i = 0; i < 20; i++) {
+      resB = await combat.act(b.id, 'melee');
+      if (resB.outcome !== 'continue') break;
+    }
+    expect(resB.outcome).toBe('win');
+    expect(resB.loot[0]).toMatchObject({ typeKey: 'berries' });
+
+    const after = await reserves.listReserves(database, territoryId);
+    expect(after[0].amount).toBe(after[0].max);
+    expect((await reserves.getBoss(database, boss.id)).defeated_at).not.toBeNull();
+    const dmg = await reserves.listDamage(database, boss.id);
+    expect(dmg.map((d) => d.slime_id).sort()).toEqual([a.id, b.id].sort());
+    expect(await outboxKeys()).toEqual(expect.arrayContaining(['raid.victory']));
+
+    // Первый участник опоздал к последнему удару: награда уже выдана, бой кончается.
+    resA = await combat.act(a.id, 'melee');
+    expect(resA.outcome).toBe('raid_over');
+    expect((await items.listInventory(database, a.id)).some((i) => i.type_key === 'berries')).toBe(true);
+    await expect(activity.startGather(a.id, 'berries')).resolves.toBeTruthy();
+  });
+
+  test('зимой трав нет; весной поймы непроходимы, осенью — проходимы', async () => {
+    const slime = await slimeAt(meadow);
+    clock.set(WINTER);
+    await expect(activity.startGather(slime.id, 'herbs')).rejects.toMatchObject({ code: 'out_of_season' });
+
+    const flood = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.terrain = 'floodplain'
+      ORDER BY abs(c.q - $1) + abs(c.r - $2) LIMIT 1`, [meadow.q, meadow.r])).rows[0];
+    clock.set(SPRING);
+    await expect(movement.startMove(slime.id, flood)).rejects.toMatchObject({ code: 'no_path' });
+    clock.set(NEUTRAL_TIME);
+    await expect(movement.startMove(slime.id, flood)).resolves.toBeTruthy();
+  });
+
+  test('смена сезона: одно событие, объявление в ленте и следующее', async () => {
+    process.env.WORLD_FEED_CHAT_ID = '-100999';
+    const prevEnv = process.env.BOT_ENV;
+    delete process.env.BOT_ENV;
+    try {
+      clock.set(SPRING);
+      expect(await database.transaction((db) => worldService.scheduleNextSeason(db, clock.now()))).toBe(true);
+      expect(await database.transaction((db) => worldService.scheduleNextSeason(db, clock.now()))).toBe(false);
+      const { rows: [ev] } = await database.query("SELECT * FROM scheduled_events WHERE type = 'world.season' AND status = 'pending'");
+      expect(ev.due_at.toISOString()).toBe('2026-12-13T21:00:00.000Z'); // пн 00:00 МСК — лето
+      clock.set(ev.due_at);
+      await database.transaction((db) => worldService.handleSeasonEvent(db, ev, clock.now()));
+      const feed = (await database.query("SELECT payload FROM outbox WHERE kind = 'feed'")).rows;
+      expect(feed[0].payload.keys.season).toBe('season.summer');
+      const next = await database.query("SELECT due_at FROM scheduled_events WHERE type = 'world.season' AND status = 'pending' ORDER BY due_at DESC LIMIT 1");
+      expect(next.rows[0].due_at.toISOString()).toBe('2026-12-20T21:00:00.000Z');
+    } finally {
+      delete process.env.WORLD_FEED_CHAT_ID;
+      if (prevEnv !== undefined) process.env.BOT_ENV = prevEnv;
+    }
+  });
+
+  test('экраны: сезон и запасы в 🗺, кнопка рейда, прогноз', async () => {
+    const slime = await slimeAt(meadow);
+    await reserves.setReserve(database, territoryId, 'berries', 0);
+    const boss = await database.transaction((db) => reserves.spawnBoss(db, {
+      territoryId, resource: 'berries', bossKey: 'thorn_giant_young', hp: 100, at: clock.now()
+    }));
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    const ctx = createCtx(nextUser);
+    await database.query('UPDATE users SET selected_slime_id = $2 WHERE user_id = $1', [nextUser, slime.id]);
+
+    await bot.sendCallback(ctx, 'm:map');
+    const map = ctx.out.edits[0];
+    expect(map.text).toMatch(/Осень|Весна|Лето|Зима/);
+    expect(map.text).toContain('Запасы территории');
+    expect(map.text).toContain('Ягоды — истощено');
+    expect(map.text).toContain('Молодой чертополох');
+    expect(buttons(map.extra)).toEqual(expect.arrayContaining([`r:${boss.id}`, 'w:fc']));
+
+    await bot.sendCallback(ctx, 'w:fc');
+    expect(ctx.out.edits[1].text).toContain('Прогноз');
+    expect(ctx.out.edits[1].text).toContain('Следующий сезон');
+
+    await bot.sendCallback(ctx, `r:${boss.id}`);
+    expect(ctx.out.replies[0].text).toContain('Молодой чертополох');
+    expect((await players.getSlime(database, slime.id)).activity.raid_boss_id).toBe(Number(boss.id));
+  });
+
+  test('редактор: сезоны сценария в 🧠', async () => {
+    const slime = await slimeAt(meadow);
+    const afk = createAfkService({ database, clock, movement, activity, combat });
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Сбор');
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerAfkHandlers(bot, { database, afk, ...screen });
+    const ctx = createCtx(nextUser);
+
+    await bot.sendCallback(ctx, `k:s:${id}`);
+    expect(ctx.out.edits[0].text).toContain('Сезоны: все');
+    await bot.sendCallback(ctx, `k:sea:${id}`);
+    expect(buttons(ctx.out.edits[1].extra)).toEqual(expect.arrayContaining([`k:sz:${id}:winter`]));
+    await bot.sendCallback(ctx, `k:sz:${id}:winter`);
+    const sc = (await players.getSlime(database, slime.id)).behavior.scenarios.find((x) => x.id === id);
+    expect(sc.refine.start_if).toEqual([{ field: 'season', seasons: ['spring', 'summer', 'autumn'] }]);
+    await bot.sendCallback(ctx, `k:sz:${id}:winter`);
+    const back = (await players.getSlime(database, slime.id)).behavior.scenarios.find((x) => x.id === id);
+    expect(back.refine.start_if).toEqual([]); // снова все сезоны — условия нет
+  });
+});

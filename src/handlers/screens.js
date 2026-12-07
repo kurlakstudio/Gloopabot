@@ -20,6 +20,8 @@ const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
 const behaviorSim = require('../sim/behavior');
 const { stepText, inspirationText, scenarioMark } = require('./afk-view');
+const worldSim = require('../sim/world');
+const reserves = require('../repositories/reserves');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
 
@@ -130,7 +132,10 @@ async function mapSection(db, ctx, slime) {
     ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r })
   ];
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
+  lines.push(seasonLine(ctx, new Date()));
   if (slime.activity?.type === 'move') lines.push('', await movingLine(db, ctx, slime, cell));
+  const nature = await natureLines(db, ctx, cell);
+  if (nature.lines.length) lines.push('', ...nature.lines);
   lines.push('');
   if (nearby.length) {
     // Род без названия — просто имя слайма.
@@ -144,13 +149,65 @@ async function mapSection(db, ctx, slime) {
   const moving = slime.activity?.type === 'move';
   const kb = new InlineKeyboard();
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
+  for (const boss of nature.bosses) kb.text(ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
   // Роза из 6 гексовых направлений вокруг «Стоп» (GDD §15.5).
   kb.text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
     .text(ARROWS.w, 's:mv:w')
     .text(moving ? ctx.t('slime.btn_stop') : '·', moving ? 's:stop:map' : 'm:map')
     .text(ARROWS.e, 's:mv:e').row()
     .text(ARROWS.sw, 's:mv:sw').text(ARROWS.se, 's:mv:se').row()
-    .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('slime.btn_refresh'), 'm:map');
+    .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
+    .text(ctx.t('slime.btn_refresh'), 'm:map');
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** «🌸 Весна, 2-й день · 🌧 дождь» (GDD §3.11). */
+function seasonLine(ctx, now) {
+  const s = worldSim.seasonAt(now);
+  const day = Math.floor((now - s.startsAt) / worldSim.DAY) + 1;
+  return ctx.t('world.season_line', {
+    season: ctx.t(`season.${s.key}`), day, weather: ctx.t(`weather.${worldSim.weatherAt(now).key}`)
+  });
+}
+
+/** Запасы территории и живые рейд-боссы (GDD §3.6.1). */
+async function natureLines(db, ctx, cell) {
+  if (!cell.territory_id) return { lines: [], bosses: [] };
+  const known = Object.fromEntries((await reserves.listReserves(db, cell.territory_id)).map((r) => [r.resource, r]));
+  const counts = await reserves.terrainCounts(db, cell.territory_id);
+  const fx = worldSim.effectsAt(new Date());
+  const parts = [];
+  for (const res of Object.keys(GATHERABLES)) {
+    const max = worldSim.reserveMax(res, counts);
+    if (!max) continue;
+    const r = known[res] || { amount: max, max };
+    const level = fx.inSeason(res) ? worldSim.reserveLevel(r.amount, r.max) : 'out_of_season';
+    parts.push(ctx.t('world.reserve_item', { resource: ctx.t(`item.${res}`), level: ctx.t(`world.level_${level}`) }));
+  }
+  const lines = parts.length ? [ctx.t('world.reserves', { list: parts.join(', ') })] : [];
+  const bosses = await reserves.listAliveBosses(db, cell.territory_id);
+  for (const b of bosses) {
+    lines.push(ctx.t('raid.boss_line', {
+      boss: ctx.t(`monster.${b.boss_key}`), resource: ctx.t(`item.${b.resource}`), hp: b.hp, max: b.max_hp
+    }));
+  }
+  return { lines, bosses };
+}
+
+/** Прогноз погоды на сутки и следующий сезон (GDD §3.11.5). */
+function forecastScreen(ctx, now = new Date()) {
+  const f = worldSim.forecast(now, 4);
+  const hm = (d) => worldSim.localHm(d);
+  const lines = [
+    ctx.t('world.forecast_title'),
+    seasonLine(ctx, now),
+    ctx.t('world.forecast_now', { weather: ctx.t(`weather.${f.now.weather}`), until: hm(f.now.to) }),
+    ...f.next.map((s) => ctx.t('world.forecast_item', { from: hm(s.from), to: hm(s.to), weather: ctx.t(`weather.${s.weather}`) })),
+    '',
+    ctx.t('world.forecast_season', { season: ctx.t(`season.${f.nextSeason.key}`), days: Math.max(1, Math.ceil((f.nextSeason.startsAt - now) / worldSim.DAY)) }),
+    `<i>${ctx.t(`season.hint_${f.season.key}`)}</i>`
+  ];
+  const kb = new InlineKeyboard().text(ctx.t('common.back'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -158,7 +215,7 @@ async function mapSection(db, ctx, slime) {
 async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const resources = gathering.gatherablesAt(cell.terrain);
-  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key });
+  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now: new Date() });
   const lines = [
     ctx.t('work.title', { terrain: ctx.t(`terrain.${cell.terrain}`) }),
     statusLine(ctx, slime),
@@ -168,8 +225,11 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   if (!resources.length && !monsters.length) lines.push('', ctx.t('work.nothing_here'));
   const kb = new InlineKeyboard();
   addCommonRows(kb, ctx, slime, 'work');
+  const fx = worldSim.effectsAt(new Date());
   for (const res of resources) {
-    kb.text(ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes }), `a:g:${res}`).row();
+    const label = ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes });
+    const mark = !fx.inSeason(res) ? ' 🍂' : (await depleted(db, cell, res)) ? ' 🪫' : '';
+    kb.text(`${label}${mark}`, `a:g:${res}`).row();
   }
   if (monsters.length && hunting) {
     kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
@@ -177,6 +237,12 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   kb.text(ctx.t('action.sleep'), 'a:sleep').text(ctx.t('action.btn_cook'), 'a:cook').row()
     .text(ctx.t('slime.btn_refresh'), 'm:work');
   return { text: lines.join('\n'), keyboard: kb };
+}
+
+async function depleted(db, cell, res) {
+  if (!cell.territory_id) return false;
+  const r = (await reserves.listReserves(db, cell.territory_id)).find((x) => x.resource === res);
+  return Boolean(r) && r.amount <= 0;
 }
 
 // ── 🎒 Вещи ───────────────────────────────────────────────────────────────────
@@ -245,5 +311,5 @@ async function afkSection(db, ctx, slime) {
 const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, movingLine, remainingText, untilText, fmt1, pick
+  SECTION_BUILDERS, statusLine, activityLine, movingLine, remainingText, untilText, fmt1, pick, forecastScreen, seasonLine
 };

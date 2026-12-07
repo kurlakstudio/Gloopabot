@@ -141,7 +141,7 @@ describe('сценарии: шаги, уточнения, приоритет', (
 
 describe('тактика боя и лимиты', () => {
   test('«по повадке» бьёт любимый ход монстра', () => {
-    expect(behavior.tacticAction('counter', 'defense', COMBAT.beats)).toBe('melee');
+    expect(behavior.tacticAction('counter', 'block', COMBAT.beats)).toBe('melee');
     expect(behavior.tacticAction('counter', 'melee', COMBAT.beats)).toBe('ranged');
     expect(behavior.tacticAction('ranged', 'melee', COMBAT.beats)).toBe('ranged');
   });
@@ -156,5 +156,25 @@ describe('тактика боя и лимиты', () => {
     const l = behavior.behaviorLimits(skills);
     expect(l.scenarios).toBe(4); // foraging, cooking — работа; melee не считается
     expect(l.steps).toBeGreaterThan(4);
+  });
+});
+
+describe('решение АФК: сезоны и истощение (техдизайн слоя 6, §3)', () => {
+  test('истощённый ресурс — сценарий не идёт, игрок узнаёт причину', () => {
+    const d = behavior.decide(world({
+      behavior: { scenarios: [scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 5 } }])] },
+      blocked: { berries: 'depleted' }
+    }));
+    expect(d.action.type).toBe('wait');
+    expect(d.note).toMatchObject({ key: 'afk.fail_depleted' });
+  });
+
+  test('сценарий вне своих сезонов не запускается', () => {
+    // NOW — 2026-12-08, весна.
+    const steps = [{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 5 } }];
+    const summerOnly = scenario(steps, { start_if: [{ field: 'season', seasons: ['summer'] }] });
+    expect(behavior.decide(world({ behavior: { scenarios: [summerOnly] } })).action.type).toBe('wait');
+    const spring = scenario(steps, { start_if: [{ field: 'season', seasons: ['spring', 'summer'] }] });
+    expect(behavior.decide(world({ behavior: { scenarios: [spring] } })).action).toEqual({ type: 'gather', resource: 'berries' });
   });
 });

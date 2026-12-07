@@ -14,7 +14,7 @@ const { CombatError } = require('../services/combatService');
 const { renderFight } = require('./fight-view');
 const { GEAR, SLOTS } = require('../constants/equipment');
 const needs = require('../sim/needs');
-const { fmt1 } = require('./screens');
+const { fmt1, forecastScreen } = require('./screens');
 
 function registerLifeHandlers(bot, { database, activity, combat, showScreen, showSection, currentSlime }) {
   async function withSlime(ctx, fn) {
@@ -193,6 +193,33 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
   }));
 
+  // Рейд-босс территории (GDD §3.6.1): бой вручную, здоровье босса общее.
+  bot.callbackQuery(/^r:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let started;
+    try {
+      started = await combat.startRaid(slime.id, Number(ctx.match[1]));
+    } catch (err) {
+      if (!(err instanceof CombatError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`fight.error_${err.code}`), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('raid.started'));
+    const view = fightView(ctx, slime, {
+      outcome: 'start', activity: started.activity, monster: started.activity.monster, hp: started.hp, hpMax: started.hpMax
+    });
+    return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+  }));
+
+  // Прогноз погоды и сезона (GDD §3.11.5).
+  bot.callbackQuery('w:fc', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const { text, keyboard } = forecastScreen(ctx);
+    try {
+      await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (!String(err.description || err.message).includes('message is not modified')) throw err;
+    }
+  });
+
   bot.callbackQuery('f:view', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     if (slime.activity?.type !== 'fight') return showScreen(ctx);
@@ -205,7 +232,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
   }));
 
-  bot.callbackQuery(/^f:(melee|ranged|defense|flee)$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^f:(melee|ranged|block|flee)$/, (ctx) => withSlime(ctx, async (slime) => {
     let result;
     try {
       result = await combat.act(slime.id, ctx.match[1]);

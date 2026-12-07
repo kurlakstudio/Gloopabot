@@ -9,6 +9,7 @@ const players = require('../repositories/players');
 const events = require('../repositories/events');
 const needs = require('../sim/needs');
 const { stepMinutes } = require('../sim/terrain');
+const worldSim = require('../sim/world');
 const { scheduleThink } = require('./afkService');
 
 const STEP_EVENT = 'slime.step';
@@ -33,8 +34,10 @@ function createMovementService({ database, clock }) {
       const current = slime.activity?.target;
       if (current && current.q === target.q && current.r === target.r) throw new MovementError('already_moving');
 
-      const terrainAt = await world.loadTerrainMap(db);
-      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt);
+      // Сезон: затопленные поймы непроходимы, шаг быстрее или медленнее (GDD §3.11).
+      const fx = worldSim.effectsAt(clock.now());
+      const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded, { q: slime.q, r: slime.r });
+      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier);
       if (!plan) throw new MovementError('no_path');
 
       await events.cancelEvent(db, slime.activity_event_id);
@@ -78,11 +81,12 @@ function createMovementService({ database, clock }) {
       return 'cancelled';
     }
     const terrainAt = await world.loadTerrainMap(db);
-    const result = advanceMove(slime.activity, terrainAt);
-    // Ходьба утомляет (техдизайн слоя 2, §3.1).
+    const fx = worldSim.effectsAt(clock.now());
+    const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier);
+    // Ходьба утомляет (техдизайн слоя 2, §3.1); летом и в жару — сильнее (слой 6).
     const stepTerrain = terrainAt(result.position.q, result.position.r);
     await players.updateSlimeNeeds(db, slime.id, {
-      fatigue: needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain))
+      fatigue: needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain) * fx.fatigueMultiplier)
     });
 
     if (result.arrived) {

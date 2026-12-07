@@ -7,10 +7,10 @@ const fixedRng = (values) => { let i = 0; return { next: () => values[i++ % valu
 
 describe('бой (GDD §3.12)', () => {
   test('треугольник: натиск > защита > плевок > натиск', () => {
-    expect(combat.matchupMultiplier('melee', 'defense')).toBe(COMBAT.winMultiplier);
-    expect(combat.matchupMultiplier('defense', 'ranged')).toBe(COMBAT.winMultiplier);
+    expect(combat.matchupMultiplier('melee', 'block')).toBe(COMBAT.winMultiplier);
+    expect(combat.matchupMultiplier('block', 'ranged')).toBe(COMBAT.winMultiplier);
     expect(combat.matchupMultiplier('ranged', 'melee')).toBe(COMBAT.winMultiplier);
-    expect(combat.matchupMultiplier('defense', 'melee')).toBe(COMBAT.loseMultiplier);
+    expect(combat.matchupMultiplier('block', 'melee')).toBe(COMBAT.loseMultiplier);
     expect(combat.matchupMultiplier('melee', 'melee')).toBe(1);
   });
 
@@ -29,11 +29,11 @@ describe('бой (GDD §3.12)', () => {
   });
 
   test('без выносливости — только защита', () => {
-    expect(combat.affordableAction('melee', 3)).toBe('defense');
+    expect(combat.affordableAction('melee', 3)).toBe('block');
     const r = combat.resolveRound({
       slime: { action: 'melee', practice: 0, stamina: 0 }, monster: { key: 'slug_beetle', action: 'ranged' }
     });
-    expect(r.slimeAction).toBe('defense');
+    expect(r.slimeAction).toBe('block');
   });
 
   test('повадка: при броске ниже 60 % монстр выбирает любимое действие', () => {
@@ -69,7 +69,7 @@ describe('снаряжение (GDD §3.13)', () => {
   test('шляпа ускоряет собирательство; боевые бонусы складываются', () => {
     expect(equipment.gatherSpeedMultiplier([hat], 'foraging')).toBeCloseTo(0.9);
     expect(equipment.gatherSpeedMultiplier([hat], 'mining')).toBe(1);
-    expect(equipment.combatBonuses([club, armor])).toEqual({ damage: { melee: 3, ranged: 0, defense: 0 }, armor: 3 });
+    expect(equipment.combatBonuses([club, armor])).toEqual({ damage: { melee: 3, ranged: 0, block: 0 }, armor: 3 });
   });
 
   test('что изнашивается: инструмент — от добычи, оружие и доспех — от боя', () => {

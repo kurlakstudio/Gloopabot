@@ -15,6 +15,9 @@ const combat = require('../sim/combat');
 const equipment = require('../sim/equipment');
 const skills = require('../sim/skills');
 const gathering = require('../sim/gathering');
+const worldSim = require('../sim/world');
+const reserves = require('../repositories/reserves');
+const worldService = require('./worldService');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { MONSTERS, COMBAT, DEATH } = require('../constants/monsters');
@@ -31,7 +34,7 @@ const REVIVE_EVENT = 'slime.revive';
 class CombatError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // not_found | dead | busy | exhausted | no_monsters | not_fighting
+    this.code = code; // not_found | dead | busy | exhausted | no_monsters | not_fighting | no_boss | not_here
   }
 }
 
@@ -61,7 +64,7 @@ function createCombatService({ database, clock, rng = null }) {
    * Начать охоту: встреча с монстром ландшафта текущей клетки.
    * @param {{afk?:boolean, tactic?:string}} opts afk — бой ведёт тактика, раунд в игровую минуту
    */
-  async function startHunt(slimeId, { afk = false, tactic = 'defense' } = {}) {
+  async function startHunt(slimeId, { afk = false, tactic = 'block' } = {}) {
     return database.transaction(async (db) => {
       const now = clock.now();
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
@@ -70,7 +73,7 @@ function createCombatService({ database, clock, rng = null }) {
       if (slime.activity && slime.activity.type !== 'move') throw new CombatError('busy');
       if (needs.isExhausted(slime.fatigue)) throw new CombatError('exhausted');
       const cell = await world.getCellInfo(db, slime.q, slime.r);
-      const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key });
+      const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
       if (!pool.length) throw new CombatError('no_monsters');
       if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
 
@@ -87,6 +90,37 @@ function createCombatService({ database, clock, rng = null }) {
     });
   }
 
+  /**
+   * Вступить в бой с рейд-боссом своей территории (GDD §3.6.1; техдизайн слоя 6, §2).
+   * Здоровье босса общее (raid_bosses); бой — обычные раунды, урон копится в raid_damage.
+   */
+  async function startRaid(slimeId, bossId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new CombatError('not_found');
+      if (slime.state === 'dead') throw new CombatError('dead');
+      if (slime.activity && slime.activity.type !== 'move') throw new CombatError('busy');
+      if (needs.isExhausted(slime.fatigue)) throw new CombatError('exhausted');
+      const cell = await world.getCellInfo(db, slime.q, slime.r);
+      const boss = await reserves.getBoss(db, bossId);
+      if (!boss || boss.defeated_at) throw new CombatError('no_boss');
+      if (boss.territory_id !== cell.territory_id) throw new CombatError('not_here');
+      if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
+
+      const v = vitals(slime, now);
+      await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
+      const eventId = await scheduleTurn(db, slime.id, false);
+      const activity = {
+        type: 'fight', monster: boss.boss_key, monster_hp: boss.hp, monster_max: boss.max_hp, raid_boss_id: Number(boss.id),
+        round: 1, last: null, afk: false, tactic: 'block',
+        started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(false)).toISOString()
+      };
+      await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
+      return { activity, hp: v.hp, hpMax: v.max.hp };
+    });
+  }
+
   async function addPractice(db, slime, skill, success, now, manual = true) {
     const before = await items.getSkill(db, slime.id, skill);
     const after = skills.applyAction(before, { success, manual, now });
@@ -96,7 +130,7 @@ function createCombatService({ database, clock, rng = null }) {
   }
 
   /**
-   * Сыграть раунд (в транзакции db). action: melee | ranged | defense | flee.
+   * Сыграть раунд (в транзакции db). action: melee | ranged | block | flee.
    * @returns {{outcome:'continue'|'win'|'fled'|'dead', activity?, round?, loot?, hp, hpMax, mastered: string[]}}
    */
   async function playRound(db, slime, action) {
@@ -135,6 +169,19 @@ function createCombatService({ database, clock, rng = null }) {
       stamina = Math.max(0, stamina - res.staminaSpent);
       const after = await addPractice(db, slime, res.slimeAction, true, now, !act.afk);
       if (after.justMastered) mastered.push(res.slimeAction);
+    }
+
+    // Рейд: урон — по общему здоровью босса; его могли добить другие (слой 6).
+    if (act.raid_boss_id) {
+      const boss = await reserves.hitBoss(db, act.raid_boss_id, slime.id, Math.max(0, Math.round(round.damageToMonster)));
+      if (!boss || boss.hp <= 0) {
+        const got = boss ? await worldService.defeatBoss(db, boss, now) : new Map();
+        const mine = got.get(Number(slime.id)) || 0;
+        const loot = mine ? [{ typeKey: (boss || await reserves.getBoss(db, act.raid_boss_id)).resource, quantity: mine }] : [];
+        await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
+        return { outcome: boss ? 'win' : 'raid_over', round, loot, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
+      }
+      monsterHp = boss.hp;
     }
 
     if (monsterHp <= 0) {
@@ -194,7 +241,7 @@ function createCombatService({ database, clock, rng = null }) {
     await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
     await players.updateSlimeNeeds(db, slime.id, {
       hp, hp_at: now, stamina, stamina_at: now,
-      fatigue: needs.fatigueAfter(slime.fatigue, 'fight', rounds * COMBAT.minutesPerRound)
+      fatigue: needs.fatigueAfter(slime.fatigue, 'fight', rounds * COMBAT.minutesPerRound * worldSim.effectsAt(now).fatigueMultiplier)
     });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
     if (slime.afk) await scheduleThink(db, slime.id, now);
@@ -252,7 +299,7 @@ function createCombatService({ database, clock, rng = null }) {
       }
       return 'done';
     }
-    const result = await playRound(db, slime, 'defense');
+    const result = await playRound(db, slime, 'block');
     const owner = await players.getSlimeOwner(db, slime.id);
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
@@ -283,7 +330,7 @@ function createCombatService({ database, clock, rng = null }) {
     return 'done';
   }
 
-  return { startHunt, act, handleTurnEvent, handleReviveEvent, TURN_EVENT, REVIVE_EVENT };
+  return { startHunt, startRaid, act, handleTurnEvent, handleReviveEvent, TURN_EVENT, REVIVE_EVENT };
 }
 
 module.exports = { createCombatService, CombatError, TURN_EVENT, REVIVE_EVENT };

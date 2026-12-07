@@ -87,12 +87,15 @@
     "error_not_food": "That's not edible.",
     "error_same_food": "Already eaten — try again when it wears off.",
     "error_slots_full": "All three food slots are taken.",
-    "error_not_tired": "The slime is wide awake — not sleepy."
+    "error_not_tired": "The slime is wide awake — not sleepy.",
+    "error_depleted": "This resource is depleted on the territory — the raid boss must be defeated first.",
+    "error_out_of_season": "This resource is out of season."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
     "fail": "🧺 {{name}} found nothing ({{resource}}).\n<i>“It's not a failure, it's practice.”</i>",
-    "inventory_full": "🎒 Inventory full — had to leave some behind."
+    "inventory_full": "🎒 Inventory full — had to leave some behind.",
+    "depleted": "🪫 {{name}}: the {{resource}} reserve on this territory has run out — a raid boss has awoken. See 🗺."
   },
   "craft": {
     "done": "🍳 {{name}} cooked: {{item}} ({{quality}}).\n<i>“Smells… edible!”</i>",
@@ -112,8 +115,8 @@
     "hunting": "Hunting",
     "melee": "Lunge",
     "ranged": "Spit",
-    "defense": "Defense",
-    "tanning": "Tanning"
+    "tanning": "Tanning",
+    "block": "Block"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -189,16 +192,15 @@
     "title": "⚔️ <b>{{name}}</b> vs {{monster}} — round {{round}}",
     "bars": "❤️ {{hp}}/{{hpMax}} · 👾 {{mhp}}/{{mhpMax}}",
     "round_line": "You: {{me}} · It: {{it}} → dealt {{dealt}}, took {{taken}}",
-    "habit_hint": "<i>Lunge beats Defense, Defense beats Spit, Spit beats Lunge. Every monster has a favourite move.</i>",
-    "choose": "Choose your move ({{seconds}} s, or it defends):",
+    "habit_hint": "<i>Lunge beats Block, Block beats Spit, Spit beats Lunge. Every monster has a favourite move.</i>",
+    "choose": "Choose your move ({{seconds}} s, or it blocks):",
     "act_melee": "Lunge",
     "act_ranged": "Spit",
-    "act_defense": "Defense",
     "act_flee": "Flee",
     "win": "🏆 {{name}} defeated: {{monster}}! Loot: {{loot}}",
     "fled": "🏃 {{name}} got away from the {{monster}}.",
     "dead": "💀 {{name}} fell in battle: {{monster}}. Some resources lost, gear battered. Revival in 30 minutes at the starter zone center.",
-    "timeout": "⏰ {{name}} got no order and defended on its own.",
+    "timeout": "⏰ {{name}} got no order and blocked on its own.",
     "revived": "✨ {{name}} is alive again — at the starter zone center.\n<i>“That was… educational.”</i>",
     "started": "To battle!",
     "btn_back": "⚔️ Back to the fight",
@@ -208,14 +210,27 @@
     "error_exhausted": "Worn out — sleep first.",
     "error_no_monsters": "Nothing to hunt here.",
     "error_not_fighting": "The fight is already over.",
-    "dead_afk": "💀 {{name}} fell to the {{monster}} while in AFK. Revives in 30 minutes at the starter zone center."
+    "dead_afk": "💀 {{name}} fell to the {{monster}} while in AFK. Revives in 30 minutes at the starter zone center.",
+    "error_no_boss": "The boss has already fallen.",
+    "error_not_here": "The boss is on another territory.",
+    "act_block": "Block"
   },
   "monster": {
     "slug_beetle": "Slug beetle",
     "biter_hare": "Biter hare",
     "marsh_toad": "Marsh toad",
     "stone_crab": "Stone crab",
-    "steppe_wolf": "Steppe wolf"
+    "steppe_wolf": "Steppe wolf",
+    "thorn_giant": "Thistle Giant",
+    "thorn_giant_young": "Young Thistle",
+    "clay_golem": "Clay Golem",
+    "clay_golem_young": "Clay Golemling",
+    "old_oak": "Old Oak",
+    "old_oak_young": "Oak Stump",
+    "river_pike": "River Pike",
+    "river_pike_young": "Pikelet",
+    "ore_golem": "Ore Golem",
+    "ore_golem_young": "Ore Golemling"
   },
   "gear": {
     "title": "🛡 <b>Gear</b>",
@@ -325,7 +340,6 @@
     "tactic_counter": "counter its habit",
     "tactic_melee": "always lunge",
     "tactic_ranged": "always spit",
-    "tactic_defense": "always defend",
     "reactions_title": "⚙️ <b>Reactions</b> — interrupt anything:",
     "reaction_hp": "❤️ Health below {{n}} % → drop the task, eat and rest (in a fight — flee)",
     "reaction_hp_off": "❤️ Health: reaction off",
@@ -353,7 +367,14 @@
     "fail_unknown_step": "❓ {{name}}: “{{scenario}}” has an unknown step.",
     "fail_start": "⚠️ {{name}}: couldn't start a task ({{reason}}). Will try later.",
     "inspiration_ended": "✨ {{name}}: inspiration ended — AFK is off.",
-    "inspiration_active": "✨ Inspiration: {{left}} left"
+    "inspiration_active": "✨ Inspiration: {{left}} left",
+    "fail_depleted": "🪫 {{name}}: in “{{scenario}}” the resource is depleted — a raid or another place is needed.",
+    "fail_out_of_season": "🍂 {{name}}: in “{{scenario}}” the resource is out of season.",
+    "seasons_line": "🗓 Seasons: {{seasons}}",
+    "seasons_all": "all",
+    "btn_seasons": "🗓 Seasons",
+    "seasons_title": "🗓 <b>Seasons of “{{name}}”</b>\nOutside the checked seasons the scenario does not start.",
+    "tactic_block": "always block"
   },
   "journal": {
     "gather_success": [
@@ -483,7 +504,10 @@
     "nothing": "📜 Nothing new yet — the slimes are resting."
   },
   "feed": {
-    "first_mastery": "🏆 <b>{{name}}</b> is the first in the world to master {{skill}}!"
+    "first_mastery": "🏆 <b>{{name}}</b> is the first in the world to master {{skill}}!",
+    "raid_spawn": "👹 The {{resource}} reserve in “{{territory}}” is depleted — <b>{{boss}}</b> has awoken! No gathering there while it lives.",
+    "raid_defeated": "🏆 <b>{{boss}}</b> in “{{territory}}” is defeated — the {{resource}} reserve is restored!",
+    "season": "🗓 A new season begins: <b>{{season}}</b>. {{hint}}"
   },
   "inspiration": {
     "btn_open": "✨ Inspiration",
@@ -538,5 +562,45 @@
     "btn_new": "🥚 New slime",
     "selected": "Selected: {{name}}",
     "born": "🥚 A new slime joins the house — <b>{{name}}</b>! It appeared in the starter zone. You can rename it in 🟢."
+  },
+  "season": {
+    "spring": "🌸 Spring",
+    "summer": "☀️ Summer",
+    "autumn": "🍂 Autumn",
+    "winter": "🌧 Winter",
+    "hint_spring": "Flood season: floodplains are under water, fish spawn, game leaves the rivers.",
+    "hint_summer": "Heat: roads are faster but heat is tiring; more berries, herds moved to the Foothills.",
+    "hint_autumn": "Harvest: more mushrooms and grain, herds are back in the Middle Fields.",
+    "hint_winter": "Rains: mud slows walking, no berries or herbs, herds winter in the Delta and Riverlands."
+  },
+  "weather": {
+    "clear": "☀️ clear",
+    "rain": "🌧 rain",
+    "storm": "⛈ storm",
+    "fog": "🌫 fog",
+    "heat": "🔥 heat",
+    "frost": "❄️ frost"
+  },
+  "world": {
+    "season_line": "{{season}}, day {{day}} · {{weather}}",
+    "btn_forecast": "🌦 Forecast",
+    "reserves": "⛏ Territory reserves: {{list}}",
+    "reserve_item": "{{resource}} — {{level}}",
+    "level_plenty": "plenty",
+    "level_medium": "some",
+    "level_low": "low",
+    "level_depleted": "depleted",
+    "level_out_of_season": "out of season",
+    "forecast_title": "🌦 <b>Forecast</b> (Moscow time)",
+    "forecast_now": "Now: {{weather}} until {{until}}",
+    "forecast_item": "{{from}}–{{to}}: {{weather}}",
+    "forecast_season": "Next season: {{season}} — in {{days}} d."
+  },
+  "raid": {
+    "btn_fight": "⚔️ Fight: {{boss}}",
+    "boss_line": "👹 <b>{{boss}}</b> guards {{resource}} · ❤️ {{hp}}/{{max}}",
+    "started": "Into battle with the raid boss!",
+    "over": "🏁 {{monster}} has already fallen — {{name}} missed the final blow.",
+    "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}."
   }
 }

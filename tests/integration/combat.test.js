@@ -16,7 +16,7 @@ const world = require('../../src/repositories/world');
 const { GEAR } = require('../../src/constants/equipment');
 const { COMBAT } = require('../../src/constants/monsters');
 
-const { DIGEST_EVENT } = require('../../src/services/digestService');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -58,7 +58,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     scheduler = createScheduler({
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
       handlers: {
-        [DIGEST_EVENT]: async () => 'done', // сводки проверяются в digest.test.js
+        ...BACKGROUND_NOOP, // сводки, вдохновение, сезоны — в своих тестах
         [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
         [combat.TURN_EVENT]: combat.handleTurnEvent,
         [combat.REVIVE_EVENT]: combat.handleReviveEvent
@@ -131,7 +131,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const s = await players.getSlime(database, slime.id);
     if (s.activity) {
       expect(s.activity.round).toBe(2);
-      expect(s.activity.last.slimeAction).toBe('defense');
+      expect(s.activity.last.slimeAction).toBe('block');
     }
     const { rows } = await database.query(
       "SELECT kind, payload FROM outbox WHERE kind = 'fight' ORDER BY id DESC LIMIT 1"

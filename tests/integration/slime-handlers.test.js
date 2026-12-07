@@ -271,7 +271,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'a:hunt');
     const fight = ctx.out.replies.pop();
     expect(fight.text).toContain('раунд 1');
-    expect(buttons(fight.extra)).toEqual(['f:melee', 'f:ranged', 'f:defense', 'f:flee']);
+    expect(buttons(fight.extra)).toEqual(['f:melee', 'f:ranged', 'f:block', 'f:flee']);
     await bot.sendCallback(ctx, 'f:flee');
     expect(ctx.out.edits.length).toBeGreaterThan(0);
   });

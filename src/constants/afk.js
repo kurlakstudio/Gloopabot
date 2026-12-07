@@ -35,7 +35,7 @@ const STEP_CHOICES = Object.freeze({
   huntHpAbove: [50]
 });
 
-const TACTICS = Object.freeze(['counter', 'melee', 'ranged', 'defense']);
+const TACTICS = Object.freeze(['counter', 'melee', 'ranged', 'block']);
 
 // Заготовки сценариев (GDD §3.5.6): стартовая точка, которую игрок правит.
 const PRESETS = Object.freeze({

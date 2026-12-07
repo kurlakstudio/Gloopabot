@@ -1,0 +1,13 @@
+// Фоновые события, которые не относятся к проверке конкретного слоя: сводки, срок вдохновения,
+// смена сезона. Их проверяют свои тесты (digest, inspiration, world); здесь — пустые обработчики,
+// чтобы планировщик в тестах слоёв 1–3 не падал на них, когда часы промотаны вперёд.
+const { DIGEST_EVENT } = require('../../src/services/digestService');
+const { END_EVENT, WARN_EVENT } = require('../../src/services/inspirationService');
+const { SEASON_EVENT } = require('../../src/services/worldService');
+
+const noop = async () => 'done';
+const BACKGROUND_NOOP = Object.freeze({
+  [DIGEST_EVENT]: noop, [END_EVENT]: noop, [WARN_EVENT]: noop, [SEASON_EVENT]: noop
+});
+
+module.exports = { BACKGROUND_NOOP };

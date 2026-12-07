@@ -5,7 +5,7 @@
 
 const MONSTERS = Object.freeze({
   slug_beetle: {
-    hp: 20, damage: 3, armor: 0, habit: 'defense',
+    hp: 20, damage: 3, armor: 0, habit: 'block',
     where: { terrains: ['meadow', 'field'] },
     loot: [{ item: 'chitin', min: 1, max: 1 }]
   },
@@ -20,7 +20,7 @@ const MONSTERS = Object.freeze({
     loot: [{ item: 'meat', min: 1, max: 1 }, { item: 'herbs', min: 1, max: 2 }]
   },
   stone_crab: {
-    hp: 45, damage: 5, armor: 3, habit: 'defense',
+    hp: 45, damage: 5, armor: 3, habit: 'block',
     where: { terrains: ['hill', 'coast'] },
     loot: [{ item: 'meat', min: 1, max: 1 }, { item: 'stone', min: 1, max: 2 }]
   },
@@ -28,18 +28,40 @@ const MONSTERS = Object.freeze({
     hp: 50, damage: 8, armor: 1, habit: 'melee',
     where: { terrains: ['meadow'], outsideStarter: true, region: 'east' },
     loot: [{ item: 'meat', min: 1, max: 2 }, { item: 'hide', min: 1, max: 2 }]
-  }
+  },
+  ...raidMonsters()
 });
 
+/**
+ * Рейд-боссы (GDD §3.6.1; техдизайн слоя 6, §2): не встречаются на охоте (where пуст), здоровье —
+ * общее, в raid_bosses. *_young — слабые боссы стартовой зоны (урон ×0.25).
+ */
+function raidMonsters() {
+  const base = {
+    thorn_giant: { damage: 6, armor: 1, habit: 'melee' },
+    clay_golem:  { damage: 7, armor: 4, habit: 'block' },
+    old_oak:     { damage: 8, armor: 3, habit: 'block' },
+    river_pike:  { damage: 9, armor: 1, habit: 'ranged' },
+    ore_golem:   { damage: 10, armor: 5, habit: 'block' }
+  };
+  const out = {};
+  for (const [key, m] of Object.entries(base)) {
+    const boss = { hp: 0, raid: true, where: { terrains: [] }, loot: [] };
+    out[key] = { ...boss, ...m };
+    out[`${key}_young`] = { ...boss, ...m, damage: Math.max(1, Math.round(m.damage * 0.25)), armor: Math.round(m.armor * 0.25) };
+  }
+  return out;
+}
+
 const COMBAT = Object.freeze({
-  actions: ['melee', 'ranged', 'defense'],
+  actions: ['melee', 'ranged', 'block'],
   // Треугольник: ключ сильнее значения (натиск > защита > плевок > натиск).
-  beats: { melee: 'defense', defense: 'ranged', ranged: 'melee' },
+  beats: { melee: 'block', block: 'ranged', ranged: 'melee' },
   winMultiplier: 1.5,
   loseMultiplier: 0.5,
   baseDamage: 5,
   practicePerDamage: 20,   // урон + практика / 20
-  staminaCost: { melee: 5, ranged: 5, defense: 2 },
+  staminaCost: { melee: 5, ranged: 5, block: 2 },
   habitChance: 0.6,
   fleeChance: 0.5,
   manualTurnSeconds: 30,   // реальные секунды на выбор хода; не выбрал — защита

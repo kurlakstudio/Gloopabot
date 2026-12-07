@@ -1,0 +1,169 @@
+'use strict';
+
+// Сезоны, погода и запасы (GDD §3.6.1, §3.11; техдизайн слоя 6, §2–§3). Чистые функции от
+// времени: сезон и погода одинаковы для всех и не хранятся — глобального тика нет.
+
+const { createRng } = require('./rng');
+const {
+  SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
+  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RAID_BOSS_OF, RAID
+} = require('../constants/world');
+const { GATHERABLES } = require('../constants/gathering');
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const SEASON_MS = YEAR.seasonDays * DAY;
+const WEATHER_SEED = 0x5EA50;
+
+function yearStart() {
+  return new Date(YEAR.start).getTime();
+}
+
+/** Номер сезона от начала мира (может быть отрицательным до старта). */
+function seasonIndex(date) {
+  return Math.floor((new Date(date).getTime() - yearStart()) / SEASON_MS);
+}
+
+/** Сезон на момент date: { key, index, startsAt, endsAt, year }. */
+function seasonAt(date) {
+  const index = seasonIndex(date);
+  const key = SEASONS[((index % 4) + 4) % 4];
+  const startsAt = new Date(yearStart() + index * SEASON_MS);
+  return { key, index, year: Math.floor(index / 4) + 1, startsAt, endsAt: new Date(startsAt.getTime() + SEASON_MS) };
+}
+
+/** Начало следующего сезона после date. */
+function nextSeasonStart(date) {
+  return seasonAt(date).endsAt;
+}
+
+/** Местные сутки (МСК) — номер дня от начала мира и его начало. */
+function dayOf(date) {
+  const day = Math.floor((new Date(date).getTime() - yearStart()) / DAY);
+  return { day, startsAt: yearStart() + day * DAY };
+}
+
+/** Отрезки погоды суток: [{ from, to, weather }]. */
+function weatherDay(day) {
+  const startsAt = yearStart() + day * DAY;
+  const rng = createRng((WEATHER_SEED ^ Math.imul(day + 1, 2654435761)) >>> 0);
+  const parts = rng.pick(WEATHER_SEGMENTS);
+  const len = DAY / parts;
+  const season = seasonAt(startsAt).key;
+  const out = [];
+  for (let i = 0; i < parts; i++) {
+    out.push({ from: new Date(startsAt + i * len), to: new Date(startsAt + (i + 1) * len), weather: rng.weighted(WEATHER_WEIGHTS[season]) });
+  }
+  return out;
+}
+
+/** Погода на момент date: { key, from, to }. */
+function weatherAt(date) {
+  const t = new Date(date).getTime();
+  const seg = weatherDay(dayOf(date).day).find((s) => t >= s.from.getTime() && t < s.to.getTime());
+  return { key: seg.weather, from: seg.from, to: seg.to };
+}
+
+/** Прогноз: следующие n отрезков погоды после текущего и следующий сезон. */
+function forecast(date, n = 3) {
+  const t = new Date(date).getTime();
+  const { day } = dayOf(date);
+  const segs = [...weatherDay(day), ...weatherDay(day + 1)].filter((s) => s.to.getTime() > t);
+  const season = seasonAt(date);
+  return {
+    now: segs[0],
+    next: segs.slice(1, 1 + n),
+    season,
+    nextSeason: { key: SEASONS[(((season.index + 1) % 4) + 4) % 4], startsAt: season.endsAt }
+  };
+}
+
+/** Эффекты сезона и погоды на момент date. */
+function effectsAt(date) {
+  const season = seasonAt(date).key;
+  const weather = weatherAt(date).key;
+  const s = SEASON_EFFECTS[season];
+  const w = WEATHER_EFFECTS[weather];
+  return {
+    season,
+    weather,
+    stepMultiplier: s.step * w.step,
+    gatherMultiplier: w.gather,
+    fatigueMultiplier: s.fatigue * w.fatigue,
+    flooded: s.flooded,
+    yieldMultiplier: (resource) => s.yield[resource] || 1,
+    inSeason: (resource) => !s.unavailable.includes(resource),
+    /** Водится ли монстр в регионе в этот сезон (миграции дичи). */
+    monsterHere: (monster, regionKey) => !MIGRATING_MONSTERS.includes(monster) || MIGRATIONS[season].includes(regionKey)
+  };
+}
+
+/**
+ * Ландшафт с учётом сезона: затопленные клетки непроходимы (кроме той, где слайм стоит).
+ * @param {function} terrainAt (q, r) → ландшафт
+ */
+function seasonalTerrain(terrainAt, flooded, from = null) {
+  if (!flooded.length) return terrainAt;
+  return (q, r) => {
+    const t = terrainAt(q, r);
+    if (flooded.includes(t) && !(from && from.q === q && from.r === r)) return 'river';
+    return t;
+  };
+}
+
+/** Добыча с сезонным множителем (дробная часть — шансом). */
+function seasonalYield(quantity, multiplier, random) {
+  const raw = quantity * multiplier;
+  const whole = Math.floor(raw);
+  return whole + (random() < raw - whole ? 1 : 0);
+}
+
+// ── Запасы ────────────────────────────────────────────────────────────────────
+
+/** Максимальный запас ресурса на территории по числу клеток каждого ландшафта. */
+function reserveMax(resource, terrainCounts) {
+  const g = GATHERABLES[resource];
+  if (!g) return 0;
+  const cells = g.terrains.reduce((n, t) => n + (terrainCounts[t] || 0), 0);
+  return cells * (RESERVE_PER_CELL[resource] || 0);
+}
+
+/** Уровень запаса словами: plenty | medium | low | depleted. */
+function reserveLevel(amount, max) {
+  if (amount <= 0) return 'depleted';
+  const share = amount / max;
+  if (share > 0.6) return 'plenty';
+  if (share > 0.25) return 'medium';
+  return 'low';
+}
+
+/** Рейд-босс ресурса и его здоровье (в стартовой зоне — слабый). */
+function raidBossFor(resource, isStarterZone) {
+  const key = RAID_BOSS_OF[resource];
+  const hp = Math.round(RAID.bossHp[key] * (isStarterZone ? RAID.starterScale : 1));
+  return { key, hp, scale: isStarterZone ? RAID.starterScale : 1 };
+}
+
+/**
+ * Награда участникам по доле урона. pool — сколько ресурса раздать.
+ * @param {{slime_id, damage}[]} damage
+ * @returns {{slimeId, quantity}[]}
+ */
+function raidRewards(damage, pool) {
+  const total = damage.reduce((s, d) => s + Number(d.damage), 0);
+  if (!total) return [];
+  return damage
+    .filter((d) => Number(d.damage) > 0)
+    .map((d) => ({ slimeId: d.slime_id, quantity: Math.max(1, Math.round((pool * Number(d.damage)) / total)) }));
+}
+
+/** «чч:мм» по МСК (время сезонов и погоды). */
+function localHm(date) {
+  const d = new Date(new Date(date).getTime() + YEAR.tzOffsetMin * 60000);
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+module.exports = {
+  localHm, seasonAt, nextSeasonStart, weatherAt, weatherDay, forecast, effectsAt, seasonalTerrain, seasonalYield,
+  reserveMax, reserveLevel, raidBossFor, raidRewards, DAY, HOUR
+};

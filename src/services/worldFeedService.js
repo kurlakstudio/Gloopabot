@@ -17,12 +17,12 @@ function feedTargets() {
 }
 
 /** Поставить событие ленты в очередь отправки (в обе языковые темы). */
-async function publish(db, { key, params = {}, keys = {} }) {
+async function publish(db, { key, params = {}, keys = {}, localized = {} }) {
   for (const t of feedTargets()) {
     await events.enqueueMessage(db, {
       chatId: t.chatId,
       kind: 'feed',
-      payload: { key, params, keys, lang: t.lang, thread: t.thread }
+      payload: { key, params, keys, localized, lang: t.lang, thread: t.thread }
     });
   }
 }

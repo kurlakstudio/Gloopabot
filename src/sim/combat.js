@@ -3,11 +3,15 @@
 // Бой по раундам (GDD §3.12; техдизайн слоя 2, §8). Чистые правила, без БД.
 
 const { MONSTERS, COMBAT } = require('../constants/monsters');
+const worldSim = require('./world');
 
 /** Монстры, которые водятся на клетке. */
-function monstersAt({ terrain, isStarterZone, regionKey }) {
+/** Монстры клетки; now — для миграций дичи по сезону (GDD §3.11.3). */
+function monstersAt({ terrain, isStarterZone, regionKey, now = null }) {
+  const fx = now ? worldSim.effectsAt(now) : null;
   return Object.keys(MONSTERS).filter((k) => {
     const w = MONSTERS[k].where;
+    if (fx && !fx.monsterHere(k, regionKey)) return false;
     if (!w.terrains.includes(terrain)) return false;
     if (w.outsideStarter && isStarterZone) return false;
     if (w.region && w.region !== regionKey) return false;
@@ -30,7 +34,7 @@ function monsterAction(rng, monsterKey) {
 
 /** Нет выносливости — доступна только защита. */
 function affordableAction(action, stamina) {
-  return stamina >= COMBAT.staminaCost[action] ? action : 'defense';
+  return stamina >= COMBAT.staminaCost[action] ? action : 'block';
 }
 
 /**

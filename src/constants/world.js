@@ -1,0 +1,85 @@
+'use strict';
+
+// Мир дышит (GDD §3.6.1, §3.11; техдизайн слоя 6, §2–§3). Стартовые значения баланса.
+
+// ── Сезоны ────────────────────────────────────────────────────────────────────
+const SEASONS = Object.freeze(['spring', 'summer', 'autumn', 'winter']);
+
+const YEAR = Object.freeze({
+  // Начало года — понедельник 00:00 МСК (весна). Сезон — неделя реального времени.
+  start: process.env.WORLD_YEAR_START || '2026-12-07T00:00:00+03:00',
+  seasonDays: 7,
+  tzOffsetMin: 180 // сезон начинается в понедельник 00:00 МСК
+});
+
+/**
+ * Что меняет сезон в Междуречье (GDD §3.11.1, §3.11.3).
+ * step — множитель времени шага; flooded — непроходимые ландшафты; yield — множитель добычи;
+ * unavailable — ресурсы, которых в сезон нет; fatigue — множитель усталости.
+ */
+const SEASON_EFFECTS = Object.freeze({
+  spring: { step: 1, flooded: ['floodplain'], yield: { fish: 1.5 }, unavailable: [], fatigue: 1 },
+  summer: { step: 0.9, flooded: [], yield: { berries: 1.5 }, unavailable: [], fatigue: 1.2 },
+  autumn: { step: 1, flooded: [], yield: { mushrooms: 1.5, wild_grain: 1.5 }, unavailable: [], fatigue: 1 },
+  winter: { step: 1.3, flooded: [], yield: {}, unavailable: ['berries', 'herbs'], fatigue: 1 }
+});
+
+/** Миграции дичи: регионы, где звери водятся в сезон (GDD §3.11.3). Ключ — монстр-зверь. */
+const MIGRATIONS = Object.freeze({
+  spring: ['north', 'mid'],          // уходит от рек
+  summer: ['north'],                 // в Предгорья к воде и траве
+  autumn: ['mid'],                   // возвращается в Срединные поля
+  winter: ['delta', 'west', 'east']  // зимует в Дельте и Поречьях
+});
+const MIGRATING_MONSTERS = Object.freeze(['biter_hare', 'steppe_wolf']);
+
+// ── Погода ────────────────────────────────────────────────────────────────────
+// Сутки делятся на 4–6 отрезков; погода отрезка — случайна по весам сезона, одна на биом.
+const WEATHER_SEGMENTS = Object.freeze([4, 5, 6]);
+
+const WEATHER_WEIGHTS = Object.freeze({
+  spring: { clear: 3, rain: 4, storm: 1, fog: 2, frost: 1 },
+  summer: { clear: 5, rain: 1, storm: 2, heat: 4 },
+  autumn: { clear: 5, rain: 2, fog: 2, frost: 1 },
+  winter: { clear: 2, rain: 5, storm: 1, fog: 3, frost: 2 }
+});
+
+/** gather/step — множители времени, fatigue — усталости. */
+const WEATHER_EFFECTS = Object.freeze({
+  clear: { gather: 1, step: 1, fatigue: 1 },
+  rain: { gather: 1.2, step: 1, fatigue: 1 },
+  storm: { gather: 1.2, step: 1.2, fatigue: 1 },
+  fog: { gather: 1, step: 1, fatigue: 1 },          // засады в тумане — слой 8
+  heat: { gather: 1, step: 1, fatigue: 1.2 },
+  frost: { gather: 1, step: 1.1, fatigue: 1 }
+});
+
+// ── Запасы и рейд-боссы ───────────────────────────────────────────────────────
+// Запас ресурса на территории = подходящие клетки × норма. Малые — на тесте первая руда
+// истощается за 3–4 дня (решение 6).
+const RESERVE_PER_CELL = Object.freeze({
+  berries: 60, herbs: 50, wild_grain: 60, flax: 50, mushrooms: 50, reed: 50, clay: 40,
+  wood: 40, fish: 40, stone: 40, tin_ore: 15, copper_ore: 15
+});
+
+/** Рейд-босс истощённого ресурса. hp — общее здоровье; damage/armor/habit — как у монстров. */
+const RAID_BOSS_OF = Object.freeze({
+  berries: 'thorn_giant', herbs: 'thorn_giant', wild_grain: 'thorn_giant', flax: 'thorn_giant',
+  mushrooms: 'thorn_giant', reed: 'thorn_giant',
+  clay: 'clay_golem', stone: 'clay_golem',
+  wood: 'old_oak',
+  fish: 'river_pike',
+  tin_ore: 'ore_golem', copper_ore: 'ore_golem'
+});
+
+const RAID = Object.freeze({
+  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000 },
+  starterScale: 0.25,   // стартовая зона: слабые боссы — обучение (решение 3)
+  rewardShare: 0.1      // награда — 10 % восстановленного запаса, по доле урона
+});
+
+module.exports = {
+  SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
+  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS,
+  RESERVE_PER_CELL, RAID_BOSS_OF, RAID
+};

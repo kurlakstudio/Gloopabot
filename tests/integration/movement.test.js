@@ -14,6 +14,7 @@ const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
 const hex = require('../../src/sim/hex');
 
+const { NEUTRAL_TIME } = require('../utils/world-time');
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
 
@@ -41,7 +42,7 @@ describeDb('слой 1: перемещение через планировщик
   });
 
   beforeEach(() => {
-    clock = createFakeClock('2026-12-07T10:00:00Z');
+    clock = createFakeClock(NEUTRAL_TIME); // без сезона и погоды (слой 6)
     movement = createMovementService({ database, clock });
     scheduler = createScheduler({
       database, clock, logger: { error: () => {} },

@@ -14,7 +14,7 @@ const SKILLS = Object.freeze({
   hunting:     { branch: 'pve' },
   melee:       { branch: 'combat_core' },
   ranged:      { branch: 'combat_core' },
-  defense:     { branch: 'combat_core' }
+  block:     { branch: 'combat_core' }
 });
 
 const PRACTICE_MAX = 1000;

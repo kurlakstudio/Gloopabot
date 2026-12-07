@@ -18,7 +18,7 @@ const world = require('../../src/repositories/world');
 const { AFK } = require('../../src/constants/afk');
 const { minutesToMs } = require('../../src/sim/time');
 
-const { DIGEST_EVENT } = require('../../src/services/digestService');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -58,7 +58,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     scheduler = createScheduler({
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
       handlers: {
-        [DIGEST_EVENT]: async () => 'done', // сводки проверяются в digest.test.js
+        ...BACKGROUND_NOOP, // сводки, вдохновение, сезоны — в своих тестах
         [movement.STEP_EVENT]: movement.handleStepEvent,
         [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
         [combat.TURN_EVENT]: combat.handleTurnEvent,

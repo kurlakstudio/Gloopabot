@@ -15,8 +15,9 @@ const items = require('../../src/repositories/items');
 const world = require('../../src/repositories/world');
 const { MASTERY_SUCCESSES } = require('../../src/constants/skills');
 
-const { DIGEST_EVENT } = require('../../src/services/digestService');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
 
+const { NEUTRAL_TIME } = require('../utils/world-time');
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
 const HOUR = 60 * 60 * 1000;
@@ -52,13 +53,13 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
   });
 
   beforeEach(() => {
-    clock = createFakeClock('2026-12-08T10:00:00Z');
+    clock = createFakeClock(NEUTRAL_TIME); // без сезона и погоды (слой 6)
     activity = createActivityService({ database, clock, rngFor: luckyRng });
     movement = createMovementService({ database, clock });
     scheduler = createScheduler({
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
       handlers: {
-        [DIGEST_EVENT]: async () => 'done', // сводки проверяются в digest.test.js
+        ...BACKGROUND_NOOP, // сводки, вдохновение, сезоны — в своих тестах
         [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, [movement.STEP_EVENT]: movement.handleStepEvent
       }
     });

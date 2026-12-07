@@ -8,6 +8,7 @@ const needs = require('./needs');
 const gathering = require('./gathering');
 const crafting = require('./crafting');
 const combatSim = require('./combat');
+const worldSim = require('./world');
 const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
@@ -74,6 +75,8 @@ function checkCondition(cond, w) {
     case 'hp_pct': return w.hpPct < cond.n;
     case 'fatigue': return Number(w.fatigue) >= cond.n;
     case 'inventory_full': return freeSlots(w.inventory) === 0;
+    // Сезоны работы сценария (GDD §3.11.5): пустой список — любой сезон.
+    case 'season': return !cond.seasons?.length || cond.seasons.includes(worldSim.seasonAt(w.now).key);
     default: return false;
   }
 }
@@ -121,6 +124,9 @@ function evalStep(step, i, state, w) {
     if (step.until?.kind === 'count' && countOf(w.inventory, step.resource) >= step.until.n) return { done: true };
     if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
     if (!g || !g.terrains.includes(w.cell.terrain)) return { fail: 'not_here' };
+    // Не сезон или запас территории истощён (слой 6): сценарий дальше не идёт.
+    const blocked = w.blocked?.[step.resource];
+    if (blocked) return { fail: blocked };
     if (gathering.inventoryFits(w.inventory, step.resource, 1)) {
       return w.reactions.inventoryFull.action === 'stop' ? { fail: 'inventory_full' } : { done: true };
     }
@@ -137,7 +143,7 @@ function evalStep(step, i, state, w) {
   if (step.type === 'hunt') {
     if (step.until?.kind === 'wins' && started >= step.until.n) return { done: true };
     if (step.until?.kind === 'hp_above' && w.hpPct <= step.until.pct) return { done: true };
-    const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key });
+    const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key, now: w.now });
     if (!monsters.length) return { fail: 'no_monsters' };
     if (freeSlots(w.inventory) === 0 && w.reactions.inventoryFull.action === 'stop') return { fail: 'inventory_full' };
     return { action: { type: 'hunt', tactic: step.tactic || 'counter' } };
@@ -156,7 +162,8 @@ function evalStep(step, i, state, w) {
  * Решить, что делать слайму в АФК.
  * @param {object} w мир слайма: behavior, afkState, hpPct, fatigue, foodSlots, q, r, cell,
  *   inventory [{id,type_key,quantity}], counts {type_key: n}, equipped, mastered Set,
- *   targets {'<scenarioId>:<stepIndex>': {q,r}} — клетки шагов «Идти», now
+ *   targets {'<scenarioId>:<stepIndex>': {q,r}} — клетки шагов «Идти», now,
+ *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть
  * @returns {{ action: object, state: object|null, note: {key, params}|null }}
  */
 function decide(w) {
@@ -231,8 +238,8 @@ function decide(w) {
 
 /** Действие боя в АФК по тактике (GDD §3.12, техдизайн слоя 3, §6). */
 function tacticAction(tactic, monsterHabit, beats) {
-  if (tactic === 'counter') return Object.keys(beats).find((a) => beats[a] === monsterHabit) || 'defense';
-  return ['melee', 'ranged', 'defense'].includes(tactic) ? tactic : 'defense';
+  if (tactic === 'counter') return Object.keys(beats).find((a) => beats[a] === monsterHabit) || 'block';
+  return ['melee', 'ranged', 'block'].includes(tactic) ? tactic : 'block';
 }
 
 module.exports = {

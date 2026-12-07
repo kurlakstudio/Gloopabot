@@ -10,6 +10,9 @@ const world = require('../repositories/world');
 const behaviorSim = require('../sim/behavior');
 const needs = require('../sim/needs');
 const inspirationSim = require('../sim/inspiration');
+const gathering = require('../sim/gathering');
+const worldService = require('./worldService');
+const { SEASONS } = require('../constants/world');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
 
@@ -51,6 +54,16 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       }
     }
     return targets;
+  }
+
+  /** Ресурсы клетки, которых сейчас не добыть: не сезон или запас истощён (слой 6). */
+  async function blockedResources(cell, now) {
+    const out = {};
+    for (const resource of gathering.gatherablesAt(cell.terrain)) {
+      const reason = await worldService.gatherBlocker(database, cell, resource, now);
+      if (reason) out[resource] = reason;
+    }
+    return out;
   }
 
   async function notifyOwner(db, slime, note) {
@@ -100,6 +113,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       cell, inventory, counts, equipped,
       mastered: masteredSet(skills),
       targets: await resolveTargets(database, behavior, slime.afk_state, slime),
+      blocked: await blockedResources(cell, now),
       now
     });
 
@@ -258,6 +272,20 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     });
   }
 
+  /** Сезоны работы сценария: вкл/выкл сезон в условии запуска (GDD §3.11.5). */
+  function toggleSeason(slimeId, id, season) {
+    return editBehavior(slimeId, (b) => {
+      const sc = findScenario(b, id);
+      const startIf = (sc.refine?.start_if || []).filter((c) => c.field !== 'season');
+      const cur = (sc.refine?.start_if || []).find((c) => c.field === 'season')?.seasons || [...SEASONS];
+      const next = cur.includes(season) ? cur.filter((s) => s !== season) : [...cur, season];
+      const seasons = SEASONS.filter((s) => next.includes(s));
+      // Все четыре или ни одного — условия нет (сценарий работает всегда).
+      if (seasons.length && seasons.length < SEASONS.length) startIf.push({ field: 'season', seasons });
+      sc.refine = { ...(sc.refine || {}), start_if: startIf };
+    });
+  }
+
   function cycleHpReaction(slimeId) {
     return editBehavior(slimeId, (b) => {
       const cur = b.reactions.hpLow.threshold;
@@ -273,7 +301,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
-    addStep, deleteStep, toggleRepeat, cycleStopHp, cycleHpReaction, toggleToolReaction,
+    addStep, deleteStep, toggleRepeat, toggleSeason, cycleStopHp, cycleHpReaction, toggleToolReaction,
     THINK_EVENT
   };
 }

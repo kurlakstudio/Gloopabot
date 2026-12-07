@@ -6,13 +6,13 @@ const { InlineKeyboard } = require('grammy');
 const { MONSTERS, COMBAT } = require('../constants/monsters');
 const { escapeHtml } = require('../utils/html');
 
-const ACTION_EMOJI = { melee: '💥', ranged: '💦', defense: '🛡', flee: '🏃' };
+const ACTION_EMOJI = { melee: '💥', ranged: '💦', block: '🛡', flee: '🏃' };
 
 function fightKeyboard(t) {
   return new InlineKeyboard()
     .text(`${ACTION_EMOJI.melee} ${t('fight.act_melee')}`, 'f:melee')
     .text(`${ACTION_EMOJI.ranged} ${t('fight.act_ranged')}`, 'f:ranged')
-    .text(`${ACTION_EMOJI.defense} ${t('fight.act_defense')}`, 'f:defense').row()
+    .text(`${ACTION_EMOJI.block} ${t('fight.act_block')}`, 'f:block').row()
     .text(`${ACTION_EMOJI.flee} ${t('fight.act_flee')}`, 'f:flee');
 }
 
@@ -39,7 +39,7 @@ function renderFight(t, p) {
     const act = p.activity;
     lines.push(t('fight.title', { name: escapeHtml(p.name), monster: monsterName, round: act.round }));
     lines.push(t('fight.bars', {
-      hp: Math.round(p.hp), hpMax: Math.round(p.hpMax), mhp: Math.max(0, act.monster_hp), mhpMax: MONSTERS[p.monster].hp
+      hp: Math.round(p.hp), hpMax: Math.round(p.hpMax), mhp: Math.max(0, act.monster_hp), mhpMax: act.monster_max || MONSTERS[p.monster].hp
     }));
     if (rl) lines.push(rl);
     lines.push(t('fight.habit_hint'));
@@ -50,6 +50,8 @@ function renderFight(t, p) {
   if (p.outcome === 'win') {
     const loot = (p.loot || []).map((l) => `${t(`item.${l.typeKey}`)} ×${l.quantity}`).join(', ') || '—';
     lines.push(t('fight.win', { name: escapeHtml(p.name), monster: monsterName, loot }));
+  } else if (p.outcome === 'raid_over') {
+    lines.push(t('raid.over', { name: escapeHtml(p.name), monster: monsterName }));
   } else if (p.outcome === 'fled') {
     lines.push(t('fight.fled', { name: escapeHtml(p.name), monster: monsterName }));
   } else if (p.outcome === 'dead') {

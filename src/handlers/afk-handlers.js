@@ -5,7 +5,7 @@
 //
 // Callback-данные: k:on | k:off | k:add | k:p:<preset> | k:s:<id> | k:en|up|rep|hp|del|delok:<id>
 //   k:sd:<id>:<i> — удалить шаг; мастер шага: k:as:<id> → k:at:<id>:<type> → k:a?:<id>:…
-//   k:r | k:rh | k:rt — реакции.
+//   k:r | k:rh | k:rt — реакции; k:sea:<id> — сезоны сценария, k:sz:<id>:<season> — вкл/выкл сезон.
 
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
@@ -18,6 +18,7 @@ const { escapeHtml } = require('../utils/html');
 const { PRESETS, STEP_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
+const { SEASONS } = require('../constants/world');
 
 function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) {
   async function edit(ctx, text, kb) {
@@ -97,6 +98,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     });
     lines.push('', ctx.t(sc.refine?.repeat ? 'afk.repeat_on' : 'afk.repeat_off'));
     lines.push(stopHp ? ctx.t('afk.stop_hp', { n: stopHp }) : ctx.t('afk.stop_none'));
+    lines.push(ctx.t('afk.seasons_line', { seasons: seasonsText(ctx, sc) }));
 
     const kb = new InlineKeyboard()
       .text(ctx.t(sc.enabled ? 'afk.btn_disable' : 'afk.btn_enable'), `k:en:${id}`)
@@ -106,9 +108,45 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (sc.steps.length) kb.row();
     kb.text(ctx.t(sc.refine?.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off'), `k:rep:${id}`)
       .text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`).row()
+      .text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).row()
       .text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  /** Сезоны сценария: из условия запуска; нет условия — все. */
+  function scenarioSeasons(sc) {
+    return (sc.refine?.start_if || []).find((c) => c.field === 'season')?.seasons || SEASONS;
+  }
+
+  function seasonsText(ctx, sc) {
+    const list = scenarioSeasons(sc);
+    return list.length === SEASONS.length ? ctx.t('afk.seasons_all') : list.map((s) => ctx.t(`season.${s}`)).join(', ');
+  }
+
+  async function showSeasons(ctx, slimeId, id) {
+    const slime = await players.getSlime(database, slimeId);
+    const sc = behaviorSim.normalizeBehavior(slime.behavior).scenarios.find((s) => s.id === id);
+    if (!sc) return showSection(ctx, 'afk', { edit: true });
+    const on = scenarioSeasons(sc);
+    const kb = new InlineKeyboard();
+    SEASONS.forEach((s, i) => {
+      kb.text(`${on.includes(s) ? '✅' : '▫️'} ${ctx.t(`season.${s}`)}`, `k:sz:${id}:${s}`);
+      if (i % 2 === 1) kb.row();
+    });
+    kb.text(ctx.t('common.back'), `k:s:${id}`);
+    return edit(ctx, ctx.t('afk.seasons_title', { name: escapeHtml(sc.name) }), kb);
+  }
+
+  bot.callbackQuery(/^k:sea:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    await showSeasons(ctx, slime.id, ctx.match[1]);
+  }));
+
+  bot.callbackQuery(/^k:sz:(\w+):(spring|summer|autumn|winter)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => afk.toggleSeason(slime.id, ctx.match[1], ctx.match[2]))) {
+      await showSeasons(ctx, slime.id, ctx.match[1]);
+    }
+  }));
 
   async function territoryNames(sc) {
     const names = {};

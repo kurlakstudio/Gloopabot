@@ -20,7 +20,7 @@ function gatherSpeedMultiplier(equipped, skill) {
 
 /** Боевые бонусы: урон по действию и броня. */
 function combatBonuses(equipped) {
-  const damage = { melee: 0, ranged: 0, defense: 0 };
+  const damage = { melee: 0, ranged: 0, block: 0 };
   let armor = 0;
   for (const i of working(equipped)) {
     const g = GEAR[i.type_key];
