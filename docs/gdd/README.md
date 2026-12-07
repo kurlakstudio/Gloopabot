@@ -17,11 +17,11 @@ GDD разбит на файлы по разделам, чтобы правки 
 | 6 | Социальные механики | [06-social.md](06-social.md) | ✏️ черновик |
 | 7 | Монетизация | [07-monetization.md](07-monetization.md) | ✏️ черновик |
 | 8 | Интерфейс в Telegram (UX) | [08-ux-telegram.md](08-ux-telegram.md) | ✏️ черновик |
-| 9 | Онбординг и туториал | [09-onboarding.md](09-onboarding.md) | ⬜ пусто |
+| 9 | Онбординг и туториал | [09-onboarding.md](09-onboarding.md) | ✏️ черновик |
 | 10 | Сеттинг, нарратив, контент | [10-narrative.md](10-narrative.md) | ⬜ пусто |
 | 11 | LiveOps и события | [11-liveops.md](11-liveops.md) | ⬜ пусто |
 | 12 | Аналитика и метрики | [12-analytics.md](12-analytics.md) | ⬜ пусто |
-| 13 | Техническая архитектура | [13-tech.md](13-tech.md) | ⬜ пусто |
+| 13 | Техническая архитектура | [13-tech.md](13-tech.md) | ✏️ черновик |
 | 14 | Роадмап и скоуп первого запуска | [14-roadmap.md](14-roadmap.md) | ✏️ черновик |
 | 15 | Устройство мира и карта | [15-world-map.md](15-world-map.md) | ✏️ черновик |
 

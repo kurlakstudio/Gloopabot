@@ -48,6 +48,9 @@ npm run lint:bugs    # bug-only ESLint rules (eslint-bugs.json)
 - The assistant has **no access to production DB**. Need data → write a read-only SQL query and ask
   the user to run it.
 - Schema changes only via a new file in `sql/migrations/` — never edit an applied migration.
+- Relational backbone, JSONB only for single-owner documents read whole (GDD §13.4.2). Anything
+  that can change owner or location (items, slimes, territories, lots, inspirations) is a row —
+  never a field inside another entity's JSONB. In doubt → table.
 - Mass updates must not touch `last_active_at` (it is the clean source of DAU/retention).
 
 ### Tests
