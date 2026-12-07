@@ -1,0 +1,248 @@
+'use strict';
+
+// Охота и бой с монстрами, гибель и воскрешение (GDD §3.3, §3.12; техдизайн слоя 2, §8–§9).
+//
+// Бой — занятие `fight`, раунды идут по кнопкам игрока. У каждого раунда есть таймаут
+// (событие `slime.fight_turn`, 30 реальных секунд): игрок не выбрал — за него «Защита».
+// Поражение — занятие `dead` и событие `slime.revive` через 30 игровых минут.
+
+const players = require('../repositories/players');
+const items = require('../repositories/items');
+const events = require('../repositories/events');
+const world = require('../repositories/world');
+const needs = require('../sim/needs');
+const combat = require('../sim/combat');
+const equipment = require('../sim/equipment');
+const skills = require('../sim/skills');
+const gathering = require('../sim/gathering');
+const { createRng } = require('../sim/rng');
+const { minutesToMs } = require('../sim/time');
+const { MONSTERS, COMBAT, DEATH } = require('../constants/monsters');
+const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
+const { ITEM_TYPES } = require('../constants/items');
+
+const TURN_EVENT = 'slime.fight_turn';
+const REVIVE_EVENT = 'slime.revive';
+
+class CombatError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code; // not_found | dead | busy | exhausted | no_monsters | not_fighting
+  }
+}
+
+function createCombatService({ database, clock, rng = null }) {
+  const rngFor = () => rng || createRng((clock.now().getTime() ^ Math.floor(Math.random() * 1e9)) >>> 0);
+
+  function vitals(slime, now) {
+    const max = needs.maxStats(slime.food_slots, now);
+    return {
+      max,
+      hp: needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now }),
+      stamina: needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now })
+    };
+  }
+
+  async function scheduleTurn(db, slimeId) {
+    const dueAt = new Date(clock.now().getTime() + COMBAT.manualTurnSeconds * 1000);
+    return events.scheduleEvent(db, { type: TURN_EVENT, dueAt, payload: { slimeId } });
+  }
+
+  /** Начать охоту: встреча с монстром ландшафта текущей клетки. */
+  async function startHunt(slimeId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new CombatError('not_found');
+      if (slime.state === 'dead') throw new CombatError('dead');
+      if (slime.activity && slime.activity.type !== 'move') throw new CombatError('busy');
+      if (needs.isExhausted(slime.fatigue)) throw new CombatError('exhausted');
+      const cell = await world.getCellInfo(db, slime.q, slime.r);
+      const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key });
+      if (!pool.length) throw new CombatError('no_monsters');
+      if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
+
+      const monster = pool[Math.floor(rngFor().next() * pool.length)];
+      const v = vitals(slime, now);
+      await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
+      const eventId = await scheduleTurn(db, slime.id);
+      const activity = {
+        type: 'fight', monster, monster_hp: MONSTERS[monster].hp, round: 1, last: null,
+        started_at: now.toISOString(), turn_until: new Date(now.getTime() + COMBAT.manualTurnSeconds * 1000).toISOString()
+      };
+      await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
+      return { activity, hp: v.hp, hpMax: v.max.hp };
+    });
+  }
+
+  async function addPractice(db, slime, skill, success, now) {
+    const before = await items.getSkill(db, slime.id, skill);
+    const after = skills.applyAction(before, { success, manual: true, now });
+    await items.saveSkill(db, slime.id, skill, after, now);
+    return after;
+  }
+
+  /**
+   * Сыграть раунд (в транзакции db). action: melee | ranged | defense | flee.
+   * @returns {{outcome:'continue'|'win'|'fled'|'dead', activity?, round?, loot?, hp, hpMax, mastered: string[]}}
+   */
+  async function playRound(db, slime, action) {
+    const now = clock.now();
+    const act = slime.activity;
+    const m = MONSTERS[act.monster];
+    const r = rngFor();
+    const v = vitals(slime, now);
+    const equipped = await items.listEquipped(db, slime.id);
+    const bonus = equipment.combatBonuses(equipped);
+    const mastered = [];
+    let hp = v.hp;
+    let stamina = v.stamina;
+    let monsterHp = act.monster_hp;
+    let round;
+
+    if (action === 'flee') {
+      if (combat.tryFlee(r)) {
+        await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
+        return { outcome: 'fled', hp, hpMax: v.max.hp, mastered };
+      }
+      // Неудачное бегство — пропуск раунда: монстр бьёт без ответа.
+      const dmg = Math.max(1, Math.round(m.damage - bonus.armor));
+      hp -= dmg;
+      round = { slimeAction: 'flee', monsterAction: combat.monsterAction(r, act.monster), damageToMonster: 0, damageToSlime: dmg };
+    } else {
+      const skill = await items.getSkill(db, slime.id, action);
+      const res = combat.resolveRound({
+        slime: { action, practice: skill.practice, weaponBonus: bonus.damage[action] || 0, armor: bonus.armor, stamina },
+        monster: { key: act.monster, action: combat.monsterAction(r, act.monster) }
+      });
+      round = res;
+      monsterHp -= res.damageToMonster;
+      hp -= res.damageToSlime;
+      stamina = Math.max(0, stamina - res.staminaSpent);
+      const after = await addPractice(db, slime, res.slimeAction, true, now);
+      if (after.justMastered) mastered.push(res.slimeAction);
+    }
+
+    if (monsterHp <= 0) {
+      const loot = combat.rollLoot(r, act.monster);
+      const inv = await items.listInventory(db, slime.id);
+      const taken = [];
+      for (const l of loot) {
+        let q = l.quantity;
+        while (q > 0 && gathering.inventoryFits(inv, l.typeKey, q)) q -= 1;
+        if (q > 0) {
+          await items.addToInventory(db, slime.id, { typeKey: l.typeKey, quantity: q });
+          inv.push({ type_key: l.typeKey, quantity: q });
+          taken.push({ typeKey: l.typeKey, quantity: q });
+        }
+      }
+      const hunt = await addPractice(db, slime, 'hunting', true, now);
+      if (hunt.justMastered) mastered.push('hunting');
+      await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
+      const owner = await players.getSlimeOwner(db, slime.id);
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: 'fight.win', params: { monster: act.monster, loot: taken }
+      });
+      return { outcome: 'win', round, loot: taken, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
+    }
+
+    if (hp <= 0) {
+      await die(db, slime, { now, monster: act.monster });
+      return { outcome: 'dead', round, hp: 0, hpMax: v.max.hp, mastered };
+    }
+
+    if (act.round >= COMBAT.maxRounds) {
+      // Затянувшийся бой: монстр уходит, слайм остаётся с тем, что есть.
+      await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
+      return { outcome: 'fled', round, hp, hpMax: v.max.hp, mastered };
+    }
+
+    await events.cancelEvent(db, slime.activity_event_id);
+    const eventId = await scheduleTurn(db, slime.id);
+    const next = {
+      ...act, monster_hp: monsterHp, round: act.round + 1, last: round,
+      turn_until: new Date(now.getTime() + COMBAT.manualTurnSeconds * 1000).toISOString()
+    };
+    await players.updateSlimeNeeds(db, slime.id, { hp, hp_at: now, stamina, stamina_at: now });
+    await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: next, activityEventId: eventId });
+    return { outcome: 'continue', activity: next, round, hp, hpMax: v.max.hp, mastered };
+  }
+
+  async function finishFight(db, slime, { hp, stamina, now, rounds }) {
+    await events.cancelEvent(db, slime.activity_event_id);
+    const worn = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { combat: true });
+    await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
+    await players.updateSlimeNeeds(db, slime.id, {
+      hp, hp_at: now, stamina, stamina_at: now,
+      fatigue: needs.fatigueAfter(slime.fatigue, 'fight', rounds * COMBAT.minutesPerRound)
+    });
+    await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+  }
+
+  /** Гибель: штраф и воскрешение через 30 игровых минут (GDD §3.3). */
+  async function die(db, slime, { now, monster }) {
+    await events.cancelEvent(db, slime.activity_event_id);
+    const lost = await items.loseResourcesShare(db, slime.id, DEATH.lostResourcesShare,
+      (k) => ITEM_TYPES[k]?.kind === 'resource');
+    const maxByType = Object.fromEntries(Object.entries(GEAR).map(([k, g]) => [k, g.durability]));
+    await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, maxByType);
+    const reviveAt = new Date(now.getTime() + minutesToMs(DEATH.reviveMinutes));
+    const eventId = await events.scheduleEvent(db, { type: REVIVE_EVENT, dueAt: reviveAt, payload: { slimeId: slime.id } });
+    await players.updateSlimeNeeds(db, slime.id, { hp: 0, hp_at: now, state: 'dead', revive_at: reviveAt });
+    await players.updateSlimeState(db, slime.id, {
+      q: slime.q, r: slime.r, activity: { type: 'dead', monster, revive_at: reviveAt.toISOString() }, activityEventId: eventId
+    });
+    const owner = await players.getSlimeOwner(db, slime.id);
+    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'death', params: { monster, lost } });
+  }
+
+  /** Ход игрока (кнопка в бою). */
+  async function act(slimeId, action) {
+    return database.transaction(async (db) => {
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new CombatError('not_found');
+      if (slime.activity?.type !== 'fight') throw new CombatError('not_fighting');
+      const result = await playRound(db, slime, action);
+      return { ...result, monster: slime.activity.monster };
+    });
+  }
+
+  /** Таймаут хода (worker): игрок не выбрал — защита; результат — сообщением. */
+  async function handleTurnEvent(db, event) {
+    const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
+    if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.activity?.type !== 'fight') return 'cancelled';
+    const monster = slime.activity.monster;
+    const result = await playRound(db, slime, 'defense');
+    const owner = await players.getSlimeOwner(db, slime.id);
+    await events.enqueueMessage(db, {
+      chatId: owner.user_id,
+      kind: 'fight',
+      payload: { key: 'fight.timeout', params: { name: slime.name }, fight: { ...result, monster } }
+    });
+    return 'done';
+  }
+
+  /** Воскрешение (worker): центр стартовой зоны, половина здоровья. */
+  async function handleReviveEvent(db, event) {
+    const now = clock.now();
+    const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
+    if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.state !== 'dead') return 'cancelled';
+    const spawn = await world.getSpawnCell(db);
+    const max = needs.maxStats(slime.food_slots, now);
+    await players.updateSlimeNeeds(db, slime.id, {
+      state: 'alive', revive_at: null, hp: max.hp * DEATH.reviveHpShare, hp_at: now
+    });
+    await players.updateSlimeState(db, slime.id, { q: spawn.q, r: spawn.r, activity: null, activityEventId: null });
+    const owner = await players.getSlimeOwner(db, slime.id);
+    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'revive' });
+    await events.enqueueMessage(db, {
+      chatId: owner.user_id,
+      payload: { key: 'fight.revived', params: { name: slime.name }, buttons: [{ key: 'slime.btn_open', data: 's:open' }] }
+    });
+    return 'done';
+  }
+
+  return { startHunt, act, handleTurnEvent, handleReviveEvent, TURN_EVENT, REVIVE_EVENT };
+}
+
+module.exports = { createCombatService, CombatError, TURN_EVENT, REVIVE_EVENT };

@@ -10,6 +10,8 @@ const world = require('../repositories/world');
 const needs = require('../sim/needs');
 const gathering = require('../sim/gathering');
 const crafting = require('../sim/crafting');
+const equipment = require('../sim/equipment');
+const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
 const skills = require('../sim/skills');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
@@ -68,9 +70,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const inv = await items.listInventory(db, slime.id);
       if (gathering.inventoryFits(inv, resource, 1)) throw new ActivityError('inventory_full');
       const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
+      const equipped = await items.listEquipped(db, slime.id);
+      const skill = GATHERABLES[resource].skill;
       const minutes = gathering.gatherMinutes({
-        resource, staminaEnough, hasTool: false, foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
-      });
+        resource, staminaEnough, hasTool: equipment.hasToolFor(equipped, skill), foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
+      }) * equipment.gatherSpeedMultiplier(equipped, skill);
       return schedule(db, slime, { type: 'gather', resource, staminaEnough }, minutes);
     });
   }
@@ -128,7 +132,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   async function stop(slimeId) {
     return database.transaction(async (db) => {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
-      if (!slime?.activity || slime.activity.type === 'move') return false;
+      // Путь останавливает movementService; бой и гибель кнопкой «Стоп» не прерываются.
+      if (!slime?.activity || ['move', 'fight', 'dead'].includes(slime.activity.type)) return false;
       await events.cancelEvent(db, slime.activity_event_id);
       if (slime.activity.type === 'craft') {
         for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe].inputs)) {
@@ -187,6 +192,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity });
       }
       const after = await applySkill(db, slime, g.skill, roll.success, now);
+      const worn = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { gatherSkill: g.skill });
+      await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
       const stamina = staminaOf(slime, now) - (g.heavy && act.staminaEnough ? GATHER_RULES.heavyStaminaCost : 0);
       await players.updateSlimeNeeds(db, slime.id, {
         fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes), stamina: Math.max(0, stamina), stamina_at: now
@@ -209,9 +216,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const skill = await items.getSkill(db, slime.id, recipe.skill);
       const quality = crafting.rollQuality(rng, skill.practice);
       const rarity = crafting.rollRarity(rng);
-      await items.addToInventory(db, slime.id, {
-        typeKey: recipe.output, quantity: 1, quality, rarity, makerSlimeId: slime.id, makerName: slime.name
-      });
+      const product = { typeKey: recipe.output, quality, rarity, makerSlimeId: slime.id, makerName: slime.name };
+      if (GEAR[recipe.output]) await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
+      else await items.addToInventory(db, slime.id, { ...product, quantity: 1 });
       const after = await applySkill(db, slime, recipe.skill, true, now);
       await players.updateSlimeNeeds(db, slime.id, { fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes) });
       await events.addJournalEntry(db, {

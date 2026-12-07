@@ -25,8 +25,9 @@ function pick(lang, ru, en) {
 function statusLine(ctx, slime, now = new Date()) {
   const max = needs.maxStats(slime.food_slots, now);
   const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now });
+  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now });
   return ctx.t('slime.status', {
-    hp: Math.round(Math.min(Number(slime.hp), max.hp)), hpMax: Math.round(max.hp),
+    hp: Math.round(hp), hpMax: Math.round(max.hp),
     stamina: Math.floor(stamina), staminaMax: Math.round(max.stamina),
     fatigue: Math.round(Number(slime.fatigue)),
     food: needs.activeSlots(slime.food_slots, now).length, foodMax: FOOD.slots
@@ -91,6 +92,10 @@ async function buildSlimeScreen(db, ctx, slime) {
     lines.push(ctx.t('slime.crafting', { item: ctx.t(`item.${slime.activity.recipe}`), left: remainingText(slime.activity) }));
   } else if (slime.activity?.type === 'sleep') {
     lines.push(ctx.t('slime.sleeping', { left: remainingText(slime.activity) }));
+  } else if (slime.activity?.type === 'fight') {
+    lines.push(ctx.t('slime.fighting', { monster: ctx.t(`monster.${slime.activity.monster}`) }));
+  } else if (slime.activity?.type === 'dead') {
+    lines.push(ctx.t('slime.dead', { left: untilText(slime.activity.revive_at) }));
   } else if (needs.isExhausted(slime.fatigue)) {
     lines.push(ctx.t('slime.exhausted'));
   } else {
@@ -122,7 +127,10 @@ function registerSlimeHandlers(bot, { database, movement, activity }) {
     const s = slime || await currentSlime(database, ctx.from.id);
     if (!s) return ctx.reply(ctx.t('start.need_start'));
     const text = await buildSlimeScreen(database, ctx, s);
-    const reply_markup = slimeScreenKeyboard(ctx.t, { busy: Boolean(s.activity) });
+    const reply_markup = slimeScreenKeyboard(ctx.t, {
+      busy: Boolean(s.activity) && !['fight', 'dead'].includes(s.activity.type),
+      fighting: s.activity?.type === 'fight'
+    });
     if (edit) {
       try {
         return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup });

@@ -4,6 +4,7 @@
 
 const { FATIGUE, FOOD, BASE_STATS, STAMINA } = require('../constants/needs');
 const { FOODS } = require('../constants/items');
+const { HEALTH } = require('../constants/monsters');
 const { minutesBetween } = require('./time');
 
 /** Сила еды в момент now: 1 → 0 (полная первые 30 мин, затем линейно). 0 — истекла. */
@@ -72,6 +73,13 @@ function currentStamina({ stamina, staminaAt, max, now, sleeping = false }) {
   return Math.min(max, Number(stamina) + minutes * rate);
 }
 
+/** Здоровье сейчас: сохранённое значение + восстановление с момента hpAt (вне боя). */
+function currentHp({ hp, hpAt, max, now, sleeping = false }) {
+  const minutes = Math.max(0, minutesBetween(hpAt, now));
+  const rate = HEALTH.regenPerMinute * (sleeping ? HEALTH.sleepRegenMultiplier : 1);
+  return Math.min(max, Number(hp) + minutes * rate);
+}
+
 /** Усталость после занятия вида kind длиной minutes. */
 function fatigueAfter(fatigue, kind, minutes) {
   return Math.min(FATIGUE.max, Number(fatigue) + FATIGUE.perMinute[kind] * minutes);
@@ -88,5 +96,5 @@ function sleepMinutes(fatigue) {
 
 module.exports = {
   foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
-  currentStamina, fatigueAfter, isExhausted, sleepMinutes
+  currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes
 };

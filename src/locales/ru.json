@@ -33,7 +33,9 @@
     "sleeping": "💤 Спит — ещё {{left}}",
     "exhausted": "🥱 Совсем без сил — нужно поспать",
     "moving_cell": "🚶 Идёт к клетке ({{q}}, {{r}}) — шагов: {{steps}}, до следующей {{next}}",
-    "moving_step": "🚶 Шаг {{dir}} — ещё {{next}}"
+    "moving_step": "🚶 Шаг {{dir}} — ещё {{next}}",
+    "fighting": "⚔️ В бою: {{monster}}",
+    "dead": "💀 Погиб. Воскреснет через {{left}} в центре стартовой зоны"
   },
   "move": {
     "started": "Пошли!",
@@ -64,7 +66,7 @@
   "action": {
     "btn_menu": "🧺 Действия",
     "btn_inventory": "🎒 Инвентарь",
-    "btn_cook": "🍳 Готовка",
+    "btn_cook": "🔨 Ремесло",
     "btn_skills": "📜 Навыки",
     "btn_again": "🔁 Ещё раз",
     "menu_title": "Что делаем здесь? ({{terrain}})",
@@ -72,7 +74,9 @@
     "gather": "{{resource}} · {{minutes}} мин",
     "sleep": "💤 Поспать",
     "started": "Принимаюсь!",
-    "sleep_started": "Сладких снов…"
+    "sleep_started": "Сладких снов…",
+    "btn_gear": "🛡 Снаряжение",
+    "hunt": "🏹 Охотиться ({{monsters}})"
   },
   "activity": {
     "error_not_found": "Слайм не найден.",
@@ -109,7 +113,8 @@
     "hunting": "Охота",
     "melee": "Натиск",
     "ranged": "Плевок",
-    "defense": "Защита"
+    "defense": "Защита",
+    "tanning": "Выделка"
   },
   "skills": {
     "title": "📜 <b>Навыки</b>",
@@ -124,13 +129,15 @@
     "item": "• {{item}} ×{{quantity}} — {{quality}}{{maker}}",
     "maker": " · мастер {{maker}}",
     "eat": "🍽 Съесть: {{item}}",
-    "eaten": "Ням!"
+    "eaten": "Ням!",
+    "gear_item": "• {{item}} — {{quality}}, прочность {{dur}}/{{durMax}}{{maker}}",
+    "equip": "🛡 Надеть: {{item}}"
   },
   "cook": {
-    "title": "🍳 <b>Готовка</b>",
+    "title": "🍳 <b>Ремесло</b>",
     "recipe_ready": "✅ {{item}}: {{inputs}} · {{minutes}} мин",
     "recipe_missing": "▫️ {{item}}: {{inputs}} · {{minutes}} мин",
-    "make": "Приготовить: {{item}}"
+    "make": "Сделать: {{item}}"
   },
   "item": {
     "berries": "Ягоды",
@@ -148,7 +155,16 @@
     "baked_mushrooms": "Печёные грибы",
     "fried_fish": "Жареная рыба",
     "berry_mix": "Ягодный сбор",
-    "flatbread": "Лепёшка"
+    "flatbread": "Лепёшка",
+    "meat": "Мясо",
+    "hide": "Шкура",
+    "chitin": "Хитин",
+    "stone_axe": "Каменный топор",
+    "stone_pick": "Каменная кирка",
+    "club": "Дубина",
+    "reed_hat": "Тростниковая шляпа",
+    "hide_armor": "Кожаный доспех",
+    "fried_meat": "Жареное мясо"
   },
   "quality": {
     "1": "очень плохое",
@@ -164,5 +180,63 @@
     "nw": "на северо-запад ↖",
     "se": "на юго-восток ↘",
     "sw": "на юго-запад ↙"
+  },
+  "fight": {
+    "title": "⚔️ <b>{{name}}</b> против: {{monster}} — раунд {{round}}",
+    "bars": "❤️ {{hp}}/{{hpMax}} · 👾 {{mhp}}/{{mhpMax}}",
+    "round_line": "Ты: {{me}} · Он: {{it}} → нанёс {{dealt}}, получил {{taken}}",
+    "habit_hint": "<i>Натиск бьёт защиту, защита — плевок, плевок — натиск. У каждого монстра есть любимый ход.</i>",
+    "choose": "Выбери ход ({{seconds}} сек, иначе — защита):",
+    "act_melee": "Натиск",
+    "act_ranged": "Плевок",
+    "act_defense": "Защита",
+    "act_flee": "Бежать",
+    "win": "🏆 {{name}} победил: {{monster}}! Добыча: {{loot}}",
+    "fled": "🏃 {{name}} ушёл от боя с «{{monster}}».",
+    "dead": "💀 {{name}} пал в бою: {{monster}}. Часть ресурсов потеряна, снаряжение потрёпано. Воскрешение — через 30 минут в центре стартовой зоны.",
+    "timeout": "⏰ {{name}} не дождался команды и защищался сам.",
+    "revived": "✨ {{name}} снова жив — в центре стартовой зоны.\n<i>«Это был… опыт.»</i>",
+    "started": "К бою!",
+    "btn_back": "⚔️ Вернуться к бою",
+    "error_not_found": "Слайм не найден.",
+    "error_dead": "Слайм погиб и ждёт воскрешения.",
+    "error_busy": "Слайм занят. Останови текущее занятие кнопкой ⏹.",
+    "error_exhausted": "Слайм без сил — сначала поспать.",
+    "error_no_monsters": "Здесь не на кого охотиться.",
+    "error_not_fighting": "Бой уже закончился."
+  },
+  "monster": {
+    "slug_beetle": "Жук-слизнеед",
+    "biter_hare": "Заяц-кусака",
+    "marsh_toad": "Болотная жаба",
+    "stone_crab": "Каменный краб",
+    "steppe_wolf": "Степной волк"
+  },
+  "gear": {
+    "title": "🛡 <b>Снаряжение</b>",
+    "set_combat": "<b>Боевой набор</b>",
+    "set_civil": "<b>Цивильный набор</b>",
+    "slot_item": "• {{slot}}: {{item}} ({{dur}}/{{durMax}})",
+    "empty": "• пусто",
+    "unequip": "Снять: {{item}}",
+    "equipped": "Надето!",
+    "unequipped": "Снято.",
+    "cannot": "Сейчас нельзя."
+  },
+  "slot": {
+    "helmet": "Шлем",
+    "armor": "Доспех",
+    "boots": "Ботинки",
+    "amulet": "Амулет",
+    "wings": "Крылья",
+    "weapon": "Оружие",
+    "skin": "Кожа",
+    "hat": "Шапка",
+    "clothing": "Одежда",
+    "shoes": "Обувь",
+    "talisman": "Талисман",
+    "tentacles": "Щупальца",
+    "tool": "Инструмент",
+    "appearance": "Внешка"
   }
 }

@@ -12,6 +12,7 @@ const database = require('./src/services/database');
 const { systemClock } = require('./src/sim/clock');
 const { createMovementService } = require('./src/services/movementService');
 const { createActivityService } = require('./src/services/activityService');
+const { createCombatService } = require('./src/services/combatService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 
@@ -26,12 +27,15 @@ async function main() {
 
   const movement = createMovementService({ database, clock: systemClock });
   const activity = createActivityService({ database, clock: systemClock });
+  const combat = createCombatService({ database, clock: systemClock });
   const scheduler = createScheduler({
     database,
     clock: systemClock,
     handlers: {
       [movement.STEP_EVENT]: movement.handleStepEvent,
-      [activity.ACTIVITY_EVENT]: activity.handleActivityEvent
+      [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
+      [combat.TURN_EVENT]: combat.handleTurnEvent,
+      [combat.REVIVE_EVENT]: combat.handleReviveEvent
     }
   });
   const sender = createSender({ database, api });

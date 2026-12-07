@@ -7,6 +7,7 @@ const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
 const { translate, normalizeLanguage } = require('../locales');
 const { SENDER } = require('../constants/sim');
+const { renderFight } = require('../handlers/fight-view');
 
 /**
  * Собрать текст сообщения из payload:
@@ -44,10 +45,18 @@ function createSender({ database, api, config = SENDER, logger = console }) {
       const batch = await events.claimOutboxBatch(db, config.batchSize);
       for (const msg of batch) {
         try {
-          await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.language), {
-            parse_mode: 'HTML',
-            reply_markup: renderButtons(msg.payload, msg.language)
-          });
+          if (msg.kind === 'fight') {
+            const lang = normalizeLanguage(msg.language);
+            const t = (key, params) => translate(lang, key, params);
+            const view = renderFight(t, { ...msg.payload.fight, name: msg.payload.params.name });
+            const text = `${renderMessage(msg.payload, msg.language)}\n\n${view.text}`;
+            await api.sendMessage(msg.chat_id, text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+          } else {
+            await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.language), {
+              parse_mode: 'HTML',
+              reply_markup: renderButtons(msg.payload, msg.language)
+            });
+          }
           await events.markOutboxSent(db, msg.id);
         } catch (err) {
           logger.error(`[SENDER] Не отправлено сообщение #${msg.id}:`, err.message);

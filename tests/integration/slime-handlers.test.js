@@ -10,6 +10,7 @@ const { createMovementService } = require('../../src/services/movementService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
 const { createActivityService } = require('../../src/services/activityService');
+const { createCombatService } = require('../../src/services/combatService');
 const items = require('../../src/repositories/items');
 const { translate } = require('../../src/locales');
 const players = require('../../src/repositories/players');
@@ -78,8 +79,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const clock = createFakeClock();
     const movement = createMovementService({ database, clock });
     const activity = createActivityService({ database, clock });
+    const combat = createCombatService({ database, clock });
     const screen = registerSlimeHandlers(bot, { database, movement, activity });
-    registerLifeHandlers(bot, { database, activity, ...screen });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
   });
 
   afterAll(async () => {
@@ -199,5 +201,37 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCommand(ctx, 'slime');
     expect(ctx.out.replies.pop().text).toContain(`Идёт к клетке (${rows[0].q}, ${rows[0].r})`);
     await movement.stop(slime.id);
+  });
+
+  test('на лугу в «Действиях» есть охота; бой открывается сообщением с ходами', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const { rows: [m] } = await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND t.is_starter_zone LIMIT 1`);
+    await database.query('UPDATE slimes SET q = $2, r = $3, activity = NULL, activity_event_id = NULL WHERE id = $1',
+      [user.selected_slime_id, m.q, m.r]);
+    await bot.sendCallback(ctx, 'a:menu');
+    expect(buttons(ctx.out.edits.pop().extra)).toContain('a:hunt');
+    await bot.sendCallback(ctx, 'a:hunt');
+    const fight = ctx.out.replies.pop();
+    expect(fight.text).toContain('раунд 1');
+    expect(buttons(fight.extra)).toEqual(['f:melee', 'f:ranged', 'f:defense', 'f:flee']);
+    await bot.sendCallback(ctx, 'f:flee');
+    expect(ctx.out.edits.length).toBeGreaterThan(0);
+  });
+
+  test('«Снаряжение»: надетое по наборам, снять; из инвентаря — надеть', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const slime = await players.getSlime(database, user.selected_slime_id);
+    if (slime.activity?.type === 'fight') await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [slime.id]);
+    await items.addGear(database, slime.id, { typeKey: 'club', durability: 40 });
+    await bot.sendCallback(ctx, 'a:inv');
+    const eq = buttons(ctx.out.edits.pop().extra).find((b) => b.startsWith('a:eq:'));
+    await bot.sendCallback(ctx, eq);
+    const gear = ctx.out.edits.pop();
+    expect(gear.text).toContain('Оружие: Дубина (40/40)');
+    await bot.sendCallback(ctx, 'a:uq:weapon');
+    expect(ctx.out.edits.pop().text).not.toContain('Дубина');
   });
 });

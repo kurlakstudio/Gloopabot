@@ -1,0 +1,62 @@
+'use strict';
+
+// Сообщение боя: текст раунда и кнопки. Общее для бота (ход игрока) и worker'а (таймаут хода).
+
+const { InlineKeyboard } = require('grammy');
+const { MONSTERS, COMBAT } = require('../constants/monsters');
+const { escapeHtml } = require('../utils/html');
+
+const ACTION_EMOJI = { melee: '💥', ranged: '💦', defense: '🛡', flee: '🏃' };
+
+function fightKeyboard(t) {
+  return new InlineKeyboard()
+    .text(`${ACTION_EMOJI.melee} ${t('fight.act_melee')}`, 'f:melee')
+    .text(`${ACTION_EMOJI.ranged} ${t('fight.act_ranged')}`, 'f:ranged')
+    .text(`${ACTION_EMOJI.defense} ${t('fight.act_defense')}`, 'f:defense').row()
+    .text(`${ACTION_EMOJI.flee} ${t('fight.act_flee')}`, 'f:flee');
+}
+
+function roundLine(t, round) {
+  if (!round) return null;
+  return t('fight.round_line', {
+    me: `${ACTION_EMOJI[round.slimeAction]} ${t(`fight.act_${round.slimeAction}`)}`,
+    it: `${ACTION_EMOJI[round.monsterAction]} ${t(`fight.act_${round.monsterAction}`)}`,
+    dealt: round.damageToMonster,
+    taken: round.damageToSlime
+  });
+}
+
+/**
+ * @param {function} t перевод на языке игрока
+ * @param {object} p { name, monster, outcome, activity, round, hp, hpMax, loot, mastered }
+ * @returns {{ text: string, keyboard: InlineKeyboard|undefined }}
+ */
+function renderFight(t, p) {
+  const monsterName = t(`monster.${p.monster}`);
+  const lines = [];
+  const rl = roundLine(t, p.round);
+  if (p.outcome === 'continue' || p.outcome === 'start') {
+    const act = p.activity;
+    lines.push(t('fight.title', { name: escapeHtml(p.name), monster: monsterName, round: act.round }));
+    lines.push(t('fight.bars', {
+      hp: Math.round(p.hp), hpMax: Math.round(p.hpMax), mhp: Math.max(0, act.monster_hp), mhpMax: MONSTERS[p.monster].hp
+    }));
+    if (rl) lines.push(rl);
+    lines.push(t('fight.habit_hint'));
+    lines.push(t('fight.choose', { seconds: COMBAT.manualTurnSeconds }));
+    return { text: lines.join('\n'), keyboard: fightKeyboard(t) };
+  }
+  if (rl) lines.push(rl);
+  if (p.outcome === 'win') {
+    const loot = (p.loot || []).map((l) => `${t(`item.${l.typeKey}`)} ×${l.quantity}`).join(', ') || '—';
+    lines.push(t('fight.win', { name: escapeHtml(p.name), monster: monsterName, loot }));
+  } else if (p.outcome === 'fled') {
+    lines.push(t('fight.fled', { name: escapeHtml(p.name), monster: monsterName }));
+  } else if (p.outcome === 'dead') {
+    lines.push(t('fight.dead', { name: escapeHtml(p.name), monster: monsterName }));
+  }
+  for (const skill of p.mastered || []) lines.push(t('skill.mastered', { name: escapeHtml(p.name), skill: t(`skill.${skill}`) }));
+  return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('slime.btn_open'), 's:open') };
+}
+
+module.exports = { renderFight, fightKeyboard };

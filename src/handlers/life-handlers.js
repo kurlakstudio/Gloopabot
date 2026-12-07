@@ -14,12 +14,17 @@ const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { escapeHtml } = require('../utils/html');
+const combatSim = require('../sim/combat');
+const { CombatError } = require('../services/combatService');
+const { renderFight } = require('./fight-view');
+const { GEAR, SLOTS } = require('../constants/equipment');
+const needs = require('../sim/needs');
 
 function fmt1(n) {
   return Math.round(n * 10) / 10;
 }
 
-function registerLifeHandlers(bot, { database, activity, showScreen, currentSlime }) {
+function registerLifeHandlers(bot, { database, activity, combat, showScreen, currentSlime }) {
   async function withSlime(ctx, fn) {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
@@ -54,8 +59,12 @@ function registerLifeHandlers(bot, { database, activity, showScreen, currentSlim
     for (const res of gathering.gatherablesAt(cell.terrain)) {
       kb.text(ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes }), `a:g:${res}`).row();
     }
+    const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key });
+    if (monsters.length && combat) {
+      kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
+    }
     kb.text(ctx.t('action.sleep'), 'a:sleep').row().text(ctx.t('common.back'), 's:refresh');
-    const text = gathering.gatherablesAt(cell.terrain).length
+    const text = gathering.gatherablesAt(cell.terrain).length || monsters.length
       ? ctx.t('action.menu_title', { terrain: ctx.t(`terrain.${cell.terrain}`) })
       : ctx.t('action.menu_nothing', { terrain: ctx.t(`terrain.${cell.terrain}`) });
     await edit(ctx, text, kb);
@@ -84,6 +93,14 @@ function registerLifeHandlers(bot, { database, activity, showScreen, currentSlim
     if (!inv.length) lines.push(ctx.t('inventory.empty'));
     for (const it of inv) {
       const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
+      if (GEAR[it.type_key]) {
+        lines.push(ctx.t('inventory.gear_item', {
+          item: ctx.t(`item.${it.type_key}`), quality: ctx.t(`quality.${it.quality}`), maker,
+          dur: Math.round(Number(it.durability)), durMax: GEAR[it.type_key].durability
+        }));
+        kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
+        continue;
+      }
       lines.push(ctx.t('inventory.item', {
         item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: ctx.t(`quality.${it.quality}`), maker
       }));
@@ -144,6 +161,99 @@ function registerLifeHandlers(bot, { database, activity, showScreen, currentSlim
       }));
     }
     await edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 's:refresh'));
+  }));
+
+  // Снаряжение: два набора, снять предмет.
+  async function showGear(ctx, slime) {
+    const equipped = await items.listEquipped(database, slime.id);
+    const bySlot = Object.fromEntries(equipped.map((i) => [i.equipped_slot, i]));
+    const lines = [ctx.t('gear.title')];
+    const kb = new InlineKeyboard();
+    for (const set of ['combat', 'civil']) {
+      lines.push('', ctx.t(`gear.set_${set}`));
+      for (const slot of SLOTS[set]) {
+        const it = bySlot[slot];
+        if (!it) continue;
+        lines.push(ctx.t('gear.slot_item', {
+          slot: ctx.t(`slot.${slot}`), item: ctx.t(`item.${it.type_key}`),
+          dur: Math.round(it.durability), durMax: GEAR[it.type_key].durability
+        }));
+        kb.text(ctx.t('gear.unequip', { item: ctx.t(`item.${it.type_key}`) }), `a:uq:${slot}`).row();
+      }
+      if (!SLOTS[set].some((slot) => bySlot[slot])) lines.push(ctx.t('gear.empty'));
+    }
+    kb.text(ctx.t('common.back'), 's:refresh');
+    await edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery('a:gear', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    await showGear(ctx, slime);
+  }));
+
+  bot.callbackQuery(/^a:eq:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const inv = await items.listInventory(database, slime.id);
+    const it = inv.find((i) => String(i.id) === ctx.match[1]);
+    if (!it || !GEAR[it.type_key] || ['fight', 'dead'].includes(slime.activity?.type)) {
+      return ctx.answerCallbackQuery({ text: ctx.t('gear.cannot'), show_alert: true });
+    }
+    await database.transaction((db) => items.equip(db, slime.id, it.id, GEAR[it.type_key].slot));
+    await ctx.answerCallbackQuery(ctx.t('gear.equipped'));
+    return showGear(ctx, slime);
+  }));
+
+  bot.callbackQuery(/^a:uq:([a-z]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (['fight', 'dead'].includes(slime.activity?.type)) {
+      return ctx.answerCallbackQuery({ text: ctx.t('gear.cannot'), show_alert: true });
+    }
+    await items.unequip(database, slime.id, ctx.match[1]);
+    await ctx.answerCallbackQuery(ctx.t('gear.unequipped'));
+    return showGear(ctx, slime);
+  }));
+
+  // Охота и бой.
+  function fightView(ctx, slime, result) {
+    return renderFight(ctx.t, { ...result, name: slime.name });
+  }
+
+  bot.callbackQuery('a:hunt', (ctx) => withSlime(ctx, async (slime) => {
+    let started;
+    try {
+      started = await combat.startHunt(slime.id);
+    } catch (err) {
+      if (!(err instanceof CombatError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`fight.error_${err.code}`), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('fight.started'));
+    const view = fightView(ctx, slime, {
+      outcome: 'start', activity: started.activity, monster: started.activity.monster, hp: started.hp, hpMax: started.hpMax
+    });
+    return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+  }));
+
+  bot.callbackQuery('f:view', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    if (slime.activity?.type !== 'fight') return showScreen(ctx);
+    const now = new Date();
+    const max = needs.maxStats(slime.food_slots, now);
+    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now });
+    const view = fightView(ctx, slime, {
+      outcome: 'continue', activity: slime.activity, monster: slime.activity.monster, round: slime.activity.last, hp, hpMax: max.hp
+    });
+    return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+  }));
+
+  bot.callbackQuery(/^f:(melee|ranged|defense|flee)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let result;
+    try {
+      result = await combat.act(slime.id, ctx.match[1]);
+    } catch (err) {
+      if (!(err instanceof CombatError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`fight.error_${err.code}`), show_alert: true });
+    }
+    await ctx.answerCallbackQuery();
+    const view = fightView(ctx, slime, result);
+    return edit(ctx, view.text, view.keyboard);
   }));
 }
 

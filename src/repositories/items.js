@@ -86,6 +86,76 @@ async function countByType(db, slimeId) {
   return Object.fromEntries(rows.map((r) => [r.type_key, r.quantity]));
 }
 
+/** Новый предмет снаряжения (не стакается: у каждого своя прочность). */
+async function addGear(db, slimeId, { typeKey, durability, quality = 3, rarity = 1, makerSlimeId = null, makerName = null }) {
+  const { rows } = await db.query(
+    `INSERT INTO items (type_key, quantity, quality, rarity, durability, maker_slime_id, maker_name, container_type, container_id)
+     VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [typeKey, quality, rarity, durability, makerSlimeId, makerName, SLIME, slimeId]
+  );
+  return rows[0].id;
+}
+
+async function listEquipped(db, slimeId) {
+  const { rows } = await db.query(
+    `SELECT * FROM items WHERE container_type = $1 AND container_id = $2 AND equipped_slot IS NOT NULL ORDER BY equipped_slot`,
+    [SLIME, slimeId]
+  );
+  return rows.map((r) => ({ ...r, durability: r.durability === null ? null : Number(r.durability) }));
+}
+
+/** Надеть предмет из инвентаря в слот; предмет, бывший в слоте, — обратно в инвентарь. */
+async function equip(db, slimeId, itemId, slot) {
+  await db.query(
+    `UPDATE items SET equipped_slot = NULL
+      WHERE container_type = $1 AND container_id = $2 AND equipped_slot = $3`,
+    [SLIME, slimeId, slot]
+  );
+  const { rowCount } = await db.query(
+    `UPDATE items SET equipped_slot = $4
+      WHERE id = $3 AND container_type = $1 AND container_id = $2 AND equipped_slot IS NULL`,
+    [SLIME, slimeId, itemId, slot]
+  );
+  return rowCount === 1;
+}
+
+async function unequip(db, slimeId, slot) {
+  const { rowCount } = await db.query(
+    `UPDATE items SET equipped_slot = NULL WHERE container_type = $1 AND container_id = $2 AND equipped_slot = $3`,
+    [SLIME, slimeId, slot]
+  );
+  return rowCount === 1;
+}
+
+/** Износ: снизить прочность предметов на amount (не ниже 0). */
+async function wearItems(db, itemIds, amount) {
+  if (!itemIds.length) return;
+  await db.query('UPDATE items SET durability = GREATEST(0, durability - $2) WHERE id = ANY($1::bigint[])', [itemIds, amount]);
+}
+
+/** Износ долей от максимума (штраф гибели): durability -= max * share. */
+async function wearEquippedShare(db, slimeId, share, maxByType) {
+  for (const it of await listEquipped(db, slimeId)) {
+    const max = maxByType[it.type_key];
+    if (!max || it.durability === null) continue;
+    await db.query('UPDATE items SET durability = GREATEST(0, durability - $2) WHERE id = $1', [it.id, max * share]);
+  }
+}
+
+/** Штраф гибели: из каждой стопки ресурсов в инвентаре теряется доля share (вниз). @returns потери */
+async function loseResourcesShare(db, slimeId, share, isResource) {
+  const lost = [];
+  for (const it of await listInventory(db, slimeId)) {
+    if (!isResource(it.type_key)) continue;
+    const n = Math.floor(it.quantity * share);
+    if (n <= 0) continue;
+    if (n >= it.quantity) await db.query('DELETE FROM items WHERE id = $1', [it.id]);
+    else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [it.id, n]);
+    lost.push({ typeKey: it.type_key, quantity: n });
+  }
+  return lost;
+}
+
 async function getSkill(db, slimeId, skill) {
   const { rows } = await db.query('SELECT * FROM slime_skills WHERE slime_id = $1 AND skill = $2', [slimeId, skill]);
   return rows[0]
@@ -111,5 +181,6 @@ async function listSkills(db, slimeId) {
 
 module.exports = {
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
+  addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
   getSkill, saveSkill, listSkills
 };
