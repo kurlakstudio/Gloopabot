@@ -121,6 +121,15 @@ async function setAfkState(db, slimeId, state) {
 }
 
 /** Владелец слайма: user_id и язык — для сообщений. */
+/** Настройки уведомлений (single-owner JSONB, GDD §13.4.2) и часовой пояс игрока. */
+async function setNotificationSettings(db, userId, settings) {
+  await db.query('UPDATE users SET notification_settings = $2 WHERE user_id = $1', [userId, JSON.stringify(settings)]);
+}
+
+async function setTimezoneOffset(db, userId, offsetMin) {
+  await db.query('UPDATE users SET timezone_offset = $2 WHERE user_id = $1', [userId, offsetMin]);
+}
+
 async function getSlimeOwner(db, slimeId) {
   const { rows } = await db.query(
     `SELECT u.user_id, u.language, h.id AS house_id
@@ -132,6 +141,7 @@ async function getSlimeOwner(db, slimeId) {
 }
 
 module.exports = {
+  setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
   setBehavior, setAfk, setAfkState

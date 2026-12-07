@@ -48,6 +48,9 @@ async function ensurePlayer(database, { userId, username, firstName, language, r
       r: spawn.r
     });
     await players.setSelectedSlime(db, userId, slime.id);
+    // Первая сводка — по расписанию (у старых игроков её ставит worker при запуске).
+    const { createDigestService } = require('./digestService');
+    await createDigestService({ database, clock: { now: () => new Date() } }).reschedule(db, userId);
     return { user, house, slime, created: true };
   });
 }

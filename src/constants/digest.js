@@ -1,0 +1,45 @@
+'use strict';
+
+// Сводки и уведомления (GDD §8.1; техдизайн слоя 4). Стартовые значения.
+
+// Часы сводок по местному времени для каждой частоты (раз в день). 0 — только по запросу.
+const DIGEST_HOURS = Object.freeze({
+  4: [9, 13, 17, 21],
+  2: [9, 21],
+  1: [9],
+  0: []
+});
+
+const DIGEST = Object.freeze({
+  defaultPerDay: 2,
+  jitterMinutes: 20,        // разброс времени сводки — не упираться в лимиты Telegram
+  highlights: 3,            // строк журнала с юмором в блоке слайма
+  recentTemplates: 3,       // недавние варианты шаблона не повторяются
+  journalRetentionDays: 30  // сырые записи журнала хранятся 30 дней (GDD §13.7)
+});
+
+// Часовой пояс по умолчанию — по языку (Telegram его не сообщает), в минутах от UTC.
+const DEFAULT_TZ_BY_LANG = Object.freeze({ ru: 180, en: 0 });
+
+// Категории мгновенных уведомлений (GDD §8.1.2). Каждую можно выключить.
+const ALERT_CATEGORIES = Object.freeze(['death', 'afk', 'mastery', 'results']);
+
+const DEFAULT_SETTINGS = Object.freeze({
+  digestPerDay: DIGEST.defaultPerDay,
+  categories: { death: true, afk: true, mastery: true, results: true },
+  dnd: { enabled: false, start: 23, end: 8 }
+});
+
+// Важность событий журнала для выбора «интересных» строк сводки: больше — важнее.
+const HIGHLIGHT_WEIGHT = Object.freeze({
+  death: 100,
+  'skill.mastered': 80,
+  'fight.win': 60,
+  'fight.fled': 50,
+  'craft.done': 30,
+  'gather.success': 20,
+  'gather.fail': 15,
+  'sleep.done': 10
+});
+
+module.exports = { DIGEST_HOURS, DIGEST, DEFAULT_TZ_BY_LANG, ALERT_CATEGORIES, DEFAULT_SETTINGS, HIGHLIGHT_WEIGHT };

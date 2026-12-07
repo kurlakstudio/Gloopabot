@@ -8,6 +8,7 @@ const events = require('../repositories/events');
 const { translate, normalizeLanguage } = require('../locales');
 const { SENDER } = require('../constants/sim');
 const { renderFight } = require('../handlers/fight-view');
+const digestSim = require('../sim/digest');
 
 /**
  * Собрать текст сообщения из payload:
@@ -36,7 +37,21 @@ function renderButtons(payload, language) {
   return kb;
 }
 
-function createSender({ database, api, config = SENDER, logger = console }) {
+/**
+ * Пропустить ли мгновенное уведомление по настройкам игрока (GDD §8.1.2, §8.1.4):
+ * выключенная категория или тихие часы. Сводки и лента мира не фильтруются; пропущенное
+ * не теряется — событие есть в журнале и попадёт в сводку.
+ */
+function shouldSkip(msg, now) {
+  if (!msg.payload?.key) return false;
+  const category = digestSim.alertCategory(msg.payload.key, msg.kind);
+  if (!category) return false;
+  const settings = digestSim.normalizeSettings(msg.notification_settings);
+  if (settings.categories[category] === false) return true;
+  return digestSim.inQuietHours(now, digestSim.tzOffset(msg), settings.dnd);
+}
+
+function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() } }) {
   let timer = null;
   let running = false;
 
@@ -45,7 +60,20 @@ function createSender({ database, api, config = SENDER, logger = console }) {
       const batch = await events.claimOutboxBatch(db, config.batchSize);
       for (const msg of batch) {
         try {
-          if (msg.kind === 'fight') {
+          if (shouldSkip(msg, clock.now())) {
+            await events.markOutboxSkipped(db, msg.id);
+            continue;
+          }
+          if (msg.kind === 'digest') {
+            await api.sendMessage(msg.chat_id, msg.payload.text, {
+              parse_mode: 'HTML', reply_markup: renderButtons(msg.payload, msg.language)
+            });
+          } else if (msg.kind === 'feed') {
+            // Лента мира: язык и тема форума — из сообщения, не из игрока.
+            await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.payload.lang), {
+              parse_mode: 'HTML', ...(msg.payload.thread ? { message_thread_id: msg.payload.thread } : {})
+            });
+          } else if (msg.kind === 'fight') {
             const lang = normalizeLanguage(msg.language);
             const t = (key, params) => translate(lang, key, params);
             const view = renderFight(t, { ...msg.payload.fight, name: msg.payload.params.name });
@@ -90,4 +118,4 @@ function createSender({ database, api, config = SENDER, logger = console }) {
   return { runOnce, start, stop };
 }
 
-module.exports = { createSender, renderMessage, renderButtons };
+module.exports = { createSender, renderMessage, renderButtons, shouldSkip };

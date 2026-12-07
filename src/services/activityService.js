@@ -18,6 +18,7 @@ const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { scheduleThink } = require('./afkService');
+const worldFeed = require('./worldFeedService');
 
 const ACTIVITY_EVENT = 'slime.activity';
 
@@ -262,7 +263,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   /** Дополнительные сообщения: освоение, упор в веху, полный инвентарь. */
   async function afterSkillNotes(db, slime, skill, after, { full }) {
     const keys = { skill: `skill.${skill}` };
-    if (after.justMastered) await notify(db, slime, 'skill.mastered', {}, { keys });
+    if (after.justMastered) {
+      await worldFeed.onSkillMastered(db, slime, skill);
+      await notify(db, slime, 'skill.mastered', {}, { keys });
+    }
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 

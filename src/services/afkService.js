@@ -58,6 +58,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   async function notifyOwner(db, slime, note) {
     const owner = await players.getSlimeOwner(db, slime.id);
+    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'afk.note', params: note });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       payload: { key: note.key, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }] }

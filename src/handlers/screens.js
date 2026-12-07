@@ -108,6 +108,7 @@ async function slimeSection(db, ctx, slime) {
   const kb = new InlineKeyboard();
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
+    .text(ctx.t('notify.btn_digest'), 'n:digest').text(ctx.t('notify.btn_settings'), 'n:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
 }

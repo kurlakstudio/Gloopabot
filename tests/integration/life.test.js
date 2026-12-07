@@ -15,6 +15,8 @@ const items = require('../../src/repositories/items');
 const world = require('../../src/repositories/world');
 const { MASTERY_SUCCESSES } = require('../../src/constants/skills');
 
+const { DIGEST_EVENT } = require('../../src/services/digestService');
+
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
 const HOUR = 60 * 60 * 1000;
@@ -55,7 +57,10 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     movement = createMovementService({ database, clock });
     scheduler = createScheduler({
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
-      handlers: { [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, [movement.STEP_EVENT]: movement.handleStepEvent }
+      handlers: {
+        [DIGEST_EVENT]: async () => 'done', // сводки проверяются в digest.test.js
+        [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, [movement.STEP_EVENT]: movement.handleStepEvent
+      }
     });
   });
 

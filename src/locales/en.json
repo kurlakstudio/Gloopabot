@@ -350,5 +350,135 @@
     "fail_unknown_step": "❓ {{name}}: “{{scenario}}” has an unknown step.",
     "fail_start": "⚠️ {{name}}: couldn't start a task ({{reason}}). Will try later.",
     "inspiration_ended": "✨ {{name}}: inspiration ended — AFK is off."
+  },
+  "journal": {
+    "gather_success": [
+      "{{name}} gathered {{item}} ×{{quantity}}. Claims it was easy. It wasn't.",
+      "{{name}} found {{item}} and debated eating it on the spot. Carried it home. Mostly.",
+      "{{name}} got {{item}} ×{{quantity}} and is now bubbling proudly.",
+      "{{item}} jumped right into {{name}}'s hands. Well, almost.",
+      "{{name}} argued with a rock and won. Prize: {{item}} ×{{quantity}}.",
+      "{{name}} hummed while picking {{item}}. Nobody objected.",
+      "{{quantity}} more and {{name}} opens a shop. Just kidding. For now.",
+      "{{name}}: “{{item}} isn't just a resource, it's a calling.”"
+    ],
+    "gather_fail": [
+      "{{name}} looked for {{item}} and found only a philosophical question: why?",
+      "{{name}} came back empty-handed but wiser.",
+      "{{item}} hid. {{name}} sulked, briefly.",
+      "Nothing came of it for {{name}}. Not a failure — patience training.",
+      "{{name}} stared at {{item}}. {{item}} stared back. A draw.",
+      "Today {{item}} won. Tomorrow — we'll see, says {{name}}.",
+      "{{name}} tripped over its own slime and forgot what it was looking for.",
+      "{{name}} insists the loot was there but ran away."
+    ],
+    "craft": [
+      "{{name}} made {{item}}. Barely wobbles.",
+      "{{name}} cooked {{item}}. Smells… edible!",
+      "{{item}} came out of {{name}}'s hands. The hands are a bit sticky too.",
+      "{{name}} crafted {{item}} and signed it. Modestly, in small print.",
+      "{{item}} is ready! {{name}} almost gave it to a neighbour. Almost.",
+      "{{name}} worked on {{item}} so hard it broke a sweat. Do slimes sweat?",
+      "Masterpiece of the day by {{name}}: {{item}}.",
+      "{{name}} made {{item}}. Mom would be proud. If slimes had moms."
+    ],
+    "sleep": [
+      "{{name}} slept wherever and snored in bubbles.",
+      "{{name}} napped on a rock. The rock didn't mind.",
+      "{{name}} dreamt of endless berries. Woke up hungry.",
+      "{{name}} is rested and ready for heroics. Small ones.",
+      "While {{name}} slept, a beetle walked by and tactfully said nothing.",
+      "{{name}} woke up refreshed, with a blade of grass inside.",
+      "{{name}} slept so deeply it melted into a puddle. Reassembled by morning.",
+      "{{name}}'s sleep: short, but very round."
+    ],
+    "fight_win": [
+      "{{name}} defeated the {{monster}}. Celebrated with a modest bloop.",
+      "The {{monster}} really wanted to defend. Didn't help — {{name}} was faster.",
+      "{{name}} figured out the {{monster}}'s habit and left it no chance.",
+      "The {{monster}} won't bully slimes anymore. Today, at least.",
+      "{{name}} left the fight with the {{monster}} victorious and slightly squished.",
+      "The {{monster}} lost and went to rethink its life. {{name}} took the loot.",
+      "Score: slime 1, {{monster}} 0.",
+      "{{name}} spat true. The {{monster}} no longer stands."
+    ],
+    "fight_fled": [
+      "{{name}} sized up the {{monster}} and decided today isn't the day.",
+      "{{name}} made a strategic retreat. Very fast.",
+      "The {{monster}} growled so convincingly that {{name}} left.",
+      "{{name}} ran from the {{monster}}. Not a coward — just values itself.",
+      "The fight with the {{monster}} was a draw: both kept their dignity, {{name}} kept its distance.",
+      "{{name}} pretended to remember something important and oozed away.",
+      "{{name}} retreated to come back stronger. Or so it says.",
+      "The {{monster}} won but couldn't catch up."
+    ],
+    "death": [
+      "{{name}} fell to the {{monster}}. Will be back soon — slimes are stubborn.",
+      "The {{monster}} was stronger. {{name}} melted but promised to pull itself together.",
+      "{{name}} lost to the {{monster}} and dropped some loot on the way to oblivion.",
+      "A moment of silence for {{name}}. Exactly thirty minutes — and it's back.",
+      "{{name}} died heroically. Well, almost heroically.",
+      "The {{monster}} celebrated beating {{name}}. Too early.",
+      "{{name}} went to be reborn after meeting the {{monster}}.",
+      "{{name}} had a plan. The {{monster}} had teeth."
+    ],
+    "mastered": [
+      "🎓 {{name}} mastered “{{skill}}” and can do it alone now.",
+      "{{name}} finally got it: “{{skill}}” mastered!",
+      "A new master in the house: {{name}}, “{{skill}}”.",
+      "{{name}} trained so much it does “{{skill}}” in its sleep.",
+      "“{{skill}}” is no secret to {{name}} anymore.",
+      "{{name}} passed the “{{skill}}” exam. It was also the examiner.",
+      "Mastered: “{{skill}}”. {{name}} demands a medal.",
+      "{{name}}: “{{skill}}”? Pff, easy. (It wasn't.)"
+    ]
+  },
+  "digest": {
+    "title_morning": "☀️ <b>Morning house digest</b> · since {{since}}",
+    "title_day": "🌤 <b>Day house digest</b> · since {{since}}",
+    "title_evening": "🌙 <b>Evening house digest</b> · since {{since}}",
+    "slime": "🟢 <b>{{name}}</b>",
+    "gathered": "🧺 {{list}}",
+    "crafted": "🔨 {{list}}",
+    "wins": "🏹 wins: {{n}}",
+    "fled": "🏃 fled: {{n}}",
+    "deaths": "💀 deaths: {{n}}",
+    "walks": "🚶 trips: {{n}}",
+    "sleeps": "💤 sleeps: {{n}}",
+    "skill_growth": "📈 {{skill}} {{from}} → {{to}}",
+    "nothing": "Nothing new yet — the slimes are resting.",
+    "btn_open": "🟢 Open",
+    "btn_settings": "⚙️ Settings"
+  },
+  "notify": {
+    "btn_digest": "📜 Digest",
+    "btn_settings": "⚙️ Notifications",
+    "title": "⚙️ <b>Notifications</b>\nYour time: {{time}} (UTC{{tz}})",
+    "freq": "📜 Digests: {{value}}",
+    "freq_0": "on request only",
+    "freq_1": "once a day (09:00)",
+    "freq_2": "twice a day (09:00, 21:00)",
+    "freq_4": "4 times a day (09, 13, 17, 21)",
+    "cats": "Instant notifications:",
+    "cat_death": "💀 Death and revival",
+    "cat_afk": "🧠 AFK: failures and notes",
+    "cat_mastery": "🎓 Skill mastery",
+    "cat_results": "📦 Task results",
+    "dnd_off": "🌙 Quiet hours: off",
+    "dnd_on": "🌙 Quiet hours: {{start}}:00–{{end}}:00",
+    "hint": "Nothing is lost — skipped events go into the digest.",
+    "btn_freq": "📜 Digest frequency",
+    "btn_dnd_on": "🌙 Turn on quiet hours",
+    "btn_dnd_off": "🌙 Turn off quiet hours",
+    "btn_dnd_start": "Start {{hour}}:00",
+    "btn_dnd_end": "End {{hour}}:00",
+    "btn_tz_minus": "🕐 −1 hour",
+    "btn_tz_plus": "🕐 +1 hour",
+    "freq_title": "📜 How often should the house digest arrive?",
+    "saved": "Saved",
+    "nothing": "📜 Nothing new yet — the slimes are resting."
+  },
+  "feed": {
+    "first_mastery": "🏆 <b>{{name}}</b> is the first in the world to master {{skill}}!"
   }
 }

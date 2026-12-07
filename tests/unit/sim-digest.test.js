@@ -1,0 +1,102 @@
+const digest = require('../../src/sim/digest');
+const { translate } = require('../../src/locales');
+const { telegramHtmlError } = require('../utils/telegram-html');
+
+const t = (key, params) => translate('ru', key, params);
+const variants = (key) => translate('ru', `journal.${key}`);
+const zero = () => 0;
+
+describe('расписание сводок (техдизайн слоя 4, §3)', () => {
+  test('2 раза в день: ближайшие 09:00 и 21:00 по местному времени (UTC+3)', () => {
+    // 05:00 UTC = 08:00 МСК → следующая 09:00 МСК = 06:00 UTC.
+    expect(digest.nextDigestAt(new Date('2026-12-08T05:00:00Z'), 180, 2, zero).toISOString()).toBe('2026-12-08T06:00:00.000Z');
+    // 19:00 UTC = 22:00 МСК → завтра 09:00 МСК.
+    expect(digest.nextDigestAt(new Date('2026-12-08T19:00:00Z'), 180, 2, zero).toISOString()).toBe('2026-12-09T06:00:00.000Z');
+  });
+
+  test('разброс до 20 минут; «только по запросу» — расписания нет', () => {
+    const at = digest.nextDigestAt(new Date('2026-12-08T05:00:00Z'), 180, 2, () => 0.999);
+    expect(at.toISOString()).toBe('2026-12-08T06:20:00.000Z');
+    expect(digest.nextDigestAt(new Date('2026-12-08T05:00:00Z'), 180, 0)).toBeNull();
+  });
+
+  test('часовой пояс по умолчанию — по языку; явный важнее', () => {
+    expect(digest.tzOffset({ language: 'ru', timezone_offset: null })).toBe(180);
+    expect(digest.tzOffset({ language: 'en', timezone_offset: null })).toBe(0);
+    expect(digest.tzOffset({ language: 'ru', timezone_offset: -300 })).toBe(-300);
+  });
+});
+
+describe('тихие часы и категории (§5)', () => {
+  test('тихие часы через полночь, 23–08 по МСК', () => {
+    const dnd = { enabled: true, start: 23, end: 8 };
+    expect(digest.inQuietHours(new Date('2026-12-08T21:00:00Z'), 180, dnd)).toBe(true);  // 00:00 МСК
+    expect(digest.inQuietHours(new Date('2026-12-08T06:00:00Z'), 180, dnd)).toBe(false); // 09:00 МСК
+    expect(digest.inQuietHours(new Date('2026-12-08T21:00:00Z'), 180, { ...dnd, enabled: false })).toBe(false);
+  });
+
+  test('категории уведомлений', () => {
+    expect(digest.alertCategory('fight.dead_afk', 'text')).toBe('death');
+    expect(digest.alertCategory('afk.fail_not_here', 'text')).toBe('afk');
+    expect(digest.alertCategory('skill.mastered', 'text')).toBe('mastery');
+    expect(digest.alertCategory('gather.success', 'text')).toBe('results');
+    expect(digest.alertCategory('digest', 'digest')).toBeNull();
+  });
+});
+
+describe('сборка сводки (§3–§4)', () => {
+  const slimes = [{ id: 1, name: 'Липкий Буль 4821' }, { id: 2, name: 'Тихий <b>' }];
+  const entries = [
+    { slime_id: 1, type: 'gather.success', params: { resource: 'berries', quantity: 2 } },
+    { slime_id: 1, type: 'gather.success', params: { resource: 'berries', quantity: 1 } },
+    { slime_id: 1, type: 'craft.done', params: { recipe: 'flatbread' } },
+    { slime_id: 1, type: 'fight.win', params: { monster: 'slug_beetle' } },
+    { slime_id: 1, type: 'death', params: { monster: 'steppe_wolf' } },
+    { slime_id: 1, type: 'move.arrived', params: {} }
+  ];
+  const base = {
+    t, variants, entries, slimes,
+    skillsNow: { 1: [{ skill: 'foraging', practice: 51.4 }] },
+    skillsBefore: { 1: { foraging: 42.9 } },
+    since: new Date('2026-12-07T18:00:00Z'), now: new Date('2026-12-08T06:00:00Z'), offsetMin: 180, random: zero
+  };
+
+  test('итоги, юмор, рост навыков; слаймы без событий пропускаются', () => {
+    const { text } = digest.buildDigest(base);
+    expect(text).toContain('Утренняя сводка рода');
+    expect(text).toContain('с 21:00');
+    expect(text).toContain('Ягоды ×3');
+    expect(text).toContain('Лепёшка ×1');
+    expect(text).toContain('побед: 1');
+    expect(text).toContain('гибелей: 1');
+    expect(text).toContain('📈 Собирательство 42 → 51');
+    expect(text).not.toContain('Тихий'); // у второго слайма событий нет
+    expect(telegramHtmlError(text)).toBeNull();
+  });
+
+  test('самое важное — первым: гибель раньше победы и сбора; не больше 3 строк юмора', () => {
+    const { text } = digest.buildDigest(base);
+    const italics = text.match(/<i>[^<]*<\/i>/g);
+    expect(italics).toHaveLength(3);
+    expect(italics[0]).toMatch(/Степной волк|Степного волка|волк/i);
+  });
+
+  test('имена экранируются; пустой период — сводки нет', () => {
+    const { text } = digest.buildDigest({
+      ...base, entries: [{ slime_id: 2, type: 'sleep.done', params: {} }], skillsNow: {}, skillsBefore: {}
+    });
+    expect(text).toContain('Тихий &lt;b&gt;');
+    expect(telegramHtmlError(text)).toBeNull();
+    expect(digest.buildDigest({ ...base, entries: [], skillsNow: {} }).text).toBeNull();
+  });
+
+  test('недавние варианты шаблонов не повторяются', () => {
+    const recent = {};
+    const used = new Set();
+    for (let i = 0; i < 3; i++) {
+      digest.buildDigest({ ...base, entries: [entries[5], { slime_id: 1, type: 'sleep.done', params: {} }], recent, random: Math.random });
+      used.add(recent.sleep[recent.sleep.length - 1]);
+    }
+    expect(used.size).toBe(3);
+  });
+});

@@ -68,7 +68,8 @@ async function enqueueMessage(db, { chatId, kind = 'text', payload }) {
 
 async function claimOutboxBatch(db, limit) {
   const { rows } = await db.query(
-    `SELECT o.*, u.language FROM outbox o LEFT JOIN users u ON u.user_id = o.chat_id
+    `SELECT o.*, u.language, u.timezone_offset, u.notification_settings
+       FROM outbox o LEFT JOIN users u ON u.user_id = o.chat_id
       WHERE o.status = 'pending'
       ORDER BY o.created_at, o.id
       LIMIT $1
@@ -76,6 +77,11 @@ async function claimOutboxBatch(db, limit) {
     [limit]
   );
   return rows;
+}
+
+/** Не отправлено по настройкам игрока (категория выключена или тихие часы) — событие есть в журнале. */
+async function markOutboxSkipped(db, id) {
+  await db.query("UPDATE outbox SET status = 'skipped' WHERE id = $1", [id]);
 }
 
 async function markOutboxSent(db, id) {
@@ -93,5 +99,5 @@ async function markOutboxFailedAttempt(db, id, maxAttempts) {
 
 module.exports = {
   scheduleEvent, cancelEvent, claimDueEvent, markEventDone, markEventFailedAttempt,
-  addJournalEntry, enqueueMessage, claimOutboxBatch, markOutboxSent, markOutboxFailedAttempt
+  addJournalEntry, enqueueMessage, claimOutboxBatch, markOutboxSent, markOutboxSkipped, markOutboxFailedAttempt
 };

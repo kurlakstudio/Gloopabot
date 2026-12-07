@@ -1,0 +1,182 @@
+'use strict';
+
+// Сводка рода (GDD §8.1; техдизайн слоя 4, §3–§4). Чистые функции: расписание, тихие часы,
+// сборка текста из записей журнала. Без БД и Telegram.
+
+const { DIGEST_HOURS, DIGEST, HIGHLIGHT_WEIGHT, DEFAULT_SETTINGS, DEFAULT_TZ_BY_LANG } = require('../constants/digest');
+const { escapeHtml } = require('../utils/html');
+
+const MINUTE = 60 * 1000;
+
+/** Настройки уведомлений игрока с умолчаниями. */
+function normalizeSettings(s) {
+  return {
+    digestPerDay: s?.digestPerDay ?? DEFAULT_SETTINGS.digestPerDay,
+    categories: { ...DEFAULT_SETTINGS.categories, ...(s?.categories || {}) },
+    dnd: { ...DEFAULT_SETTINGS.dnd, ...(s?.dnd || {}) }
+  };
+}
+
+/** Смещение часового пояса игрока в минутах (по умолчанию — по языку). */
+function tzOffset(user) {
+  if (user?.timezone_offset !== null && user?.timezone_offset !== undefined) return Number(user.timezone_offset);
+  return DEFAULT_TZ_BY_LANG[user?.language] ?? 0;
+}
+
+/** Местное время игрока: { hour, minute } и «чч:мм». */
+function localTime(date, offsetMin) {
+  const d = new Date(new Date(date).getTime() + offsetMin * MINUTE);
+  const hour = d.getUTCHours();
+  const minute = d.getUTCMinutes();
+  return { hour, minute, text: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
+}
+
+/**
+ * Следующее время сводки после now (с разбросом jitter минут). null — только по запросу.
+ * @param {function} random () → [0, 1)
+ */
+function nextDigestAt(now, offsetMin, perDay, random = Math.random) {
+  const hours = DIGEST_HOURS[perDay] || [];
+  if (!hours.length) return null;
+  const localNow = new Date(new Date(now).getTime() + offsetMin * MINUTE);
+  const dayStart = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate());
+  for (let day = 0; day < 2; day++) {
+    for (const h of hours) {
+      const localSlot = dayStart + day * 24 * 60 * MINUTE + h * 60 * MINUTE;
+      if (localSlot > localNow.getTime()) {
+        const jitter = Math.floor(random() * (DIGEST.jitterMinutes + 1)) * MINUTE;
+        return new Date(localSlot - offsetMin * MINUTE + jitter);
+      }
+    }
+  }
+  return null;
+}
+
+/** Идут ли тихие часы (start..end по местному времени, через полночь — тоже). */
+function inQuietHours(now, offsetMin, dnd) {
+  if (!dnd?.enabled) return false;
+  const { hour } = localTime(now, offsetMin);
+  return dnd.start <= dnd.end ? hour >= dnd.start && hour < dnd.end : hour >= dnd.start || hour < dnd.end;
+}
+
+/** Категория мгновенного уведомления по ключу сообщения (техдизайн слоя 4, §5). */
+function alertCategory(key, kind) {
+  if (kind === 'digest' || kind === 'feed') return null; // сводка и лента не фильтруются
+  if (key === 'skill.mastered') return 'mastery';
+  if (key.startsWith('afk.')) return 'afk';
+  if (['fight.dead_afk', 'fight.revived'].includes(key)) return 'death';
+  return 'results';
+}
+
+const TEMPLATE_KEY = {
+  'gather.success': 'gather_success',
+  'gather.fail': 'gather_fail',
+  'craft.done': 'craft',
+  'sleep.done': 'sleep',
+  'fight.win': 'fight_win',
+  'fight.fled': 'fight_fled',
+  death: 'death',
+  'skill.mastered': 'mastered'
+};
+
+function fill(template, params) {
+  return String(template).replace(/\{\{(\w+)\}\}/g, (whole, name) => (params[name] === undefined ? whole : String(params[name])));
+}
+
+/** Параметры шаблона из записи журнала. */
+function entryParams(t, entry, slimeName) {
+  const p = entry.params || {};
+  return {
+    name: escapeHtml(slimeName),
+    item: p.resource ? t(`item.${p.resource}`) : p.recipe ? t(`item.${p.recipe}`) : '',
+    quantity: p.quantity ?? 1,
+    monster: p.monster ? t(`monster.${p.monster}`) : '',
+    skill: p.skill ? t(`skill.${p.skill}`) : ''
+  };
+}
+
+/** Вариант шаблона: случайный, но не из недавних (recent пополняется). */
+function pickVariant(variants, recent, random) {
+  const fresh = variants.map((_, i) => i).filter((i) => !recent.includes(i));
+  const pool = fresh.length ? fresh : variants.map((_, i) => i);
+  const idx = pool[Math.floor(random() * pool.length)];
+  recent.push(idx);
+  while (recent.length > DIGEST.recentTemplates) recent.shift();
+  return idx;
+}
+
+/**
+ * Собрать сводку рода.
+ * @param {object} p
+ * @param {function} p.t перевод на языке игрока (ключ, параметры)
+ * @param {function} p.variants (templateKey) → массив шаблонов на языке игрока
+ * @param {object[]} p.entries записи журнала за период {slime_id, type, params}
+ * @param {{id, name}[]} p.slimes слаймы рода
+ * @param {Object<number, {skill, practice}[]>} p.skillsNow навыки сейчас
+ * @param {Object<number, Object<string, number>>} p.skillsBefore снимок навыков на прошлой сводке
+ * @param {Date} p.since начало периода; p.now — конец; p.offsetMin — часовой пояс
+ * @param {Object<string, number[]>} p.recent недавние варианты шаблонов (изменяется)
+ * @returns {{ text: string|null, recent: object }}
+ */
+function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, since, now, offsetMin, recent = {}, random = Math.random }) {
+  const blocks = [];
+  for (const slime of slimes) {
+    const mine = entries.filter((e) => e.slime_id === slime.id);
+    const growth = (skillsNow[slime.id] || [])
+      .map((s) => ({ skill: s.skill, from: Math.floor(skillsBefore[slime.id]?.[s.skill] ?? 0), to: Math.floor(s.practice) }))
+      .filter((g) => g.to > g.from);
+    if (!mine.length && !growth.length) continue;
+
+    const lines = [t('digest.slime', { name: escapeHtml(slime.name) })];
+    const gathered = {};
+    const crafted = {};
+    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0 };
+    for (const e of mine) {
+      if (e.type === 'gather.success') gathered[e.params.resource] = (gathered[e.params.resource] || 0) + (e.params.quantity || 1);
+      if (e.type === 'craft.done') crafted[e.params.recipe] = (crafted[e.params.recipe] || 0) + 1;
+      if (e.type === 'fight.win') count.win++;
+      if (e.type === 'fight.fled') count.fled++;
+      if (e.type === 'death') count.death++;
+      if (e.type === 'move.arrived') count.walk++;
+      if (e.type === 'sleep.done') count.sleep++;
+    }
+    const totals = [];
+    const list = (o) => Object.entries(o).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+    if (Object.keys(gathered).length) totals.push(t('digest.gathered', { list: list(gathered) }));
+    if (Object.keys(crafted).length) totals.push(t('digest.crafted', { list: list(crafted) }));
+    if (count.win) totals.push(t('digest.wins', { n: count.win }));
+    if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
+    if (count.death) totals.push(t('digest.deaths', { n: count.death }));
+    if (count.walk) totals.push(t('digest.walks', { n: count.walk }));
+    if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));
+    if (totals.length) lines.push(totals.join(' · '));
+
+    // Самые «интересные» события — сначала по одному каждого вида, по важности.
+    const seen = new Set();
+    const candidates = mine
+      .filter((e) => TEMPLATE_KEY[e.type])
+      .sort((a, b) => (HIGHLIGHT_WEIGHT[b.type] || 0) - (HIGHLIGHT_WEIGHT[a.type] || 0) || random() - 0.5)
+      .filter((e) => (seen.has(e.type) ? false : seen.add(e.type)))
+      .slice(0, DIGEST.highlights);
+    for (const e of candidates) {
+      const key = TEMPLATE_KEY[e.type];
+      const pool = variants(key);
+      if (!Array.isArray(pool) || !pool.length) continue;
+      recent[key] = recent[key] || [];
+      const idx = pickVariant(pool, recent[key], random);
+      lines.push(`<i>${fill(pool[idx], entryParams(t, e, slime.name))}</i>`);
+    }
+    for (const g of growth) lines.push(t('digest.skill_growth', { skill: t(`skill.${g.skill}`), from: g.from, to: g.to }));
+    blocks.push(lines.join('\n'));
+  }
+  if (!blocks.length) return { text: null, recent };
+
+  const { hour } = localTime(now, offsetMin);
+  const titleKey = hour < 12 ? 'digest.title_morning' : hour < 18 ? 'digest.title_day' : 'digest.title_evening';
+  const header = t(titleKey, { since: localTime(since, offsetMin).text });
+  return { text: [header, ...blocks].join('\n\n'), recent };
+}
+
+module.exports = {
+  normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY
+};

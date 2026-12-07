@@ -14,6 +14,7 @@ const { createMovementService } = require('./src/services/movementService');
 const { createActivityService } = require('./src/services/activityService');
 const { createCombatService } = require('./src/services/combatService');
 const { createAfkService } = require('./src/services/afkService');
+const { createDigestService } = require('./src/services/digestService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 
@@ -30,6 +31,7 @@ async function main() {
   const activity = createActivityService({ database, clock: systemClock });
   const combat = createCombatService({ database, clock: systemClock });
   const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
+  const digest = createDigestService({ database, clock: systemClock });
   const scheduler = createScheduler({
     database,
     clock: systemClock,
@@ -38,10 +40,16 @@ async function main() {
       [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
       [combat.TURN_EVENT]: combat.handleTurnEvent,
       [combat.REVIVE_EVENT]: combat.handleReviveEvent,
-      [afk.THINK_EVENT]: afk.handleThinkEvent
+      [afk.THINK_EVENT]: afk.handleThinkEvent,
+      [digest.DIGEST_EVENT]: digest.handleDigestEvent
     }
   });
   const sender = createSender({ database, api });
+
+  // Сводки всем игрокам без расписания; очистка старого журнала — сейчас и раз в 6 часов.
+  console.log(`[WORKER] Сводок поставлено: ${await digest.bootstrap()}`);
+  await digest.cleanupJournal();
+  const cleanup = setInterval(() => digest.cleanupJournal().catch((err) => console.error('[WORKER] Очистка журнала:', err)), 6 * 60 * 60 * 1000);
 
   scheduler.start();
   sender.start();
@@ -49,6 +57,7 @@ async function main() {
 
   const shutdown = async (signal) => {
     console.log(`[WORKER] ${signal}, останавливаемся…`);
+    clearInterval(cleanup);
     await scheduler.stop();
     await sender.stop();
     await database.close();

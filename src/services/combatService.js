@@ -22,6 +22,7 @@ const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
 const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
 const { scheduleThink } = require('./afkService');
+const worldFeed = require('./worldFeedService');
 const { ITEM_TYPES } = require('../constants/items');
 
 const TURN_EVENT = 'slime.fight_turn';
@@ -90,6 +91,7 @@ function createCombatService({ database, clock, rng = null }) {
     const before = await items.getSkill(db, slime.id, skill);
     const after = skills.applyAction(before, { success, manual, now });
     await items.saveSkill(db, slime.id, skill, after, now);
+    if (after.justMastered) await worldFeed.onSkillMastered(db, slime, skill);
     return after;
   }
 
@@ -114,6 +116,7 @@ function createCombatService({ database, clock, rng = null }) {
     if (action === 'flee') {
       if (combat.tryFlee(r)) {
         await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
+        await journal(db, slime, 'fight.fled', { monster: act.monster });
         return { outcome: 'fled', hp, hpMax: v.max.hp, mastered };
       }
       // Неудачное бегство — пропуск раунда: монстр бьёт без ответа.
@@ -165,6 +168,7 @@ function createCombatService({ database, clock, rng = null }) {
     if (act.round >= COMBAT.maxRounds) {
       // Затянувшийся бой: монстр уходит, слайм остаётся с тем, что есть.
       await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
+      await journal(db, slime, 'fight.fled', { monster: act.monster });
       return { outcome: 'fled', round, hp, hpMax: v.max.hp, mastered };
     }
 
@@ -177,6 +181,11 @@ function createCombatService({ database, clock, rng = null }) {
     await players.updateSlimeNeeds(db, slime.id, { hp, hp_at: now, stamina, stamina_at: now });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: next, activityEventId: eventId });
     return { outcome: 'continue', activity: next, round, hp, hpMax: v.max.hp, mastered };
+  }
+
+  async function journal(db, slime, type, params) {
+    const owner = await players.getSlimeOwner(db, slime.id);
+    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type, params });
   }
 
   async function finishFight(db, slime, { hp, stamina, now, rounds }) {

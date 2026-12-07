@@ -17,6 +17,8 @@ const { registerLifeHandlers } = require('./src/handlers/life-handlers');
 const { createCombatService } = require('./src/services/combatService');
 const { createAfkService } = require('./src/services/afkService');
 const { registerAfkHandlers } = require('./src/handlers/afk-handlers');
+const { createDigestService } = require('./src/services/digestService');
+const { registerNotifyHandlers } = require('./src/handlers/notify-handlers');
 const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
@@ -41,6 +43,8 @@ const screen = registerSlimeHandlers(bot, { database, movement, activity });
 registerLifeHandlers(bot, { database, activity, combat, ...screen });
 const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
 registerAfkHandlers(bot, { database, afk, ...screen });
+const digest = createDigestService({ database, clock: systemClock });
+registerNotifyHandlers(bot, { database, digest });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);
