@@ -48,6 +48,38 @@ describe('mapRenderer', () => {
     });
   });
 
+  testCanvas('повторный кадр той же сцены такой же, как первый (узоры не портятся между кадрами)', async () => {
+    // Регрессия: CanvasPattern из кеша между кадрами (после паузы) рисовал мусор — со второго кадра
+    // клетки темнели, текстур не было. Теперь между кадрами кешируется холст, узор — заново.
+    const renderer = require('../../src/services/mapRenderer');
+    const { loadImage, createCanvas } = require('canvas');
+    const pixel = async (buf, x, y) => {
+      const im = await loadImage(buf);
+      const c = createCanvas(im.width, im.height);
+      const k = c.getContext('2d');
+      k.drawImage(im, 0, 0);
+      return [...k.getImageData(x, y, 1, 1).data];
+    };
+    const scene = () => {
+      const s = sampleScene();
+      s.climate = { ...s.climate, season: 'spring', weather: 'rain' };
+      for (const t of s.tiles) t.flooded = t.terrain === 'meadow';
+      return s;
+    };
+    const points = scene().tiles.map((t) => [Math.round(t.x + 20), Math.round(t.y + 12)]);
+    const sample = async (buf) => Promise.all(points.map(([x, y]) => pixel(buf, x, y)));
+    // Пауза между кадрами — как в живом боте: без неё баг не проявлялся.
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 200));
+    const first = await sample(renderer.renderMapScene(scene()));
+    await pause();
+    const second = await sample(renderer.renderMapScene(scene()));
+    await pause();
+    const third = await sample(renderer.renderMapScene(scene()));
+    const diff = (a, b) => a.reduce((sum, p, i) => sum + Math.abs(p[0] - b[i][0]) + Math.abs(p[1] - b[i][1]) + Math.abs(p[2] - b[i][2]), 0) / a.length;
+    expect(diff(first, second)).toBeLessThan(6);
+    expect(diff(first, third)).toBeLessThan(6);
+  });
+
   testCanvas('каждый сезон и каждая погода рисуются (затопленная пойма весной тоже)', () => {
     const renderer = require('../../src/services/mapRenderer');
     for (const season of ['spring', 'summer', 'autumn', 'winter']) {

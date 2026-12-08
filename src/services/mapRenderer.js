@@ -64,7 +64,8 @@ function loadAsset(key) {
 function clearAssetCache() {
   assetCache.clear();
   seasonalCache.clear();
-  patternCache.clear();
+  tileCache.clear();
+  framePatterns.clear();
 }
 
 // Сезон и погода текущего кадра (рисуем синхронно — один кадр за раз).
@@ -158,22 +159,29 @@ function drawTexture(ctx, terrain, x, y, ox = 0, oy = 0) {
   drawLayer(ctx, pattern, x, y, ox, oy);
 }
 
-// key@season → узор из PNG, уже уменьшенного до клетки и сжатого по вертикали: заливка узором
-// в разы быстрее, чем масштабировать 512-пиксельную картинку на каждую клетку.
-const patternCache = new Map();
+// key@season → PNG, уже уменьшенный до клетки и сжатый по вертикали: заливка узором из него в разы
+// быстрее, чем масштабировать 512-пиксельную картинку на каждую клетку. Между кадрами кешируется
+// только эта картинка: сам CanvasPattern после первого кадра рисует не то (клетки темнеют) —
+// узоры создаются заново на каждый кадр (framePatterns очищается в renderMapScene).
+const tileCache = new Map();
+const framePatterns = new Map();
 
 function layerPattern(key) {
   const ck = `${key}@${SEASON || ''}`;
-  if (patternCache.has(ck)) return patternCache.get(ck);
-  const src = key.startsWith('terrain/') ? seasonal(key) : loadAsset(key);
-  let pattern = null;
-  if (src) {
-    const tile = canvasLib.createCanvas(Math.round(2 * S), Math.round(2 * S * SQ));
-    tile.getContext('2d').drawImage(src, 0, 0, tile.width, tile.height);
-    pattern = tile.getContext('2d').createPattern(tile, 'repeat');
+  if (framePatterns.has(ck)) return framePatterns.get(ck);
+  let tile = tileCache.get(ck);
+  if (tile === undefined) {
+    const src = key.startsWith('terrain/') ? seasonal(key) : loadAsset(key);
+    tile = null;
+    if (src) {
+      tile = canvasLib.createCanvas(Math.round(2 * S), Math.round(2 * S * SQ));
+      tile.getContext('2d').drawImage(src, 0, 0, tile.width, tile.height);
+    }
+    tileCache.set(ck, tile);
+    while (tileCache.size > MAP_RENDER.assetCacheLimit) tileCache.delete(tileCache.keys().next().value);
   }
-  patternCache.set(ck, pattern);
-  while (patternCache.size > MAP_RENDER.assetCacheLimit) patternCache.delete(patternCache.keys().next().value);
+  const pattern = tile ? tile.getContext('2d').createPattern(tile, 'repeat') : null;
+  framePatterns.set(ck, pattern);
   return pattern;
 }
 
@@ -704,6 +712,7 @@ function renderMapScene(scene) {
   const ctx = cv.getContext('2d');
   SEASON = scene.climate?.season || null;
   WEATHER = scene.climate?.weather || null;
+  framePatterns.clear();
   drawBackground(ctx, scene);
   drawIslandShadow(ctx, scene);
   for (const row of scene.rows) {
