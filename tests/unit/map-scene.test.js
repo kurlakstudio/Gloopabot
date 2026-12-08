@@ -394,18 +394,13 @@ describe('mapScene', () => {
     expect(sceneSignature(low)).not.toBe(sceneSignature(full));
   });
 
-  test('холм с постройкой — фон за ней: постройка и слайм у подножия, не подняты', () => {
-    const cells = world((q, r) => (q === 1 && r === 0 ? 'hill' : 'meadow'));
+  test('холм с постройкой — постройка на вершине (холм — сама клетка, как в Civilization)', () => {
     const plain = buildMapScene({ center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
       cells: world(() => 'meadow'), buildings: [{ q: 1, r: 0, kind: 'hut', status: 'site' }] });
     const onHill = buildMapScene({ center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
-      cells, buildings: [{ q: 1, r: 0, kind: 'hut', status: 'site' }] });
-    const t = tileAt(onHill, 1, 0);
-    expect(t.mound.behind).toBe(true);
-    const b = t.objects.find((o) => o.type === 'building');
+      cells: world((q, r) => (q === 1 && r === 0 ? 'hill' : 'meadow')), buildings: [{ q: 1, r: 0, kind: 'hut', status: 'site' }] });
+    const b = tileAt(onHill, 1, 0).objects.find((o) => o.type === 'building');
     const b0 = tileAt(plain, 1, 0).objects.find((o) => o.type === 'building');
-    expect(b.y).toBeCloseTo(b0.y);   // не поднята на вершину
-    const bare = buildMapScene({ center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW, cells });
-    expect(tileAt(bare, 1, 0).mound.behind).toBe(false);
+    expect(b0.y - b.y).toBeGreaterThan(MAP_RENDER.hexSize * 0.2);   // поднята на вершину
   });
 });

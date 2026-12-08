@@ -66,6 +66,7 @@ function clearAssetCache() {
   seasonalCache.clear();
   tileCache.clear();
   framePatterns.clear();
+  hillCache.clear();
 }
 
 // Сезон и погода текущего кадра (рисуем синхронно — один кадр за раз).
@@ -382,7 +383,6 @@ function drawTile(ctx, t) {
   ctx.fillStyle = light;
   ctx.fillRect(t.x - S - 2, t.y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
   ctx.restore();
-  if (t.mound) drawMound(ctx, t);
 
   // Едва заметная сетка: клетки различимы, но стыки не режут картинку.
   pathPoly(ctx, pts);
@@ -411,16 +411,58 @@ function drawTile(ctx, t) {
  * уровня, под объектами: край клетки не отрывается от соседей. Объекты сцена уже подняла на склон.
  * Нет PNG — мягкий затенённый бугор кодом.
  */
+// asset@terrain@season@w → холм в цвете клетки (кеш между кадрами — холсты, не узоры).
+const hillCache = new Map();
+
+/**
+ * Картинка холма, перекрашенная текстурой его клетки: от PNG — форма и свет, от клетки — цвет и
+ * рисунок (режим «color» оставляет светотень PNG, а цвет берёт у земли).
+ */
+function hillImage(t, w) {
+  const key = `${t.mound.asset}@${t.terrain}@${SEASON || ''}@${Math.round(w)}`;
+  if (hillCache.has(key)) return hillCache.get(key);
+  const src = seasonal(t.mound.asset);
+  if (!src) { hillCache.set(key, null); return null; }
+  const h = Math.round((src.height / src.width) * w);
+  const W = Math.round(w);
+  const out = canvasLib.createCanvas(W, h);
+  const o = out.getContext('2d');
+  o.drawImage(src, 0, 0, W, h);
+  const pattern = layerPattern(`terrain/${t.terrain}`);
+  if (pattern && t.mound.tint > 0) {
+    const tex = canvasLib.createCanvas(W, h);
+    const x = tex.getContext('2d');
+    x.fillStyle = pattern;
+    x.fillRect(0, 0, W, h);
+    x.globalCompositeOperation = 'destination-in';
+    x.drawImage(out, 0, 0);
+    o.globalAlpha = t.mound.tint;
+    o.globalCompositeOperation = 'color';
+    o.drawImage(tex, 0, 0);
+    o.globalCompositeOperation = 'soft-light';
+    o.globalAlpha = t.mound.tint * 0.6;
+    o.drawImage(tex, 0, 0);
+    o.globalCompositeOperation = 'destination-in';
+    o.globalAlpha = 1;
+    o.drawImage(src, 0, 0, W, h);
+  }
+  hillCache.set(key, out);
+  while (hillCache.size > 64) hillCache.delete(hillCache.keys().next().value);
+  return out;
+}
+
+/**
+ * Холм как в Civilization — сама клетка поднимается: картинка холма в цвете клетки, шире гекса
+ * (склоны уходят к соседям). Рисуется после всех клеток (иначе соседи срезали бы склоны), до объектов.
+ * Нет PNG — мягкий затенённый бугор кодом.
+ */
 function drawMound(ctx, t) {
-  // С постройкой — фон за ней: крупнее постройки (склоны выходят по обе стороны), чуть сзади;
-  // постройка стоит у подножия на земле.
-  const w = S * SQRT3 * t.mound.width * (t.mound.behind ? 1.35 : 1);
-  const bottom = t.y + S * SQ * (t.mound.behind ? 0.12 : 0.72);
-  const cx = t.x;
-  const img = seasonal(t.mound.asset);
+  const w = S * SQRT3 * t.mound.width;
+  // Подножие — у переднего края клетки, вершина картинки — над серединой клетки, где стоит постройка.
+  const bottom = t.y + S * SQ * 0.58;
+  const img = hillImage(t, w);
   if (img) {
-    const h = (img.height / img.width) * w;
-    ctx.drawImage(img, cx - w / 2, bottom - h, w, h);
+    ctx.drawImage(img, t.x - img.width / 2, bottom - img.height);
     return;
   }
   const g = ctx.createRadialGradient(t.x - w * 0.12, t.y - t.mound.height * 0.6, 2, t.x, t.y, w * 0.5);
@@ -805,11 +847,11 @@ function renderMapScene(scene) {
   framePatterns.clear();
   drawBackground(ctx, scene);
   drawIslandShadow(ctx, scene);
-  for (const row of scene.rows) {
-    for (const t of row.tiles) drawTile(ctx, t);
-    for (const t of row.tiles) drawBorders(ctx, t);
-    for (const o of row.objects) drawObject(ctx, o);
-  }
+  // Клетки → холмы (шире клетки — поверх соседей) → границы → объекты, всё сзади вперёд.
+  for (const row of scene.rows) for (const t of row.tiles) drawTile(ctx, t);
+  for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
+  for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
+  for (const row of scene.rows) for (const o of row.objects) drawObject(ctx, o);
   atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
