@@ -28,6 +28,8 @@ async function setOwner(db, territoryId, houseId, at) {
       WHERE id = $1`,
     [territoryId, houseId, houseId ? at : null]
   );
+  // Титулы следуют за контролем земли (GDD §3.8.3; слой 9a).
+  await require('./realm').recomputeTitles(db);
 }
 
 async function setAccess(db, territoryId, { access, tollCoin = null, tollAmount = null }) {

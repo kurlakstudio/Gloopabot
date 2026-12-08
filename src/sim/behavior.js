@@ -224,14 +224,19 @@ function decide(w) {
   let state = w.afkState || null;
   let note = null;
 
-  // 1. Реакция «мало здоровья»: прервать дело, поесть или отдохнуть.
+  // 1. Реакция «мало здоровья»: прервать дело, поесть или отдохнуть — и отдыхать до
+  // hpResumePct, а не до порога: иначе слайм, едва поднявшись над порогом, снова лез в бой,
+  // снова падал и каждый раз писал «здоровье на исходе» (баг 2026-12-08).
   const hpThreshold = behavior.reactions.hpLow.threshold;
-  if (hpThreshold > 0 && w.hpPct < hpThreshold) {
-    if (state) note = { key: 'afk.stopped_hp', params: {} };
+  const resting = Boolean(state?.resting);
+  if (hpThreshold > 0 && (w.hpPct < hpThreshold || (resting && w.hpPct < AFK.hpResumePct))) {
+    if (state?.scenario_id) note = { key: 'afk.stopped_hp', params: {} };
+    const rest = { resting: true };
     const food = bestFood(w.inventory, w.foodSlots, w.now);
-    if (food) return { action: { type: 'eat', itemId: food.id }, state: null, note };
-    return { action: { type: 'wait', minutes: AFK.restMinutes }, state: null, note };
+    if (food) return { action: { type: 'eat', itemId: food.id }, state: rest, note };
+    return { action: { type: 'wait', minutes: AFK.restMinutes }, state: rest, note };
   }
+  if (resting) state = null; // отдохнул — к делам
 
   // 2. Сон: в АФК — заранее, на пороге sleepAtFatigue. Убежище недалеко — сначала дойти до него
   // (сон там даёт отдых, слой 7c); без сил идти (усталость 100) — спать где стоит.

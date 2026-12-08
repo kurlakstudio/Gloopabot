@@ -1,0 +1,128 @@
+'use strict';
+
+// Страна (GDD §3.8.3–3.8.4; техдизайн слоя 9, §2).
+//
+// Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя слайма
+//   текстом); rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
+//   следующая ставка налога вассалу.
+
+const { InlineKeyboard } = require('grammy');
+const players = require('../repositories/players');
+const realm = require('../repositories/realm');
+const realmService = require('../services/realmService');
+const { escapeHtml } = require('../utils/html');
+const { pick } = require('./screens');
+const { TAX } = require('../constants/realm');
+
+const NAME_TTL_MS = 5 * 60 * 1000;
+const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
+
+function registerRealmHandlers(bot, { database, currentSlime }) {
+  const awaiting = new Map(); // userId → { kind, until }
+
+  async function edit(ctx, text, keyboard, { reply = false } = {}) {
+    if (reply) return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (!String(err.description || err.message).includes('message is not modified')) throw err;
+      return undefined;
+    }
+  }
+
+  async function show(ctx, opts) {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.reply(ctx.t('start.need_start'));
+    const h = await realm.getHouse(database, house.id);
+    const chain = await realm.liegeChain(database, house.id);
+    const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id)) }), ''];
+    if (!chain.length) lines.push(ctx.t('realm.ruler_self'));
+    else {
+      lines.push(ctx.t('realm.liege', { house: escapeHtml(await realm.houseLabel(database, chain[0].id)), rate: h.tax_rate }));
+      lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id)) }));
+    }
+    const titles = await realm.titlesOf(database, house.id);
+    lines.push('', ctx.t('realm.titles'));
+    lines.push(titles.length
+      ? titles.map((t) => ctx.t(`realm.title_${t.kind}`, { name: escapeHtml(pick(ctx.lang, t.name_ru, t.name_en)) })).join('\n')
+      : ctx.t('realm.none'));
+    const kb = new InlineKeyboard();
+    const vassals = await realm.directVassals(database, house.id);
+    lines.push('', ctx.t('realm.vassals'));
+    if (!vassals.length) lines.push(ctx.t('realm.none'));
+    for (const v of vassals) {
+      const label = await realm.houseLabel(database, v.id);
+      lines.push(ctx.t('realm.vassal_line', { house: escapeHtml(label), rate: v.tax_rate }));
+      kb.text(ctx.t('realm.btn_tax', { house: label, rate: v.tax_rate }), `rl:tx:${v.id}`).row();
+    }
+    for (const inv of await realmService.pendingFor(database, house.id)) {
+      const from = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
+      lines.push('', ctx.t(`realm.pending_${inv.kind}`, { house: escapeHtml(await realm.houseLabel(database, from)) }));
+      kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
+    }
+    lines.push('', `<i>${ctx.t('realm.hint')}</i>`);
+    if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
+    kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row().text(ctx.t('common.back'), 'm:slime');
+    return edit(ctx, lines.join('\n'), kb, opts);
+  }
+
+  async function fail(ctx, err) {
+    if (!(err instanceof realmService.RealmError)) throw err;
+    return ctx.answerCallbackQuery({ text: ctx.t(`realm.error_${err.code}`), show_alert: true });
+  }
+
+  bot.callbackQuery('rl:o', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    return show(ctx);
+  });
+
+  bot.callbackQuery(/^rl:(oath|inv)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    awaiting.set(ctx.from.id, { kind: ctx.match[1] === 'oath' ? 'oath' : 'invite', until: Date.now() + NAME_TTL_MS });
+    await ctx.reply(ctx.t(ctx.match[1] === 'oath' ? 'realm.prompt_oath' : 'realm.prompt_invite'));
+  });
+
+  bot.on('message:text', async (ctx, nextHandler) => {
+    const w = awaiting.get(ctx.from.id);
+    if (!w || w.until < Date.now() || ctx.message.text.startsWith('/')) return nextHandler();
+    awaiting.delete(ctx.from.id);
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    try {
+      await database.transaction(async (db) => {
+        const target = await realmService.houseOfSlimeName(db, ctx.message.text);
+        await realmService.propose(db, house.id, target, w.kind);
+      });
+    } catch (err) {
+      if (!(err instanceof realmService.RealmError)) throw err;
+      return ctx.reply(ctx.t(`realm.error_${err.code}`));
+    }
+    await ctx.reply(ctx.t('realm.proposed'));
+    return show(ctx, { reply: true });
+  });
+
+  bot.callbackQuery(/^rl:(y|n):(\d+)$/, async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    try {
+      await database.transaction((db) => realmService.respond(db, house.id, Number(ctx.match[2]), ctx.match[1] === 'y'));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    await ctx.answerCallbackQuery(ctx.t(ctx.match[1] === 'y' ? 'realm.accepted_short' : 'realm.declined_short'));
+    return show(ctx);
+  });
+
+  bot.callbackQuery(/^rl:tx:(\d+)$/, async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    const v = await realm.getHouse(database, Number(ctx.match[1]));
+    try {
+      await database.transaction((db) => realmService.setTax(db, house.id, Number(ctx.match[1]), next(TAX.rates, v?.tax_rate ?? 0)));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    await ctx.answerCallbackQuery(ctx.t('notify.saved'));
+    return show(ctx);
+  });
+
+}
+
+module.exports = { registerRealmHandlers };

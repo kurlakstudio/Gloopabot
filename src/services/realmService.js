@@ -1,0 +1,131 @@
+'use strict';
+
+// Страны (GDD §3.8.2–3.8.4; техдизайн слоя 9, §2): присяга и приглашение в страну, налог,
+// передача земли, конфискация господину. Функции — в транзакции вызывающего.
+
+const realm = require('../repositories/realm');
+const land = require('../repositories/land');
+const events = require('../repositories/events');
+const { TAX } = require('../constants/realm');
+
+class RealmError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code; // not_found | self | has_liege | cycle | not_pending | not_yours | not_vassal | bad_rate
+  }
+}
+
+async function houseOfSlimeName(db, name) {
+  const { rows } = await db.query('SELECT house_id FROM slimes WHERE lower(name) = lower($1)', [String(name).trim()]);
+  return rows[0]?.house_id || null;
+}
+
+async function notifyHouse(db, houseId, key, params = {}) {
+  const { rows: [h] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [houseId]);
+  if (h) await events.enqueueMessage(db, { chatId: h.user_id, payload: { key, params, buttons: [{ key: 'realm.btn_open', data: 'rl:o' }] } });
+}
+
+/**
+ * Предложить вассалитет. kind: oath — род from просит принять его вассалом рода to;
+ * invite — род from зовёт род to к себе в вассалы.
+ */
+async function propose(db, fromHouseId, toHouseId, kind) {
+  if (!toHouseId) throw new RealmError('not_found');
+  if (fromHouseId === toHouseId) throw new RealmError('self');
+  const vassal = kind === 'oath' ? fromHouseId : toHouseId;
+  const liege = kind === 'oath' ? toHouseId : fromHouseId;
+  await check(db, vassal, liege);
+  const { rows: [inv] } = await db.query(
+    'INSERT INTO realm_invites (vassal_house_id, liege_house_id, kind) VALUES ($1, $2, $3) RETURNING *',
+    [vassal, liege, kind]
+  );
+  await notifyHouse(db, toHouseId, kind === 'oath' ? 'realm.oath_offer' : 'realm.invite_offer', { from: await realm.houseLabel(db, fromHouseId) });
+  return inv;
+}
+
+/** Вассал независим, а господин — не в его поддереве (иначе цикл). */
+async function check(db, vassalId, liegeId) {
+  const v = await realm.getHouse(db, vassalId, { forUpdate: true });
+  if (!v) throw new RealmError('not_found');
+  if (v.liege_house_id) throw new RealmError('has_liege'); // выйти из страны можно только войной (9b)
+  const chain = await realm.liegeChain(db, liegeId);
+  if (liegeId === vassalId || chain.some((h) => h.id === vassalId)) throw new RealmError('cycle');
+}
+
+/** Ответить на предложение (отвечает тот, кому оно пришло). */
+async function respond(db, houseId, inviteId, accept) {
+  const { rows: [inv] } = await db.query('SELECT * FROM realm_invites WHERE id = $1 FOR UPDATE', [inviteId]);
+  if (!inv || inv.status !== 'pending') throw new RealmError('not_pending');
+  const addressee = inv.kind === 'oath' ? inv.liege_house_id : inv.vassal_house_id;
+  if (addressee !== houseId) throw new RealmError('not_yours');
+  if (!accept) {
+    await db.query("UPDATE realm_invites SET status = 'declined' WHERE id = $1", [inv.id]);
+    return false;
+  }
+  await check(db, inv.vassal_house_id, inv.liege_house_id);
+  await db.query('UPDATE houses SET liege_house_id = $2, tax_rate = 0 WHERE id = $1', [inv.vassal_house_id, inv.liege_house_id]);
+  await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
+  await realm.recomputeTitles(db);
+  const other = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
+  await notifyHouse(db, other, 'realm.accepted', { by: await realm.houseLabel(db, houseId) });
+  return true;
+}
+
+async function pendingFor(db, houseId) {
+  const { rows } = await db.query(
+    `SELECT * FROM realm_invites WHERE status = 'pending'
+        AND ((kind = 'oath' AND liege_house_id = $1) OR (kind = 'invite' AND vassal_house_id = $1)) ORDER BY id`,
+    [houseId]
+  );
+  return rows;
+}
+
+/** Ставка налога прямому вассалу (задаёт господин). */
+async function setTax(db, liegeId, vassalId, rate) {
+  if (!TAX.rates.includes(rate)) throw new RealmError('bad_rate');
+  const v = await realm.getHouse(db, vassalId, { forUpdate: true });
+  if (!v || v.liege_house_id !== liegeId) throw new RealmError('not_vassal');
+  await db.query('UPDATE houses SET tax_rate = $2 WHERE id = $1', [vassalId, rate]);
+  await notifyHouse(db, vassalId, 'realm.tax_set', { rate });
+}
+
+/**
+ * Налог с добычи на земле вассала: сколько из quantity уходит господину (дробь — шансом).
+ * @returns {{ liegeId, tax }|null}
+ */
+async function taxOn(db, territory, gathererHouseId, quantity, random) {
+  if (!territory?.owner_house_id || territory.owner_house_id !== gathererHouseId) return null;
+  const h = await realm.getHouse(db, gathererHouseId);
+  if (!h?.liege_house_id || !h.tax_rate) return null;
+  const raw = (quantity * h.tax_rate) / 100;
+  const tax = Math.min(quantity, Math.floor(raw) + (random() < raw - Math.floor(raw) ? 1 : 0));
+  return tax > 0 ? { liegeId: h.liege_house_id, tax } : null;
+}
+
+/** Передать территорию роду со всеми постройками (конфискация, аукцион). */
+async function transferTerritory(db, territoryId, houseId, now) {
+  await land.setOwner(db, territoryId, houseId, now);
+  await db.query(
+    "UPDATE buildings SET house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled')",
+    [territoryId, houseId]
+  );
+  // Дом рода — убежище только своего рода.
+  await db.query(
+    `DELETE FROM shelters sh USING buildings b, slimes s
+      WHERE sh.building_id = b.id AND b.territory_id = $1 AND b.kind = 'house_home' AND s.id = sh.slime_id AND s.house_id <> $2`,
+    [territoryId, houseId]
+  );
+}
+
+/** Правитель потерял страну: его прямые вассалы становятся независимыми. */
+async function releaseVassals(db, houseId) {
+  const vassals = await realm.directVassals(db, houseId);
+  await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE liege_house_id = $1', [houseId]);
+  for (const v of vassals) await notifyHouse(db, v.id, 'realm.independent', {});
+  if (vassals.length) await realm.recomputeTitles(db);
+  return vassals.length;
+}
+
+module.exports = {
+  RealmError, houseOfSlimeName, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse
+};

@@ -1,0 +1,219 @@
+// Интеграция слоя 9a: страны, титулы, налог, конфискация, мировой аукцион (техдизайн слоя 9).
+// Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { registerRealmHandlers } = require('../../src/handlers/realm-handlers');
+const { registerAuctionHandlers } = require('../../src/handlers/auction-handlers');
+const { ensurePlayer } = require('../../src/services/playerService');
+const realmService = require('../../src/services/realmService');
+const landService = require('../../src/services/landService');
+const auction = require('../../src/services/auctionService');
+const realm = require('../../src/repositories/realm');
+const land = require('../../src/repositories/land');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const inspirationRepo = require('../../src/repositories/inspiration');
+const { BUILDINGS } = require('../../src/constants/buildings');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const DAY = 24 * 60 * 60 * 1000;
+const zeroRng = { next: () => 0 };
+
+describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
+  let clock;
+  let activity;
+  let scheduler;
+  let district; // территории одного района вне стартовой зоны
+  const prevMode = process.env.INSPIRATION_MODE;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    delete process.env.INSPIRATION_MODE;
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, slime_perks, quest_mastery, quests, pvp_fights, outlaws, casus_belli,
+      auction_lots, titles, realm_invites, outbox, journal_entries, world_firsts, payments, inspiration_activations, trades,
+      market_accounts, market_lots, shelters, site_contributions, buildings, raid_damage, raid_bosses, territory_reserves,
+      slimes, houses, scheduled_events, cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    const { rows } = await database.query(`SELECT id, district_id FROM territories WHERE NOT is_starter_zone AND district_id =
+      (SELECT district_id FROM territories WHERE NOT is_starter_zone GROUP BY district_id HAVING count(*) >= 5 ORDER BY district_id LIMIT 1)
+      ORDER BY id`);
+    district = rows;
+  });
+
+  afterAll(async () => {
+    if (prevMode !== undefined) process.env.INSPIRATION_MODE = prevMode;
+    await database.close();
+  });
+
+  beforeEach(async () => {
+    clock = createFakeClock(NEUTRAL_TIME);
+    activity = createActivityService({ database, clock, rngFor: () => zeroRng });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
+        [auction.END_EVENT]: (db, e) => auction.handleEndEvent(db, e, clock.now()) }
+    });
+    await database.query('DELETE FROM outbox');
+  });
+
+  let nextUser = 10000;
+  async function newHouse() {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    return { slime: { ...(await players.getSlime(database, slime.id)), userId: nextUser }, houseId: slime.house_id, userId: nextUser };
+  }
+  const tx = (fn) => database.transaction(fn);
+  const own = (territoryId, houseId) => tx((db) => land.setOwner(db, territoryId, houseId, clock.now()));
+
+  let A; let B; let C;
+
+  test('присяга и приглашение; круг присяг и второй господин — нельзя', async () => {
+    A = await newHouse(); B = await newHouse(); C = await newHouse();
+    const inv = await tx((db) => realmService.propose(db, A.houseId, B.houseId, 'oath'));
+    await expect(tx((db) => realmService.respond(db, A.houseId, inv.id, true))).rejects.toMatchObject({ code: 'not_yours' });
+    await tx((db) => realmService.respond(db, B.houseId, inv.id, true));
+    expect((await realm.getHouse(database, A.houseId)).liege_house_id).toBe(B.houseId);
+    await expect(tx((db) => realmService.propose(db, B.houseId, A.houseId, 'oath'))).rejects.toMatchObject({ code: 'cycle' });
+    await expect(tx((db) => realmService.propose(db, C.houseId, A.houseId, 'invite'))).rejects.toMatchObject({ code: 'has_liege' });
+    const inv2 = await tx((db) => realmService.propose(db, B.houseId, C.houseId, 'invite'));
+    await tx((db) => realmService.respond(db, C.houseId, inv2.id, true));
+    expect((await realm.directVassals(database, B.houseId)).map((h) => h.id).sort()).toEqual([A.houseId, C.houseId].sort());
+  });
+
+  test('титулы по контролю: графство — у вассала с большинством; у господина — его поддерево', async () => {
+    const half = Math.floor(district.length / 2) + 1;
+    for (const t of district.slice(0, half)) await own(t.id, A.houseId);
+    const county = (await realm.titlesOf(database, A.houseId)).find((t) => t.kind === 'county');
+    expect(county.unit_id).toBe(district[0].district_id);
+    expect(await realm.titlesOf(database, B.houseId)).toHaveLength(0);
+    // Земли поровну у двух вассалов — графство у господина, чьё поддерево держит большинство.
+    for (const [i, t] of district.slice(0, half).entries()) await own(t.id, i % 2 ? C.houseId : A.houseId);
+    expect((await realm.titlesOf(database, B.houseId)).map((t) => t.kind)).toContain('county');
+  });
+
+  test('налог: доля добычи вассала на его земле — господину', async () => {
+    const tid = district[0].id;
+    await own(tid, A.houseId);
+    await tx((db) => realmService.setTax(db, B.houseId, A.houseId, 20));
+    await expect(tx((db) => realmService.setTax(db, C.houseId, A.houseId, 10))).rejects.toMatchObject({ code: 'not_vassal' });
+    const t = await land.getTerritory(database, tid);
+    // Чужой слайм на земле вассала налог не платит (у него — пошлина), свой — платит.
+    expect(await tx((db) => realmService.taxOn(db, t, C.houseId, 10, () => 0))).toBeNull();
+    const tax = await tx((db) => realmService.taxOn(db, t, A.houseId, 10, () => 0));
+    expect(tax).toEqual({ liegeId: B.houseId, tax: 2 });
+  });
+
+  test('конфискация: у вассала без вдохновения — земля господину; у правителя — ничья, вассалы свободны', async () => {
+    const t = district[district.length - 1];
+    await own(t.id, A.houseId);
+    await database.query('UPDATE slimes SET inspired_until = $2 WHERE house_id = $1', [A.houseId, new Date(clock.now().getTime() - 4 * DAY)]);
+    await tx((db) => landService.checkLand(db, clock.now()));
+    expect((await land.getTerritory(database, t.id)).owner_house_id).toBe(B.houseId);
+
+    await database.query('UPDATE slimes SET inspired_until = $2 WHERE house_id = $1', [B.houseId, new Date(clock.now().getTime() - 4 * DAY)]);
+    await database.query('UPDATE slimes SET inspired_until = $2 WHERE house_id <> $1', [B.houseId, new Date(clock.now().getTime() + 30 * DAY)]);
+    await tx((db) => landService.checkLand(db, clock.now()));
+    expect((await land.getTerritory(database, t.id)).owner_house_id).toBeNull();
+    expect((await realm.getHouse(database, A.houseId)).liege_house_id).toBeNull();
+  });
+
+  test('аукцион земли: ставки в эскроу, перебили — вернулось, выкуп — сразу; сбор 10 % сгорает', async () => {
+    const seller = await newHouse();
+    const t = district[0];
+    await own(t.id, seller.houseId);
+    const st = await land.createBuilding(database, { territoryId: t.id, q: 0, r: 0, kind: 'storage', houseId: seller.houseId });
+    await land.setStatus(database, st.id, 'active', { durability: BUILDINGS.storage.durability });
+    const lot = await tx((db) => auction.list(db, seller.houseId, { kind: 'territory', territoryId: t.id, startDays: 7, buyoutDays: 30, days: 3, now: clock.now() }));
+    await expect(tx((db) => auction.list(db, seller.houseId, { kind: 'territory', territoryId: t.id, startDays: 7, days: 3, now: clock.now() })))
+      .rejects.toMatchObject({ code: 'on_auction' });
+    const b1 = await newHouse();
+    const b2 = await newHouse();
+    await inspirationRepo.addStock(database, b1.houseId, 'inspiration_7d', 2);
+    await inspirationRepo.addStock(database, b2.houseId, 'inspiration_30d', 2);
+    await expect(tx((db) => auction.bid(db, b1.houseId, lot.id, 5, clock.now()))).rejects.toMatchObject({ code: 'low_bid' });
+    await tx((db) => auction.bid(db, b1.houseId, lot.id, 7, clock.now()));
+    expect(await inspirationRepo.listStock(database, b1.houseId)).toEqual([{ type_key: 'inspiration_7d', quantity: 1 }]);
+    await expect(tx((db) => auction.cancel(db, seller.houseId, lot.id, clock.now()))).rejects.toMatchObject({ code: 'has_bids' });
+    // Ставка 8 дней 30-дневным предметом: в эскроу 8, сдача 22 — предметами помельче.
+    await tx((db) => auction.bid(db, b2.houseId, lot.id, 8, clock.now()));
+    expect(await inspirationRepo.listStock(database, b1.houseId)).toEqual([{ type_key: 'inspiration_7d', quantity: 2 }]);
+    const left = await auction.stockCounts(database, b2.houseId);
+    expect(left).toEqual({ inspiration_30d: 1, inspiration_7d: 3, inspiration_1d: 1 });
+    expect(await tx((db) => auction.bid(db, b2.houseId, lot.id, 30, clock.now()))).toEqual({ bought: true });
+    expect((await land.getTerritory(database, t.id)).owner_house_id).toBe(b2.houseId);
+    expect((await land.getBuilding(database, st.id)).house_id).toBe(b2.houseId);
+    // Продавец: 30 − 3 (сбор) = 27 дней предметами.
+    const got = await auction.stockCounts(database, seller.houseId);
+    expect(30 * (got.inspiration_30d || 0) + 7 * (got.inspiration_7d || 0) + (got.inspiration_1d || 0)).toBe(27);
+  });
+
+  test('аукцион слайма: со всем, что у него есть; последнего не продать; без ставок — не продан', async () => {
+    const seller = await newHouse();
+    await expect(tx((db) => auction.list(db, seller.houseId, { kind: 'slime', slimeId: seller.slime.id, startDays: 1, days: 1, now: clock.now() })))
+      .rejects.toMatchObject({ code: 'last_slime' });
+    const second = await players.createSlime(database, { houseId: seller.houseId, name: 'Продажный Слайм 1', q: 0, r: 0 });
+    await items.addToInventory(database, second.id, { typeKey: 'wood', quantity: 4 });
+    await items.saveSkill(database, second.id, 'mining', { practice: 40, manual_successes: 5, mastered_at: clock.now() }, clock.now());
+    const lot = await tx((db) => auction.list(db, seller.houseId, { kind: 'slime', slimeId: second.id, startDays: 1, days: 1, now: clock.now() }));
+    const buyer = await newHouse();
+    await inspirationRepo.addStock(database, buyer.houseId, 'inspiration_1d', 2);
+    await tx((db) => auction.bid(db, buyer.houseId, lot.id, 2, clock.now()));
+    clock.advance(DAY + 1000);
+    await scheduler.runOnce();
+    const s = await players.getSlime(database, second.id);
+    expect(s.house_id).toBe(buyer.houseId);
+    expect(s.ordinal).toBe(2);
+    expect((await items.countByType(database, second.id)).wood).toBe(4);
+    expect((await items.getSkill(database, second.id, 'mining')).mastered_at).not.toBeNull();
+
+    const lot2 = await tx((db) => auction.list(db, buyer.houseId, { kind: 'slime', slimeId: second.id, startDays: 7, days: 1, now: clock.now() }));
+    clock.advance(DAY + 1000);
+    await scheduler.runOnce();
+    expect((await auction.getLot(database, lot2.id)).status).toBe('unsold');
+  });
+
+  test('экраны: 👑 Страна и 🏛 Аукцион', async () => {
+    const bot = createFakeBot();
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    registerAuctionHandlers(bot, { database });
+    // После распада страны (конфискация у правителя) A и C независимы: A зовёт C к себе.
+    const d = createCtx(A.userId);
+    await bot.sendCallback(d, 'rl:o');
+    expect(d.out.edits[0].text).toContain('правитель');
+    await bot.sendCallback(d, 'rl:inv');
+    await bot.sendText(d, C.slime.name);
+    expect(d.out.replies.map((r) => r.text).join('\n')).toContain('Предложение отправлено');
+    const ctx = createCtx(C.userId);
+    await bot.sendCallback(ctx, 'rl:o');
+    const inv = buttons(ctx.out.edits[0].extra).find((b) => b.startsWith('rl:y:'));
+    await bot.sendCallback(ctx, inv);
+    expect(ctx.out.edits[1].text).toContain('Господин');
+
+    const seller = await newHouse();
+    await own(district[1].id, seller.houseId);
+    const s = createCtx(seller.userId);
+    await bot.sendCallback(s, 'au:o');
+    await bot.sendCallback(s, 'au:n:-:-:-:-:-');
+    expect(buttons(s.out.edits[1].extra)).toContain(`au:n:t:${district[1].id}:-:-:-`);
+    for (const x of [`au:n:t:${district[1].id}:-:-:-`, `au:n:t:${district[1].id}:7:-:-`, `au:n:t:${district[1].id}:7:0:-`, `au:n:t:${district[1].id}:7:0:3`]) {
+      await bot.sendCallback(s, x);
+    }
+    expect(s.out.answers.pop()).toContain('выставлен');
+    const lots = await auction.openLots(database, clock.now());
+    expect(lots.some((l) => l.territory_id === district[1].id)).toBe(true);
+  });
+});

@@ -127,6 +127,7 @@ async function slimeSection(db, ctx, slime) {
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
     .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
+    .text(ctx.t('realm.btn_open'), 'rl:o').text(ctx.t('auction.btn_open'), 'au:o').row()
     .text(ctx.t('notify.btn_digest'), 'n:digest').text(ctx.t('notify.btn_settings'), 'n:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };

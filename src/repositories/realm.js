@@ -1,0 +1,131 @@
+'use strict';
+
+// Страны и титулы (GDD §3.8.3–3.8.4; техдизайн слоя 9, §2). Титулы — производные от контроля
+// земли: держатель контролирует больше половины территорий единицы (свои + вассальные).
+
+const TITLE_UNITS = Object.freeze([
+  { kind: 'county', column: 'district_id' },   // графство — район
+  { kind: 'duchy', column: 'region_id' },      // герцогство — регион
+  { kind: 'kingdom', column: 'biome_id' }      // королевство — биом
+]);
+
+async function houseRows(db) {
+  const { rows } = await db.query('SELECT id, liege_house_id FROM houses');
+  return rows;
+}
+
+/** Род и все его вассалы вниз по пирамиде: houseId → Set(id). */
+function subtrees(houses) {
+  const children = new Map();
+  for (const h of houses) {
+    if (!h.liege_house_id) continue;
+    if (!children.has(h.liege_house_id)) children.set(h.liege_house_id, []);
+    children.get(h.liege_house_id).push(h.id);
+  }
+  const memo = new Map();
+  const walk = (id, seen = new Set()) => {
+    if (memo.has(id)) return memo.get(id);
+    const out = new Set([id]);
+    if (seen.has(id)) return out; // защита от цикла (не должен возникать)
+    seen.add(id);
+    for (const c of children.get(id) || []) for (const x of walk(c, seen)) out.add(x);
+    memo.set(id, out);
+    return out;
+  };
+  for (const h of houses) walk(h.id);
+  return memo;
+}
+
+/**
+ * Пересчитать все титулы. Кандидаты — роды, контролирующие > 50 % территорий единицы (стартовая
+ * зона не считается); титул — у самого «нижнего» из них (вассал держит графство, господин —
+ * герцогство над ним).
+ */
+async function recomputeTitles(db) {
+  const houses = await houseRows(db);
+  const trees = subtrees(houses);
+  const { rows: terr } = await db.query(
+    `SELECT t.id, t.owner_house_id, t.district_id, d.region_id, r.biome_id
+       FROM territories t JOIN districts d ON d.id = t.district_id JOIN regions r ON r.id = d.region_id
+      WHERE NOT t.is_starter_zone`
+  );
+  const next = [];
+  for (const unit of TITLE_UNITS) {
+    const byUnit = new Map();
+    for (const t of terr) {
+      const k = t[unit.column];
+      if (!byUnit.has(k)) byUnit.set(k, []);
+      byUnit.get(k).push(t);
+    }
+    for (const [unitId, list] of byUnit) {
+      let holder = null;
+      for (const [houseId, tree] of trees) {
+        const controlled = list.filter((t) => t.owner_house_id && tree.has(t.owner_house_id)).length;
+        if (controlled * 2 <= list.length) continue;
+        if (!holder || trees.get(holder).has(houseId)) holder = houseId; // глубже — вассал внутри поддерева
+      }
+      if (holder) next.push({ kind: unit.kind, unitId: Number(unitId), houseId: holder });
+    }
+  }
+  const { rows: cur } = await db.query('SELECT kind, unit_id, house_id FROM titles');
+  const key = (x) => `${x.kind}:${x.unitId ?? x.unit_id}`;
+  const curMap = new Map(cur.map((c) => [key(c), c.house_id]));
+  const nextMap = new Map(next.map((n) => [key(n), n.houseId]));
+  for (const c of cur) if (!nextMap.has(key(c))) await db.query('DELETE FROM titles WHERE kind = $1 AND unit_id = $2', [c.kind, c.unit_id]);
+  for (const n of next) {
+    if (curMap.get(key(n)) === n.houseId) continue;
+    await db.query(
+      `INSERT INTO titles (kind, unit_id, house_id, since) VALUES ($1, $2, $3, now())
+       ON CONFLICT (kind, unit_id) DO UPDATE SET house_id = EXCLUDED.house_id, since = now()`,
+      [n.kind, n.unitId, n.houseId]
+    );
+  }
+  return next;
+}
+
+async function titlesOf(db, houseId) {
+  const { rows } = await db.query(
+    `SELECT ti.kind, ti.unit_id,
+            COALESCE(d.name_ru, g.name_ru, b.name_ru) AS name_ru, COALESCE(d.name_en, g.name_en, b.name_en) AS name_en
+       FROM titles ti
+       LEFT JOIN districts d ON ti.kind = 'county' AND d.id = ti.unit_id
+       LEFT JOIN regions g ON ti.kind = 'duchy' AND g.id = ti.unit_id
+       LEFT JOIN biomes b ON ti.kind = 'kingdom' AND b.id = ti.unit_id
+      WHERE ti.house_id = $1 ORDER BY ti.kind, ti.unit_id`,
+    [houseId]
+  );
+  return rows;
+}
+
+async function getHouse(db, houseId, { forUpdate = false } = {}) {
+  const { rows } = await db.query(`SELECT * FROM houses WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [houseId]);
+  return rows[0] || null;
+}
+
+/** Цепочка господ вверх: [господин, его господин, …, правитель]. */
+async function liegeChain(db, houseId) {
+  const chain = [];
+  let cur = await getHouse(db, houseId);
+  while (cur?.liege_house_id && chain.length < 50) {
+    cur = await getHouse(db, cur.liege_house_id);
+    chain.push(cur);
+  }
+  return chain;
+}
+
+async function directVassals(db, houseId) {
+  const { rows } = await db.query('SELECT * FROM houses WHERE liege_house_id = $1 ORDER BY id', [houseId]);
+  return rows;
+}
+
+/** Подпись рода: имя рода или имя его первого слайма. */
+async function houseLabel(db, houseId) {
+  const { rows } = await db.query(
+    `SELECT h.name, (SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1) AS first
+       FROM houses h WHERE h.id = $1`,
+    [houseId]
+  );
+  return rows[0] ? (rows[0].name || rows[0].first || '?') : '?';
+}
+
+module.exports = { TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };

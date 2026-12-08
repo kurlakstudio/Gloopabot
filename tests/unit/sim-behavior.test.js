@@ -55,8 +55,21 @@ describe('решение АФК: реакции, сон, еда (техдиза�
     });
     const d = behavior.decide(w);
     expect(d.action).toEqual({ type: 'wait', minutes: AFK.restMinutes });
-    expect(d.state).toBeNull();
+    expect(d.state).toEqual({ resting: true });
     expect(d.note.key).toBe('afk.stopped_hp');
+  });
+
+  test('после остановки по здоровью отдыхает до 80 %, без повторных сообщений (баг 2026-12-08)', () => {
+    const sc = [scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 5 } }])];
+    // Поднялся чуть выше порога 30 % — всё ещё отдыхает и молчит.
+    const mid = behavior.decide(world({ hpPct: 45, afkState: { resting: true }, behavior: { scenarios: sc } }));
+    expect(mid.action).toEqual({ type: 'wait', minutes: AFK.restMinutes });
+    expect(mid.state).toEqual({ resting: true });
+    expect(mid.note).toBeNull();
+    // Дошёл до 80 % — снова за дело.
+    const back = behavior.decide(world({ hpPct: AFK.hpResumePct, afkState: { resting: true }, behavior: { scenarios: sc } }));
+    expect(back.action).toEqual({ type: 'gather', resource: 'berries' });
+    expect(back.state).toMatchObject({ scenario_id: 's1' });
   });
 });
 

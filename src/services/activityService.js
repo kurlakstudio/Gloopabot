@@ -16,6 +16,7 @@ const land = require('../repositories/land');
 const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
+const realmService = require('./realmService');
 const bookService = require('./bookService');
 const trades = require('../repositories/trades');
 const { BANDITRY } = require('../sim/pvp');
@@ -419,6 +420,15 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         const cell = await world.getCellInfo(db, slime.q, slime.r);
         exhausted = await worldService.takeFromReserve(db, cell, act.resource, quantity, now);
         quantity = exhausted.taken;
+        // Налог с добычи на земле вассала — господину (GDD §3.8.4; слой 9a).
+        if (quantity > 0 && cell.territory_id) {
+          const t = await land.getTerritory(db, cell.territory_id);
+          const tax = await realmService.taxOn(db, t, slime.house_id, quantity, rng.next);
+          if (tax) {
+            quantity -= tax.tax;
+            await houseService.income(db, tax.liegeId, t.id, act.resource, tax.tax);
+          }
+        }
         if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity });
       }
       const after = await applySkill(db, slime, g.skill, roll.success, now);

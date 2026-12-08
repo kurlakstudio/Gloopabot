@@ -12,6 +12,7 @@ const buildingSim = require('../sim/building');
 const inspirationSim = require('../sim/inspiration');
 const worldFeed = require('./worldFeedService');
 const houseService = require('./houseService');
+const realmService = require('./realmService');
 const { BUILDINGS, LAND } = require('../constants/buildings');
 
 const LAND_CHECK_EVENT = 'world.land_check';
@@ -160,7 +161,21 @@ async function checkLand(db, now) {
     );
     const until = h.until ? new Date(h.until).getTime() : 0;
     if (until > now.getTime() - LAND.unclaimAfterDays * DAY) continue;
-    await unclaim(db, t, now);
+    // На аукционе — не трогаем, пока идут торги.
+    const { rows: onAuction } = await db.query("SELECT 1 FROM auction_lots WHERE territory_id = $1 AND status = 'open'", [t.id]);
+    if (onAuction.length) continue;
+    // Конфискация (GDD §3.8.2; слой 9a): у вассала земля уходит господину, у правителя — ничья,
+    // а его вассалы становятся независимыми.
+    const { rows: [house] } = await db.query('SELECT liege_house_id FROM houses WHERE id = $1', [t.owner_house_id]);
+    if (house?.liege_house_id) {
+      await realmService.transferTerritory(db, t.id, house.liege_house_id, now);
+      await realmService.notifyHouse(db, house.liege_house_id, 'realm.confiscated', { territory: t.name_ru });
+      const { rows: [own] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [t.owner_house_id]);
+      if (own) await events.enqueueMessage(db, { chatId: own.user_id, payload: { key: 'land.lost', localized: names(t), params: {} } });
+    } else {
+      await unclaim(db, t, now);
+      await realmService.releaseVassals(db, t.owner_house_id);
+    }
     lost++;
   }
   return lost;
