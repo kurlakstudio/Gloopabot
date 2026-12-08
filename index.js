@@ -18,6 +18,7 @@ const { registerLifeHandlers } = require('./src/handlers/life-handlers');
 const { createCombatService } = require('./src/services/combatService');
 const { createAfkService } = require('./src/services/afkService');
 const { manualTakeover } = require('./src/handlers/manual-takeover');
+const { registerFallbackHandlers } = require('./src/handlers/fallback-handlers');
 const { registerAfkHandlers } = require('./src/handlers/afk-handlers');
 const { createDigestService } = require('./src/services/digestService');
 const { registerNotifyHandlers } = require('./src/handlers/notify-handlers');
@@ -85,6 +86,8 @@ const pvp = createPvpService({ database, clock: systemClock, activity, combat })
 registerPvpHandlers(bot, { database, activity, pvp, ...screen });
 registerWarHandlers(bot, { database, activity, ...screen });
 registerPartyHandlers(bot, { database, pvp, ...screen });
+// Последним: непонятный текст — подсказка, а не тишина.
+registerFallbackHandlers(bot);
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

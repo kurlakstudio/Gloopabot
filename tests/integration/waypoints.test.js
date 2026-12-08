@@ -103,14 +103,14 @@ describeDb('«Идти к…»: постройки и метки (PostgreSQL)', 
     ]));
     await expect(database.transaction((db) => waypoints.add(db, slime, cells[5]))).rejects.toMatchObject({ code: 'not_visited' });
     for (const c of [cells[0], cells[3], cells[4]]) await bot.sendCallback(ctx, `s:wp:a:${c.q}:${c.r}`);
-    expect(await waypoints.list(database, slime.id)).toHaveLength(3);
+    expect(await waypoints.list(database, slime.house_id)).toHaveLength(3);
     await database.query("INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, 'move.arrived', $3)",
       [slime.house_id, slime.id, { q: cells[5].q, r: cells[5].r }]);
     await expect(database.transaction((db) => waypoints.add(db, slime, cells[5]))).rejects.toMatchObject({ code: 'limit', details: { max: 3 } });
 
     // В «Идти к…» — метки; путь к метке.
     await bot.sendCallback(ctx, 's:goto');
-    const mark = (await waypoints.list(database, slime.id)).find((w) => w.q === cells[3].q && w.r === cells[3].r);
+    const mark = (await waypoints.list(database, slime.house_id)).find((w) => w.q === cells[3].q && w.r === cells[3].r);
     expect(kbOf(ctx).find((b) => b.callback_data === `s:goto:m:${mark.id}`).text).toMatch(/^📍 /);
     await bot.sendCallback(ctx, `s:goto:m:${mark.id}`);
     slime = await reload(slime);
@@ -130,10 +130,43 @@ describeDb('«Идти к…»: постройки и метки (PostgreSQL)', 
     await bot.sendCallback(ctx, 's:goto');
     expect(kbOf(ctx).find((b) => b.callback_data === `s:goto:m:${mark.id}`).text).toBe(`📍 Лягушачий <пруд> (${cells[3].q}, ${cells[3].r})`);
     await bot.sendText(ctx, 'ещё имя'); // ожидание снято — текст не меняет метку
-    expect((await waypoints.list(database, slime.id)).find((w) => w.id === mark.id).name).toBe('Лягушачий <пруд>');
+    expect((await waypoints.list(database, slime.house_id)).find((w) => w.id === mark.id).name).toBe('Лягушачий <пруд>');
+
+    // Перезапуск бота между «Назвать» и ответом: ожидание в базе — имя всё равно сохранится.
+    await bot.sendCallback(ctx, `s:wp:n:${mark.id}`);
+    const restarted = createFakeBot();
+    const clock2 = createFakeClock(NEUTRAL_TIME);
+    registerSlimeHandlers(restarted, {
+      database, movement: createMovementService({ database, clock: clock2 }), activity: createActivityService({ database, clock: clock2 })
+    });
+    await restarted.sendText(ctx, 'Каменный карьер у реки');
+    expect((await waypoints.list(database, slime.house_id)).find((w) => w.id === mark.id).name).toBe('Каменный карьер у реки');
 
     await bot.sendCallback(ctx, `s:wp:e:${mark.id}`);
     await bot.sendCallback(ctx, `s:wp:x:${mark.id}`);
-    expect(await waypoints.list(database, slime.id)).toHaveLength(2);
+    expect(await waypoints.list(database, slime.house_id)).toHaveLength(2);
+  });
+
+  test('метки общие для рода: второй слайм видит их и идёт к ним; лимит — по лучшему «Странствию»', async () => {
+    const user = await players.getUser(database, 16001);
+    const first = await players.getSlime(database, user.selected_slime_id);
+    // Второй слайм того же рода, без «Странствия».
+    const { rows: [second] } = await database.query(
+      `INSERT INTO slimes (house_id, ordinal, name, q, r) VALUES ($1, 2, 'Второй', $2, $3) RETURNING *`,
+      [first.house_id, cells[0].q, cells[0].r]
+    );
+    const marks = await waypoints.list(database, first.house_id);
+    await database.query('UPDATE users SET selected_slime_id = $2 WHERE user_id = $1', [16001, second.id]);
+    const ctx = createCtx(16001);
+    await bot.sendCallback(ctx, 's:goto');
+    expect(kbOf(ctx).map((b) => b.callback_data)).toEqual(expect.arrayContaining(marks.map((w) => `s:goto:m:${w.id}`)));
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain('s:wp'); // править — только со «Странствием»
+    const away = marks.find((w) => !(w.q === cells[0].q && w.r === cells[0].r));
+    await bot.sendCallback(ctx, `s:goto:m:${away.id}`);
+    expect((await players.getSlime(database, second.id)).activity).toMatchObject({ type: 'move', target: { q: away.q, r: away.r } });
+    // Лимит рода — по лучшему: у первого 250 практики → 5 меток.
+    await items.saveSkill(database, first.id, 'travel', { practice: 250, manual_successes: 5, mastered_at: new Date() }, new Date());
+    expect(await waypoints.limitOf(database, first.house_id)).toBe(5);
+    await database.query('UPDATE users SET selected_slime_id = $2 WHERE user_id = $1', [16001, first.id]);
   });
 });

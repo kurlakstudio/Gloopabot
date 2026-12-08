@@ -216,4 +216,36 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     const lots = await auction.openLots(database, clock.now());
     expect(lots.some((l) => l.territory_id === district[1].id)).toBe(true);
   });
+
+  test('название страны: даёт правитель текстом; видят вассалы и подпись владельца земли', async () => {
+    const bot = createFakeBot();
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const ruler = await newHouse();
+    const vassal = await newHouse();
+    await database.query('UPDATE houses SET liege_house_id = $2 WHERE id = $1', [vassal.houseId, ruler.houseId]);
+    const r = createCtx(ruler.userId);
+    await bot.sendCallback(r, 'rl:o');
+    expect(r.out.edits.at(-1).text).toContain('нет названия');
+    expect(buttons(r.out.edits.at(-1).extra)).toContain('rl:rn');
+    await bot.sendCallback(r, 'rl:rn');
+    await bot.sendText(r, '  Слизистая  Империя ');
+    expect(r.out.replies.some((x) => x.text.includes('Слизистая Империя'))).toBe(true);
+    // Вассал видит название и кнопки переименования у него нет.
+    const v = createCtx(vassal.userId);
+    await bot.sendCallback(v, 'rl:o');
+    expect(v.out.edits.at(-1).text).toContain('Страна: <b>«Слизистая Империя»</b>');
+    expect(buttons(v.out.edits.at(-1).extra)).not.toContain('rl:rn');
+    await bot.sendCallback(v, 'rl:rn');
+    expect(v.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    // Земля вассала — «страна …» в подписи владельца.
+    await own(district[0].id, vassal.houseId);
+    const info = await land.ownerInfo(database, district[0].id);
+    expect(info.realm_name).toBe('Слизистая Империя');
+    // Занятое название — нельзя.
+    const other = await newHouse();
+    const o = createCtx(other.userId);
+    await bot.sendCallback(o, 'rl:rn');
+    await bot.sendText(o, 'слизистая империя');
+    expect(o.out.replies.at(-1).text).toContain('уже у другой страны');
+  });
 });

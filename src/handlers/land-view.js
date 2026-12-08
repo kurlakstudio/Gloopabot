@@ -13,7 +13,8 @@ function houseName(ctx, info) {
 function ownerLine(ctx, cell, info) {
   if (cell.is_starter_zone) return ctx.t('land.starter');
   if (!info?.owner_house_id) return ctx.t('land.free');
-  return ctx.t('land.owned', { house: houseName(ctx, info), access: accessText(ctx, info) });
+  const owned = ctx.t('land.owned', { house: houseName(ctx, info), access: accessText(ctx, info) });
+  return info.realm_name ? `${owned}\n${ctx.t('land.of_realm', { realm: escapeHtml(info.realm_name) })}` : owned;
 }
 
 function accessText(ctx, info) {

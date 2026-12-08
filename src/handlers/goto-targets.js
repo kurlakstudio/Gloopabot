@@ -26,7 +26,7 @@ async function gotoTargets(db, ctx, slime) {
     const kind = ctx.t(`building.${b.kind}`);
     out.push({ key: `b${b.id}`, label: ctx.t(b.status === 'site' ? 'slime.goto_site' : 'slime.goto_building', { kind, q: b.q, r: b.r }) });
   }
-  for (const w of await waypoints.list(db, slime.id)) out.push({ key: `m${w.id}`, label: `📍 ${placeName(ctx, w)}` });
+  for (const w of await waypoints.list(db, slime.house_id)) out.push({ key: `m${w.id}`, label: `📍 ${placeName(ctx, w)}` });
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   for (const tr of await world.listTerritoriesOfDistrict(db, cell.district_id)) {
     const c = await world.getTerritoryCenterCell(db, tr.id);

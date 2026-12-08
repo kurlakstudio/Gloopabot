@@ -8,6 +8,7 @@
 //   l:tc — металл пошлины; l:ta — размер пошлины.
 
 const { InlineKeyboard } = require('grammy');
+const { pendingInput } = require('../services/pendingInput');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
 const items = require('../repositories/items');
@@ -153,7 +154,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   }));
 
   // Сдать материалы: всё нужное разом или по одному материалу — всё, что есть, или число текстом.
-  const awaitingQty = new Map(); // userId → { siteId, type, until }
+  const awaitingQty = pendingInput(database, 'deliver_qty'); // { siteId, type }
   const QTY_TTL_MS = 5 * 60 * 1000;
 
   async function showDeliver(ctx, slime, id) {
@@ -205,16 +206,16 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   bot.callbackQuery(/^l:dlq:(\d+):([a-z_]+)$/, (ctx) => withSlime(ctx, (slime) => doDeliver(ctx, slime, Number(ctx.match[1]), { type: ctx.match[2] })));
   bot.callbackQuery(/^l:dln:(\d+):([a-z_]+)$/, (ctx) => withSlime(ctx, async () => {
     await ctx.answerCallbackQuery();
-    awaitingQty.set(ctx.from.id, { siteId: Number(ctx.match[1]), type: ctx.match[2], until: Date.now() + QTY_TTL_MS });
+    await awaitingQty.set(ctx.from.id, { siteId: Number(ctx.match[1]), type: ctx.match[2], until: Date.now() + QTY_TTL_MS });
     return ctx.reply(ctx.t('land.deliver_prompt', { item: ctx.t(`item.${ctx.match[2]}`) }));
   }));
 
   bot.on('message:text', async (ctx, next) => {
-    const w = awaitingQty.get(ctx.from.id);
+    const w = await awaitingQty.get(ctx.from.id);
     if (!w || w.until < Date.now() || ctx.message.text.startsWith('/')) return next();
     const n = Number(ctx.message.text.trim());
     if (!Number.isInteger(n) || n <= 0) return ctx.reply(ctx.t('land.deliver_bad_number'));
-    awaitingQty.delete(ctx.from.id);
+    await awaitingQty.delete(ctx.from.id);
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.reply(ctx.t('start.need_start'));
     return doDeliver(ctx, slime, w.siteId, { type: w.type, quantity: n }, { fromText: true });

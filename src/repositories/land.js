@@ -13,8 +13,14 @@ async function getTerritory(db, territoryId, { forUpdate = false } = {}) {
 /** Владелец территории для экрана: id рода, его имя и имя первого слайма. */
 async function ownerInfo(db, territoryId) {
   const { rows } = await db.query(
-    `SELECT t.owner_house_id, t.access, t.toll_coin, t.toll_amount, h.name AS house_name,
-            (SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1) AS first_slime
+    `WITH RECURSIVE up AS (
+        SELECT h.id, h.liege_house_id, h.realm_name, 0 AS depth FROM territories t JOIN houses h ON h.id = t.owner_house_id WHERE t.id = $1
+        UNION ALL
+        SELECT h.id, h.liege_house_id, h.realm_name, up.depth + 1 FROM houses h JOIN up ON h.id = up.liege_house_id WHERE up.depth < 20
+      )
+     SELECT t.owner_house_id, t.access, t.toll_coin, t.toll_amount, h.name AS house_name,
+            (SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1) AS first_slime,
+            (SELECT realm_name FROM up WHERE liege_house_id IS NULL LIMIT 1) AS realm_name
        FROM territories t LEFT JOIN houses h ON h.id = t.owner_house_id WHERE t.id = $1`,
     [territoryId]
   );

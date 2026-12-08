@@ -94,7 +94,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
           const { rows } = await db.query("SELECT q, r FROM buildings WHERE id = $1 AND status NOT IN ('ruined', 'cancelled')", [step.target.id]);
           targets[key] = rows[0] || null;
         } else if (step.target.kind === 'waypoint') {
-          const { rows } = await db.query('SELECT q, r FROM slime_waypoints WHERE id = $1 AND slime_id = $2', [step.target.id, slime.id]);
+          const { rows } = await db.query('SELECT q, r FROM slime_waypoints WHERE id = $1 AND house_id = $2', [step.target.id, slime.house_id]);
           targets[key] = rows[0] || null;
         } else if (step.target.kind === 'origin') {
           // «Туда, где сценарий начался»: точка старта текущего прохода, иначе — текущая клетка.
@@ -200,12 +200,14 @@ function createAfkService({ database, clock, movement, activity, combat }) {
   }
 
   /**
-   * Что слайм сделал с прошлой остановки «здоровье на исходе» (по журналу): убито монстров и
-   * добыто (лут боёв + сбор). @returns {{ kills, loot: [{typeKey, quantity}] }|null}
+   * Что слайм сделал в АФК с прошлой остановки «здоровье на исходе» (по журналу): убито монстров
+   * и добыто (лут боёв + сбор). Отсчёт — с более позднего: прошлой остановки или включения АФК
+   * (ручное до включения не считается; ручное действие выключает АФК). @returns {{ kills, loot }|null}
    */
   async function sinceLastHpStop(db, slimeId) {
     const { rows: [last] } = await db.query(
-      "SELECT max(id) AS id FROM journal_entries WHERE slime_id = $1 AND type = 'afk.note' AND params->>'key' = 'afk.stopped_hp'",
+      `SELECT max(id) AS id FROM journal_entries
+        WHERE slime_id = $1 AND (type = 'afk.on' OR (type = 'afk.note' AND params->>'key' = 'afk.stopped_hp'))`,
       [slimeId]
     );
     const { rows } = await db.query(
@@ -377,6 +379,8 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         const ready = behavior.scenarios.filter((s) => s.enabled && !behaviorSim.missingMastery(s, mastered).length);
         if (!ready.length) throw new AfkError('no_scenarios');
         await players.setAfk(db, slime.id, true);
+        // Отметка в журнале: мини-сводка «здоровье на исходе» считает только сделанное в АФК.
+        await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'afk.on', params: {} });
         await scheduleThink(db, slime.id, now);
       } else {
         await players.setAfk(db, slime.id, false);

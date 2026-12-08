@@ -145,10 +145,16 @@ function addCommonRows(kb, ctx, slime, section) {
 }
 
 // ── 🟢 Слайм ──────────────────────────────────────────────────────────────────
+/** « · род «Имя»» — если у рода есть имя. */
+async function houseSuffix(db, ctx, slime) {
+  const { rows: [h] } = await db.query('SELECT name FROM houses WHERE id = $1', [slime.house_id]);
+  return h?.name ? ctx.t('slime.of_house', { house: escapeHtml(h.name) }) : '';
+}
+
 async function slimeSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const lines = [
-    ctx.t('slime.title', { name: escapeHtml(slime.name) }),
+    ctx.t('slime.title', { name: escapeHtml(slime.name) }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
     inspirationText(ctx.t, slime),
     await shelterLine(db, ctx, slime),

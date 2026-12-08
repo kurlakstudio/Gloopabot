@@ -7,6 +7,7 @@
 //   pt:l — выйти (командир — распустить); p:pa — напасть отрядом.
 
 const { InlineKeyboard } = require('grammy');
+const { pendingInput } = require('../services/pendingInput');
 const players = require('../repositories/players');
 const party = require('../services/partyService');
 const { escapeHtml } = require('../utils/html');
@@ -15,7 +16,7 @@ const { PARTY } = require('../constants/war');
 const NAME_TTL_MS = 5 * 60 * 1000;
 
 function registerPartyHandlers(bot, { database, pvp, currentSlime }) {
-  const awaiting = new Map();
+  const awaiting = pendingInput(database, 'party_name');
 
   async function edit(ctx, text, keyboard, { reply = false } = {}) {
     if (reply) return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
@@ -63,14 +64,14 @@ function registerPartyHandlers(bot, { database, pvp, currentSlime }) {
 
   bot.callbackQuery('pt:i', async (ctx) => {
     await ctx.answerCallbackQuery();
-    awaiting.set(ctx.from.id, Date.now() + NAME_TTL_MS);
+    await awaiting.set(ctx.from.id, Date.now() + NAME_TTL_MS);
     await ctx.reply(ctx.t('party.prompt'));
   });
 
   bot.on('message:text', async (ctx, next) => {
-    const until = awaiting.get(ctx.from.id);
+    const until = await awaiting.get(ctx.from.id);
     if (!until || until < Date.now() || ctx.message.text.startsWith('/')) return next();
-    awaiting.delete(ctx.from.id);
+    await awaiting.delete(ctx.from.id);
     const slime = await currentSlime(database, ctx.from.id);
     const { rows: [target] } = await database.query('SELECT id FROM slimes WHERE lower(name) = lower($1)', [ctx.message.text.trim()]);
     try {

@@ -127,6 +127,10 @@ describe('сборка сводки (§3–§4)', () => {
     expect(telegramHtmlError(text)).toBeNull();
   });
 
+  test('имя рода — в заголовке сводки', () => {
+    expect(digest.buildDigest({ ...base, houseName: 'Сердца <b>' }).text).toContain('Утренняя сводка рода «Сердца &lt;b&gt;»');
+  });
+
   test('недавние варианты шаблонов не повторяются', () => {
     const recent = {};
     const used = new Set();

@@ -1,7 +1,8 @@
 {
   "common": {
     "back": "← Back",
-    "not_ready": "The world is still being made. Come back a bit later."
+    "not_ready": "The world is still being made. Come back a bit later.",
+    "unknown_text": "🤔 I did not get that. The bot works with the buttons below: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK. If you meant to name something or enter a number, press the button again and send your answer."
   },
   "start": {
     "welcome_new": "Somewhere in the Interfluve, in the soft grass, something went bloop — and the slime <b>{{name}}</b> appeared.\n\n<i>“Do I… exist? Seems so. I wonder what my name is?”</i>",
@@ -67,7 +68,8 @@
     "wp_card": "📍 <b>{{name}}</b>\n{{place}}",
     "wp_name_prompt": "What should the waypoint be called? Send a name (up to {{max}} characters).",
     "wp_renamed": "📍 The waypoint is now called <b>{{name}}</b>.",
-    "wp_error_bad_name": "A waypoint name is 1 to {{max}} characters. Try again."
+    "wp_error_bad_name": "A waypoint name is 1 to {{max}} characters. Try again.",
+    "of_house": " · house «{{house}}»"
   },
   "move": {
     "started": "Let's go!",
@@ -669,9 +671,9 @@
     ]
   },
   "digest": {
-    "title_morning": "☀️ <b>Morning house digest</b> · since {{since}}",
-    "title_day": "🌤 <b>Day house digest</b> · since {{since}}",
-    "title_evening": "🌙 <b>Evening house digest</b> · since {{since}}",
+    "title_morning": "☀️ <b>Morning house digest{{house}}</b> · since {{since}}",
+    "title_day": "🌤 <b>Day house digest{{house}}</b> · since {{since}}",
+    "title_evening": "🌙 <b>Evening house digest{{house}}</b> · since {{since}}",
     "slime": "🟢 <b>{{name}}</b>",
     "gathered": "🧺 {{list}}",
     "crafted": "🔨 {{list}}",
@@ -691,7 +693,8 @@
     "built": "🏠 completed: {{list}}",
     "depleted": "🪫 depleted «{{resource}}» — the raid boss «{{boss}}» woke up",
     "raid_win": "👑 raid: «{{boss}}» defeated, reward — {{item}} ×{{n}}",
-    "ruins_win": "🏚 ruins: the guardian is defeated, loot taken"
+    "ruins_win": "🏚 ruins: the guardian is defeated, loot taken",
+    "of_house": " «{{house}}»"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -790,7 +793,14 @@
     "selected": "Selected: {{name}}",
     "born": "🥚 A new slime joins the house — <b>{{name}}</b>! It appeared in the starter zone. You can rename it in 🟢.",
     "afk_mark": "🧠 AFK",
-    "where": "   📍 {{region}} › {{territory}} · {{terrain}} ({{q}}, {{r}})"
+    "where": "   📍 {{region}} › {{territory}} · {{terrain}} ({{q}}, {{r}})",
+    "title_named": "🔁 <b>Slimes of house «{{house}}»</b>",
+    "house_unnamed": "Your house has no name yet — other players see it nearby, in the realm and at war.",
+    "btn_house_name": "✏️ House name",
+    "house_name_prompt": "What shall we call the house? Send a name ({{min}}–{{max}} characters: letters, digits, space, hyphen). Other players will see it.",
+    "house_name_invalid": "That name will not do. It needs {{min}}–{{max}} characters: letters, digits, space, hyphen.",
+    "house_name_taken": "The name <b>{{name}}</b> belongs to another house. Pick another.",
+    "house_named": "🏰 Your house is now called <b>{{name}}</b>."
   },
   "season": {
     "spring": "🌸 Spring",
@@ -993,7 +1003,8 @@
     "btn_deliver_count": "✏️ {{item}}: how many?",
     "deliver_prompt": "How much {{item}} to hand in? Send a number.",
     "deliver_bad_number": "A whole number above zero, please. Try again.",
-    "btn_back_site": "📦 Back to the site"
+    "btn_back_site": "📦 Back to the site",
+    "of_realm": "🏳️ Realm «{{realm}}»"
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
@@ -1279,7 +1290,16 @@
     "pending_alliance": "🤝 House “{{house}}” offers an alliance.",
     "alliance_offer": "🤝 House “{{from}}” offers an alliance.",
     "alliance_made": "🤝 House “{{by}}” accepted the alliance.",
-    "allies": "🤝 Allies: {{list}}"
+    "allies": "🤝 Allies: {{list}}",
+    "country": "🏳️ Realm: <b>«{{name}}»</b>",
+    "country_unnamed": "🏳️ The realm has no name yet — the ruler gives it.",
+    "country_unnamed_ruler": "🏳️ Your realm has no name yet — give it with «✏️ Realm name».",
+    "btn_country_name": "✏️ Realm name",
+    "country_only_ruler": "Only the ruler names the realm.",
+    "country_prompt": "What shall we call the realm? Send a name ({{min}}–{{max}} characters: letters, digits, space, hyphen). All houses of the realm and neighbours will see it.",
+    "country_invalid": "That name will not do. It needs {{min}}–{{max}} characters: letters, digits, space, hyphen.",
+    "country_taken": "The name <b>{{name}}</b> belongs to another realm. Pick another.",
+    "country_named": "🏳️ Your realm is now called <b>{{name}}</b>."
   },
   "auction": {
     "btn_open": "🏛 Auction",

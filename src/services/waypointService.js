@@ -1,6 +1,8 @@
 'use strict';
 
-// Метки «Идти к…» (GDD §15.5): клетки, где слайм уже был. Функции — в транзакции вызывающего.
+// Метки «Идти к…» (GDD §15.5): общие для рода — клетки, где побывал хоть один слайм рода. Ставит,
+// называет и убирает слайм с освоенным «Странствием»; лимит — по лучшему «Странствию» в роду.
+// Функции — в транзакции вызывающего.
 
 const items = require('../repositories/items');
 const { WAYPOINTS } = require('../constants/waypoints');
@@ -18,32 +20,32 @@ function limitFor(practice) {
   return Math.min(WAYPOINTS.max, WAYPOINTS.base + Math.floor(Number(practice) * WAYPOINTS.perPractice));
 }
 
-/** Метки слайма с адресом клетки. */
-async function list(db, slimeId) {
+/** Метки рода с адресом клетки. */
+async function list(db, houseId) {
   const { rows } = await db.query(
     `SELECT w.id, w.q, w.r, w.name, c.terrain, t.name_ru, t.name_en FROM slime_waypoints w
        LEFT JOIN cells c ON c.q = w.q AND c.r = w.r LEFT JOIN territories t ON t.id = c.territory_id
-      WHERE w.slime_id = $1 ORDER BY w.id`,
-    [slimeId]
+      WHERE w.house_id = $1 ORDER BY w.id`,
+    [houseId]
   );
   return rows;
 }
 
-async function get(db, slimeId, id) {
-  const { rows } = await db.query('SELECT * FROM slime_waypoints WHERE id = $1 AND slime_id = $2', [id, slimeId]);
+async function get(db, houseId, id) {
+  const { rows } = await db.query('SELECT * FROM slime_waypoints WHERE id = $1 AND house_id = $2', [id, houseId]);
   return rows[0] || null;
 }
 
-/** Последние клетки, куда слайм приходил (из журнала), без уже отмеченных и текущей. */
+/** Последние клетки, куда приходили слаймы рода (из журнала), без уже отмеченных и текущей. */
 async function recentCells(db, slime) {
   const { rows } = await db.query(
     `SELECT q, r, max(id) AS last FROM (
         SELECT id, (params->>'q')::int AS q, (params->>'r')::int AS r FROM journal_entries
-         WHERE slime_id = $1 AND type = 'move.arrived') j
+         WHERE house_id = $1 AND type = 'move.arrived') j
       WHERE NOT (q = $2 AND r = $3)
-        AND NOT EXISTS (SELECT 1 FROM slime_waypoints w WHERE w.slime_id = $1 AND w.q = j.q AND w.r = j.r)
+        AND NOT EXISTS (SELECT 1 FROM slime_waypoints w WHERE w.house_id = $1 AND w.q = j.q AND w.r = j.r)
       GROUP BY q, r ORDER BY last DESC LIMIT $4`,
-    [slime.id, slime.q, slime.r, WAYPOINTS.recent]
+    [slime.house_id, slime.q, slime.r, WAYPOINTS.recent]
   );
   const out = [];
   for (const c of rows) {
@@ -60,23 +62,34 @@ async function travel(db, slimeId) {
   return items.getSkill(db, slimeId, WAYPOINTS.skill);
 }
 
-/** Поставить метку: клетка, где слайм стоит или куда приходил. */
+/** Лимит меток рода — по лучшему «Странствию» среди его слаймов. */
+async function limitOf(db, houseId) {
+  const { rows: [r] } = await db.query(
+    `SELECT COALESCE(max(k.practice), 0) AS p FROM slime_skills k JOIN slimes s ON s.id = k.slime_id
+      WHERE s.house_id = $1 AND k.skill = $2`,
+    [houseId, WAYPOINTS.skill]
+  );
+  return limitFor(Number(r.p));
+}
+
+/** Поставить метку: клетка, где слайм стоит или куда приходил любой слайм рода. */
 async function add(db, slime, { q, r }) {
   const skill = await travel(db, slime.id);
   if (!skill.mastered_at) throw new WaypointError('need_travel');
   const here = slime.q === q && slime.r === r;
   if (!here) {
     const { rows } = await db.query(
-      "SELECT 1 FROM journal_entries WHERE slime_id = $1 AND type = 'move.arrived' AND (params->>'q')::int = $2 AND (params->>'r')::int = $3 LIMIT 1",
-      [slime.id, q, r]
+      "SELECT 1 FROM journal_entries WHERE house_id = $1 AND type = 'move.arrived' AND (params->>'q')::int = $2 AND (params->>'r')::int = $3 LIMIT 1",
+      [slime.house_id, q, r]
     );
     if (!rows.length) throw new WaypointError('not_visited');
   }
-  const max = limitFor(skill.practice);
-  const { rows: [{ n }] } = await db.query('SELECT count(*)::int AS n FROM slime_waypoints WHERE slime_id = $1', [slime.id]);
+  const max = await limitOf(db, slime.house_id);
+  const { rows: [{ n }] } = await db.query('SELECT count(*)::int AS n FROM slime_waypoints WHERE house_id = $1', [slime.house_id]);
   if (n >= max) throw new WaypointError('limit', { max });
   const { rows } = await db.query(
-    'INSERT INTO slime_waypoints (slime_id, q, r) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING *', [slime.id, q, r]
+    'INSERT INTO slime_waypoints (slime_id, house_id, q, r) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING *',
+    [slime.id, slime.house_id, q, r]
   );
   if (!rows.length) throw new WaypointError('exists');
   return rows[0];
@@ -86,7 +99,7 @@ async function add(db, slime, { q, r }) {
 async function remove(db, slime, id) {
   const skill = await travel(db, slime.id);
   if (!skill.mastered_at) throw new WaypointError('need_travel');
-  const { rowCount } = await db.query('DELETE FROM slime_waypoints WHERE id = $1 AND slime_id = $2', [id, slime.id]);
+  const { rowCount } = await db.query('DELETE FROM slime_waypoints WHERE id = $1 AND house_id = $2', [id, slime.house_id]);
   if (!rowCount) throw new WaypointError('not_found');
 }
 
@@ -102,7 +115,7 @@ async function rename(db, slime, id, text) {
   if (!skill.mastered_at) throw new WaypointError('need_travel');
   const name = normalizeName(text);
   if (!name) throw new WaypointError('bad_name', { max: WAYPOINTS.nameMax });
-  const { rowCount } = await db.query('UPDATE slime_waypoints SET name = $3 WHERE id = $1 AND slime_id = $2', [id, slime.id, name]);
+  const { rowCount } = await db.query('UPDATE slime_waypoints SET name = $3 WHERE id = $1 AND house_id = $2', [id, slime.house_id, name]);
   if (!rowCount) throw new WaypointError('not_found');
   return name;
 }
@@ -117,4 +130,4 @@ async function houseBuildings(db, houseId) {
   return rows;
 }
 
-module.exports = { WaypointError, limitFor, list, get, recentCells, travel, add, remove, rename, normalizeName, houseBuildings };
+module.exports = { WaypointError, limitFor, limitOf, list, get, recentCells, travel, add, remove, rename, normalizeName, houseBuildings };

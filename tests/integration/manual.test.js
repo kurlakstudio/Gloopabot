@@ -30,6 +30,21 @@ describe('ручные действия: какие кнопки выключа�
   });
 });
 
+describe('непонятный текст', () => {
+  test('бот не молчит: подсказывает кнопки; в группе — молчит', async () => {
+    const { registerFallbackHandlers } = require('../../src/handlers/fallback-handlers');
+    const bot = createFakeBot();
+    registerFallbackHandlers(bot);
+    const ctx = { ...createCtx(1), chat: { type: 'private' } };
+    await bot.sendText(ctx, 'привет');
+    expect(ctx.out.replies[0].text).toContain('Не понял');
+    expect(ctx.out.replies[0].extra.reply_markup.keyboard.flat().length).toBe(5);
+    const group = { ...createCtx(1), chat: { type: 'supergroup' } };
+    await bot.sendText(group, 'привет');
+    expect(group.out.replies).toHaveLength(0);
+  });
+});
+
 describeDb('ручное управление (PostgreSQL)', () => {
   let clock;
   let afk;
@@ -131,6 +146,25 @@ describeDb('ручное управление (PostgreSQL)', () => {
     });
     expect(await inStorage()).toEqual(['club:3:1', 'club:3:1', 'hide:3:6', 'hide:4:1']);
     expect((await items.countByType(database, slime.id)).hide).toBe(4); // от стопки 5 осталось 4
+  });
+
+  test('имя рода: задать текстом (переживает перезапуск), занятое — нельзя; видно на экране слайма', async () => {
+    const bot = setup();
+    const a = await newSlime();
+    const b = await newSlime();
+    const ctx = createCtx(a.userId);
+    await bot.sendCallback(ctx, 's:hn');
+    expect(ctx.out.replies.at(-1).text).toContain('Как назовём род');
+    const restarted = setup(); // перезапуск между кнопкой и ответом
+    await restarted.sendText(ctx, '  Каменные  Сердца ');
+    expect((await players.getHouseByUser(database, a.userId)).name).toBe('Каменные Сердца');
+    expect(ctx.out.replies.at(-1).text).toContain('Каменные Сердца');
+    const other = createCtx(b.userId);
+    await restarted.sendCallback(other, 's:hn');
+    await restarted.sendText(other, 'каменные сердца');
+    expect(other.out.replies.at(-1).text).toContain('уже у другого рода');
+    await restarted.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.edits.at(-1).text).toContain('род «Каменные Сердца»');
   });
 
   test('выбросить: выбор стопки, 1 шт или всё; надетое не выбросить', async () => {

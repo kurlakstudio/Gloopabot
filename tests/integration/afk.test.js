@@ -153,10 +153,13 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     const slime = await slimeAt(meadow, ['foraging']);
     const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
     await afk.toggleScenario(slime.id, id);
-    await afk.setAfk(slime.id, true);
     const j = (type, params) => database.query(
       'INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, $3, $4)', [slime.house_id, slime.id, type, params]
     );
+    // Сделанное вручную до включения АФК в мини-сводку не попадает.
+    await j('fight.win', { monster: 'steppe_wolf', loot: [{ typeKey: 'wood', quantity: 50 }] });
+    await j('gather.success', { resource: 'clay', quantity: 6 });
+    await afk.setAfk(slime.id, true);
     await j('fight.win', { monster: 'biter_hare', loot: [{ typeKey: 'meat', quantity: 1 }, { typeKey: 'hide', quantity: 1 }] });
     await j('fight.win', { monster: 'biter_hare', loot: [{ typeKey: 'meat', quantity: 1 }] });
     await j('gather.success', { resource: 'berries', quantity: 3 });
@@ -176,6 +179,8 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     expect(text).toContain('убито 2');
     expect(text).toContain('Мясо ×2');
     expect(text).toContain('Ягоды ×3');
+    expect(text).not.toContain('Древесина');
+    expect(text).not.toContain('Глина');
     // Следующая остановка без новых дел — без сводки.
     await lowHp();
     await afk.think(slime.id);

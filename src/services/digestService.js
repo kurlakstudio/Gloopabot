@@ -72,6 +72,7 @@ function createDigestService({ database, clock, random = Math.random }) {
 
     const { text, recent } = digestSim.buildDigest({
       t,
+      houseName: house.name,
       variants: (key) => translate(lang, `journal.${key}`),
       entries, slimes, skillsNow,
       skillsBefore: state.skills || {},

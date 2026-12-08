@@ -9,6 +9,7 @@
 //   t:ok:<id> — подтвердить; t:x:<id> — отменить.
 
 const { InlineKeyboard } = require('grammy');
+const { pendingInput } = require('../services/pendingInput');
 const { stackName, qualityMark } = require('./item-view');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
@@ -53,7 +54,7 @@ function tradeScreen(ctx, v) {
 }
 
 function registerTradeHandlers(bot, { database, trade, currentSlime }) {
-  const awaitingName = new Map(); // userId → until
+  const awaitingName = pendingInput(database, 'trade_name'); // ник для удалённой сделки
 
   async function edit(ctx, { text, keyboard }, { reply = false } = {}) {
     if (reply) return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
@@ -114,14 +115,14 @@ function registerTradeHandlers(bot, { database, trade, currentSlime }) {
 
   bot.callbackQuery('t:remote', async (ctx) => {
     await ctx.answerCallbackQuery();
-    awaitingName.set(ctx.from.id, Date.now() + NAME_TTL_MS);
+    await awaitingName.set(ctx.from.id, Date.now() + NAME_TTL_MS);
     await ctx.reply(ctx.t('trade.remote_prompt'));
   });
 
   bot.on('message:text', async (ctx, next) => {
-    const until = awaitingName.get(ctx.from.id);
+    const until = await awaitingName.get(ctx.from.id);
     if (!until || until < Date.now() || ctx.message.text.startsWith('/')) return next();
-    awaitingName.delete(ctx.from.id);
+    await awaitingName.delete(ctx.from.id);
     const slime = await currentSlime(database, ctx.from.id);
     const target = await trade.findSlimeByName(ctx.message.text);
     if (!slime || !target) {

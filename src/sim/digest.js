@@ -125,7 +125,7 @@ function pickVariant(variants, recent, random) {
  * @param {Object<string, number[]>} p.recent недавние варианты шаблонов (изменяется)
  * @returns {{ text: string|null, recent: object }}
  */
-function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, since, now, offsetMin, recent = {}, random = Math.random }) {
+function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, since, now, offsetMin, recent = {}, random = Math.random, houseName = null }) {
   const blocks = [];
   for (const slime of slimes) {
     const mine = entries.filter((e) => e.slime_id === slime.id);
@@ -216,7 +216,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
 
   const { hour } = localTime(now, offsetMin);
   const titleKey = hour < 12 ? 'digest.title_morning' : hour < 18 ? 'digest.title_day' : 'digest.title_evening';
-  const header = t(titleKey, { since: localTime(since, offsetMin).text });
+  const header = t(titleKey, { since: localTime(since, offsetMin).text, house: houseName ? t('digest.of_house', { house: escapeHtml(houseName) }) : '' });
   return { text: [header, ...blocks].join('\n\n'), recent };
 }
 

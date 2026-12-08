@@ -4,15 +4,18 @@
 //
 // Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя слайма
 //   текстом); rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
-//   следующая ставка налога вассалу; rl:sc — наука страны.
+//   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель).
 
 const { InlineKeyboard } = require('grammy');
+const { pendingInput } = require('../services/pendingInput');
 const players = require('../repositories/players');
 const realm = require('../repositories/realm');
 const realmService = require('../services/realmService');
 const { escapeHtml } = require('../utils/html');
 const { pick } = require('./screens');
 const { TAX } = require('../constants/realm');
+const { SLIME_NAME } = require('../constants/sim');
+const { normalizeSlimeName } = require('../services/playerService');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const knowledgeService = require('../services/knowledgeService');
 
@@ -20,7 +23,7 @@ const NAME_TTL_MS = 5 * 60 * 1000;
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
 function registerRealmHandlers(bot, { database, currentSlime }) {
-  const awaiting = new Map(); // userId → { kind, until }
+  const awaiting = pendingInput(database, 'realm_name'); // { kind } — присяга, приглашение, союз
 
   async function edit(ctx, text, keyboard, { reply = false } = {}) {
     if (reply) return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
@@ -37,7 +40,10 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!house) return ctx.reply(ctx.t('start.need_start'));
     const h = await realm.getHouse(database, house.id);
     const chain = await realm.liegeChain(database, house.id);
-    const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id)) }), ''];
+    const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id)) })];
+    // Название страны (GDD §3.8.3): задаёт правитель, видят все роды страны.
+    const country = await realm.realmName(database, house.id);
+    lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t(chain.length ? 'realm.country_unnamed' : 'realm.country_unnamed_ruler'), '');
     if (!chain.length) lines.push(ctx.t('realm.ruler_self'));
     else {
       lines.push(ctx.t('realm.liege', { house: escapeHtml(await realm.houseLabel(database, chain[0].id)), rate: h.tax_rate }));
@@ -71,6 +77,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       for (const a of allies.rows) names.push(escapeHtml(await realm.houseLabel(database, a.id)));
       lines.splice(lines.length - 2, 0, '', ctx.t('realm.allies', { list: names.join(', ') }));
     }
+    if (!h.liege_house_id) kb.text(ctx.t('realm.btn_country_name'), 'rl:rn').row();
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
     kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row()
       .text(ctx.t('realm.btn_alliance'), 'rl:al').text(ctx.t('war.btn_open'), 'wr:o').row()
@@ -114,17 +121,41 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     return show(ctx);
   });
 
+  // Название страны — только правитель; ввод текстом (ожидание — в базе).
+  const awaitingCountry = pendingInput(database, 'realm_title');
+  bot.callbackQuery('rl:rn', async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    if ((await realm.getHouse(database, house.id)).liege_house_id) return ctx.answerCallbackQuery({ text: ctx.t('realm.country_only_ruler'), show_alert: true });
+    await ctx.answerCallbackQuery();
+    await awaitingCountry.set(ctx.from.id, { houseId: house.id });
+    return ctx.reply(ctx.t('realm.country_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+  });
+
+  bot.on('message:text', async (ctx, next) => {
+    const w = await awaitingCountry.get(ctx.from.id);
+    if (!w || ctx.message.text.startsWith('/')) return next();
+    const name = normalizeSlimeName(ctx.message.text);
+    if (!name) return ctx.reply(ctx.t('realm.country_invalid', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+    if (!(await realm.setRealmName(database, w.houseId, name))) {
+      return ctx.reply(ctx.t('realm.country_taken', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    }
+    await awaitingCountry.delete(ctx.from.id);
+    await ctx.reply(ctx.t('realm.country_named', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    return show(ctx, { reply: true });
+  });
+
   bot.callbackQuery(/^rl:(oath|inv|al)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     const kind = { oath: 'oath', inv: 'invite', al: 'alliance' }[ctx.match[1]];
-    awaiting.set(ctx.from.id, { kind, until: Date.now() + NAME_TTL_MS });
+    await awaiting.set(ctx.from.id, { kind, until: Date.now() + NAME_TTL_MS });
     await ctx.reply(ctx.t(`realm.prompt_${kind}`));
   });
 
   bot.on('message:text', async (ctx, nextHandler) => {
-    const w = awaiting.get(ctx.from.id);
+    const w = await awaiting.get(ctx.from.id);
     if (!w || w.until < Date.now() || ctx.message.text.startsWith('/')) return nextHandler();
-    awaiting.delete(ctx.from.id);
+    await awaiting.delete(ctx.from.id);
     const house = await players.getHouseByUser(database, ctx.from.id);
     try {
       await database.transaction(async (db) => {

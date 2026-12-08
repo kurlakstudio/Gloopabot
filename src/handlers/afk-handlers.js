@@ -131,7 +131,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     const skills = await items.listSkills(database, slime.id);
     const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
     const limits = behaviorSim.behaviorLimits(skills, await require('../services/knowledgeService').behaviorBonus(database, slime.house_id));
-    const names = await territoryNames(sc, ctx, slime.id);
+    const names = await territoryNames(sc, ctx, slime.house_id);
     const stopHp = (sc.refine?.stop_if || []).find((c) => c.field === 'hp_pct')?.n || 0;
 
     const lines = [
@@ -264,7 +264,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     }
   }));
 
-  async function territoryNames(sc, ctx0, slimeId) {
+  async function territoryNames(sc, ctx0, houseId) {
     const names = {};
     for (const step of sc.steps) {
       if (step.type === 'go' && step.target.kind === 'building') {
@@ -277,7 +277,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
         names[step.target.id] = rows[0] ? `${ctx0.lang === 'en' ? rows[0].name_en : rows[0].name_ru}${c ? ` (${c.q}, ${c.r})` : ''}` : null;
       }
       if (step.type === 'go' && step.target.kind === 'waypoint') {
-        const w = (await waypoints.list(database, slimeId)).find((x) => Number(x.id) === Number(step.target.id));
+        const w = (await waypoints.list(database, houseId)).find((x) => Number(x.id) === Number(step.target.id));
         names[`m${step.target.id}`] = w ? placeName(ctx0, w) : null;
       }
     }

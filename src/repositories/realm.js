@@ -128,4 +128,23 @@ async function houseLabel(db, houseId) {
   return rows[0] ? (rows[0].name || rows[0].first || '?') : '?';
 }
 
-module.exports = { TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };
+/** Название страны рода — у её правителя (или null). */
+async function realmName(db, houseId) {
+  const chain = await liegeChain(db, houseId);
+  const rulerId = chain.length ? chain[chain.length - 1].id : houseId;
+  const { rows: [r] } = await db.query('SELECT realm_name FROM houses WHERE id = $1', [rulerId]);
+  return r?.realm_name || null;
+}
+
+/** Назвать страну (правитель). @returns {boolean} false — название занято */
+async function setRealmName(db, houseId, name) {
+  try {
+    await db.query('UPDATE houses SET realm_name = $2 WHERE id = $1', [houseId, name]);
+    return true;
+  } catch (err) {
+    if (err.code === '23505') return false;
+    throw err;
+  }
+}
+
+module.exports = { realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };

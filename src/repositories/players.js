@@ -87,6 +87,17 @@ async function renameSlime(db, slimeId, name) {
   }
 }
 
+/** Назвать род. @returns {boolean} false — имя занято другим родом */
+async function renameHouse(db, houseId, name) {
+  try {
+    await db.query('UPDATE houses SET name = $2 WHERE id = $1', [houseId, name]);
+    return true;
+  } catch (err) {
+    if (err.code === '23505') return false; // houses_name_lower_uq
+    throw err;
+  }
+}
+
 async function updateSlimeState(db, slimeId, { q, r, activity, activityEventId }) {
   await db.query(
     'UPDATE slimes SET q = $2, r = $3, activity = $4, activity_event_id = $5 WHERE id = $1',
@@ -141,6 +152,7 @@ async function getSlimeOwner(db, slimeId) {
 }
 
 module.exports = {
+  renameHouse,
   setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,

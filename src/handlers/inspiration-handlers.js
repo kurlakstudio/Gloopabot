@@ -53,7 +53,8 @@ async function inspirationScreen(db, ctx, slime, house) {
 /** Экран «🔁 Слаймы»: слаймы рода, выбор, новый слайм. */
 async function slimesScreen(db, ctx, user, house, status) {
   const slimes = await players.listSlimesOfHouse(db, house.id);
-  const lines = [ctx.t('slimes.title'), ''];
+  const lines = [house.name ? ctx.t('slimes.title_named', { house: escapeHtml(house.name) }) : ctx.t('slimes.title'), ''];
+  if (!house.name) lines.push(`<i>${ctx.t('slimes.house_unnamed')}</i>`, '');
   const kb = new InlineKeyboard();
   // У каждого — где он и чем занят, чтобы понимать, кто это (как на его экране).
   const { activityLine, pick } = require('./screens');
@@ -77,7 +78,7 @@ async function slimesScreen(db, ctx, user, house, status) {
     lines.push(ctx.t('slimes.next_inspired', { mark: status.notInspired.length ? '▫️' : '✅' }));
     if (status.notInspired.length) lines.push(ctx.t('slimes.next_missing', { names: status.notInspired.map(escapeHtml).join(', ') }));
   }
-  kb.text(ctx.t('slimes.btn_new'), 's:new').row().text(ctx.t('common.back'), 'm:slime');
+  kb.text(ctx.t('slimes.btn_new'), 's:new').text(ctx.t('slimes.btn_house_name'), 's:hn').row().text(ctx.t('common.back'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
 }
 
