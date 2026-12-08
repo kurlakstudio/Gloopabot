@@ -14,6 +14,7 @@ const worldFeed = require('./worldFeedService');
 const houseService = require('./houseService');
 const realmService = require('./realmService');
 const { BUILDINGS, LAND } = require('../constants/buildings');
+const { SCIENCE } = require('../constants/science');
 
 const LAND_CHECK_EVENT = 'world.land_check';
 const DAY = 24 * 60 * 60 * 1000;
@@ -46,7 +47,8 @@ async function startSite(db, slime, kind) {
   } else {
     if (t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
     const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims);
-    if (others.length >= LAND.extraBuildings) throw new LandError('limit', { max: LAND.extraBuildings });
+    const max = LAND.extraBuildings + ((await require('./knowledgeService').has(db, slime.house_id, 'building_up')) ? SCIENCE.effects.extraBuildings : 0);
+    if (others.length >= max) throw new LandError('limit', { max });
   }
   if (await land.buildingAt(db, slime.q, slime.r)) throw new LandError('cell_taken');
   return land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });

@@ -21,7 +21,8 @@ const BUILDINGS = Object.freeze({
   farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
                 farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } },
   market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true },
-  quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true }
+  quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true },
+  library:    { cost: { wood: 40, stone: 30, linen_cloth: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true }
 });
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).

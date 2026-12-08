@@ -170,6 +170,23 @@ describe('тактика боя и лимиты', () => {
     expect(l.scenarios).toBe(4); // foraging, cooking — работа; melee не считается
     expect(l.steps).toBeGreaterThan(4);
   });
+
+  test('«Сложное поведение» страны — +1 сценарий и +2 шага сверх потолка (слой 9c)', () => {
+    expect(behavior.behaviorLimits([], { scenarios: 1, steps: 2 })).toEqual({ scenarios: 3, steps: 6 });
+  });
+});
+
+describe('решение АФК: исследование в библиотеке (слой 9c)', () => {
+  const step = { type: 'research', until: { kind: 'times', n: 2 } };
+  test('не в библиотеке — шаг не выполнить; в библиотеке — исследовать; n раз — дальше', () => {
+    const sc = [scenario([step])];
+    const w = (over) => world({ behavior: { scenarios: sc }, mastered: new Set(['scholarship']), ...over });
+    expect(behavior.stepSkill(step)).toBe('scholarship');
+    expect(behavior.decide(w({})).action.type).not.toBe('research');
+    expect(behavior.decide(w({ here: { library: { id: 1 } } })).action).toEqual({ type: 'research' });
+    const done = behavior.decide(w({ here: { library: { id: 1 } }, afkState: { scenario_id: 's1', step: 0, started: 2 } }));
+    expect(done.action.type).not.toBe('research');
+  });
 });
 
 describe('решение АФК: сезоны и истощение (техдизайн слоя 6, §3)', () => {

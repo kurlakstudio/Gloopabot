@@ -36,6 +36,7 @@ function stepSkill(step) {
   if (step.type === 'sell') return 'trading';
   if (step.type === 'build') return 'construction';
   if (step.type === 'siege') return 'siege';
+  if (step.type === 'research') return 'scholarship';
   return null;
 }
 
@@ -50,12 +51,13 @@ function missingMastery(scenario, mastered) {
 }
 
 /** Лимиты сложности поведения от навыков (GDD §3.5.5). skills — [{skill, practice, mastered_at}] */
-function behaviorLimits(skills) {
+/** bonus — знание «Сложное поведение» страны (слой 9c): сверх потолков. */
+function behaviorLimits(skills, bonus = null) {
   const masteredWork = skills.filter((s) => s.mastered_at && (GATHER_SKILLS.has(s.skill) || CRAFT_SKILLS.has(s.skill))).length;
   const milestones = skills.reduce((n, s) => n + MILESTONES.filter((m) => Number(s.practice) >= m).length, 0);
   return {
-    scenarios: Math.min(LIMITS.scenarios.max, LIMITS.scenarios.base + masteredWork),
-    steps: Math.min(LIMITS.steps.max, LIMITS.steps.base + milestones)
+    scenarios: Math.min(LIMITS.scenarios.max, LIMITS.scenarios.base + masteredWork) + (bonus?.scenarios || 0),
+    steps: Math.min(LIMITS.steps.max, LIMITS.steps.base + milestones) + (bonus?.steps || 0)
   };
 }
 
@@ -190,6 +192,13 @@ function evalStep(step, i, state, w) {
     if (!w.here?.site) return { done: true }; // достроено — шаг выполнен
     if (!w.here.site.hasStock) return { done: true };
     return { action: { type: 'build', buildingId: w.here.site.id } };
+  }
+
+  // Исследование (слой 9c): в библиотеке, где выбрано знание.
+  if (step.type === 'research') {
+    if (!w.here?.library) return { fail: 'no_library' };
+    if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
+    return { action: { type: 'research' } };
   }
 
   // Осада (слой 9b): на территории-цели войны, пока усадьба стоит.

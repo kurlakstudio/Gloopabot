@@ -3,6 +3,7 @@
 // АФК-режим (GDD §3.4–3.5; техдизайн слоя 3). Событие `slime.think`: слайм решает, что делать,
 // и решение исполняют готовые сервисы. Здесь же — включение АФК и правка поведения.
 
+const knowledgeService = require('./knowledgeService');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
@@ -110,6 +111,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       out.site = { id: Number(b.id), hasStock: Object.values(await land.siteStock(db, b.id)).some((n) => n > 0) };
     }
     if (b?.status === 'active' && b.kind === 'quest_board') out.board = { id: Number(b.id) };
+    if (b?.status === 'active' && b.kind === 'library' && b.state?.target) out.library = { id: Number(b.id) };
     const war = await warService.siegeWarAt(db, slime);
     if (war && await warService.targetManor(db, war)) out.siege = { warId: Number(war.id) };
     if (b?.status === 'active' && b.kind === 'market') {
@@ -256,6 +258,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       } else if (a.type === 'move') await movement.startMove(slime.id, a.to);
       else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
       else if (a.type === 'siege') await activity.startSiege(slime.id);
+      else if (a.type === 'research') await activity.startResearch(slime.id);
       else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
         await logistics(slime, a, now);
         await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
@@ -310,6 +313,11 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   // ── Правка поведения ─────────────────────────────────────────────────────────
 
+  /** Лимиты сценариев/шагов слайма с учётом знания «Сложное поведение» страны. */
+  async function limitsOf(db, slime, skills) {
+    return behaviorSim.behaviorLimits(skills, await knowledgeService.behaviorBonus(db, slime.house_id));
+  }
+
   /** Изменить поведение слайма функцией fn(behavior, ctx) в транзакции. */
   async function editBehavior(slimeId, fn) {
     return database.transaction(async (db) => {
@@ -317,7 +325,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       if (!slime) throw new AfkError('not_found');
       const behavior = behaviorSim.normalizeBehavior(slime.behavior);
       const skills = await items.listSkills(db, slime.id);
-      const result = fn(behavior, { limits: behaviorSim.behaviorLimits(skills), mastered: masteredSet(skills) });
+      const result = fn(behavior, { limits: await limitsOf(db, slime, skills), mastered: masteredSet(skills) });
       await players.setBehavior(db, slime.id, behavior);
       // Правка активного сценария — начать его заново, чтобы не исполнять старые шаги.
       if (slime.afk_state && !behavior.scenarios.some((s) => s.id === slime.afk_state.scenario_id)) {

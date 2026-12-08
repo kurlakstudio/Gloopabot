@@ -18,6 +18,8 @@ const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildin
 const houseService = require('./houseService');
 const realmService = require('./realmService');
 const warService = require('./warService');
+const knowledgeService = require('./knowledgeService');
+const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const bookService = require('./bookService');
 const trades = require('../repositories/trades');
@@ -120,13 +122,18 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const here = await landService.buildingHere(db, slime);
       const usable = here?.usable ? here : null;
       if (recipe.station && usable?.def.station !== recipe.station) throw new ActivityError('need_station', { station: recipe.station });
+      if (recipe.knowledge && !(await knowledgeService.has(db, slime.house_id, recipe.knowledge))) {
+        throw new ActivityError('need_knowledge', { knowledge: recipe.knowledge });
+      }
       const workshop = usable?.def.workshop?.skill === recipe.skill ? usable.def.workshop : null;
       if (usable?.toll && (recipe.station || workshop)) await landService.payToll(db, slime, usable.toll);
       for (const [typeKey, n] of Object.entries(recipe.inputs)) {
         await items.takeFromInventory(db, slime.id, typeKey, n);
       }
       const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now) * (workshop?.speed || 1);
-      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: workshop?.quality || 0 }, minutes);
+      // Знание «Мастерство» страны владельца мастерской — +2 к качеству вместо +1 (слой 9c).
+      const quality = workshop ? ((await knowledgeService.has(db, usable.building.house_id, 'mastery')) ? SCIENCE.effects.masteryQuality : workshop.quality) : 0;
+      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: quality }, minutes);
     });
   }
 
@@ -294,6 +301,22 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         payload: { key: 'banditry.alarm', params: { name: slime.name, q: b.q, r: b.r }, keys: { kind: `building.${b.kind}` } }
       });
       return schedule(db, slime, { type: 'banditry', buildingId: Number(b.id), kind: b.kind }, BANDITRY.minutes);
+    });
+  }
+
+  // ── Исследование (слой 9c, GDD §3.10.1) ─────────────────────────────────────
+
+  /** Исследовать в библиотеке на клетке: очки — стране владельца на выбранное им знание. */
+  async function startResearch(slimeId) {
+    return database.transaction(async (db) => {
+      const slime = await lockFreeSlime(db, slimeId);
+      const here = await landService.buildingHere(db, slime);
+      if (!here || here.building.kind !== 'library') throw new ActivityError('not_here');
+      if (!here.usable) throw new ActivityError('land_closed');
+      const target = here.building.state?.target;
+      if (!target) throw new ActivityError('no_target');
+      if (here.toll) await landService.payToll(db, slime, here.toll);
+      return schedule(db, slime, { type: 'research', libraryId: Number(here.building.id), target }, SCIENCE.research.minutes);
     });
   }
 
@@ -559,6 +582,25 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'research') {
+      const lib = await land.getBuilding(db, act.libraryId);
+      const skill = await items.getSkill(db, slime.id, 'scholarship');
+      const points = SCIENCE.research.base + Math.floor(skill.practice * SCIENCE.research.perPractice);
+      let res = null;
+      if (lib && lib.status === 'active' && lib.state?.target === act.target) {
+        res = await knowledgeService.addPoints(db, lib.house_id, act.target, points, now);
+      }
+      const after = await applySkill(db, slime, 'scholarship', Boolean(res), now);
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'science.research', params: { knowledge: act.target, points: res ? points : 0 } });
+      await finish(db, slime);
+      const key = !res ? 'science.research_lost' : res.opened ? 'science.opened' : 'science.research_done';
+      await notify(db, slime, key, { points, have: res?.points ?? 0, need: res?.need ?? 0 }, {
+        keys: { knowledge: `science.k_${act.target}` }, buttons: [{ key: 'science.btn_again', data: `lib:r:${act.libraryId}` }]
+      });
+      await afterSkillNotes(db, slime, 'scholarship', after, {});
+      return 'done';
+    }
+
     if (act.type === 'siege') {
       const war = await warService.getWar(db, act.warId, { forUpdate: true });
       const skill = await items.getSkill(db, slime.id, 'siege');
@@ -697,7 +739,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

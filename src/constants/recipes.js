@@ -16,6 +16,8 @@ const RECIPES = Object.freeze({
   // Кузнечество (слой 6b): медные инструменты быстрее каменных, чинятся медными монетами.
   copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 4, wood: 1 }, output: 'copper_pick' },
   copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 3, wood: 2 }, output: 'copper_axe' },
+  // Знание «Бронзовое литьё» (слой 9c): без него рецепт закрыт.
+  bronze_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ore: 3, tin_ore: 1 }, output: 'bronze_sword', knowledge: 'bronze_casting' },
   // Чеканка — только на монетном дворе (слой 7b; GDD §4.1). quantity — сколько монет выходит.
   mint_tin:        { skill: 'minting', minutes: 10, inputs: { tin_ore: 5 }, output: 'coin_tin', quantity: 10, station: 'mint' },
   mint_copper:     { skill: 'minting', minutes: 10, inputs: { copper_ore: 5 }, output: 'coin_copper', quantity: 10, station: 'mint' },

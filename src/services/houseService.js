@@ -48,6 +48,12 @@ async function listStorage(db, storageId) {
   return rows.map((r) => ({ ...r, quantity: Number(r.quantity) }));
 }
 
+/** Число мест склада: знание «Большой склад» страны владельца — 90 вместо 60 (слой 9c). */
+async function storageSlots(db, storage) {
+  const big = await require('./knowledgeService').has(db, storage.house_id, 'big_storage');
+  return big ? require('../constants/science').SCIENCE.effects.storageSlots : BUILDINGS.storage.storage.slots;
+}
+
 /** Положить вещь из сумки на склад (стоя на его территории). */
 async function putToStorage(db, slime, itemId, quantity) {
   const st = await storageHere(db, slime);
@@ -60,7 +66,7 @@ async function putToStorage(db, slime, itemId, quantity) {
   if (!item) throw new HouseError('no_item');
   const content = await listStorage(db, st.id);
   const types = new Set(content.map((i) => i.type_key));
-  if (!types.has(item.type_key) && types.size >= BUILDINGS.storage.storage.slots) throw new HouseError('full');
+  if (!types.has(item.type_key) && types.size >= (await storageSlots(db, st))) throw new HouseError('full');
   const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
   await trades.moveItem(db, item, q, STORAGE, st.id);
   return { typeKey: item.type_key, quantity: q };
@@ -270,6 +276,7 @@ async function collectUpkeep(db, now) {
     }
     await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
     out.ruined++;
+    if (b.kind === 'library') await require('./knowledgeService').libraryDestroyed(db, b);
     await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.ruined', localized, keys: { kind: `building.${b.kind}` }, params: {} } });
     if (def.claims && t.owner_house_id === b.house_id) {
       for (const other of await land.listBuildings(db, t.id)) {
@@ -289,6 +296,7 @@ async function handleUpkeepEvent(db, event, now) {
 }
 
 module.exports = {
+  storageSlots,
   HouseError, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT

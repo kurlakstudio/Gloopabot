@@ -4,6 +4,7 @@
 // Сами экраны разделов — screens.js.
 
 const { InlineKeyboard } = require('grammy');
+const knowledgeService = require('../services/knowledgeService');
 const items = require('../repositories/items');
 const crafting = require('../sim/crafting');
 const skillsSim = require('../sim/skills');
@@ -35,7 +36,8 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
       const d = err.details || {};
       const params = {
         amount: d.amount, min: d.min, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined,
-        station: d.station ? ctx.t(`building.${d.station}`) : undefined
+        station: d.station ? ctx.t(`building.${d.station}`) : undefined,
+        knowledge: d.knowledge ? ctx.t(`science.k_${d.knowledge}`) : undefined
       };
       await ctx.answerCallbackQuery({ text: ctx.t(`activity.error_${err.code}`, params), show_alert: true });
       return false;
@@ -80,6 +82,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     const counts = await items.countByType(database, slime.id);
     const station = await landService.buildingHere(database, slime);
     const known = Object.fromEntries((await items.listSkills(database, slime.id)).map((s) => [s.skill, s]));
+    const knownSet = new Set((await knowledgeService.knownOf(database, slime.house_id)).map((k) => k.knowledge));
     const lines = [ctx.t('cook.title')];
     const kb = new InlineKeyboard();
     // Рецепты сгруппированы по навыку ремесла: заголовок — навык, практика и освоение.
@@ -103,8 +106,10 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
         // Чеканка и ткачество — только у своего станка (слой 7b).
         const noStation = r.station && !(station?.usable && station.def.station === r.station);
         lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', { item, inputs, minutes: r.minutes })
-          + (r.station ? ` ${ctx.t('cook.needs_station', { station: ctx.t(`building.${r.station}`) })}` : ''));
-        if (!missing.length && !noStation) kb.text(ctx.t('cook.make', { item }), `a:c:${key}`).row();
+          + (r.station ? ` ${ctx.t('cook.needs_station', { station: ctx.t(`building.${r.station}`) })}` : '')
+          + (r.knowledge && !knownSet.has(r.knowledge) ? ` ${ctx.t('cook.needs_knowledge', { knowledge: ctx.t(`science.k_${r.knowledge}`) })}` : ''));
+        const noKnowledge = r.knowledge && !knownSet.has(r.knowledge);
+        if (!missing.length && !noStation && !noKnowledge) kb.text(ctx.t('cook.make', { item }), `a:c:${key}`).row();
       }
     }
     lines.push('', ctx.t('cook.quality_hint'));

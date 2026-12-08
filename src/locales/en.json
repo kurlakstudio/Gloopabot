@@ -46,7 +46,8 @@
     "book_read": "📖 Reading a book: {{skill}} — {{left}}",
     "pvp": "⚔️ Fighting {{them}}",
     "banditry": "🗡 Plundering: {{kind}} — {{left}}",
-    "siege": "🏹 Besieging a manor — {{left}}"
+    "siege": "🏹 Besieging a manor — {{left}}",
+    "research": "📚 Researching: {{knowledge}} — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -119,7 +120,9 @@
     "error_own_building": "That is your house’s building.",
     "error_no_war": "Your war is not here.",
     "error_no_manor": "No manor here.",
-    "error_defenders": "Defenders on the territory — fight first."
+    "error_defenders": "Defenders on the territory — fight first.",
+    "error_need_knowledge": "Requires realm knowledge: {{knowledge}}.",
+    "error_no_target": "The library has no knowledge chosen."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
@@ -187,7 +190,8 @@
     "make": "Make: {{item}}",
     "skill_header": "📜 <b>{{skill}}</b> — {{practice}}/{{cap}} · {{mastery}}",
     "quality_hint": "<i>The higher the skill, the better the quality. Every item crafted trains its craft skill.</i>",
-    "needs_station": "· needs a {{station}}"
+    "needs_station": "· needs a {{station}}",
+    "needs_knowledge": "(requires knowledge: {{knowledge}})"
   },
   "item": {
     "berries": "Berries",
@@ -225,7 +229,8 @@
     "copper_axe": "Copper axe",
     "linen_cloth": "Linen cloth",
     "linen_shirt": "Linen shirt",
-    "book": "Book"
+    "book": "Book",
+    "bronze_sword": "Bronze sword"
   },
   "quality": {
     "1": "very poor",
@@ -473,7 +478,9 @@
     "reaction_attacked_flee": "🏃 If attacked — flee",
     "btn_reaction_attacked": "⚔️ Attacked: fight / flee",
     "type_siege": "🏹 Siege",
-    "step_siege": "🏹 Besiege the enemy manor"
+    "step_siege": "🏹 Besiege the enemy manor",
+    "type_research": "📚 Science",
+    "step_research": "📚 Research in a library — {{until}}"
   },
   "journal": {
     "gather_success": [
@@ -799,7 +806,9 @@
     "market": "Market",
     "desc_market": "Lots for coins: sell and buy while standing here. The owner takes a commission on sales.",
     "quest_board": "Quest board",
-    "desc_quest_board": "Quests: givers post notices, takers take and hand in — standing here. The owner takes a posting fee."
+    "desc_quest_board": "Quests: givers post notices, takers take and hand in — standing here. The owner takes a posting fee.",
+    "library": "Library",
+    "desc_library": "Slimes research realm knowledge here. The owner picks what to study."
   },
   "land": {
     "btn_open": "🏰 Land",
@@ -1232,7 +1241,8 @@
     "error_at_war": "Already at war with this house.",
     "error_no_money": "House storage lacks the first war day: {{amount}}.",
     "error_not_pending": "No longer relevant.",
-    "error_not_main": "Peace is made by the main sides."
+    "error_not_main": "Peace is made by the main sides.",
+    "casus_conquest": "conquest"
   },
   "party": {
     "btn_open": "👥 Party",
@@ -1256,5 +1266,47 @@
     "error_not_pending": "The invitation is closed.",
     "error_not_yours": "Not your slime.",
     "error_no_party": "The slime is not in a party."
+  },
+  "science": {
+    "title": "📚 <b>Realm science</b>",
+    "known": "<b>Known:</b>",
+    "known_line": "{{knowledge}} — {{desc}} <i>(opened by {{house}})</i>",
+    "available": "<b>Can research:</b>",
+    "avail_line": "{{knowledge}} — {{have}}/{{need}}",
+    "all_known": "Everything available is already known.",
+    "hint": "Knowledge is researched in libraries: the owner picks a knowledge, slimes research (60 min). Points go to the realm; knowledge is shared by all its houses.",
+    "btn_open": "📚 Science",
+    "btn_choose": "📚 What to research",
+    "btn_research": "📖 Research (60 min)",
+    "btn_again": "📖 Again",
+    "choose_title": "📚 <b>What should the library research?</b>",
+    "option_line": "{{knowledge}} — {{desc}} ({{cost}} points)",
+    "library_target": "Researching: {{knowledge}}",
+    "library_no_target": "No knowledge chosen — nothing to research.",
+    "progress_line": "Realm points: {{have}}/{{need}}",
+    "research_done": "📖 {{name}}: +{{points}} to «{{knowledge}}» — {{have}}/{{need}}.",
+    "opened": "🎉 {{name}}: the realm has discovered «{{knowledge}}»!",
+    "research_lost": "📖 {{name}}: the library no longer researches «{{knowledge}}» — points not counted.",
+    "error_unknown": "No such knowledge.",
+    "error_known": "This knowledge is already known.",
+    "error_locked": "Discover the tier 1 knowledge of this branch first.",
+    "error_not_owner": "Only the library owner can choose what to research.",
+    "error_no_library": "This is not a library.",
+    "k_conquest": "⚔️ Conquest",
+    "d_conquest": "Casus «conquest»: declare war on a house whose land borders your realm.",
+    "k_fortifications": "🏯 Fortifications",
+    "d_fortifications": "Sieges deal a third less damage to the realm's manors.",
+    "k_tax_law": "📜 Tax law",
+    "d_tax_law": "Vassal tax up to 30% instead of 20%.",
+    "k_complex_behavior": "🧠 Complex behavior",
+    "d_complex_behavior": "Realm slimes get +1 scenario and +2 steps above the cap.",
+    "k_big_storage": "📦 Big storages",
+    "d_big_storage": "House storage holds 90 types instead of 60.",
+    "k_building_up": "🏗 Building up",
+    "d_building_up": "One more building on each own territory.",
+    "k_bronze_casting": "🔔 Bronze casting",
+    "d_bronze_casting": "Unlocks the bronze sword smithing recipe.",
+    "k_mastery": "🎖 Mastery",
+    "d_mastery": "Realm workshops give +2 quality instead of +1."
   }
 }

@@ -4,7 +4,7 @@
 //
 // Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя слайма
 //   текстом); rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
-//   следующая ставка налога вассалу.
+//   следующая ставка налога вассалу; rl:sc — наука страны.
 
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
@@ -13,6 +13,8 @@ const realmService = require('../services/realmService');
 const { escapeHtml } = require('../utils/html');
 const { pick } = require('./screens');
 const { TAX } = require('../constants/realm');
+const { KNOWLEDGE, SCIENCE } = require('../constants/science');
+const knowledgeService = require('../services/knowledgeService');
 
 const NAME_TTL_MS = 5 * 60 * 1000;
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
@@ -72,6 +74,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
     kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row()
       .text(ctx.t('realm.btn_alliance'), 'rl:al').text(ctx.t('war.btn_open'), 'wr:o').row()
+      .text(ctx.t('science.btn_open'), 'rl:sc').row()
       .text(ctx.t('common.back'), 'm:slime');
     return edit(ctx, lines.join('\n'), kb, opts);
   }
@@ -80,6 +83,31 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!(err instanceof realmService.RealmError)) throw err;
     return ctx.answerCallbackQuery({ text: ctx.t(`realm.error_${err.code}`), show_alert: true });
   }
+
+  // Наука страны (слой 9c): открытые знания, набранные очки, что можно изучать.
+  bot.callbackQuery('rl:sc', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.reply(ctx.t('start.need_start'));
+    const known = await knowledgeService.knownOf(database, house.id);
+    const progress = await knowledgeService.progressOf(database, house.id);
+    const lines = [ctx.t('science.title'), '', ctx.t('science.known')];
+    if (!known.length) lines.push(ctx.t('realm.none'));
+    for (const k of known) {
+      lines.push(ctx.t('science.known_line', {
+        knowledge: ctx.t(`science.k_${k.knowledge}`), desc: ctx.t(`science.d_${k.knowledge}`),
+        house: escapeHtml(await realm.houseLabel(database, k.opened_by_house_id))
+      }));
+    }
+    lines.push('', ctx.t('science.available'));
+    const avail = await knowledgeService.available(database, house.id);
+    if (!avail.length) lines.push(ctx.t('science.all_known'));
+    for (const key of avail) {
+      lines.push(ctx.t('science.avail_line', { knowledge: ctx.t(`science.k_${key}`), have: progress[key] || 0, need: SCIENCE.cost[KNOWLEDGE[key].tier] }));
+    }
+    lines.push('', `<i>${ctx.t('science.hint')}</i>`);
+    return edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 'rl:o'));
+  });
 
   bot.callbackQuery('rl:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -126,7 +154,10 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     const house = await players.getHouseByUser(database, ctx.from.id);
     const v = await realm.getHouse(database, Number(ctx.match[1]));
     try {
-      await database.transaction((db) => realmService.setTax(db, house.id, Number(ctx.match[1]), next(TAX.rates, v?.tax_rate ?? 0)));
+      // Ставки выше 20 % — только с «Налоговым правом» (слой 9c): круг по доступным.
+      const max = (await knowledgeService.has(database, house.id, 'tax_law')) ? SCIENCE.effects.taxMax.tax_law : SCIENCE.effects.taxMax.base;
+      const rates = TAX.rates.filter((r) => r <= max);
+      await database.transaction((db) => realmService.setTax(db, house.id, Number(ctx.match[1]), next(rates, v?.tax_rate ?? 0)));
     } catch (err) {
       return fail(ctx, err);
     }

@@ -89,6 +89,7 @@ async function activityLine(db, ctx, slime, cell) {
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
   if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
+  if (act?.type === 'research') return ctx.t('slime.research', { knowledge: ctx.t(`science.k_${act.target}`), left: remainingText(act) });
   if (act?.type === 'pvp') return ctx.t('slime.pvp', { them: escapeHtml(act.opponent) });
   if (act?.type === 'banditry') return ctx.t('slime.banditry', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'book') return ctx.t(`slime.book_${act.op}`, { skill: ctx.t(`skill.${act.skill}`), left: remainingText(act) });
@@ -341,7 +342,7 @@ async function afkSection(db, ctx, slime) {
   const behavior = behaviorSim.normalizeBehavior(slime.behavior);
   const skills = await items.listSkills(db, slime.id);
   const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
-  const limits = behaviorSim.behaviorLimits(skills);
+  const limits = behaviorSim.behaviorLimits(skills, await require('../services/knowledgeService').behaviorBonus(db, slime.house_id));
   const lines = [
     ctx.t('afk.title', { name: escapeHtml(slime.name) }),
     ctx.t(slime.afk ? 'afk.status_on' : 'afk.status_off'),

@@ -13,6 +13,7 @@ const realmService = require('./realmService');
 const houseService = require('./houseService');
 const worldFeed = require('./worldFeedService');
 const { WAR } = require('../constants/war');
+const { SCIENCE } = require('../constants/science');
 
 const TICK_EVENT = 'war.tick';
 const DAY = 24 * 60 * 60 * 1000;
@@ -86,6 +87,22 @@ async function availableCasus(db, houseId) {
     [houseId]
   );
   for (const r of refusers) if (!tree.has(r.owner_house_id)) out.push({ casus: 'refuse_title', againstHouseId: r.owner_house_id });
+  // Знание «Завоевание» (слой 9c): соседям по границе земли своей страны.
+  const knowledge = require('./knowledgeService');
+  if (await knowledge.has(db, houseId, 'conquest')) {
+    const ruler = await knowledge.rulerOf(db, houseId);
+    const all = await db.query('SELECT id, liege_house_id FROM houses').then((r) => r.rows);
+    const country = [...(realm.subtrees(all).get(ruler) || new Set([ruler]))];
+    const { rows: border } = await db.query(
+      `SELECT DISTINCT t2.owner_house_id FROM cells c1
+         JOIN territories t1 ON t1.id = c1.territory_id
+         JOIN cells c2 ON (c2.q - c1.q, c2.r - c1.r) IN ((1,0),(1,-1),(0,-1),(-1,0),(-1,1),(0,1))
+         JOIN territories t2 ON t2.id = c2.territory_id
+        WHERE t1.owner_house_id = ANY($1::int[]) AND t2.owner_house_id IS NOT NULL AND NOT (t2.owner_house_id = ANY($1::int[]))`,
+      [country]
+    );
+    for (const b of border) out.push({ casus: 'conquest', againstHouseId: b.owner_house_id });
+  }
   // Один повод на пару «вид — противник».
   const seen = new Set();
   return out.filter((c) => (seen.has(`${c.casus}:${c.againstHouseId}`) ? false : seen.add(`${c.casus}:${c.againstHouseId}`)));
@@ -186,7 +203,10 @@ async function capture(db, war, now) {
   await realmService.transferTerritory(db, war.target_territory_id, war.attacker_house_id, now);
   await db.query('UPDATE territories SET hold_until = $2 WHERE id = $1', [war.target_territory_id, new Date(now.getTime() + WAR.holdDays * DAY)]);
   if (war.casus === 'rebellion') {
+    const knowledge = require('./knowledgeService');
+    const oldRuler = await knowledge.rulerOf(db, war.attacker_house_id);
     await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE id = $1', [war.attacker_house_id]);
+    await knowledge.rebelCopies(db, war.attacker_house_id, oldRuler);
     await realm.recomputeTitles(db);
   }
   return end(db, war, 'captured', now);
@@ -221,7 +241,8 @@ async function siegeHit(db, war, practiceValue, now) {
   if (await presence(db, war, 'defender')) return { damage: 0, left: null, captured: false, blocked: true };
   const manor = await targetManor(db, war);
   if (!manor) return null;
-  const damage = Math.round(WAR.siege.base + practiceValue * WAR.siege.perPractice);
+  const fortified = await require('./knowledgeService').has(db, manor.house_id, 'fortifications');
+  const damage = Math.round((WAR.siege.base + practiceValue * WAR.siege.perPractice) * (fortified ? SCIENCE.effects.fortificationsFactor : 1));
   const left = Math.max(0, Number(manor.durability) - damage);
   if (left > 0) {
     await db.query('UPDATE buildings SET durability = $2 WHERE id = $1', [manor.id, left]);

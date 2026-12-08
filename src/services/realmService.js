@@ -7,6 +7,7 @@ const realm = require('../repositories/realm');
 const land = require('../repositories/land');
 const events = require('../repositories/events');
 const { TAX } = require('../constants/realm');
+const { SCIENCE } = require('../constants/science');
 
 class RealmError extends Error {
   constructor(code) {
@@ -72,6 +73,9 @@ async function respond(db, houseId, inviteId, accept) {
   }
   await check(db, inv.vassal_house_id, inv.liege_house_id);
   await db.query('UPDATE houses SET liege_house_id = $2, tax_rate = 0 WHERE id = $1', [inv.vassal_house_id, inv.liege_house_id]);
+  // Знания рода добавляются стране (слой 9c): вассал был правителем своей «страны».
+  const knowledge = require('./knowledgeService');
+  await knowledge.mergeInto(db, inv.vassal_house_id, await knowledge.rulerOf(db, inv.liege_house_id));
   await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
   await realm.recomputeTitles(db);
   const other = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
@@ -91,6 +95,8 @@ async function pendingFor(db, houseId) {
 /** Ставка налога прямому вассалу (задаёт господин). */
 async function setTax(db, liegeId, vassalId, rate) {
   if (!TAX.rates.includes(rate)) throw new RealmError('bad_rate');
+  const max = (await require('./knowledgeService').has(db, liegeId, 'tax_law')) ? SCIENCE.effects.taxMax.tax_law : SCIENCE.effects.taxMax.base;
+  if (rate > max) throw new RealmError('bad_rate');
   const v = await realm.getHouse(db, vassalId, { forUpdate: true });
   if (!v || v.liege_house_id !== liegeId) throw new RealmError('not_vassal');
   await db.query('UPDATE houses SET tax_rate = $2 WHERE id = $1', [vassalId, rate]);
@@ -128,6 +134,8 @@ async function transferTerritory(db, territoryId, houseId, now) {
 /** Правитель потерял страну: его прямые вассалы становятся независимыми. */
 async function releaseVassals(db, houseId) {
   const vassals = await realm.directVassals(db, houseId);
+  // Распад страны: каждый бывший прямой вассал получает копию знаний (слой 9c).
+  await require('./knowledgeService').collapseCopies(db, houseId, vassals.map((v) => v.id));
   await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE liege_house_id = $1', [houseId]);
   for (const v of vassals) await notifyHouse(db, v.id, 'realm.independent', {});
   if (vassals.length) await realm.recomputeTitles(db);

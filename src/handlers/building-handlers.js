@@ -5,7 +5,8 @@
 // Callback-данные: h:bd:<id> — экран постройки; h:sh:<id> — дом рода убежищем; h:rent:<id> —
 //   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
 //   h:st — склад рода; h:pt — что положить; h:p:<itemId>:<1|all> — положить;
-//   h:tk:<itemId>:<1|all> — взять; h:f:<id>:<sow|water|harvest> — ферма.
+//   h:tk:<itemId>:<1|all> — взять; h:f:<id>:<sow|water|harvest> — ферма;
+//   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
 const { InlineKeyboard } = require('grammy');
 const land = require('../repositories/land');
@@ -14,6 +15,8 @@ const houseService = require('../services/houseService');
 const { ActivityError } = require('../services/activityService');
 const { leftText } = require('./afk-view');
 const { BUILDINGS, TAVERN, LAND } = require('../constants/buildings');
+const { KNOWLEDGE, SCIENCE } = require('../constants/science');
+const knowledgeService = require('../services/knowledgeService');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -88,6 +91,16 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (b.kind === 'storage' && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
+    if (def.library) {
+      const target = b.state?.target;
+      lines.push('', target ? ctx.t('science.library_target', { knowledge: ctx.t(`science.k_${target}`) }) : ctx.t('science.library_no_target'));
+      if (target) {
+        const progress = await knowledgeService.progressOf(database, b.house_id);
+        lines.push(ctx.t('science.progress_line', { have: progress[target] || 0, need: SCIENCE.cost[KNOWLEDGE[target].tier] }));
+      }
+      if (mine) kb.text(ctx.t('science.btn_choose'), `lib:t:${b.id}`).row();
+      if (target && here && active) kb.text(ctx.t('science.btn_research'), `lib:r:${b.id}`).row();
+    }
     if (def.station || def.workshop) {
       lines.push('', ctx.t('house.craft_hint'));
       kb.text(ctx.t('action.btn_cook'), 'a:cook').row();
@@ -108,6 +121,37 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     kb.text(ctx.t('common.back'), 'l:open');
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  // ── Библиотека (слой 9c): выбор знания и исследование ───────────────────────
+  bot.callbackQuery(/^lib:t:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const id = Number(ctx.match[1]);
+    const avail = await knowledgeService.available(database, slime.house_id);
+    const kb = new InlineKeyboard();
+    for (const key of avail) kb.text(ctx.t(`science.k_${key}`), `lib:s:${id}:${key}`).row();
+    kb.text(ctx.t('common.back'), `h:bd:${id}`);
+    const lines = [ctx.t('science.choose_title'), ''];
+    for (const key of avail) lines.push(ctx.t('science.option_line', { knowledge: ctx.t(`science.k_${key}`), desc: ctx.t(`science.d_${key}`), cost: SCIENCE.cost[KNOWLEDGE[key].tier] }));
+    if (!avail.length) lines.push(ctx.t('science.all_known'));
+    return edit(ctx, lines.join('\n'), kb);
+  }));
+
+  bot.callbackQuery(/^lib:s:(\d+):([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    try {
+      await database.transaction((db) => knowledgeService.setTarget(db, slime.house_id, id, ctx.match[2]));
+    } catch (err) {
+      if (!(err instanceof knowledgeService.ScienceError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`science.error_${err.code}`), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('notify.saved'));
+    return showBuilding(ctx, slime, id);
+  }));
+
+  bot.callbackQuery(/^lib:r:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => activity.startResearch(slime.id), 'action.started')) return showSection(ctx, 'work', { edit: true });
+    return undefined;
+  }));
 
   bot.callbackQuery(/^h:bd:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
@@ -146,7 +190,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
     const content = await houseService.listStorage(database, st.id);
     const types = new Set(content.map((i) => i.type_key)).size;
-    const lines = [ctx.t('house.storage_title', { n: types, max: BUILDINGS.storage.storage.slots })];
+    const lines = [ctx.t('house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
     const kb = new InlineKeyboard();
     if (!content.length) lines.push(ctx.t('house.storage_empty'));
     for (const it of content) {
