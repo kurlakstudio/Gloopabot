@@ -349,6 +349,21 @@ describe('карта биома', () => {
     jest.restoreAllMocks();
   });
 
+  test('стартовая зона: граница по краю её клеток, плашка со щитом над зоной, подпись региона не под плашкой', () => {
+    const cells = biomeCells().map((c) => ({ ...c, starter: c.region_id === 2 && c.q <= 2 && c.r >= -1 && c.r <= 1 }));
+    const L = biomeMap.buildBiomeLayout(cells, 'ru', { starterLabel: 'Стартовая зона — безопасно' });
+    const zone = L.cells.filter((c) => c.starter);
+    expect(zone.length).toBeGreaterThan(3);
+    expect(L.starterEdges.length).toBeGreaterThan(0);
+    expect(L.starter.text).toBe('Стартовая зона — безопасно');
+    expect(L.starter.y).toBeLessThan(Math.min(...zone.map((c) => c.y)));   // над зоной
+    for (const l of L.labels) expect(Math.abs(l.y - L.starter.y) >= 34 || Math.abs(l.x - L.starter.x) >= 160).toBe(true);
+    // Без стартовой зоны — ни границы, ни плашки.
+    const none = biomeMap.buildBiomeLayout(biomeCells(), 'ru');
+    expect(none.starterEdges).toEqual([]);
+    expect(none.starter).toBeNull();
+  });
+
   test('маршрут «Идти к…»: оставшиеся клетки пути со следующего шага; не идёт — пусто', () => {
     const act = { type: 'move', path: [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }], step: 1, target: { q: 3, r: 0 } };
     expect(biomeMap.remainingRoute(act)).toEqual([{ q: 2, r: 0 }, { q: 3, r: 0 }]);

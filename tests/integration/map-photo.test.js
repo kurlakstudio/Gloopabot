@@ -231,6 +231,7 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(caption).toContain('Междуречье');
     expect(caption).toContain('карта биома');
     expect(caption).toContain('Срединные поля');   // регион спавна
+    expect(caption).toContain('стартовая зона: там безопасно');
     if (hasCanvas) {
       expect(shown[0]).toBe('editMedia');
       expect(shown[2].reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['m:map', 'bm:o']);

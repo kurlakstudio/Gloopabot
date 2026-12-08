@@ -30,7 +30,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     if (!cells.rows || Date.now() - cells.at > CELLS_TTL_MS) {
       const rows = await world.listBiomeCells(db);
       const version = crypto.createHash('sha1')
-        .update(JSON.stringify(rows.map((c) => [c.q, c.r, c.terrain, c.district_id, c.region_id]))).digest('hex');
+        .update(JSON.stringify(rows.map((c) => [c.q, c.r, c.terrain, c.district_id, c.region_id, c.starter ? 1 : 0]))).digest('hex');
       cells = { rows, version, at: Date.now() };
     }
     return cells;
@@ -39,7 +39,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
   function layoutFor(lang, { rows, version }) {
     const e = bases.get(lang);
     if (e && e.version === version) return e;
-    const layout = biomeMap.buildBiomeLayout(rows, lang);
+    const layout = biomeMap.buildBiomeLayout(rows, lang, { starterLabel: translate(lang, 'map.biome_starter_label') });
     const entry = { version, layout, base: biomeMap.drawBase(layout, renderer.drawingKit()) };
     bases.set(lang, entry);
     return entry;

@@ -361,6 +361,8 @@
     "biome_where": "📍 {{name}}: {{region}} › {{district}} › {{territory}}",
     "biome_hint": "<i>The red outline is the area shown on the Map screen; blue slimes are your house, an orange ring is a construction site.</i>",
     "biome_house": "🏠 Your house on the map: buildings — {{buildings}}, sites — {{sites}}, slimes — {{slimes}}",
+    "biome_starter_label": "Starter zone — safe",
+    "biome_starter": "🛡 The green dashed line is the starter zone: it's safe, slimes can't be attacked there.",
     "biome_marker": "You are here",
     "biome_route": "🧭 Route to «{{target}}» — steps: {{steps}} (dashed on the map)"
   },

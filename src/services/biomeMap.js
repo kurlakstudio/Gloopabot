@@ -29,7 +29,7 @@ function vertexAt(x, y, s, i) {
  * @param {object[]} cells listBiomeCells: q, r, terrain, district_id, region_id, region_ru/en, biome_ru/en
  * @param {string} lang
  */
-function buildBiomeLayout(cells, lang = 'ru') {
+function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '' } = {}) {
   const name = (ru, en) => (lang === 'en' ? (en || ru) : (ru || en)) || '';
   const unit = cells.map((c) => ({ c, ux: SQRT3 * (c.q + c.r / 2), uy: 1.5 * c.r }));
   const minX = Math.min(...unit.map((u) => u.ux));
@@ -44,6 +44,7 @@ function buildBiomeLayout(cells, lang = 'ru') {
 
   const out = unit.map(({ c, ux, uy }) => ({
     q: c.q, r: c.r, terrain: c.terrain, regionId: c.region_id ?? null, districtId: c.district_id ?? null,
+    starter: !!c.starter,
     x: ox + ux * size, y: oy + uy * size
   }));
   const at = new Map(out.map((t) => [hex.key(t.q, t.r), t]));
@@ -52,6 +53,7 @@ function buildBiomeLayout(cells, lang = 'ru') {
   const regionEdges = [];
   const districtEdges = [];
   const coastEdges = [];
+  const starterEdges = [];
   for (const t of out) {
     for (const dir of hex.DIRECTION_KEYS) {
       const n = hex.neighbor(t.q, t.r, dir);
@@ -62,6 +64,8 @@ function buildBiomeLayout(cells, lang = 'ru') {
         const b = vertexAt(t.x, t.y, size, idx[1]);
         return { x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
       };
+      // Граница стартовой зоны — ребро её клетки к клетке вне зоны (или к краю мира).
+      if (t.starter && (!o || !o.starter)) starterEdges.push(edge());
       if (!o) { coastEdges.push(edge()); continue; }
       if (!FORWARD[dir]) continue;
       if (t.regionId == null || o.regionId == null) continue;
@@ -84,9 +88,22 @@ function buildBiomeLayout(cells, lang = 'ru') {
     return { regionId, text, x: best.x, y: best.y };
   }).sort((a, b) => a.regionId - b.regionId);
 
+  // Стартовая зона: значок со щитом над её «центром масс»; подпись региона рядом — сдвигается вниз.
+  const zone = out.filter((t) => t.starter);
+  let starter = null;
+  if (zone.length) {
+    const sx = zone.reduce((sum, t) => sum + t.x, 0) / zone.length;
+    // Над верхним краем зоны и над значками рода (слаймы часто стоят в ней — там спавн).
+    const sy = Math.min(...zone.map((t) => t.y)) - size - 42;
+    starter = { x: sx, y: sy, text: starterLabel };
+    for (const l of labels) {
+      if (Math.abs(l.x - sx) < 160 && Math.abs(l.y - sy) < 34) l.y = sy + 36;
+    }
+  }
+
   const b = cells.find((c) => c.biome_ru || c.biome_en);
   return {
-    width: W, height, size, cells: out, regionEdges, districtEdges, coastEdges, labels,
+    width: W, height, size, cells: out, regionEdges, districtEdges, coastEdges, starterEdges, starter, labels,
     title: b ? name(b.biome_ru, b.biome_en) : ''
   };
 }
@@ -131,6 +148,63 @@ function muted(hexColor, paper, k) {
   return `rgb(${a.map((v, i) => Math.round(v * (1 - k) + b[i] * k)).join(', ')})`;
 }
 
+/** Щит (рисунок кодом: эмодзи canvas не рисует). */
+function shield(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x + r * 0.55, y - r * 0.72, x + r * 0.85, y - r * 0.78);
+  ctx.quadraticCurveTo(x + r * 0.9, y + r * 0.25, x, y + r);
+  ctx.quadraticCurveTo(x - r * 0.9, y + r * 0.25, x - r * 0.85, y - r * 0.78);
+  ctx.quadraticCurveTo(x - r * 0.55, y - r * 0.72, x, y - r);
+  ctx.closePath();
+  ctx.fillStyle = '#2f8f5b';
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.35, y - r * 0.02);
+  ctx.lineTo(x - r * 0.05, y + r * 0.3);
+  ctx.lineTo(x + r * 0.4, y - r * 0.3);
+  ctx.stroke();
+}
+
+/** Плашка стартовой зоны: щит и «Стартовая зона — безопасно». */
+function drawStarterBadge(ctx, st, kit) {
+  const { font, INK } = kit;
+  ctx.save();
+  ctx.font = `bold 16px ${font}`;
+  const text = st.text || '';
+  const tw = text ? ctx.measureText(text).width : 0;
+  const r = 11;
+  const w = tw + (text ? 2 * r + 26 : 2 * r + 10);
+  const h = 30;
+  const x0 = st.x - w / 2;
+  ctx.shadowColor = 'rgba(30, 20, 10, 0.35)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = 'rgba(247, 244, 225, 0.97)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x0, st.y - h / 2, w, h, h / 2);
+  else ctx.rect(x0, st.y - h / 2, w, h);
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = '#2f8f5b';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  shield(ctx, x0 + 8 + r, st.y, r);
+  if (text) {
+    ctx.fillStyle = '#1f5e3b';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x0 + 2 * r + 16, st.y + 1);
+  }
+  ctx.restore();
+  void INK;
+}
+
 /** Основа: бумага, клетки, значки гор и рощ, границы, названия регионов, плашка, рамка. */
 function drawBase(layout, kit) {
   const { canvasLib, font, seededRandom, PARCHMENT, INK, TERRAIN_COLORS } = kit;
@@ -148,6 +222,13 @@ function drawBase(layout, kit) {
   for (const t of layout.cells) {
     hexPath(ctx, t.x, t.y, s + 0.5);
     ctx.fillStyle = muted(TERRAIN_COLORS[t.terrain] || '#999999', PARCHMENT, 0.3);
+    ctx.fill();
+  }
+  // Стартовая зона — мягкая зелёная заливка поверх её клеток.
+  for (const t of layout.cells) {
+    if (!t.starter) continue;
+    hexPath(ctx, t.x, t.y, s + 0.5);
+    ctx.fillStyle = 'rgba(90, 190, 120, 0.22)';
     ctx.fill();
   }
   // Значки рельефа: горы — пики, роща — кроны, холмы — дуги.
@@ -195,6 +276,15 @@ function drawBase(layout, kit) {
   ctx.strokeStyle = `rgba(${INK}, 0.6)`;
   ctx.lineWidth = 1.6;
   strokeEdges(ctx, layout.coastEdges);
+  // Граница стартовой зоны: светлая подложка и зелёный пунктир поверх.
+  ctx.strokeStyle = 'rgba(255, 250, 235, 0.9)';
+  ctx.lineWidth = 6;
+  strokeEdges(ctx, layout.starterEdges || []);
+  ctx.strokeStyle = '#2f8f5b';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 5]);
+  strokeEdges(ctx, layout.starterEdges || []);
+  ctx.setLineDash([]);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -206,6 +296,8 @@ function drawBase(layout, kit) {
     ctx.fillStyle = '#3d2b18';
     ctx.fillText(l.text, l.x, l.y);
   }
+
+  if (layout.starter) drawStarterBadge(ctx, layout.starter, kit);
 
   if (layout.title) {
     ctx.font = `bold 30px ${font}`;
@@ -464,4 +556,4 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null) 
   ctx.fillText(text, lx + 10, ly + 15);
 }
 
-module.exports = { BIOME_MAP, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute };
+module.exports = { BIOME_MAP, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute };

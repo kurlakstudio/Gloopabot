@@ -253,6 +253,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       ...(await routeLine(ctx, slime)),
       ...(await houseLine(ctx, slime)),
       '',
+      ctx.t('map.biome_starter'),
       ctx.t('map.biome_hint')
     ].join('\n');
     const keyboard = new InlineKeyboard().text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), 'bm:o');
