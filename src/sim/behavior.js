@@ -35,6 +35,7 @@ function stepSkill(step) {
   if (step.type === 'hunt') return 'hunting';
   if (step.type === 'sell') return 'trading';
   if (step.type === 'build') return 'construction';
+  if (step.type === 'siege') return 'siege';
   return null;
 }
 
@@ -189,6 +190,12 @@ function evalStep(step, i, state, w) {
     if (!w.here?.site) return { done: true }; // достроено — шаг выполнен
     if (!w.here.site.hasStock) return { done: true };
     return { action: { type: 'build', buildingId: w.here.site.id } };
+  }
+
+  // Осада (слой 9b): на территории-цели войны, пока усадьба стоит.
+  if (step.type === 'siege') {
+    if (!w.here?.siege) return { done: true }; // войны здесь нет или усадьба уже разрушена
+    return { action: { type: 'siege' } };
   }
 
   // Квест (слой 8b): у доски взять освоенный квест и/или сдать его. Работу по квесту делают

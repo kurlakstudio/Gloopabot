@@ -34,12 +34,13 @@ async function propose(db, fromHouseId, toHouseId, kind) {
   if (fromHouseId === toHouseId) throw new RealmError('self');
   const vassal = kind === 'oath' ? fromHouseId : toHouseId;
   const liege = kind === 'oath' ? toHouseId : fromHouseId;
-  await check(db, vassal, liege);
+  // Союз (слой 9b) — не вассалитет: проверки пирамиды не нужны.
+  if (kind !== 'alliance') await check(db, vassal, liege);
   const { rows: [inv] } = await db.query(
     'INSERT INTO realm_invites (vassal_house_id, liege_house_id, kind) VALUES ($1, $2, $3) RETURNING *',
     [vassal, liege, kind]
   );
-  await notifyHouse(db, toHouseId, kind === 'oath' ? 'realm.oath_offer' : 'realm.invite_offer', { from: await realm.houseLabel(db, fromHouseId) });
+  await notifyHouse(db, toHouseId, `realm.${kind}_offer`, { from: await realm.houseLabel(db, fromHouseId) });
   return inv;
 }
 
@@ -56,11 +57,18 @@ async function check(db, vassalId, liegeId) {
 async function respond(db, houseId, inviteId, accept) {
   const { rows: [inv] } = await db.query('SELECT * FROM realm_invites WHERE id = $1 FOR UPDATE', [inviteId]);
   if (!inv || inv.status !== 'pending') throw new RealmError('not_pending');
-  const addressee = inv.kind === 'oath' ? inv.liege_house_id : inv.vassal_house_id;
+  const addressee = ['oath', 'alliance'].includes(inv.kind) ? inv.liege_house_id : inv.vassal_house_id;
   if (addressee !== houseId) throw new RealmError('not_yours');
   if (!accept) {
     await db.query("UPDATE realm_invites SET status = 'declined' WHERE id = $1", [inv.id]);
     return false;
+  }
+  if (inv.kind === 'alliance') {
+    const [x, y] = [inv.vassal_house_id, inv.liege_house_id].sort((m, n) => m - n);
+    await db.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x, y]);
+    await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
+    await notifyHouse(db, inv.vassal_house_id, 'realm.alliance_made', { by: await realm.houseLabel(db, houseId) });
+    return true;
   }
   await check(db, inv.vassal_house_id, inv.liege_house_id);
   await db.query('UPDATE houses SET liege_house_id = $2, tax_rate = 0 WHERE id = $1', [inv.vassal_house_id, inv.liege_house_id]);
@@ -74,7 +82,7 @@ async function respond(db, houseId, inviteId, accept) {
 async function pendingFor(db, houseId) {
   const { rows } = await db.query(
     `SELECT * FROM realm_invites WHERE status = 'pending'
-        AND ((kind = 'oath' AND liege_house_id = $1) OR (kind = 'invite' AND vassal_house_id = $1)) ORDER BY id`,
+        AND ((kind IN ('oath', 'alliance') AND liege_house_id = $1) OR (kind = 'invite' AND vassal_house_id = $1)) ORDER BY id`,
     [houseId]
   );
   return rows;

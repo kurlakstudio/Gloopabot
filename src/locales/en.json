@@ -45,7 +45,8 @@
     "book_copy": "✍️ Copying a book: {{skill}} — {{left}}",
     "book_read": "📖 Reading a book: {{skill}} — {{left}}",
     "pvp": "⚔️ Fighting {{them}}",
-    "banditry": "🗡 Plundering: {{kind}} — {{left}}"
+    "banditry": "🗡 Plundering: {{kind}} — {{left}}",
+    "siege": "🏹 Besieging a manor — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -115,7 +116,10 @@
     "error_no_book": "No such book in the bag.",
     "error_read_in_shelter": "Books are read only in a shelter — standing on its cell.",
     "error_wrong_book": "The book for milestone {{theory}} is needed now — milestones open in order.",
-    "error_own_building": "That is your house’s building."
+    "error_own_building": "That is your house’s building.",
+    "error_no_war": "Your war is not here.",
+    "error_no_manor": "No manor here.",
+    "error_defenders": "Defenders on the territory — fight first."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
@@ -155,7 +159,9 @@
     "questing": "Errands",
     "persuasion": "Eloquence",
     "tactics": "Tactics",
-    "ambush": "Ambush"
+    "ambush": "Ambush",
+    "siege": "Siege",
+    "guarding": "Guarding"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -465,7 +471,9 @@
     "fail_no_board": "📋 {{name}}: in “{{scenario}}” there is no quest board here — add a “Go” step to it.",
     "reaction_attacked_fight": "⚔️ If attacked — fight",
     "reaction_attacked_flee": "🏃 If attacked — flee",
-    "btn_reaction_attacked": "⚔️ Attacked: fight / flee"
+    "btn_reaction_attacked": "⚔️ Attacked: fight / flee",
+    "type_siege": "🏹 Siege",
+    "step_siege": "🏹 Besiege the enemy manor"
   },
   "journal": {
     "gather_success": [
@@ -611,7 +619,12 @@
     "raid_defeated": "🏆 <b>{{boss}}</b> in “{{territory}}” is defeated — the {{resource}} reserve is restored!",
     "season": "🗓 A new season begins: <b>{{season}}</b>. {{hint}}",
     "land_claimed": "🏰 “{{territory}}” has an owner — a manor is built!",
-    "land_lost": "🏚 “{{territory}}” is unowned again."
+    "land_lost": "🏚 “{{territory}}” is unowned again.",
+    "war_declared": "⚔️ War! Target — “{{territory}}”.",
+    "war_end_captured": "🏰 War #{{war}}: the manor fell.",
+    "war_end_knocked_out": "🛡 War #{{war}}: the attackers were knocked out.",
+    "war_end_peace": "🕊 War #{{war}} ended in peace.",
+    "war_end_exhausted": "💸 War #{{war}}: the attacker is exhausted."
   },
   "inspiration": {
     "btn_open": "✨ Inspiration",
@@ -1028,7 +1041,9 @@
     "error_empty": "The box is empty.",
     "tpl_bounty": "Bounty",
     "w_bounty": "🎯 Whose head? (outlaws and those who attacked your house)",
-    "w_bounty_none": "Nobody: no outlaws and no attackers of your house this week."
+    "w_bounty_none": "Nobody: no outlaws and no attackers of your house this week.",
+    "tpl_escort": "Escort: {{name}} to “{{place}}”",
+    "w_escort": "🛡 Where to escort your slime? (the taker must be in its party)"
   },
   "pvp": {
     "btn_attack": "⚔️ Attack",
@@ -1116,7 +1131,13 @@
     "error_not_pending": "The offer is already closed.",
     "error_not_yours": "The offer is not addressed to you.",
     "error_not_vassal": "Not your vassal.",
-    "error_bad_rate": "No such rate."
+    "error_bad_rate": "No such rate.",
+    "btn_alliance": "🤝 Ally with a house",
+    "prompt_alliance": "🤝 Type the name of any slime of the house you want an alliance with:",
+    "pending_alliance": "🤝 House “{{house}}” offers an alliance.",
+    "alliance_offer": "🤝 House “{{from}}” offers an alliance.",
+    "alliance_made": "🤝 House “{{by}}” accepted the alliance.",
+    "allies": "🤝 Allies: {{list}}"
   },
   "auction": {
     "btn_open": "🏛 Auction",
@@ -1163,5 +1184,77 @@
     "error_low_bid": "The bid must be at least {{min}} d.",
     "error_no_inspiration": "House stock has no inspiration for exactly {{days}} d.",
     "error_has_bids": "The lot already has a bid — cannot withdraw."
+  },
+  "war": {
+    "btn_open": "⚔️ War",
+    "title": "⚔️ <b>House wars</b>",
+    "none": "No wars.",
+    "line": "#{{id}} · {{side}} vs “{{enemy}}” · casus: {{casus}} · target “{{target}}” · day {{day}}, next — {{cost}} × {{coin}} · with no attackers on target the war is lost in {{away}}",
+    "side_attacker": "attacking",
+    "side_defender": "defending",
+    "casus_banditry": "banditry",
+    "casus_service": "refused service",
+    "casus_rebellion": "rebellion",
+    "casus_title": "title dispute",
+    "casus_refuse_title": "refusal of title",
+    "btn_peace": "🕊 Peace for war #{{id}}",
+    "call_vassal": "📯 Your liege calls you to war #{{id}} ({{side}}). Not within a day — they get a casus against you.",
+    "call_ally": "📯 An ally calls you to war #{{id}} ({{side}}) — optional.",
+    "btn_join": "⚔️ Join",
+    "btn_refuse": "Refuse",
+    "hint": "The target is the manor: besiege it while no defender slimes are on the territory. Destroyed — the land is yours for {{hold}} d, build your own in time. {{hours}} h with none of your slimes on target — defeat. Each war day costs coins from storage ({{cost}} × {{coin}}, +50% per day).",
+    "btn_declare": "📜 Declare war",
+    "declare_title": "📜 Against whom and on what casus?",
+    "declare_none": "No casus belli.",
+    "target_title": "Which territory is the target? First war day: {{cost}} × {{coin}} from storage.",
+    "target_none": "This house has no land.",
+    "declared": "War declared!",
+    "joined": "Joined the war",
+    "refused": "Refusal recorded",
+    "peace_made": "Peace made",
+    "peace_sent": "Peace offered — waiting for an answer",
+    "btn_siege": "🏹 Siege",
+    "siege_started": "Siege started",
+    "siege_hit": "🏹 {{name}}: hit the manor — −{{damage}}, {{left}} left.",
+    "siege_blocked": "🏹 {{name}}: defenders on the territory — the siege failed.",
+    "siege_captured": "🏰 {{name}}: the manor is destroyed — the territory is yours! Build your own within 3 days.",
+    "siege_over": "🏹 {{name}}: nothing left to besiege.",
+    "declared_on_you": "⚔️ War #{{war}} is declared on your house! Target — “{{territory}}”.",
+    "called_vassal": "📯 Your liege calls you to war #{{war}}.",
+    "called_ally": "📯 An ally calls you to war #{{war}}.",
+    "peace_offer": "🕊 The enemy offers peace in war #{{war}}.",
+    "end_captured": "🏰 War #{{war}} is over: the target manor is destroyed, the land goes to the attacker.",
+    "end_knocked_out": "🛡 War #{{war}} is over: the attacker’s army was knocked out.",
+    "end_peace": "🕊 War #{{war}} ended in peace.",
+    "end_exhausted": "💸 War #{{war}} is over: the attacker is exhausted.",
+    "error_no_casus": "No such casus.",
+    "error_bad_target": "The target must be this house’s territory (not the starter zone).",
+    "error_at_war": "Already at war with this house.",
+    "error_no_money": "House storage lacks the first war day: {{amount}}.",
+    "error_not_pending": "No longer relevant.",
+    "error_not_main": "Peace is made by the main sides."
+  },
+  "party": {
+    "btn_open": "👥 Party",
+    "title": "👥 <b>Party</b> · {{name}} (up to {{max}})",
+    "none": "The slime is not in a party. Invite someone — and it becomes the leader.",
+    "pending": "👥 {{name}} is invited to {{leader}}’s party.",
+    "btn_guard_on": "🛡 Become a guard",
+    "btn_guard_off": "🛡 Stop guarding",
+    "btn_leave": "🚪 Leave",
+    "btn_invite": "➕ Invite to party",
+    "hint": "The leader ⭐ leads: members on its cell follow. A guard 🛡 takes a fight instead of a party mate. Parties can mix houses.",
+    "prompt": "👥 Type the name of the slime you invite to the party:",
+    "invited_sent": "Invitation sent.",
+    "invited": "👥 {{leader}} invites {{name}} to a party.",
+    "btn_attack": "⚔️ Attack as a party",
+    "attacked": "Party fights started: {{n}}",
+    "error_not_found": "Slime not found.",
+    "error_in_party": "The slime is already in a party.",
+    "error_full": "The party already has {{max}}.",
+    "error_not_leader": "Only the leader can invite.",
+    "error_not_pending": "The invitation is closed.",
+    "error_not_yours": "Not your slime.",
+    "error_no_party": "The slime is not in a party."
   }
 }

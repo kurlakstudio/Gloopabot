@@ -42,6 +42,7 @@ const TARGETS = Object.freeze({
 function validParams(template, p) {
   if (!QUESTS.templates.includes(template)) return false;
   if (template === 'bounty') return Number.isInteger(p.target) && p.n === 1;
+  if (template === 'escort') return Number.isInteger(p.territory) && p.n === 1;
   const target = template === 'hunt' ? p.monster : p.item;
   if (!TARGETS[template].includes(target)) return false;
   if (!(p.n >= 1 && p.n <= 100)) return false;
@@ -76,6 +77,12 @@ async function post(db, slime, { template, params: rawParams, rewardCoin, reward
     const target = await players.getSlime(db, params.target);
     if (!target || target.house_id === slime.house_id || repeats !== 1) throw new QuestError('bad_params');
     params = { ...params, name: target.name };
+  }
+  if (template === 'escort') {
+    // Сопровождение: охранять слайма заказчика (того, кто вешает квест) до территории.
+    const { rows: [t] } = await db.query('SELECT name_ru, name_en, is_starter_zone FROM territories WHERE id = $1', [params.territory]);
+    if (!t || repeats !== 1) throw new QuestError('bad_params');
+    params = { ...params, slimeId: slime.id, name: slime.name, place: t.name_ru, place_en: t.name_en };
   }
   const fee = here.building.house_id === slime.house_id ? { coin: rewardCoin, amount: 0 } : boardFee(here.building);
   const escrow = rewardAmount * repeats;
@@ -167,6 +174,18 @@ async function progress(db, q) {
   return null;
 }
 
+/** Сопровождение выполнено: охраняемый жив, на целевой территории и в одном отряде с исполнителем. */
+async function escortDone(db, q, taker) {
+  const { rows: [s] } = await db.query(
+    `SELECT s.state, c.territory_id, gm.party_id AS gp, tm.party_id AS tp
+       FROM slimes s JOIN cells c ON c.q = s.q AND c.r = s.r
+       LEFT JOIN party_members gm ON gm.slime_id = s.id LEFT JOIN party_members tm ON tm.slime_id = $2
+      WHERE s.id = $1`,
+    [q.params.slimeId, taker.id]
+  );
+  return Boolean(s) && s.state !== 'dead' && s.territory_id === q.params.territory && s.gp && s.gp === s.tp;
+}
+
 /**
  * Кого можно заказать «Наградой за голову»: действующие преступники и те, кто нападал на
  * слаймов рода заказчика за последние 7 дней.
@@ -193,10 +212,14 @@ async function goodsToHandIn(db, slimeId, q) {
 
 /** Сдать квест у доски: проверка условия, вещи — в ящик заказчика, награда — исполнителю. */
 async function handIn(db, slime, questId, now) {
-  await boardHere(db, slime);
   const q = await getQuest(db, questId, { forUpdate: true });
+  // Сопровождение сдаётся там, куда дошли, — не у доски.
+  if (q?.template !== 'escort') await boardHere(db, slime);
   if (!q || q.status !== 'taken' || q.taker_slime_id !== slime.id) throw new QuestError('not_taker');
-  if (['gather', 'hunt', 'bounty'].includes(q.template)) {
+  if (q.template === 'escort' && !(await escortDone(db, q, slime))) throw new QuestError('not_complete', { done: 0, n: 1 });
+  if (q.template === 'escort') {
+    // Проверено выше: охраняемый на месте и в отряде с исполнителем — вещей не сдают.
+  } else if (['gather', 'hunt', 'bounty'].includes(q.template)) {
     const done = await progress(db, q);
     if (done < q.params.n) throw new QuestError('not_complete', { done, n: q.params.n });
   } else {

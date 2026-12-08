@@ -11,6 +11,7 @@ const needs = require('../sim/needs');
 const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
 const { practice } = require('./practice');
+const partyService = require('./partyService');
 const { scheduleThink } = require('./afkService');
 
 const STEP_EVENT = 'slime.step';
@@ -24,7 +25,23 @@ class MovementError extends Error {
 
 function createMovementService({ database, clock }) {
   /** Начать путь к клетке target. Прерывает текущий путь. */
-  async function startMove(slimeId, target, { dir = null } = {}) {
+  /** Пойти к цели. Командир отряда ведёт за собой участников со своей клетки (слой 9b). */
+  async function startMove(slimeId, target, { dir = null, follower = false } = {}) {
+    const res = await moveOne(slimeId, target, { dir });
+    if (!follower) {
+      const leader = await players.getSlime(database, slimeId);
+      for (const f of await partyService.followers(database, { ...leader, q: leader.q, r: leader.r })) {
+        try {
+          await moveOne(f.slime_id, target, { dir });
+        } catch (err) {
+          if (!(err instanceof MovementError)) throw err; // не смог — остаётся, командир идёт
+        }
+      }
+    }
+    return res;
+  }
+
+  async function moveOne(slimeId, target, { dir = null } = {}) {
     return database.transaction(async (db) => {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       if (!slime) throw new MovementError('not_found');

@@ -17,6 +17,8 @@ const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
 const realmService = require('./realmService');
+const warService = require('./warService');
+const { WAR } = require('../constants/war');
 const bookService = require('./bookService');
 const trades = require('../repositories/trades');
 const { BANDITRY } = require('../sim/pvp');
@@ -295,6 +297,20 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     });
   }
 
+  // ── Осада (слой 9b, GDD §3.12.6) ───────────────────────────────────────────
+
+  /** Осаждать усадьбу территории-цели войны: только когда на ней нет слаймов защитника. */
+  async function startSiege(slimeId) {
+    return database.transaction(async (db) => {
+      const slime = await lockFreeSlime(db, slimeId);
+      const war = await warService.siegeWarAt(db, slime);
+      if (!war) throw new ActivityError('no_war');
+      if (!(await warService.targetManor(db, war))) throw new ActivityError('no_manor');
+      if (await warService.presence(db, war, 'defender')) throw new ActivityError('defenders');
+      return schedule(db, slime, { type: 'siege', warId: Number(war.id) }, WAR.siege.minutes);
+    });
+  }
+
   /** Лечь спать «где придётся» (убежища — слой 7). */
   async function startSleep(slimeId) {
     return database.transaction(async (db) => {
@@ -543,6 +559,19 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'siege') {
+      const war = await warService.getWar(db, act.warId, { forUpdate: true });
+      const skill = await items.getSkill(db, slime.id, 'siege');
+      const hit = war ? await warService.siegeHit(db, war, skill.practice, now) : null;
+      const after = await applySkill(db, slime, 'siege', Boolean(hit?.damage), now);
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'war.siege', params: { war: act.warId, damage: hit?.damage || 0 } });
+      await finish(db, slime);
+      const key = !hit ? 'war.siege_over' : hit.blocked ? 'war.siege_blocked' : hit.captured ? 'war.siege_captured' : 'war.siege_hit';
+      await notify(db, slime, key, { damage: hit?.damage || 0, left: hit?.left ?? 0 }, { buttons: [{ key: 'war.btn_siege', data: 'wr:s' }] });
+      await afterSkillNotes(db, slime, 'siege', after, {});
+      return 'done';
+    }
+
     if (act.type === 'banditry') {
       const b = await land.getBuilding(db, act.buildingId, { forUpdate: true });
       const container = b && banditryContainer(b);
@@ -668,7 +697,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

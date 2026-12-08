@@ -245,6 +245,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(t('hunt'), `k:at:${id}:hunt`).text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
       .text(ctx.t('afk.type_storage'), `k:at:${id}:storage`).text(t('market'), `k:at:${id}:market`).row()
       .text(t('site'), `k:at:${id}:site`).text(ctx.t('afk.type_quest'), `k:at:${id}:quest`).row()
+      .text(`${mark(mastered.has('siege'))} ${ctx.t('afk.type_siege')}`, `k:lsg:${id}`).row()
       .text(ctx.t('common.back'), `k:s:${id}`);
     await edit(ctx, [ctx.t('afk.wizard_type'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
   }));
@@ -332,6 +333,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
 
   // ── Логистика (слой 7c) ─────────────────────────────────────────────────────
   bot.callbackQuery(/^k:lst:(\w+):all$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'store', resource: 'all' })));
+  bot.callbackQuery(/^k:lsg:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'siege' })));
   bot.callbackQuery(/^k:lq:(\w+):(\d+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'quest', questId: Number(ctx.match[2]) })));
   bot.callbackQuery(/^k:lco:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'collect' })));
   bot.callbackQuery(/^k:ldl:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'deliver' })));

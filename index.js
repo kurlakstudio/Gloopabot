@@ -32,6 +32,8 @@ const { createPvpService } = require('./src/services/pvpService');
 const { registerPvpHandlers } = require('./src/handlers/pvp-handlers');
 const { registerRealmHandlers } = require('./src/handlers/realm-handlers');
 const { registerAuctionHandlers } = require('./src/handlers/auction-handlers');
+const { registerWarHandlers } = require('./src/handlers/war-handlers');
+const { registerPartyHandlers } = require('./src/handlers/party-handlers');
 const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
@@ -68,7 +70,10 @@ registerBookHandlers(bot, { database, activity, ...screen });
 registerQuestHandlers(bot, { database, ...screen });
 registerRealmHandlers(bot, { database, ...screen });
 registerAuctionHandlers(bot, { database });
-registerPvpHandlers(bot, { database, activity, pvp: createPvpService({ database, clock: systemClock, activity, combat }), ...screen });
+const pvp = createPvpService({ database, clock: systemClock, activity, combat });
+registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+registerWarHandlers(bot, { database, activity, ...screen });
+registerPartyHandlers(bot, { database, pvp, ...screen });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

@@ -18,6 +18,8 @@ const equipment = require('../sim/equipment');
 const gathering = require('../sim/gathering');
 const behaviorSim = require('../sim/behavior');
 const { practice } = require('./practice');
+const partyService = require('./partyService');
+const warService = require('./warService');
 const { minutesToMs } = require('../sim/time');
 const { COMBAT } = require('../constants/monsters');
 const { AFK } = require('../constants/afk');
@@ -95,8 +97,15 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       await players.getSlime(db, x, { forUpdate: true });
       await players.getSlime(db, y, { forUpdate: true });
       const a = await players.getSlime(db, attackerId);
-      const b = await players.getSlime(db, victimId);
+      let b = await players.getSlime(db, victimId);
       if (!a || !b) throw new PvpError('not_found');
+      // Охранник отряда жертвы на той же клетке принимает бой вместо неё (слой 9b).
+      const guard = a.q === b.q && a.r === b.r ? await partyService.interceptor(db, b, a.house_id) : null;
+      if (guard) {
+        await players.getSlime(db, guard.id, { forUpdate: true });
+        await practice(db, guard, 'guarding', { manual: !guard.afk, now });
+        b = guard;
+      }
       if (a.house_id === b.house_id) throw new PvpError('same_house');
       if (a.q !== b.q || a.r !== b.r) throw new PvpError('not_here');
       if (a.state === 'dead' || b.state === 'dead') throw new PvpError('dead');
@@ -110,7 +119,8 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       if (b.activity) await activity.interrupt(db, b);
 
       const t = cell.territory_id ? await land.getTerritory(db, cell.territory_id) : null;
-      const crime = Boolean(t?.pk_forbidden) && !(await isOutlaw(db, b.id, now));
+      // На войне бой между сторонами — не преступление (слой 9b).
+      const crime = Boolean(t?.pk_forbidden) && !(await isOutlaw(db, b.id, now)) && !(await warService.atWar(db, a.house_id, b.house_id));
       if (crime) {
         await db.query(
           `INSERT INTO outlaws (slime_id, until) VALUES ($1, $2)

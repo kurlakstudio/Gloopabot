@@ -16,6 +16,7 @@ const landService = require('./landService');
 const houseService = require('./houseService');
 const marketService = require('./marketService');
 const questService = require('./questService');
+const warService = require('./warService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const { FOODS } = require('../constants/items');
@@ -109,6 +110,8 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       out.site = { id: Number(b.id), hasStock: Object.values(await land.siteStock(db, b.id)).some((n) => n > 0) };
     }
     if (b?.status === 'active' && b.kind === 'quest_board') out.board = { id: Number(b.id) };
+    const war = await warService.siegeWarAt(db, slime);
+    if (war && await warService.targetManor(db, war)) out.siege = { warId: Number(war.id) };
     if (b?.status === 'active' && b.kind === 'market') {
       out.market = { id: Number(b.id), money: (await marketService.account(db, b.id, slime.house_id)).length > 0 };
     }
@@ -252,6 +255,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         }
       } else if (a.type === 'move') await movement.startMove(slime.id, a.to);
       else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
+      else if (a.type === 'siege') await activity.startSiege(slime.id);
       else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
         await logistics(slime, a, now);
         await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше

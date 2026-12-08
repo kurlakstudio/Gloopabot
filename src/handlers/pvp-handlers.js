@@ -45,6 +45,7 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
     const t = cell.territory_id ? await land.getTerritory(database, cell.territory_id) : null;
     const kb = new InlineKeyboard();
     for (const s of nearby) kb.text(`${marked.has(s.id) ? '☠️ ' : ''}⚔️ ${s.name}`, `p:a:${s.id}`).row();
+    if (nearby.length) kb.text(ctx.t('party.btn_attack'), 'p:pa').row();
     kb.text(ctx.t('common.back'), 'm:map');
     const lines = [ctx.t(nearby.length ? 'pvp.list_title' : 'pvp.list_empty')];
     if (t?.pk_forbidden) lines.push('', ctx.t('pvp.forbidden_here'));

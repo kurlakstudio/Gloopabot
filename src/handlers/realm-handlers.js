@@ -56,13 +56,23 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       kb.text(ctx.t('realm.btn_tax', { house: label, rate: v.tax_rate }), `rl:tx:${v.id}`).row();
     }
     for (const inv of await realmService.pendingFor(database, house.id)) {
-      const from = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
+      const from = ['oath', 'alliance'].includes(inv.kind) ? inv.vassal_house_id : inv.liege_house_id;
       lines.push('', ctx.t(`realm.pending_${inv.kind}`, { house: escapeHtml(await realm.houseLabel(database, from)) }));
       kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
     }
     lines.push('', `<i>${ctx.t('realm.hint')}</i>`);
+    const allies = await database.query(
+      'SELECT CASE WHEN a_house_id = $1 THEN b_house_id ELSE a_house_id END AS id FROM alliances WHERE a_house_id = $1 OR b_house_id = $1', [house.id]
+    );
+    if (allies.rows.length) {
+      const names = [];
+      for (const a of allies.rows) names.push(escapeHtml(await realm.houseLabel(database, a.id)));
+      lines.splice(lines.length - 2, 0, '', ctx.t('realm.allies', { list: names.join(', ') }));
+    }
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
-    kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row().text(ctx.t('common.back'), 'm:slime');
+    kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row()
+      .text(ctx.t('realm.btn_alliance'), 'rl:al').text(ctx.t('war.btn_open'), 'wr:o').row()
+      .text(ctx.t('common.back'), 'm:slime');
     return edit(ctx, lines.join('\n'), kb, opts);
   }
 
@@ -76,10 +86,11 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     return show(ctx);
   });
 
-  bot.callbackQuery(/^rl:(oath|inv)$/, async (ctx) => {
+  bot.callbackQuery(/^rl:(oath|inv|al)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
-    awaiting.set(ctx.from.id, { kind: ctx.match[1] === 'oath' ? 'oath' : 'invite', until: Date.now() + NAME_TTL_MS });
-    await ctx.reply(ctx.t(ctx.match[1] === 'oath' ? 'realm.prompt_oath' : 'realm.prompt_invite'));
+    const kind = { oath: 'oath', inv: 'invite', al: 'alliance' }[ctx.match[1]];
+    awaiting.set(ctx.from.id, { kind, until: Date.now() + NAME_TTL_MS });
+    await ctx.reply(ctx.t(`realm.prompt_${kind}`));
   });
 
   bot.on('message:text', async (ctx, nextHandler) => {

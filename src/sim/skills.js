@@ -27,7 +27,10 @@ function practiceGain(practice, success) {
  */
 function applyAction(skill, { success, manual, now, openedMilestones = Number(skill.theory || 0), multiplier = 1 }) {
   const cap = practiceCap(openedMilestones);
-  const practice = Math.min(cap, Number(skill.practice) + practiceGain(Number(skill.practice), success) * multiplier);
+  // Рост упирается в веху, но не уменьшает уже набранное (практика выше вехи бывает после смены
+  // SKILL_FIRST_MILESTONE или из старых данных — срезать её нельзя).
+  const current = Number(skill.practice);
+  const practice = Math.max(current, Math.min(cap, current + practiceGain(current, success) * multiplier));
   let manualSuccesses = skill.manual_successes;
   let masteredAt = skill.mastered_at;
   let justMastered = false;

@@ -39,7 +39,9 @@ async function startSite(db, slime, kind) {
   const t = await land.getTerritory(db, cell.territory_id, { forUpdate: true });
   const buildings = await land.listBuildings(db, t.id);
   if (BUILDINGS[kind].claims) {
-    if (t.owner_house_id) throw new LandError('owned');
+    // Своя земля без усадьбы (захвачена в войне, слой 9b) — тоже можно.
+    const ownNoManor = t.owner_house_id === slime.house_id && !buildings.some((b) => b.kind === kind && b.status !== 'site');
+    if (t.owner_house_id && !ownNoManor) throw new LandError('owned');
     if (buildings.some((b) => b.kind === kind && b.house_id === slime.house_id)) throw new LandError('already_site');
   } else {
     if (t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
@@ -101,7 +103,9 @@ async function completeBuilding(db, building, now) {
   await land.setStatus(db, building.id, 'active', { completedAt: now, durability: def.durability });
   const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });
   const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
-  if (def.claims) {
+  // Построил на захваченной земле — срок закрепления выполнен (слой 9b).
+  if (t.hold_until && t.owner_house_id === building.house_id) await db.query('UPDATE territories SET hold_until = NULL WHERE id = $1', [t.id]);
+  if (def.claims && t.owner_house_id !== building.house_id) {
     await land.setOwner(db, t.id, building.house_id, now);
     for (const other of await land.listBuildings(db, t.id)) {
       if (other.id !== building.id && other.status === 'site') await cancelSite(db, other, now, { reason: 'lost_race' });
@@ -152,8 +156,15 @@ async function buildingHere(db, slime) {
 
 /** Земля рода без вдохновения больше 3 дней становится ничьей (пока господ нет — слой 9). */
 async function checkLand(db, now) {
-  if (inspirationSim.testMode()) return 0;
   let lost = 0;
+  // Срок закрепления вышел, своего не построено — земля ничья (слой 9b).
+  const { rows: held } = await db.query('SELECT * FROM territories WHERE hold_until IS NOT NULL AND hold_until <= $1', [now]);
+  for (const t of held) {
+    await db.query('UPDATE territories SET hold_until = NULL WHERE id = $1', [t.id]);
+    await unclaim(db, t, now);
+    lost++;
+  }
+  if (inspirationSim.testMode()) return lost;
   for (const t of await land.listOwnedTerritories(db)) {
     const { rows: [h] } = await db.query(
       'SELECT max(inspired_until) AS until FROM slimes WHERE house_id = $1',

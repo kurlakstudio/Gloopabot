@@ -22,6 +22,7 @@ const houseService = require('./src/services/houseService');
 const questService = require('./src/services/questService');
 const { createPvpService } = require('./src/services/pvpService');
 const auctionService = require('./src/services/auctionService');
+const warService = require('./src/services/warService');
 const { createTradeService } = require('./src/services/tradeService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
@@ -58,6 +59,7 @@ async function main() {
       [trade.EXPIRE_EVENT]: trade.handleExpireEvent,
       [questService.EXPIRE_EVENT]: questService.handleExpireEvent,
       [pvp.TURN_EVENT]: pvp.handleTurnEvent,
+      [warService.TICK_EVENT]: (db, event) => warService.handleTickEvent(db, event, systemClock.now()),
       [auctionService.END_EVENT]: (db, event) => auctionService.handleEndEvent(db, event, systemClock.now()),
       [houseService.UPKEEP_EVENT]: (db, event) => houseService.handleUpkeepEvent(db, event, systemClock.now()),
       [landService.LAND_CHECK_EVENT]: (db, event) => landService.handleLandCheckEvent(db, event, systemClock.now()),

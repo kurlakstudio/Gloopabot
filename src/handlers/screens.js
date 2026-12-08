@@ -27,6 +27,7 @@ const land = require('../repositories/land');
 const { ownerLine } = require('./land-view');
 const { bookLine } = require('./book-view');
 const houseService = require('../services/houseService');
+const warService = require('../services/warService');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
 
@@ -87,6 +88,7 @@ async function activityLine(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
   if (act?.type === 'pvp') return ctx.t('slime.pvp', { them: escapeHtml(act.opponent) });
   if (act?.type === 'banditry') return ctx.t('slime.banditry', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'book') return ctx.t(`slime.book_${act.op}`, { skill: ctx.t(`skill.${act.skill}`), left: remainingText(act) });
@@ -128,6 +130,7 @@ async function slimeSection(db, ctx, slime) {
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
     .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
     .text(ctx.t('realm.btn_open'), 'rl:o').text(ctx.t('auction.btn_open'), 'au:o').row()
+    .text(ctx.t('party.btn_open'), 'pt:o').row()
     .text(ctx.t('notify.btn_digest'), 'n:digest').text(ctx.t('notify.btn_settings'), 'n:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
@@ -173,6 +176,8 @@ async function mapSection(db, ctx, slime) {
     if (!cell.is_starter_zone) kb.text(ctx.t('pvp.btn_attack'), 'p:list');
     kb.row();
   }
+  // Осада: клетка — территория-цель войны, где род нападает (слой 9b).
+  if (await warService.siegeWarAt(db, slime)) kb.text(ctx.t('war.btn_siege'), 'wr:s').row();
   // Рынок на этой клетке (слой 7c).
   const here = await land.buildingAt(db, slime.q, slime.r);
   if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();

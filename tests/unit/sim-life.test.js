@@ -142,3 +142,12 @@ describe('теория: вехи открываются книгами (слой
     expect(skillsSim.applyAction({ ...capped, theory: 1 }, { success: true, manual: true, now: new Date() }).practice).toBeGreaterThan(MILESTONES[0]);
   });
 });
+
+describe('рост практики не уменьшает набранное (регрессия, слой 9b)', () => {
+  const skillsSim = require('../../src/sim/skills');
+  test('практика выше открытой вехи остаётся прежней', () => {
+    const high = { practice: 500, manual_successes: 0, mastered_at: null, theory: 0 };
+    expect(skillsSim.applyAction(high, { success: true, manual: true, now: new Date() }).practice).toBe(500);
+  });
+});
+

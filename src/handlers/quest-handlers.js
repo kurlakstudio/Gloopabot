@@ -131,6 +131,14 @@ function registerQuestHandlers(bot, { database, currentSlime }) {
     return undefined;
   }));
 
+  bot.callbackQuery(/^qb:he:(\d+)$/, async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    await act(ctx, (db) => questService.handIn(db, slime, Number(ctx.match[1]), new Date()), 'quest.handed_in',
+      (r) => ({ reward: r.reward, coin: ctx.t(`item.${r.coin}`) }));
+    return undefined;
+  });
+
   bot.callbackQuery(/^qb:x:(\d+)$/, (ctx) => withBoard(ctx, async (slime, board) => {
     if (await act(ctx, (db) => questService.cancel(db, slime, Number(ctx.match[1])), 'quest.cancelled')) return showBoard(ctx, slime, board);
     return undefined;
@@ -162,7 +170,9 @@ function registerQuestHandlers(bot, { database, currentSlime }) {
       lines.push(questLine(ctx.t, q, now) + (done === null ? '' : ` · ${ctx.t('quest.progress', { done: Math.min(done, q.params.n), n: q.params.n })}`));
     }
     lines.push('', `<i>${ctx.t('quest.hand_in_hint')}</i>`);
-    return edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 'm:slime'));
+    const kb = new InlineKeyboard();
+    for (const q of mine.filter((x) => x.template === 'escort')) kb.text(ctx.t('quest.btn_hand_in', { id: q.id }), `qb:he:${q.id}`).row();
+    return edit(ctx, lines.join('\n'), kb.text(ctx.t('common.back'), 'm:slime'));
   });
 
   // ── Мастер объявления ────────────────────────────────────────────────────────
@@ -181,6 +191,14 @@ function registerQuestHandlers(bot, { database, currentSlime }) {
       const list = await questService.bountyTargets(database, slime.house_id, new Date());
       title = ctx.t(list.length ? 'quest.w_bounty' : 'quest.w_bounty_none');
       for (const s of list) kb.text(`🎯 ${s.name}`, `qb:w:bounty:${s.id}:1:0:-:-:-:1`).row();
+    } else if (target === '-' && tpl === 'escort') {
+      // Куда сопроводить: территории района доски.
+      const { rows } = await database.query(
+        'SELECT t.id, t.name_ru, t.name_en FROM territories t WHERE t.district_id = (SELECT district_id FROM territories WHERE id = $1) ORDER BY t.id',
+        [board.territory_id]
+      );
+      title = ctx.t('quest.w_escort');
+      for (const t of rows) kb.text(ctx.lang === 'en' ? t.name_en : t.name_ru, `qb:w:escort:${t.id}:1:0:-:-:-:1`).row();
     } else if (target === '-') {
       title = ctx.t('quest.w_target');
       questService.TARGETS[tpl].forEach((x, i) => {
@@ -211,7 +229,7 @@ function registerQuestHandlers(bot, { database, currentSlime }) {
       for (const r of QUESTS.repeats) kb.text(`×${r}`, data(7, String(r)));
       kb.row();
     } else {
-      const params = tpl === 'bounty' ? { target: Number(target), n: 1 }
+      const params = tpl === 'bounty' ? { target: Number(target), n: 1 } : tpl === 'escort' ? { territory: Number(target), n: 1 }
         : tpl === 'hunt' ? { monster: target, n: Number(n) } : { item: target, n: Number(n), ...(tpl === 'craft' ? { quality: Number(quality) } : {}) };
       let res;
       try {
