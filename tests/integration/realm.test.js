@@ -237,8 +237,10 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     expect(buttons(v.out.edits.at(-1).extra)).not.toContain('rl:rn');
     await bot.sendCallback(v, 'rl:rn');
     expect(v.out.answers.at(-1)).toMatchObject({ show_alert: true });
-    // Земля вассала — «страна …» в подписи владельца.
+    // Земля вассала — «страна …» в подписи владельца; у вассала — титул барона этой земли.
     await own(district[0].id, vassal.houseId);
+    await bot.sendCallback(v, 'rl:o');
+    expect(v.out.edits.at(-1).text).toContain('🏡 Барон:');
     const info = await land.ownerInfo(database, district[0].id);
     expect(info.realm_name).toBe('Слизистая Империя');
     // Занятое название — нельзя.

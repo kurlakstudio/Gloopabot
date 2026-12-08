@@ -1253,7 +1253,7 @@
     "ruler_self": "Your house is a ruler: sworn to no one.",
     "liege": "Liege: “{{house}}” · tax on your gathering — {{rate}}%",
     "ruler": "Realm ruler: “{{house}}”",
-    "titles": "<b>Titles</b> (by controlling more than half of the land):",
+    "titles": "<b>Titles</b> (barony — your own land; higher — by controlling more than half of the land):",
     "title_county": "🏰 Count: {{name}}",
     "title_duchy": "🏯 Duke: {{name}}",
     "title_kingdom": "👑 King: {{name}}",
@@ -1301,7 +1301,8 @@
     "country_prompt": "What shall we call the realm? Send a name ({{min}}–{{max}} characters: letters, digits, space, hyphen). All houses of the realm and neighbours will see it.",
     "country_invalid": "That name will not do. It needs {{min}}–{{max}} characters: letters, digits, space, hyphen.",
     "country_taken": "The name <b>{{name}}</b> belongs to another realm. Pick another.",
-    "country_named": "🏳️ Your realm is now called <b>{{name}}</b>."
+    "country_named": "🏳️ Your realm is now called <b>{{name}}</b>.",
+    "title_barony": "🏡 Baron: {{name}}"
   },
   "auction": {
     "btn_open": "🏛 Auction",

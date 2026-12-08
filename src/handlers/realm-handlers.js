@@ -50,10 +50,16 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id)) }));
     }
     const titles = await realm.titlesOf(database, house.id);
+    // Баронство — сама своя территория (GDD §3.8.3): кто владеет землёй, тот барон.
+    const { rows: baronies } = await database.query(
+      'SELECT name_ru, name_en FROM territories WHERE owner_house_id = $1 ORDER BY id', [house.id]
+    );
+    const all = [
+      ...titles.map((t) => ctx.t(`realm.title_${t.kind}`, { name: escapeHtml(pick(ctx.lang, t.name_ru, t.name_en)) })),
+      ...baronies.map((t) => ctx.t('realm.title_barony', { name: escapeHtml(pick(ctx.lang, t.name_ru, t.name_en)) }))
+    ];
     lines.push('', ctx.t('realm.titles'));
-    lines.push(titles.length
-      ? titles.map((t) => ctx.t(`realm.title_${t.kind}`, { name: escapeHtml(pick(ctx.lang, t.name_ru, t.name_en)) })).join('\n')
-      : ctx.t('realm.none'));
+    lines.push(all.length ? all.join('\n') : ctx.t('realm.none'));
     const kb = new InlineKeyboard();
     const vassals = await realm.directVassals(database, house.id);
     lines.push('', ctx.t('realm.vassals'));
