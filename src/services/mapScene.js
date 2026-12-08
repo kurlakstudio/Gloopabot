@@ -14,7 +14,8 @@ const { GAME } = require('../constants/world');
 const { MONSTERS } = require('../constants/monsters');
 const { translate } = require('../locales');
 const {
-  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND
+  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND,
+  TOWN_HALL_SCALE
 } = require('../constants/map-render');
 
 const SQRT3 = Math.sqrt(3);
@@ -183,12 +184,35 @@ function buildMapScene(input) {
   }
   context.sort((a, b) => (a.r - b.r) || (a.q - b.q));
 
-  // Постройки — в центре клетки.
+  // Постройки. На клетке одна основная (в центре); ратуша — крупнее с размером поселения.
+  // Кварталы (quarter_of, GDD §3.9.6) — маленькие домики вокруг ратуши: клетка выглядит городом.
+  // Шалаш клетку не занимает: рядом с основной постройкой — сбоку и меньше.
+  const byCellBuildings = new Map();
   for (const b of input.buildings || []) {
-    const t = tileAt.get(hex.key(b.q, b.r));
-    const a = buildingAssets(b);
-    if (!t || !a) continue;
-    place(t, ['center'], { type: 'building', asset: a.asset, fallbackAsset: a.fallback || null, overlay: a.overlay, size: OBJECT_SIZE.building });
+    if (b.upgrade_of) continue;        // стройка улучшения — под самой постройкой, отдельно не рисуем
+    const k = hex.key(b.q, b.r);
+    if (!byCellBuildings.has(k)) byCellBuildings.set(k, []);
+    byCellBuildings.get(k).push(b);
+  }
+  for (const [k, list] of byCellBuildings) {
+    const t = tileAt.get(k);
+    if (!t) continue;
+    const { main, quarters, huts } = splitCellBuildings(list);
+    const draw = (b, slots, size, extra = {}) => {
+      const a = buildingAssets(b);
+      if (!a) return;
+      place(t, slots, { type: 'building', asset: a.asset, fallbackAsset: a.fallback || null, overlay: a.overlay, size, ...extra });
+    };
+    if (main) {
+      const hall = main.kind === 'town_hall' && main.status !== 'site' && main.status !== 'abandoned';
+      const scale = hall ? TOWN_HALL_SCALE[Number(main.state?.level) || 1] || 1 : 1;
+      draw(main, ['center'], Math.round(OBJECT_SIZE.building * scale));
+    }
+    for (const q of quarters) draw(q, ['left', 'right', 'frontLeft', 'frontRight'], OBJECT_SIZE.quarter, { quarter: true });
+    huts.forEach((h, i) => {
+      if (!main && i === 0) draw(h, ['center'], OBJECT_SIZE.building);
+      else draw(h, ['frontLeft', 'left', 'frontRight', 'right', 'front'], OBJECT_SIZE.hutBeside);
+    });
   }
 
   // Рейд-боссы и стражи руин живут на территории; рисуются на одной видимой клетке.
@@ -257,8 +281,10 @@ function buildMapScene(input) {
     if (!TERRAINS[t.terrain]?.passable) continue;
     if (t.territoryId != null && packLed.has(String(t.territoryId))) continue;
     // Рейд-боссы и страж руин в monstersAt не попадают: у них пустой список ландшафтов.
+    // В городе (клетка действующей ратуши, GDD §3.9.4) зверей нет.
     const kinds = combatSim.monstersAt({
-      terrain: t.terrain, isStarterZone: !!t._cell.is_starter_zone, regionKey: t._cell.region_key, now
+      terrain: t.terrain, isStarterZone: !!t._cell.is_starter_zone, regionKey: t._cell.region_key, now,
+      town: !!t._cell.is_town
     });
     if (!kinds.length) continue;
     const rare = kinds.filter((k) => MONSTERS[k]?.rarity != null);
@@ -286,6 +312,7 @@ function buildMapScene(input) {
   for (const t of tiles) {
     const d = DECOR[t.terrain];
     if (!d) continue;
+    if (t._cell.is_town) continue;     // город — без кустов и деревьев, только постройки
     if (d.chance != null && (cellHash(t.q, t.r, 20) % 1000) >= d.chance * 1000) continue;
     const hasBuilding = t.objects.some((o) => o.type === 'building');
     const count = hasBuilding ? Math.min(1, d.count) : d.count;
@@ -310,7 +337,7 @@ function buildMapScene(input) {
   // Значки ресурсов у переднего края клетки (сзади стоят монстры и декор).
   for (const t of tiles) {
     const territory = t.territoryId != null ? territories[t.territoryId] : null;
-    if (!territory) continue;
+    if (!territory || t._cell.is_town) continue;   // в городе сбора нет (GDD §3.9.4)
     const list = Object.keys(GATHERABLES).filter((res) => GATHERABLES[res].terrains.includes(t.terrain));
     const icons = list.map((res) => ({ resource: res, level: reserveLevelOf(res, territory, fx) })).filter((i) => i.level);
     const step = OBJECT_SIZE.resource + 4;
@@ -397,6 +424,19 @@ function buildMapScene(input) {
   };
 }
 
+/**
+ * Постройки одной клетки: основная, кварталы ратуши, шалаши. Основная — ратуша, иначе первая
+ * постройка не шалаш без quarter_of. Кварталы — с quarter_of; если колонку не выбрали, всё не-шалашное
+ * рядом с ратушей — её кварталы (кварталы бывают только на клетке ратуши).
+ */
+function splitCellBuildings(list) {
+  const huts = list.filter((b) => b.kind === 'hut');
+  const rest = list.filter((b) => b.kind !== 'hut');
+  const main = rest.find((b) => b.kind === 'town_hall' && !b.quarter_of) || rest.find((b) => !b.quarter_of) || null;
+  const quarters = rest.filter((b) => b !== main);
+  return { main, quarters, huts };
+}
+
 /** Без эмодзи в начале: canvas их не рисует (правило Farm-tg). */
 function plain(text) {
   const s = String(text).replace(/^[^\p{L}\p{N}]+/u, '');
@@ -427,7 +467,7 @@ function sceneSignature(scene) {
   const round = (n) => Math.round(n);
   return JSON.stringify({
     t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0,
-      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
+      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.size, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),
@@ -436,4 +476,6 @@ function sceneSignature(scene) {
   });
 }
 
-module.exports = { buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, climateOf, moundLift };
+module.exports = {
+  buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, splitCellBuildings, climateOf, moundLift
+};

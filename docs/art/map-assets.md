@@ -245,7 +245,14 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `town_hall_city` | Ратуша (город) | a grand stone city hall with columns, a tall clock tower and flags |
 | `town_hall_capital` | Ратуша (столица) | a majestic palace-like capitol with a golden dome and banners |
 
-Размер ратуши — из её `state.level` (1–4, `settlementService.levelOf`).
+Размер ратуши — из её `state.level` (1–4, `settlementService.levelOf`): картинка своя на каждый
+размер, и сама ратуша крупнее — `OBJECT_SIZE.building × TOWN_HALL_SCALE` (1 / 1,12 / 1,24 / 1,36).
+
+**Клетка ратуши — город** (GDD §3.9.4): на ней нет монстров охоты, значков ресурсов и декора.
+**Кварталы** (`buildings.quarter_of` = id ратуши, §3.9.6) — те же картинки построек, но мелкими
+домиками (`OBJECT_SIZE.quarter`) по бокам и спереди ратуши; основная постройка клетки — ратуша,
+в центре. **Шалаш** клетку не занимает: один — в центре, рядом с другой постройкой — сбоку и меньше
+(`OBJECT_SIZE.hutBeside`). Стройка улучшения (`upgrade_of`) отдельно не рисуется.
 
 ### Состояния построек (`buildings.status`)
 | Файл | Когда | Сюжет (en) |

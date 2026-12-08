@@ -78,8 +78,12 @@ const DECOR_JITTER = 0.1;
 
 // Высота объекта на картинке, px (ширина — по пропорциям PNG; без PNG — заглушка такой высоты).
 const OBJECT_SIZE = Object.freeze({
-  building: 120, boss: 100, monster: 55, self: 60, slime: 40, decor: 45, mountain: 110, resource: 26
+  building: 120, boss: 100, monster: 55, self: 60, slime: 40, decor: 45, mountain: 110, resource: 26,
+  quarter: 54, hutBeside: 62        // квартал у ратуши; шалаш рядом с основной постройкой клетки
 });
+
+// Ратуша крупнее с размером поселения (GDD §3.9.4): 1 посёлок … 4 столица — множитель OBJECT_SIZE.building.
+const TOWN_HALL_SCALE = Object.freeze({ 1: 1, 2: 1.12, 3: 1.24, 4: 1.36 });
 
 // Слоты объектов в клетке: доли радиуса (x вправо, y вниз до сжатия).
 const SLOTS = Object.freeze({
@@ -127,5 +131,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE
 };

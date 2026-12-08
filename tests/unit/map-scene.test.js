@@ -1,7 +1,7 @@
 // Сцена картинки «окрестность слайма» (GDD §15.5; docs/art/map-assets.md): чистая сборка.
 
-const { buildMapScene, sceneSignature, cellsInRadius, buildingAssets } = require('../../src/services/mapScene');
-const { MAP_RENDER } = require('../../src/constants/map-render');
+const { buildMapScene, sceneSignature, cellsInRadius, buildingAssets, splitCellBuildings } = require('../../src/services/mapScene');
+const { MAP_RENDER, OBJECT_SIZE, TOWN_HALL_SCALE } = require('../../src/constants/map-render');
 const hex = require('../../src/sim/hex');
 
 const NOW = new Date('2026-06-10T12:00:00Z');
@@ -434,5 +434,59 @@ describe('mapScene', () => {
     const b = tileAt(onHill, 1, 0).objects.find((o) => o.type === 'building');
     const b0 = tileAt(plain, 1, 0).objects.find((o) => o.type === 'building');
     expect(b0.y - b.y).toBeGreaterThan(MAP_RENDER.hexSize * 0.2);   // поднята на вершину
+  });
+
+  test('город (клетка ратуши): ни зверей, ни значков ресурсов, ни декора; ратуша крупнее с размером', () => {
+    const terr = { 1: { counts: { meadow: 30 }, reserves: [], bosses: [] } };
+    const cells = world(() => 'meadow').map((c) => ({ ...c, is_town: c.q === 1 && c.r === 0 }));
+    const hall = (level) => buildMapScene({ center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells, territories: terr, buildings: [{ id: 7, q: 1, r: 0, kind: 'town_hall', status: 'active', state: { level } }] });
+    const s = hall(1);
+    const town = tileAt(s, 1, 0);
+    expect(town.objects.filter((o) => ['monster', 'decor'].includes(o.type))).toEqual([]);
+    expect(town.icons).toEqual([]);
+    // Соседняя клетка — обычная: звери и ресурсы на месте.
+    expect(tileAt(s, -1, 0).objects.some((o) => o.type === 'monster')).toBe(true);
+    expect(tileAt(s, -1, 0).icons.length).toBeGreaterThan(0);
+    const sizeOf = (sc) => tileAt(sc, 1, 0).objects.find((o) => o.type === 'building').size;
+    expect(sizeOf(s)).toBe(OBJECT_SIZE.building);
+    expect(sizeOf(hall(4))).toBe(Math.round(OBJECT_SIZE.building * TOWN_HALL_SCALE[4]));
+    expect(sizeOf(hall(4))).toBeGreaterThan(sizeOf(hall(2)));
+    expect(sceneSignature(hall(4))).not.toBe(sceneSignature(hall(1)));
+  });
+
+  test('кварталы — маленькие домики вокруг ратуши; ратуша — основная в центре', () => {
+    const s = scene({ buildings: [
+      { id: 3, q: 1, r: 0, kind: 'market', status: 'active', quarter_of: 7 },
+      { id: 7, q: 1, r: 0, kind: 'town_hall', status: 'active', state: { level: 2 } },
+      { id: 4, q: 1, r: 0, kind: 'tavern', status: 'active', quarter_of: 7 }
+    ] });
+    const b = objectsAt(s, 1, 0).filter((o) => o.type === 'building');
+    expect(b.find((o) => o.slot === 'center').asset).toBe('buildings/town_hall_town');
+    const q = b.filter((o) => o.quarter);
+    expect(q.map((o) => o.asset).sort()).toEqual(['buildings/market', 'buildings/tavern']);
+    expect(q.every((o) => o.size === OBJECT_SIZE.quarter && o.slot !== 'center')).toBe(true);
+    // Без колонки quarter_of — ратуша всё равно основная.
+    expect(splitCellBuildings([{ kind: 'market' }, { kind: 'town_hall' }]).main.kind).toBe('town_hall');
+  });
+
+  test('шалаш клетку не занимает: рядом с постройкой — сбоку и меньше; один — в центре', () => {
+    const both = scene({ buildings: [
+      { id: 1, q: 1, r: 0, kind: 'hut', status: 'active' },
+      { id: 2, q: 1, r: 0, kind: 'storage', status: 'active' }
+    ] });
+    const b = objectsAt(both, 1, 0).filter((o) => o.type === 'building');
+    expect(b.find((o) => o.slot === 'center').asset).toBe('buildings/storage');
+    const hut = b.find((o) => o.asset === 'buildings/hut');
+    expect(hut.slot).not.toBe('center');
+    expect(hut.size).toBe(OBJECT_SIZE.hutBeside);
+    const alone = scene({ buildings: [{ id: 1, q: 1, r: 0, kind: 'hut', status: 'active' }] });
+    expect(objectsAt(alone, 1, 0).find((o) => o.type === 'building')).toMatchObject({ slot: 'center', size: OBJECT_SIZE.building });
+    // Стройка улучшения отдельно не рисуется.
+    const up = scene({ buildings: [
+      { id: 7, q: 1, r: 0, kind: 'town_hall', status: 'active', state: { level: 1 } },
+      { id: 8, q: 1, r: 0, kind: 'town_hall_town', status: 'site', upgrade_of: 7 }
+    ] });
+    expect(objectsAt(up, 1, 0).filter((o) => o.type === 'building')).toHaveLength(1);
   });
 });
