@@ -50,7 +50,18 @@
     "research": "📚 Researching: {{knowledge}} — {{left}}",
     "city_sweeper": "🧹 Sweeping the settlement — {{left}}",
     "city_healer": "💊 Healing residents — {{left}}",
-    "city_guard": "🛡 Guarding the settlement — {{left}}"
+    "city_guard": "🛡 Guarding the settlement — {{left}}",
+    "goto_building": "🏠 {{kind}} ({{q}}, {{r}})",
+    "goto_site": "🏗 Site: {{kind}} ({{q}}, {{r}})",
+    "btn_waypoints": "✏️ Waypoints",
+    "wp_title": "📍 <b>Waypoints</b> · {{n}}/{{max}}",
+    "wp_hint": "Mark the cell the slime stands on or one it recently reached. More waypoints come with Travel practice.",
+    "wp_here": "Here",
+    "wp_error_need_travel": "Only a slime that mastered Travel can set waypoints.",
+    "wp_error_not_visited": "The slime has not been here yet.",
+    "wp_error_limit": "No more waypoints: {{max}}. Travel practice adds more.",
+    "wp_error_exists": "This waypoint already exists.",
+    "wp_error_not_found": "No such waypoint."
   },
   "move": {
     "started": "Let's go!",

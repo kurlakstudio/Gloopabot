@@ -7,6 +7,7 @@ const players = require('../repositories/players');
 const world = require('../repositories/world');
 const { ensurePlayer, normalizeSlimeName } = require('../services/playerService');
 const { MovementError } = require('../services/movementService');
+const waypoints = require('../services/waypointService');
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
 const { ACTIVE_INDICATOR, SECTIONS } = require('../constants/menu');
@@ -248,6 +249,9 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     }
   });
 
+  // «Идти к…» (GDD §15.5): стартовая зона, свои постройки и стройки, метки слайма, территории района.
+  const placeName = (ctx, c) => `${(ctx.lang === 'en' ? c.name_en : c.name_ru) || '—'} · ${ctx.t(`terrain.${c.terrain || 'field'}`)} (${c.q}, ${c.r})`;
+
   bot.callbackQuery('s:goto', async (ctx) => {
     await ctx.answerCallbackQuery();
     const slime = await currentSlime(database, ctx.from.id);
@@ -255,17 +259,70 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const cell = await world.getCellInfo(database, slime.q, slime.r);
     const territories = await world.listTerritoriesOfDistrict(database, cell.district_id);
     const kb = new InlineKeyboard().text(ctx.t('slime.goto_starter'), 's:goto:start').row();
+    for (const b of await waypoints.houseBuildings(database, slime.house_id)) {
+      const kind = ctx.t(`building.${b.kind}`);
+      kb.text(ctx.t(b.status === 'site' ? 'slime.goto_site' : 'slime.goto_building', { kind, q: b.q, r: b.r }), `s:goto:b:${b.id}`).row();
+    }
+    for (const w of await waypoints.list(database, slime.id)) kb.text(`📍 ${placeName(ctx, w)}`, `s:goto:m:${w.id}`).row();
     for (const tr of territories) kb.text(ctx.lang === 'en' ? tr.name_en : tr.name_ru, `s:goto:t:${tr.id}`).row();
+    if ((await waypoints.travel(database, slime.id)).mastered_at) kb.text(ctx.t('slime.btn_waypoints'), 's:wp').row();
     kb.text(ctx.t('common.back'), 'm:map');
     await ctx.editMessageText(ctx.t('slime.goto_title'), { reply_markup: kb });
   });
 
-  bot.callbackQuery(/^s:goto:(start|t:\d+)$/, async (ctx) => {
+  // Правка меток: убрать; поставить — здесь или на недавних клетках (нужно «Странствие»).
+  async function showWaypoints(ctx, slime) {
+    const skill = await waypoints.travel(database, slime.id);
+    const marks = await waypoints.list(database, slime.id);
+    const max = waypoints.limitFor(skill.practice);
+    const lines = [ctx.t('slime.wp_title', { n: marks.length, max }), '', `<i>${ctx.t('slime.wp_hint')}</i>`];
+    const kb = new InlineKeyboard();
+    for (const w of marks) kb.text(`❌ ${placeName(ctx, w)}`, `s:wp:x:${w.id}`).row();
+    if (marks.length < max) {
+      const here = await world.getCellInfo(database, slime.q, slime.r);
+      if (!marks.some((w) => w.q === slime.q && w.r === slime.r)) {
+        kb.text(`➕ ${ctx.t('slime.wp_here')}: ${placeName(ctx, { ...here, name_ru: here.territory_ru, name_en: here.territory_en })}`, `s:wp:a:${slime.q}:${slime.r}`).row();
+      }
+      for (const c of await waypoints.recentCells(database, slime)) kb.text(`➕ ${placeName(ctx, c)}`, `s:wp:a:${c.q}:${c.r}`).row();
+    }
+    kb.text(ctx.t('common.back'), 's:goto');
+    return ctx.editMessageText(lines.join('\n'), { parse_mode: 'HTML', reply_markup: kb });
+  }
+
+  async function wpAttempt(ctx, fn) {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery();
-    const target = ctx.match[1] === 'start'
-      ? await world.getSpawnCell(database)
-      : await world.getTerritoryCenterCell(database, Number(ctx.match[1].slice(2)));
+    try {
+      await database.transaction((db) => fn(db, slime));
+    } catch (err) {
+      if (!(err instanceof waypoints.WaypointError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`slime.wp_error_${err.code}`, { max: err.details.max }), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('notify.saved'));
+    return showWaypoints(ctx, slime);
+  }
+
+  bot.callbackQuery('s:wp', async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery();
+    if (!(await waypoints.travel(database, slime.id)).mastered_at) return ctx.answerCallbackQuery({ text: ctx.t('slime.wp_error_need_travel'), show_alert: true });
+    await ctx.answerCallbackQuery();
+    return showWaypoints(ctx, slime);
+  });
+  bot.callbackQuery(/^s:wp:a:(-?\d+):(-?\d+)$/, (ctx) => wpAttempt(ctx, (db, slime) => waypoints.add(db, slime, { q: Number(ctx.match[1]), r: Number(ctx.match[2]) })));
+  bot.callbackQuery(/^s:wp:x:(\d+)$/, (ctx) => wpAttempt(ctx, (db, slime) => waypoints.remove(db, slime, Number(ctx.match[1]))));
+
+  bot.callbackQuery(/^s:goto:(start|t:\d+|b:\d+|m:\d+)$/, async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery();
+    const [kind, idText] = ctx.match[1].split(':');
+    let target = null;
+    if (kind === 'start') target = await world.getSpawnCell(database);
+    else if (kind === 't') target = await world.getTerritoryCenterCell(database, Number(idText));
+    else if (kind === 'b') {
+      const b = (await waypoints.houseBuildings(database, slime.house_id)).find((x) => Number(x.id) === Number(idText));
+      target = b ? { q: b.q, r: b.r } : null;
+    } else target = await waypoints.get(database, slime.id, Number(idText));
     if (!target) return ctx.answerCallbackQuery({ text: ctx.t('move.error_no_path'), show_alert: true });
     if (hex.distance(target, slime) === 0) {
       await ctx.answerCallbackQuery(ctx.t('move.already_here'));
