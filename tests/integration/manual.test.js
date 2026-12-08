@@ -104,7 +104,7 @@ describeDb('ручное управление (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'a:ga:berries');
     expect(ctx.out.answers.at(-1)).toBe('Принимаюсь!');
     expect(ctx.out.replies).toHaveLength(0); // не новым сообщением
-    expect(ctx.out.edits.at(-1).text).toContain('Собирает: Ягоды');
+    expect(ctx.out.edits.at(-1).text).toContain('Собирает: 🫐 Ягоды');
     expect(buttons(ctx.out.edits.at(-1).extra)).toContain('s:stop:work');
     expect((await players.getSlime(database, slime.id)).activity.type).toBe('gather');
   });

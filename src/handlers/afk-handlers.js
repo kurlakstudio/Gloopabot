@@ -12,6 +12,7 @@ const players = require('../repositories/players');
 const items = require('../repositories/items');
 const world = require('../repositories/world');
 const waypoints = require('../services/waypointService');
+const { gotoTargets, placeName } = require('./goto-targets');
 const behaviorSim = require('../sim/behavior');
 const { AfkError } = require('../services/afkService');
 const { stepText, scenarioMark } = require('./afk-view');
@@ -130,7 +131,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     const skills = await items.listSkills(database, slime.id);
     const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
     const limits = behaviorSim.behaviorLimits(skills, await require('../services/knowledgeService').behaviorBonus(database, slime.house_id));
-    const names = await territoryNames(sc, ctx);
+    const names = await territoryNames(sc, ctx, slime.id);
     const stopHp = (sc.refine?.stop_if || []).find((c) => c.field === 'hp_pct')?.n || 0;
 
     const lines = [
@@ -263,7 +264,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     }
   }));
 
-  async function territoryNames(sc, ctx0) {
+  async function territoryNames(sc, ctx0, slimeId) {
     const names = {};
     for (const step of sc.steps) {
       if (step.type === 'go' && step.target.kind === 'building') {
@@ -272,7 +273,12 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       }
       if (step.type === 'go' && step.target.kind === 'territory') {
         const { rows } = await database.query('SELECT name_ru, name_en FROM territories WHERE id = $1', [step.target.id]);
-        names[step.target.id] = rows[0]?.name_ru;
+        const c = await world.getTerritoryCenterCell(database, step.target.id);
+        names[step.target.id] = rows[0] ? `${ctx0.lang === 'en' ? rows[0].name_en : rows[0].name_ru}${c ? ` (${c.q}, ${c.r})` : ''}` : null;
+      }
+      if (step.type === 'go' && step.target.kind === 'waypoint') {
+        const w = (await waypoints.list(database, slimeId)).find((x) => Number(x.id) === Number(step.target.id));
+        names[`m${step.target.id}`] = w ? placeName(ctx0, w) : null;
       }
     }
     return names;
@@ -368,20 +374,18 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     let title;
     if (type === 'go') {
       title = ctx.t('afk.wizard_go');
-      kb.text(ctx.t('afk.target_starter'), `k:ag:${id}:start`).row().text(ctx.t('afk.target_origin'), `k:ag:${id}:origin`).row()
+      // Тот же список, что «🧭 Идти к…» на карте (goto-targets.js), плюс то, что есть только в АФК:
+      // откуда начал, убежище, ближайший склад, рынки района (караваны).
+      for (const g of await gotoTargets(database, ctx, slime)) kb.text(g.label, `k:ag:${id}:${g.key}`).row();
+      kb.text(ctx.t('afk.target_origin'), `k:ag:${id}:origin`).row()
         .text(ctx.t('afk.target_shelter'), `k:ag:${id}:shelter`).text(ctx.t('afk.target_storage'), `k:ag:${id}:storage`).row();
       const cell = await world.getCellInfo(database, slime.q, slime.r);
-      // Постройки района: свои и рынки (слой 7c).
-      const { rows: bs } = await database.query(
-        `SELECT b.id, b.kind, b.q, b.r FROM buildings b JOIN territories t ON t.id = b.territory_id
-          WHERE t.district_id = $1 AND (b.house_id = $2 OR b.kind = 'market') AND b.status IN ('site', 'active')
-          ORDER BY b.kind, b.id LIMIT 8`,
+      const { rows: markets } = await database.query(
+        `SELECT b.id, b.q, b.r FROM buildings b JOIN territories t ON t.id = b.territory_id
+          WHERE t.district_id = $1 AND b.kind = 'market' AND b.status = 'active' AND b.house_id <> $2 ORDER BY b.id LIMIT 6`,
         [cell.district_id, slime.house_id]
       );
-      for (const b of bs) kb.text(ctx.t('afk.target_building', { name: `${ctx.t(`building.${b.kind}`)} (${b.q}, ${b.r})` }), `k:ag:${id}:b${b.id}`).row();
-      for (const tr of await world.listTerritoriesOfDistrict(database, cell.district_id)) {
-        kb.text(ctx.lang === 'en' ? tr.name_en : tr.name_ru, `k:ag:${id}:t${tr.id}`).row();
-      }
+      for (const b of markets) kb.text(ctx.t('afk.target_building', { name: `${ctx.t('building.market')} (${b.q}, ${b.r})` }), `k:ag:${id}:b${b.id}`).row();
     } else if (type === 'gather') {
       title = ctx.t('afk.wizard_gather');
       choiceButtons(kb, Object.keys(GATHERABLES).map((res) => ({
@@ -512,11 +516,12 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
 
   bot.callbackQuery(/^k:ae:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'eat' })));
 
-  bot.callbackQuery(/^k:ag:(\w+):(start|origin|shelter|storage|t\d+|b\d+)$/, (ctx) => withSlime(ctx, (slime) => {
+  bot.callbackQuery(/^k:ag:(\w+):(start|origin|shelter|storage|t\d+|b\d+|m\d+)$/, (ctx) => withSlime(ctx, (slime) => {
     const v = ctx.match[2];
     const target = v === 'start' ? { kind: 'starter' } : v === 'origin' ? { kind: 'origin' }
       : v === 'shelter' ? { kind: 'shelter' } : v === 'storage' ? { kind: 'storage' }
-        : v.startsWith('b') ? { kind: 'building', id: Number(v.slice(1)) } : { kind: 'territory', id: Number(v.slice(1)) };
+        : v.startsWith('b') ? { kind: 'building', id: Number(v.slice(1)) }
+          : v.startsWith('m') ? { kind: 'waypoint', id: Number(v.slice(1)) } : { kind: 'territory', id: Number(v.slice(1)) };
     return addStep(ctx, slime.id, ctx.match[1], { type: 'go', target });
   }));
 

@@ -66,7 +66,7 @@ describe('сборка сводки (§3–§4)', () => {
     expect(text).toContain('Утренняя сводка рода');
     expect(text).toContain('с 21:00');
     expect(text).toContain('Ягоды ×3');
-    expect(text).toContain('🍳 Лепёшка ×1'); // еда — «приготовлено», не «смастерено»
+    expect(text).toContain('🍳 🫓 Лепёшка ×1'); // еда — «приготовлено», не «смастерено»
     expect(text).not.toContain('смастерил');
     expect(text).toContain('побед: 1');
     expect(text).toContain('гибелей: 1');
@@ -105,7 +105,7 @@ describe('сборка сводки (§3–§4)', () => {
       ]
     });
     expect(text).toContain('🏗 заложено: Шалаш, Усадьба');
-    expect(text).toContain('📦 сдано на стройки: Древесина ×15, Камень ×4');
+    expect(text).toContain('📦 сдано на стройки: 🪵 Древесина ×15, 🪨 Камень ×4');
     expect(text).toContain('🔨 действий строителя: 2');
     expect(text).toContain('🏠 достроено: Шалаш');
     expect(telegramHtmlError(text)).toBeNull();
@@ -121,8 +121,8 @@ describe('сборка сводки (§3–§4)', () => {
         { slime_id: 1, type: 'ruins.win', params: { loot: [] } }
       ]
     });
-    expect(text).toContain('🪫 истощил запас «Травы» — проснулся рейд-босс «Чертополох-великан»');
-    expect(text).toContain('👑 рейд: «Вожак стаи» повержен, награда — Мясо ×4');
+    expect(text).toContain('🪫 истощил запас «🌿 Травы» — проснулся рейд-босс «Чертополох-великан»');
+    expect(text).toContain('👑 рейд: «Вожак стаи» повержен, награда — 🥩 Мясо ×4');
     expect(text).toContain('🏚 руины: страж повержен');
     expect(telegramHtmlError(text)).toBeNull();
   });

@@ -7,6 +7,7 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { describeNeighbourhood } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
+const { stackName, qualityMark } = require('./item-view');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
@@ -363,7 +364,7 @@ async function itemsSection(db, ctx, slime) {
     const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
     if (GEAR[it.type_key]) {
       lines.push(ctx.t('inventory.gear_item', {
-        item: ctx.t(`item.${it.type_key}`), quality: ctx.t(`quality.${it.quality}`), maker,
+        item: ctx.t(`item.${it.type_key}`), quality: qualityMark(ctx, it.quality), maker,
         dur: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it)
       }));
       kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
@@ -376,9 +377,9 @@ async function itemsSection(db, ctx, slime) {
       continue;
     }
     lines.push(ctx.t('inventory.item', {
-      item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: ctx.t(`quality.${it.quality}`), maker
+      item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: qualityMark(ctx, it.quality), maker
     }));
-    if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: ctx.t(`item.${it.type_key}`) }), `a:eat:${it.id}`).row();
+    if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: stackName(ctx, it) }), `a:eat:${it.id}`).row();
   }
   // Склад рода на этой территории (слой 7b).
   if (await houseService.storageHere(db, slime)) kb.text(ctx.t('house.btn_storage'), 'h:st').row();

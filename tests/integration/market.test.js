@@ -282,7 +282,7 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `mk:sc:${reed.id}:5:1`);
     expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain(`mk:sp:${reed.id}:5:1:10`);
     await bot.sendCallback(ctx, `mk:sp:${reed.id}:5:1:10`);
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Тростник ×5');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('🎋 Тростник 🔵 ×5'); // эмодзи предмета и кружок качества
     expect(await count(s, 'coin_copper')).toBe(4); // сбор: 2 % от 50 = 1
 
     // Мастер шагов: склад, рынок, стройка; цель «Убежище».
@@ -304,7 +304,7 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `k:stki:${id}:reed`);
     expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain(`k:stkn:${id}:reed:ge:5`);
     await bot.sendCallback(ctx, `k:stkn:${id}:reed:ge:5`);
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Запускать, если на складе Тростник ≥ 5');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Запускать, если на складе 🎋 Тростник ≥ 5');
     await bot.sendCallback(ctx, `k:stkx:${id}`);
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Склад: без условия');
   });

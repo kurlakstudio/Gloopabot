@@ -156,7 +156,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     registerLandHandlers(bot, { database, activity, ...screen });
     const ctx = createCtx(Number(owner));
     await bot.sendCallback(ctx, 'l:open');
-    expect(ctx.out.edits[0].text).toContain('Пошлины в запасе рода: Оловянная монета ×2');
+    expect(ctx.out.edits[0].text).toContain('Пошлины в запасе рода: 🪙 Оловянная монета ×2');
     await land.setAccess(database, t.id, { access: 'open' });
   });
 

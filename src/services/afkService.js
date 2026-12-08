@@ -75,6 +75,9 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         else if (step.target.kind === 'building') {
           const { rows } = await db.query("SELECT q, r FROM buildings WHERE id = $1 AND status NOT IN ('ruined', 'cancelled')", [step.target.id]);
           targets[key] = rows[0] || null;
+        } else if (step.target.kind === 'waypoint') {
+          const { rows } = await db.query('SELECT q, r FROM slime_waypoints WHERE id = $1 AND slime_id = $2', [step.target.id, slime.id]);
+          targets[key] = rows[0] || null;
         } else if (step.target.kind === 'origin') {
           // «Туда, где сценарий начался»: точка старта текущего прохода, иначе — текущая клетка.
           targets[key] = (afkState?.scenario_id === sc.id && afkState.origin) || { q: slime.q, r: slime.r };

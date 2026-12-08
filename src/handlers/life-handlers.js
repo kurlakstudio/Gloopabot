@@ -4,6 +4,7 @@
 // Сами экраны разделов — screens.js.
 
 const { InlineKeyboard } = require('grammy');
+const { stackName, qualityMark } = require('./item-view');
 const knowledgeService = require('../services/knowledgeService');
 const houseService = require('../services/houseService');
 const items = require('../repositories/items');
@@ -78,7 +79,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     const inv = (await items.listInventory(database, slime.id)).filter((i) => !i.equipped_slot);
     const kb = new InlineKeyboard();
     inv.forEach((it, i) => {
-      kb.text(`${ctx.t(`item.${it.type_key}`)} ×${it.quantity}`, `a:dr:${it.id}`);
+      kb.text(`${stackName(ctx, it)} ×${it.quantity}`, `a:dr:${it.id}`);
       if (i % 2 === 1) kb.row();
     });
     kb.row().text(ctx.t('common.back'), 'm:items');
@@ -89,7 +90,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     await ctx.answerCallbackQuery();
     const it = (await items.listInventory(database, slime.id)).find((i) => String(i.id) === ctx.match[1]);
     if (!it) return showSection(ctx, 'items', { edit: true });
-    const item = ctx.t(`item.${it.type_key}`);
+    const item = stackName(ctx, it);
     const kb = new InlineKeyboard().text(ctx.t('inventory.drop_one'), `a:drq:${it.id}:1`);
     if (Number(it.quantity) > 1) kb.text(ctx.t('inventory.drop_all', { n: it.quantity }), `a:drq:${it.id}:all`);
     kb.row().text(ctx.t('common.back'), 'a:dr');

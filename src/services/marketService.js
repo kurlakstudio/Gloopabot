@@ -52,7 +52,7 @@ async function openLots(db, marketId, now) {
 /** Лоты рода на рынке (и действующие, и истёкшие, но не забранные). */
 async function houseLots(db, marketId, houseId) {
   const { rows } = await db.query(
-    `SELECT l.*, i.quantity FROM market_lots l JOIN items i ON i.container_type = $1 AND i.container_id = l.id
+    `SELECT l.*, i.quantity, i.quality FROM market_lots l JOIN items i ON i.container_type = $1 AND i.container_id = l.id
       WHERE l.market_id = $2 AND l.seller_house_id = $3 AND l.closed_at IS NULL ORDER BY l.id`,
     [LOT, marketId, houseId]
   );

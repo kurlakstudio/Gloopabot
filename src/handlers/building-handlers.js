@@ -10,6 +10,7 @@
 //   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
 const { InlineKeyboard } = require('grammy');
+const { stackName, qualityMark } = require('./item-view');
 const land = require('../repositories/land');
 const items = require('../repositories/items');
 const houseService = require('../services/houseService');
@@ -238,7 +239,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const kb = new InlineKeyboard();
     if (!content.length) lines.push(ctx.t('house.storage_empty'));
     for (const it of content) {
-      const name = ctx.t(`item.${it.type_key}`);
+      const name = stackName(ctx, it);
       lines.push(`• ${name} ×${it.quantity}`);
       kb.text(ctx.t('house.btn_take', { item: name, n: 1 }), `h:tk:${it.id}:1`);
       if (it.quantity > 1) kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all`);
@@ -258,7 +259,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const inv = await items.listInventory(database, slime.id);
     const kb = new InlineKeyboard();
     for (const it of inv) {
-      const name = ctx.t(`item.${it.type_key}`);
+      const name = stackName(ctx, it);
       kb.text(`${name} ×1`, `h:p:${it.id}:1`);
       if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all`);
       kb.row();

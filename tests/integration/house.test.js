@@ -250,7 +250,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'h:pt');
     const berries = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'berries');
     await bot.sendCallback(ctx, `h:p:${berries.id}:all`);
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ягоды ×3');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('🫐 Ягоды 🔵 ×3'); // эмодзи предмета и кружок качества
     await bot.sendCallback(ctx, 'm:slime');
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Убежища нет');
 

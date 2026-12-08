@@ -9,6 +9,7 @@
 //   t:ok:<id> — подтвердить; t:x:<id> — отменить.
 
 const { InlineKeyboard } = require('grammy');
+const { stackName, qualityMark } = require('./item-view');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const inspirationRepo = require('../repositories/inspiration');
@@ -19,7 +20,7 @@ const { GEAR } = require('../constants/equipment');
 const NAME_TTL_MS = 5 * 60 * 1000;
 
 function itemLine(ctx, it) {
-  const name = ctx.t(`item.${it.type_key}`);
+  const name = stackName(ctx, it);
   if (GEAR[it.type_key]) return ctx.t('trade.gear_line', { item: name, dur: Math.round(Number(it.durability)) });
   return ctx.t('trade.item_line', { item: name, n: it.quantity });
 }
@@ -45,7 +46,7 @@ function tradeScreen(ctx, v) {
   const kb = new InlineKeyboard();
   if (!v.trade.remote) kb.text(ctx.t('trade.btn_add'), `t:add:${id}`);
   kb.text(ctx.t('trade.btn_add_insp'), `t:ai:${id}`).row();
-  for (const it of v.mine) kb.text(ctx.t('trade.btn_remove', { item: ctx.t(`item.${it.type_key}`) }), `t:rm:${id}:${it.id}`).row();
+  for (const it of v.mine) kb.text(ctx.t('trade.btn_remove', { item: stackName(ctx, it) }), `t:rm:${id}:${it.id}`).row();
   if (!v.myOk) kb.text(ctx.t('trade.btn_confirm'), `t:ok:${id}`);
   kb.text(ctx.t('trade.btn_refresh'), `t:v:${id}`).row().text(ctx.t('trade.btn_cancel'), `t:x:${id}`);
   return { text: lines.join('\n'), keyboard: kb };
@@ -156,7 +157,7 @@ function registerTradeHandlers(bot, { database, trade, currentSlime }) {
     const id = ctx.match[1];
     const kb = new InlineKeyboard();
     for (const it of inv) {
-      const name = ctx.t(`item.${it.type_key}`);
+      const name = stackName(ctx, it);
       kb.text(`${name} ×1`, `t:p:${id}:${it.id}:1`);
       if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `t:p:${id}:${it.id}:all`);
       kb.row();

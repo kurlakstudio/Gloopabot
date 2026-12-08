@@ -293,7 +293,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const eq = buttons(ctx.out.edits.pop().extra).find((b) => b.startsWith('a:eq:'));
     await bot.sendCallback(ctx, eq);
     const gear = ctx.out.edits.pop();
-    expect(gear.text).toContain('Оружие: Дубина (40/40)');
+    expect(gear.text).toContain('Оружие: 🏏 Дубина (40/40)');
     await bot.sendCallback(ctx, 'a:uq:weapon');
     expect(ctx.out.edits.pop().text).not.toContain('Дубина');
   });
@@ -348,7 +348,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `k:ar:${sid}:herbs`);
     await bot.sendCallback(ctx, `k:au:${sid}:herbs:t5`);
     screen = ctx.out.edits.pop();
-    expect(screen.text).toContain('2. 🧺 Добывать: Травы — 5 раз');
+    expect(screen.text).toContain('2. 🧺 Добывать: 🌿 Травы — 5 раз');
 
     // Освоили собирательство — сценарий включается, АФК тоже.
     await items.saveSkill(database, slimeId, 'foraging', { practice: 5, manual_successes: 5, mastered_at: new Date() }, new Date());
@@ -403,9 +403,19 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(withSite.steps).toEqual([{ type: 'go', target: { kind: 'building', id: Number(site.id) } }, { type: 'deliver' }, { type: 'build' }]);
     expect(ctx.out.edits.at(-1).text).toContain('Шалаш');
 
+    // Шаг «Идти» в АФК — тот же список, что «🧭 Идти к…» на карте, у всех пунктов координаты.
+    await bot.sendCallback(ctx, `k:at:${own}:go`);
+    const afkGo = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
+    await bot.sendCallback(ctx, 's:goto');
+    const mapGo = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
+    const shared = mapGo.filter((b) => b.callback_data.startsWith('s:goto:')).map((b) => b.text);
+    expect(afkGo.map((b) => b.text)).toEqual(expect.arrayContaining(shared));
+    expect(afkGo.find((b) => b.callback_data === `k:ag:${own}:b${site.id}`).text).toContain(`(${site.q}, ${site.r})`);
+    for (const label of shared) expect(label).toMatch(/\(-?\d+, -?\d+\)/);
+
     await bot.sendCallback(ctx, 'k:p:craft_all');
     screen = ctx.out.edits.pop();
-    expect(screen.text).toContain('🍳 Готовить: Лепёшка');
+    expect(screen.text).toContain('🍳 Готовить: 🫓 Лепёшка');
     expect(screen.text).not.toContain('Мастерить');
     const sid = buttons(screen.extra).find((b) => b.startsWith('k:en:')).slice(5);
 
@@ -415,12 +425,12 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(types).toEqual(expect.arrayContaining(['✅ 🍳 Готовить', '🔒 🔨 Мастерить', '🔒 🧺 Добывать']));
     await bot.sendCallback(ctx, `k:at:${sid}:cook`);
     const cook = ctx.out.edits.pop().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
-    expect(cook[0]).toBe('✅ Печёные грибы');
-    expect(cook).toContain('✅ Жареное мясо');
+    expect(cook[0]).toBe('✅ 🍄 Печёные грибы');
+    expect(cook).toContain('✅ 🍖 Жареное мясо');
     expect(cook.join()).not.toContain('Дубина');
     await bot.sendCallback(ctx, `k:at:${sid}:craft`);
     const craft = ctx.out.edits.pop().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
-    expect(craft).toContain('🔒 Дубина');
-    expect(craft).toContain('🔒 Оловянная монета ×10');
+    expect(craft).toContain('🔒 🏏 Дубина');
+    expect(craft).toContain('🔒 🪙 Оловянная монета ×10');
   });
 });

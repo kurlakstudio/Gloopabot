@@ -58,4 +58,7 @@ const FOODS = Object.freeze({
   fried_meat:      { hp: 25, stamina: 0 }
 });
 
-module.exports = { ITEM_TYPES, FOODS };
+// Значок качества стопки (GDD §3.13.3): 1 — очень плохое … 5 — очень хорошее.
+const QUALITY_ICON = Object.freeze({ 1: '⚪', 2: '🟢', 3: '🔵', 4: '🔴', 5: '🟠' });
+
+module.exports = { ITEM_TYPES, FOODS, QUALITY_ICON };

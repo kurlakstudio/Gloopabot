@@ -9,6 +9,7 @@ const { ensurePlayer, normalizeSlimeName } = require('../services/playerService'
 const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
 const { bearing } = require('./map-describe');
+const { gotoTargets } = require('./goto-targets');
 const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
@@ -319,15 +320,11 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     await ctx.answerCallbackQuery();
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return;
-    const cell = await world.getCellInfo(database, slime.q, slime.r);
-    const territories = await world.listTerritoriesOfDistrict(database, cell.district_id);
-    const kb = new InlineKeyboard().text(ctx.t('slime.goto_starter'), 's:goto:start').row();
-    for (const b of await waypoints.houseBuildings(database, slime.house_id)) {
-      const kind = ctx.t(`building.${b.kind}`);
-      kb.text(ctx.t(b.status === 'site' ? 'slime.goto_site' : 'slime.goto_building', { kind, q: b.q, r: b.r }), `s:goto:b:${b.id}`).row();
+    // Тот же список, что у шага «Идти» в АФК (goto-targets.js).
+    const kb = new InlineKeyboard();
+    for (const g of await gotoTargets(database, ctx, slime)) {
+      kb.text(g.label, g.key === 'start' ? 's:goto:start' : `s:goto:${g.key[0]}:${g.key.slice(1)}`).row();
     }
-    for (const w of await waypoints.list(database, slime.id)) kb.text(`📍 ${placeName(ctx, w)}`, `s:goto:m:${w.id}`).row();
-    for (const tr of territories) kb.text(ctx.lang === 'en' ? tr.name_en : tr.name_ru, `s:goto:t:${tr.id}`).row();
     if ((await waypoints.travel(database, slime.id)).mastered_at) kb.text(ctx.t('slime.btn_waypoints'), 's:wp').row();
     kb.text(ctx.t('common.back'), 'm:map');
     await ctx.editMessageText(ctx.t('slime.goto_title'), { reply_markup: kb });

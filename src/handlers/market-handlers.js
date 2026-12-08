@@ -8,6 +8,7 @@
 //   mk:sp:<itemId>:<q>:<coin#>:<price>.
 
 const { InlineKeyboard } = require('grammy');
+const { stackName, qualityMark } = require('./item-view');
 const items = require('../repositories/items');
 const marketService = require('../services/marketService');
 const settlementService = require('../services/settlementService');
@@ -57,7 +58,7 @@ function registerMarketHandlers(bot, { database, currentSlime }) {
     const kb = new InlineKeyboard();
     if (!lots.length) lines.push(ctx.t('market.no_lots'));
     for (const l of lots.slice(0, LOTS_SHOWN)) {
-      const item = ctx.t(`item.${l.type_key}`);
+      const item = stackName(ctx, l);
       const coin = ctx.t(`item.${l.coin}`);
       lines.push(ctx.t('market.lot_line', { item, n: l.quantity, price: l.price, coin, left: leftText(ctx.t, l.expires_at, now) }));
       kb.text(ctx.t('market.btn_buy', { item, n: 1, total: l.price }), `mk:b:${l.id}:1`);
@@ -122,7 +123,7 @@ function registerMarketHandlers(bot, { database, currentSlime }) {
     const kb = new InlineKeyboard();
     if (!lots.length) lines.push(ctx.t('market.my_empty'));
     for (const l of lots) {
-      const item = ctx.t(`item.${l.type_key}`);
+      const item = stackName(ctx, l);
       const expired = new Date(l.expires_at) <= now;
       lines.push(ctx.t(expired ? 'market.my_expired' : 'market.my_line', {
         item, n: l.quantity, price: l.price, coin: ctx.t(`item.${l.coin}`), left: expired ? '' : leftText(ctx.t, l.expires_at, now)
@@ -153,7 +154,7 @@ function registerMarketHandlers(bot, { database, currentSlime }) {
     await ctx.answerCallbackQuery();
     const inv = await items.listInventory(database, slime.id);
     const kb = new InlineKeyboard();
-    for (const it of inv) kb.text(`${ctx.t(`item.${it.type_key}`)} ×${it.quantity}`, `mk:si:${it.id}`).row();
+    for (const it of inv) kb.text(`${stackName(ctx, it)} ×${it.quantity}`, `mk:si:${it.id}`).row();
     kb.text(ctx.t('common.back'), 'mk:o');
     return edit(ctx, ctx.t(inv.length ? 'market.sell_what' : 'market.sell_empty'), kb);
   }));
@@ -169,7 +170,7 @@ function registerMarketHandlers(bot, { database, currentSlime }) {
     const kb = new InlineKeyboard();
     for (const q of [...new Set([1, 5, 10, it.quantity])].filter((n) => n <= it.quantity)) kb.text(`×${q}`, `mk:sq:${it.id}:${q}`);
     kb.row().text(ctx.t('common.back'), 'mk:s');
-    return edit(ctx, ctx.t('market.sell_qty', { item: ctx.t(`item.${it.type_key}`) }), kb);
+    return edit(ctx, ctx.t('market.sell_qty', { item: stackName(ctx, it) }), kb);
   }));
 
   bot.callbackQuery(/^mk:sq:(\d+):(\d+)$/, (ctx) => withMarket(ctx, async () => {

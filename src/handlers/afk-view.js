@@ -16,6 +16,7 @@ function stepText(t, step, targetsNames = {}) {
         : step.target.kind === 'shelter' ? t('afk.target_shelter')
           : step.target.kind === 'storage' ? t('afk.target_storage')
             : step.target.kind === 'building' ? t('afk.target_building', { name: escapeHtml(targetsNames[`b${step.target.id}`] || '?') })
+              : step.target.kind === 'waypoint' ? `📍 ${escapeHtml(targetsNames[`m${step.target.id}`] || '?')}`
               : `«${escapeHtml(targetsNames[step.target.id] || '?')}»`;
     return t('afk.step_go', { where });
   }
