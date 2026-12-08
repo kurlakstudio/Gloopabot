@@ -21,6 +21,7 @@ const warService = require('./warService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const { FOODS, ITEM_TYPES } = require('../constants/items');
+const { GATHERABLES } = require('../constants/gathering');
 const { SEASONS } = require('../constants/world');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
@@ -388,15 +389,24 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     return sc;
   };
 
-  function addPreset(slimeId, presetKey, name) {
+  /**
+   * Сценарий из заготовки. resource — для «Собирать»: что собирать (по месту слайма), а не всегда
+   * ягоды. presetKey = null — пустой сценарий, шаги игрок добавляет сам.
+   */
+  function addPreset(slimeId, presetKey, name, { resource = null } = {}) {
     return editBehavior(slimeId, (b, { limits }) => {
       if (b.scenarios.length >= limits.scenarios) throw new AfkError('limit', { max: limits.scenarios });
-      const preset = PRESETS[presetKey];
+      const preset = presetKey === null ? { steps: [], repeat: true } : PRESETS[presetKey];
       if (!preset) throw new AfkError('not_found');
-      const id = `s${clock.now().getTime().toString(36)}`;
+      // id по времени; два сценария в одну миллисекунду — с суффиксом (иначе второй терялся бы).
+      const base = `s${clock.now().getTime().toString(36)}`;
+      let id = base;
+      for (let i = 1; b.scenarios.some((x) => x.id === id); i++) id = `${base}${i}`;
+      const steps = JSON.parse(JSON.stringify(preset.steps));
+      if (resource && steps[0]?.type === 'gather' && GATHERABLES[resource]) steps[0].resource = resource;
       b.scenarios.push({
         id, name, enabled: false,
-        steps: JSON.parse(JSON.stringify(preset.steps)),
+        steps,
         refine: { repeat: preset.repeat, start_if: [], stop_if: [] }
       });
       return id;

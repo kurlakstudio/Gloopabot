@@ -396,11 +396,11 @@
     "btn_on": "▶️ Turn AFK on",
     "btn_off": "⏸ Turn AFK off",
     "btn_edit": "✏️ {{n}}. {{name}}",
-    "btn_add": "➕ Scenario from preset",
+    "btn_add": "➕ New scenario",
     "btn_reactions": "⚙️ Reactions",
     "turned_on": "AFK on — the slime lives on its own!",
     "turned_off": "AFK off.",
-    "presets_title": "Pick a preset — you can edit it after:",
+    "presets_title": "Your own scenario from the first step — or a template (you can edit it later):",
     "preset_forage_eat": "🧺 Gather",
     "preset_hunt_cook": "🏹 Hunt and cook",
     "preset_craft_all": "🍳 Cook while there are materials",
@@ -551,7 +551,10 @@
     "stock_hint": "All house storages count. «≥» — there is cargo (no empty caravans); «&lt;» — gather while stock is low.",
     "stock_empty": "Storages and bag are empty — put something into storage to pick it.",
     "stock_pick_n": "📦 {{item}}: when should the scenario run?",
-    "manual_takeover": "🧠 {{name}}: AFK is off — you are in control now. Turn it back on in 🧠 AFK."
+    "manual_takeover": "🧠 {{name}}: AFK is off — you are in control now. Turn it back on in 🧠 AFK.",
+    "btn_own_scenario": "✏️ My own scenario — from the first step",
+    "own_name": "My scenario {{n}}",
+    "preset_forage_res": "🧺 Gather: {{resource}}"
   },
   "journal": {
     "gather_success": [

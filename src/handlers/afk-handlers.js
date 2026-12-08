@@ -3,7 +3,7 @@
 // Раздел 🧠 АФК: включение, сценарии (заготовки, правка мастером на кнопках), реакции
 // (техдизайн слоя 3, §10). Текст не вводится — только выбор из коротких списков.
 //
-// Callback-данные: k:on | k:off | k:add | k:p:<preset> | k:s:<id> | k:en|up|rep|hp|del|delok:<id>
+// Callback-данные: k:on | k:off | k:add | k:p:<preset|own> (own — свой сценарий с первого шага) | k:s:<id> | k:en|up|rep|hp|del|delok:<id>
 //   k:sd:<id>:<i> — удалить шаг; мастер шага: k:as:<id> → k:at:<id>:<type> → k:a?:<id>:…
 //   k:r | k:rh | k:rt — реакции; k:sea:<id> — сезоны сценария, k:sz:<id>:<season> — вкл/выкл сезон.
 
@@ -17,6 +17,7 @@ const { stepText, scenarioMark } = require('./afk-view');
 const { escapeHtml } = require('../utils/html');
 const { PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
+const gatheringSim = require('../sim/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
 const { MARKET } = require('../constants/buildings');
@@ -77,21 +78,44 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     return ctx.t('afk.mastered_list', { list: [...mastered].map((s) => ctx.t(`skill.${s}`)).join(', ') });
   }
 
+  /** Что собирать в «Собирать»: ресурс клетки слайма, сначала по освоенному навыку; иначе ягоды. */
+  async function forageResource(slime, mastered) {
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    const here = cell ? gatheringSim.gatherablesAt(cell.terrain) : [];
+    return here.find((r) => mastered.has(GATHERABLES[r].skill)) || here[0] || 'berries';
+  }
+
+  // ➕: свой сценарий с первого шага — или заготовка (её потом можно править).
   bot.callbackQuery('k:add', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const mastered = await masteredOf(slime.id);
-    const kb = new InlineKeyboard();
+    const forage = await forageResource(slime, mastered);
+    const kb = new InlineKeyboard().text(ctx.t('afk.btn_own_scenario'), 'k:p:own').row();
     for (const [key, preset] of Object.entries(PRESETS)) {
-      const ok = !behaviorSim.missingMastery({ steps: preset.steps }, mastered).length;
-      kb.text(`${mark(ok)} ${ctx.t(`afk.preset_${key}`)}`, `k:p:${key}`).row();
+      const steps = key === 'forage_eat' ? [{ ...preset.steps[0], resource: forage }] : preset.steps;
+      const ok = !behaviorSim.missingMastery({ steps }, mastered).length;
+      const label = key === 'forage_eat' ? ctx.t('afk.preset_forage_res', { resource: ctx.t(`item.${forage}`) }) : ctx.t(`afk.preset_${key}`);
+      kb.text(`${mark(ok)} ${label}`, `k:p:${key}`).row();
     }
     kb.text(ctx.t('common.back'), 'm:afk');
     await edit(ctx, [ctx.t('afk.presets_title'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
   }));
 
   bot.callbackQuery(/^k:p:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const key = ctx.match[1];
     let id;
-    if (await attempt(ctx, async () => { id = await afk.addPreset(slime.id, ctx.match[1], ctx.t(`afk.preset_${ctx.match[1]}`)); })) {
+    if (key === 'own') {
+      // Пустой сценарий — и сразу выбор первого шага.
+      const n = behaviorSim.normalizeBehavior(slime.behavior).scenarios.length + 1;
+      if (await attempt(ctx, async () => { id = await afk.addPreset(slime.id, null, ctx.t('afk.own_name', { n })); })) {
+        await showStepWizard(ctx, slime, id);
+      }
+      return;
+    }
+    const mastered = await masteredOf(slime.id);
+    const resource = key === 'forage_eat' ? await forageResource(slime, mastered) : null;
+    const name = resource ? ctx.t('afk.preset_forage_res', { resource: ctx.t(`item.${resource}`) }) : ctx.t(`afk.preset_${key}`);
+    if (await attempt(ctx, async () => { id = await afk.addPreset(slime.id, key, name, { resource }); })) {
       await showScenario(ctx, slime.id, id);
     }
   }));
@@ -303,7 +327,11 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
 
   bot.callbackQuery(/^k:as:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
-    const id = ctx.match[1];
+    return showStepWizard(ctx, slime, ctx.match[1]);
+  }));
+
+  /** Мастер шага: какой шаг добавить в сценарий id. */
+  async function showStepWizard(ctx, slime, id) {
     const mastered = await masteredOf(slime.id);
     const t = (type) => `${mark(typeSkills[type].some((s) => mastered.has(s)))} ${ctx.t(`afk.type_${type}`)}`;
     const kb = new InlineKeyboard()
@@ -319,7 +347,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(`${mark(mastered.has('guarding'))} ${ctx.t('afk.type_city_guard')}`, `k:lct:${id}:guard`).row()
       .text(ctx.t('common.back'), `k:s:${id}`);
     await edit(ctx, [ctx.t('afk.wizard_type'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
-  }));
+  }
 
   /** Кнопки выбора по 2 в ряд: сначала освоенное. */
   function choiceButtons(kb, list) {

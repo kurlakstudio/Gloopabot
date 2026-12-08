@@ -18,6 +18,7 @@ const { assertTelegramHtml } = require('../utils/telegram-html');
 const { translate } = require('../../src/locales');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
+const behaviorSim = require('../../src/sim/behavior');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -325,12 +326,16 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'k:on');
     expect(ctx.out.answers.pop().text).toContain('хотя бы один');
 
-    // Заготовка «Собирать и есть» → экран сценария.
+    // Заготовка «Собирать» — ресурс клетки слайма, а не всегда ягоды → экран сценария.
+    const me = await players.getSlime(database, slimeId);
+    const here = require('../../src/sim/gathering').gatherablesAt((await world.getCellInfo(database, me.q, me.r)).terrain)[0];
+    const hereName = require('../../src/locales').translate('ru', `item.${here}`);
     await bot.sendCallback(ctx, 'k:add');
+    expect(buttons(ctx.out.edits.at(-1).extra)[0]).toBe('k:p:own');
     await bot.sendCallback(ctx, 'k:p:forage_eat');
     let screen = ctx.out.edits.pop();
-    expect(screen.text).toContain('🧺 Собирать');
-    expect(screen.text).toContain('Добывать: Ягоды — пока в инвентаре меньше 20 🔒');
+    expect(screen.text).toContain(`🧺 Собирать: ${hereName}`);
+    expect(screen.text).toContain(`Добывать: ${hereName} — пока в инвентаре меньше 20 🔒`);
     const sid = buttons(screen.extra).find((b) => b.startsWith('k:en:')).slice(5);
 
     // Неосвоенный шаг не даёт включить сценарий.
@@ -376,7 +381,15 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(screen.text).toContain('Уже освоено: Кулинария');
     const labels = screen.extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
     expect(labels).toContain('✅ 🍳 Готовить, пока есть материалы');
-    expect(labels).toContain('🔒 🧺 Собирать');
+    expect(labels.some((l) => l.startsWith('🔒 🧺 Собирать: '))).toBe(true);
+
+    // Свой сценарий: пустой — и сразу мастер первого шага.
+    await bot.sendCallback(ctx, 'k:p:own');
+    const wizard = ctx.out.edits.pop();
+    const own = buttons(wizard.extra).find((b) => b.startsWith('k:at:')).split(':')[2];
+    expect(buttons(wizard.extra)).toEqual(expect.arrayContaining([`k:at:${own}:gather`, `k:at:${own}:go`]));
+    const ownSc = behaviorSim.normalizeBehavior((await players.getSlime(database, slimeId)).behavior).scenarios.find((x) => x.id === own);
+    expect(ownSc).toMatchObject({ name: 'Мой сценарий 1', steps: [] });
 
     await bot.sendCallback(ctx, 'k:p:craft_all');
     screen = ctx.out.edits.pop();
