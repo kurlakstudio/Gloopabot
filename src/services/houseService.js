@@ -33,6 +33,13 @@ class HouseError extends Error {
  * (его склад — только на клетке, GDD §3.9.4).
  */
 async function storageHere(db, slime) {
+  // На клетке своего шалаша — его склад, даже если на территории есть склад рода (иначе склад
+  // шалаша был бы недоступен).
+  const { rows: huts } = await db.query(
+    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = 'hut' AND house_id = $3 AND status = 'active' AND upgrade_of IS NULL",
+    [slime.q, slime.r, slime.house_id]
+  );
+  if (huts[0]) return huts[0];
   const cell = await db.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [slime.q, slime.r]);
   const territoryId = cell.rows[0]?.territory_id;
   if (!territoryId) return null;
@@ -40,12 +47,7 @@ async function storageHere(db, slime) {
     "SELECT * FROM buildings WHERE territory_id = $1 AND kind = 'storage' AND house_id = $2 AND status = 'active' ORDER BY id LIMIT 1",
     [territoryId, slime.house_id]
   );
-  if (rows[0]) return rows[0];
-  const { rows: huts } = await db.query(
-    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = 'hut' AND house_id = $3 AND status = 'active' AND upgrade_of IS NULL",
-    [slime.q, slime.r, slime.house_id]
-  );
-  return huts[0] || null;
+  return rows[0] || null;
 }
 
 async function listStorage(db, storageId) {

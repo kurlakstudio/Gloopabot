@@ -109,6 +109,13 @@ describeDb('шалаш (PostgreSQL)', () => {
     await expect(tx((db) => houseService.putToStorage(db, s, meat.id, 1))).rejects.toMatchObject({ code: 'full' });
     expect(await houseService.storageHere(database, await moveTo(A.slime, spots[0][1]))).toBeNull(); // соседняя клетка — нет
 
+    // Склад рода на той же территории: на клетке шалаша — склад шалаша, на соседней — склад рода.
+    const st = await land.createBuilding(database, { territoryId: spots[0][1].territory_id, q: spots[0][1].q, r: spots[0][1].r, kind: 'storage', houseId: A.houseId });
+    await land.setStatus(database, st.id, 'active', { completedAt: clock.now(), durability: 300 });
+    expect(Number((await houseService.storageHere(database, await moveTo(A.slime, hut))).id)).toBe(Number(hut.id));
+    expect(Number((await houseService.storageHere(database, await moveTo(A.slime, spots[0][1]))).id)).toBe(Number(st.id));
+    await database.query('DELETE FROM buildings WHERE id = $1', [st.id]);
+
     s = await moveTo(A.slime, hut);
     await tx((db) => houseService.settleHome(db, s, hut.id, clock.now()));
     await database.query('UPDATE slimes SET fatigue = 50 WHERE id = $1', [s.id]);
