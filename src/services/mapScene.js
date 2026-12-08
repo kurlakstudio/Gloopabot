@@ -351,7 +351,7 @@ function buildMapScene(input) {
     const m = MOUND[t.terrain];
     if (!m) continue;
     // Холм — сама клетка (как в Civilization): всё, что на ней, стоит на рельефе — постройка на вершине.
-    t.mound = { ...m, asset: `hills/${t.terrain}_${(cellHash(t.q, t.r, 60) % m.variants) + 1}` };
+    t.mound = { ...m, asset: `${m.base || `hills/${t.terrain}`}_${(cellHash(t.q, t.r, 60) % m.variants) + 1}` };
     for (const o of t.objects) o.y -= moundLift(m, o.x - t.x, o.y - t.y);
   }
 

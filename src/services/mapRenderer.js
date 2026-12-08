@@ -463,12 +463,14 @@ function hillImage(t, w) {
   low.addColorStop(1, 'rgba(40, 25, 10, 0.28)');
   o.fillStyle = low;
   o.fillRect(0, 0, W, h);
-  o.strokeStyle = `rgba(${INK}, 0.3)`;
-  o.lineWidth = 1.2;
-  for (const [k, rx] of [[0.86, 0.36], [0.76, 0.24]]) {
-    o.beginPath();
-    o.ellipse(W / 2, h * k, W * rx, h * 0.07, 0, 0.08 * Math.PI, 0.92 * Math.PI);
-    o.stroke();
+  if (t.mound.contours) {
+    o.strokeStyle = `rgba(${INK}, 0.3)`;
+    o.lineWidth = 1.2;
+    for (const [k, rx] of [[0.86, 0.36], [0.76, 0.24]]) {
+      o.beginPath();
+      o.ellipse(W / 2, h * k, W * rx, h * 0.07, 0, 0.08 * Math.PI, 0.92 * Math.PI);
+      o.stroke();
+    }
   }
   o.globalCompositeOperation = 'source-over';
   hillCache.set(key, out);

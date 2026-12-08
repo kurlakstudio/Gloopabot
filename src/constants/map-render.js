@@ -29,7 +29,7 @@ const MAP_RENDER = Object.freeze({
 // Холм и предгорье — не поднятая плита, а купол на общем уровне (MOUND): край клетки не отрывается
 // от соседей, а холм читается как холм.
 const TERRAIN_ELEVATION = Object.freeze({
-  sea: -8, river: -6, marsh: -2, mountain: 30
+  sea: -8, river: -6, marsh: -2
 });
 
 // Холм и предгорье — как в Civilization: холм — это сама клетка, земля плавно поднимается. Картинка
@@ -38,8 +38,10 @@ const TERRAIN_ELEVATION = Object.freeze({
 // сколько px подняты объекты в середине клетки (постройка — на вершине; у края — 0); tint — доля
 // цвета клетки (предгорье остаётся каменистым).
 const MOUND = Object.freeze({
-  hill: { variants: 2, width: 1.32, height: 26, tint: 0.85 },
-  foothill: { variants: 2, width: 1.3, height: 46, tint: 0.45 }
+  hill: { variants: 2, width: 1.32, height: 26, tint: 0.85, contours: true },
+  foothill: { variants: 2, width: 1.3, height: 46, tint: 0.45, contours: true },
+  // Горы — так же, как холмы: клетка на общем уровне, пик decor/mountain_<n> шире клетки.
+  mountain: { variants: 2, width: 1.32, height: 50, tint: 0.2, contours: false, base: 'decor/mountain' }
 });
 
 // Цвета-заглушки поверхности, когда PNG нет.
@@ -62,7 +64,6 @@ const DECOR = Object.freeze({
   grove: { variants: 3, count: 3 },
   hill: { variants: 2, count: 1 },
   foothill: { variants: 2, count: 1 },
-  mountain: { variants: 2, count: 1 },
   marsh: { variants: 2, count: 1, chance: 0.7 },
   floodplain: { variants: 1, count: 1, chance: 0.45 },
   riverbank: { variants: 1, count: 1, chance: 0.5 },

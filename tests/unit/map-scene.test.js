@@ -61,12 +61,12 @@ describe('mapScene', () => {
     }
   });
 
-  test('высота плитки: горы выше, река ниже; боковая грань по ландшафту', () => {
+  test('высота плитки: река ниже, горы — на общем уровне (пик картинкой); боковая грань по ландшафту', () => {
     const s = scene({ cells: world((q) => (q < 0 ? 'river' : q > 0 ? 'mountain' : 'meadow')) });
     const river = tileAt(s, -1, 0);
     const mountain = tileAt(s, 1, 0);
     expect(river.y).toBeGreaterThan(MAP_RENDER.originY);
-    expect(mountain.y).toBeLessThan(MAP_RENDER.originY);
+    expect(mountain.y).toBeCloseTo(MAP_RENDER.originY);
     expect([river.side, mountain.side, tileAt(s, 0, 0).side]).toEqual(['water', 'rock', 'earth']);
   });
 
@@ -211,14 +211,16 @@ describe('mapScene', () => {
     expect(s.tiles.every((t) => t.icons.length === 0)).toBe(true);
   });
 
-  test('декор детерминирован по координатам; горы — один пик', () => {
+  test('декор детерминирован по координатам; горы — пик картинкой на общем уровне', () => {
     const a = scene({ cells: world(() => 'grove') });
     const b = scene({ cells: world(() => 'grove') });
     const decor = (s) => s.tiles.map((t) => t.objects.filter((o) => o.type === 'decor').map((o) => o.asset));
     expect(decor(a)).toEqual(decor(b));
     expect(decor(a).every((list) => list.every((k) => /^decor\/grove_[123]$/.test(k)))).toBe(true);
-    const peaks = scene({ cells: world(() => 'mountain') }).tiles.map((t) => t.objects.filter((o) => o.type === 'decor'));
-    expect(peaks.every((list) => list.length === 1 && list[0].asset.startsWith('decor/mountain_'))).toBe(true);
+    // Горы — как холмы: пик картинкой на клетке общего уровня, без отдельного декора.
+    const mountains = scene({ cells: world(() => 'mountain') }).tiles;
+    expect(mountains.every((t) => t.elevation === 0 && /^decor\/mountain_[12]$/.test(t.mound.asset))).toBe(true);
+    expect(mountains.every((t) => !t.objects.some((o) => o.type === 'decor'))).toBe(true);
   });
 
   test('декор моря и лугов — не в каждой клетке и не в одном месте клетки (не ровная сетка)', () => {

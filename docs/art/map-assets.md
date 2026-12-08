@@ -36,8 +36,8 @@
   радиус 100 px, сжатие по вертикали ×0.66, так что верх гекса — 173×132 px; остров из 5 гексов —
   во всю ширину, пустой бумаги сверху и снизу нет. Боковая грань — 24 px плюс высота ландшафта.
   Вверху листа — плашка сезона и погоды. Понадобится место под доп. инфо — увеличить `height`.
-- Высота плиток (только для красоты, на игру не влияет): море −8, река −6, болото −2, горы +30,
-  остальные 0. Холм и предгорье — не поднятая плита, а картинка холма на клетке общего уровня (§4а).
+- Высота плиток (только для красоты, на игру не влияет): море −8, река −6, болото −2, остальные 0.
+  Холм, предгорье и горы — не поднятая плита, а картинка холма или пика на клетке общего уровня (§4а).
 
 ### Файлы
 | Тип | Размер PNG | Фон | Опорная точка |
@@ -123,7 +123,7 @@ left-to-right. 512×128 PNG, no text.»
 | `grove_1`, `grove_2`, `grove_3` | a stylized round deciduous tree, oak / birch / maple variants, chunky canopy |
 | `hill_1`, `hill_2` | a low grassy mound with a couple of grey boulders / a single weathered rock outcrop |
 | `foothill_1`, `foothill_2` | a jagged grey rock spire with moss / a pile of broken stone slabs |
-| `mountain_1`, `mountain_2` | a tall snow-capped mountain peak, chunky low-poly, fills the whole frame width |
+| `mountain_1`, `mountain_2` | a tall snow-capped mountain peak, chunky low-poly, fills the whole frame width — рисуется не декором, а рельефом клетки гор, как холм (§4а) |
 | `marsh_1`, `marsh_2` | a clump of cattails and reeds / a dead twisted tree stump in water |
 | `floodplain_1` | a small clump of reeds with a willow shrub |
 | `riverbank_1` | a cluster of reeds and smooth river stones |
@@ -132,7 +132,7 @@ left-to-right. 512×128 PNG, no text.»
 | `coast_1` | a piece of driftwood with a few seashells |
 | `sea_1` | a small rocky islet with a seagull |
 
-## 4а. Холмы — `hills/<terrain>_<n>.png` (4)
+## 4а. Холмы и горы — `hills/<terrain>_<n>.png` (4) и `decor/mountain_<n>.png`
 
 Как в Civilization: холм — это сама клетка, земля плавно поднимается. Картинка пологого холма шире
 клетки (склоны уходят к соседям), от неё — только форма и свет, а цвет и рисунок — от текстуры клетки
