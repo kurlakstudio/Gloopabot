@@ -94,6 +94,10 @@ const SLOTS = Object.freeze({
 
 const MAX_SLIMES_SHOWN = 3;
 
+// Тени объектов — проекция силуэта, как на ферме (Farm-tg shadowProjection): свет слева сверху,
+// тень ложится вправо-назад; flatten — длина тени к высоте объекта; size — высота холста тени, px.
+const SHADOW = Object.freeze({ shear: 0.9, flatten: 0.5, alpha: 0.5, blur: 4, size: 160 });
+
 // Сезон на картинке (GDD §3.11): перекраска зелёных тонов ландшафта и декора и слой поверх клеток.
 // pull — тянуть оттенки зелени (60°–170°) к to° с силой k; sat — множитель насыщенности;
 // light — сдвиг светлоты. Зима в Междуречье — дожди и грязь, а не снег.
@@ -109,5 +113,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW
 };

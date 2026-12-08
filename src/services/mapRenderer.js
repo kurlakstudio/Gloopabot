@@ -7,9 +7,10 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK
+  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW
 } = require('../constants/map-render');
 const atmosphere = require('./mapAtmosphere');
+const { projectShadow } = require('./shadowProjection');
 
 let canvasLib = null;
 if (process.env.DISABLE_CANVAS !== 'true') {
@@ -67,6 +68,7 @@ function clearAssetCache() {
   tileCache.clear();
   framePatterns.clear();
   hillCache.clear();
+  shadowCache.clear();
 }
 
 // Сезон и погода текущего кадра (рисуем синхронно — один кадр за раз).
@@ -604,11 +606,48 @@ function drawSprite(ctx, img, x, y, h) {
   ctx.drawImage(img, x - w / 2, y - h * 0.92, w, h);
 }
 
-function drawShadow(ctx, x, y, w) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, w / 2, w / 7, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-  ctx.fill();
+// asset → тень-проекция силуэта (холст и точка контакта); считается один раз на картинку.
+const shadowCache = new Map();
+
+/** Картинка объекта и её высота на карте (с запасной картинкой и уменьшением молодого босса). */
+function objectSprite(o) {
+  let img = o.type === 'decor' ? seasonal(o.asset) : loadAsset(o.asset);
+  let key = o.asset;
+  let h = o.size;
+  if (!img && o.fallbackAsset) {
+    img = loadAsset(o.fallbackAsset);
+    key = o.fallbackAsset;
+    if (o.young) h = o.size * 0.7;
+  } else if (!img && o.young) {
+    h = o.size * 0.7;
+  }
+  return { img, key, h };
+}
+
+/**
+ * Тень объекта на земле — проекция силуэта, как на ферме: вправо-назад от точки контакта. Рисуется
+ * отдельным проходом до всех объектов — тень не ложится поверх соседей. Без PNG — мягкое пятно.
+ */
+function drawObjectShadow(ctx, o) {
+  const { img, key, h } = objectSprite(o);
+  if (!img) {
+    ctx.beginPath();
+    ctx.ellipse(o.x, o.y, h * 0.35, h * 0.1, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fill();
+    return;
+  }
+  let sh = shadowCache.get(key);
+  if (!sh) {
+    sh = projectShadow(canvasLib, img, SHADOW, SHADOW.size);
+    shadowCache.set(key, sh);
+    while (shadowCache.size > MAP_RENDER.assetCacheLimit) shadowCache.delete(shadowCache.keys().next().value);
+  }
+  const w = (img.width / img.height) * h;
+  ctx.save();
+  ctx.globalAlpha = SHADOW.alpha;
+  ctx.drawImage(sh.canvas, o.x - w / 2, o.y - h * 0.92, w * 2, h);
+  ctx.restore();
 }
 
 function drawFallback(ctx, o) {
@@ -695,17 +734,8 @@ function drawFallback(ctx, o) {
 }
 
 function drawObject(ctx, o) {
-  // Молодой босс без своего PNG — взрослый спрайт (или заглушка) в масштабе 0.7.
-  let img = o.type === 'decor' ? seasonal(o.asset) : loadAsset(o.asset);
-  let h = o.size;
   // Нет своей картинки — запасная: молодой босс — взрослый спрайт ×0.7, стройка — общие леса _site.
-  if (!img && o.fallbackAsset) {
-    img = loadAsset(o.fallbackAsset);
-    if (o.young) h = o.size * 0.7;
-  } else if (!img && o.young) {
-    h = o.size * 0.7;
-  }
-  if (o.type !== 'decor') drawShadow(ctx, o.x, o.y, h * 0.7);
+  const { img, h } = objectSprite(o);
   if (o.self) {
     ctx.beginPath();
     ctx.ellipse(o.x, o.y, h * 0.55, h * 0.18, 0, 0, Math.PI * 2);
@@ -888,6 +918,7 @@ function renderMapScene(scene) {
   for (const row of scene.rows) for (const t of row.tiles) drawTile(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
+  for (const row of scene.rows) for (const o of row.objects) drawObjectShadow(ctx, o);
   for (const row of scene.rows) for (const o of row.objects) drawObject(ctx, o);
   for (const row of scene.rows) for (const o of row.objects) drawObjectBars(ctx, o);
   atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });

@@ -267,6 +267,29 @@ describe('ассеты карты', () => {
   });
 });
 
+describe('shadowProjection (тени объектов, как на ферме)', () => {
+  testCanvas('тень — силуэт, уложенный вправо-назад от точки контакта, на холсте вдвое шире', () => {
+    const { createCanvas } = require('canvas');
+    const { projectShadow, contentBottom } = require('../../src/services/shadowProjection');
+    // Объект — столбик 20×80 по центру холста 100×100, контакт с землёй на y = 90.
+    const img = createCanvas(100, 100);
+    const c = img.getContext('2d');
+    c.fillStyle = '#ff0000';
+    c.fillRect(40, 10, 20, 80);
+    expect(contentBottom(img, 100, 100)).toBe(90);
+    const { canvas, bottom } = projectShadow(require('canvas'), img, { shear: 0.9, flatten: 0.5, blur: 0 }, 100);
+    expect(canvas.width).toBe(200);
+    expect(bottom).toBeCloseTo(0.9);
+    const d = canvas.getContext('2d').getImageData(0, 0, 200, 100).data;
+    const alphaAt = (x, y) => d[(y * 200 + x) * 4 + 3];
+    // Верх столбика ушёл вправо (shear) и опустился к земле (flatten): тёмный пиксель справа выше контакта.
+    let right = 0;
+    for (let x = 100; x < 200; x++) for (let y = 0; y < 100; y++) if (alphaAt(x, y) > 0) right++;
+    expect(right).toBeGreaterThan(0);
+    for (let x = 0; x < 200; x++) for (let y = 0; y < 40; y++) expect(alphaAt(x, y)).toBe(0);   // тень у земли
+  });
+});
+
 describe('mapAtmosphere.recolorPixels', () => {
   const { recolorPixels } = require('../../src/services/mapAtmosphere');
   const { SEASON_LOOK } = require('../../src/constants/map-render');
