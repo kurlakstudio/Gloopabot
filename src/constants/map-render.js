@@ -1,0 +1,79 @@
+'use strict';
+
+// Картинка окрестности слайма на экране «Карта» (GDD §15.5; каталог ассетов — docs/art/map-assets.md).
+// Только оформление: на игру эти числа не влияют.
+
+const path = require('path');
+
+const MAP_RENDER = Object.freeze({
+  radius: 2,                       // клетка слайма и 2 кольца вокруг — 19 клеток
+  width: 960,
+  height: 640,
+  jpegQuality: 0.9,
+  hexSize: 96,                     // от центра гекса до вершины, px
+  squash: 0.6,                     // сжатие по вертикали — изометрия
+  sideDepth: 24,                   // боковая грань под плиткой высоты 0
+  originY: 330,                    // экранный y центра клетки слайма
+  assetsDir: path.join(__dirname, '..', 'images', 'map'),
+  assetCacheLimit: 200,            // декодированных PNG в памяти процесса
+  photoCacheLimit: 5000,           // подпись сцены → Telegram file_id
+  photoCacheTtlMs: 24 * 60 * 60 * 1000,
+  captionLimit: 1024               // лимит подписи к фото в Telegram
+});
+
+// Высота плитки над общим уровнем, px.
+const TERRAIN_ELEVATION = Object.freeze({
+  sea: -8, river: -6, marsh: -2, hill: 12, foothill: 18, mountain: 30
+});
+
+// Цвета-заглушки поверхности, когда PNG нет.
+const TERRAIN_COLORS = Object.freeze({
+  field: '#f0cd66', meadow: '#8fd36e', coast: '#e8d8a8', riverbank: '#a9c98a', grove: '#52ad6c',
+  hill: '#c9b18a', foothill: '#b39c80', floodplain: '#9cc48a', marsh: '#87a976', river: '#4ea6e0',
+  mountain: '#9a958e', sea: '#2f7fc4'
+});
+
+// Какая боковая грань у ландшафта.
+const TERRAIN_SIDE = Object.freeze({
+  hill: 'rock', foothill: 'rock', mountain: 'rock', river: 'water', sea: 'water'
+});
+const SIDE_COLORS = Object.freeze({ earth: '#8a6a48', rock: '#7d7670', water: '#2d6fa8' });
+
+// Декор: сколько вариантов decor/<terrain>_<n>.png и сколько штук ставить на клетку.
+const DECOR = Object.freeze({
+  grove: { variants: 3, count: 3 },
+  hill: { variants: 2, count: 1 },
+  foothill: { variants: 2, count: 1 },
+  mountain: { variants: 2, count: 1 },
+  marsh: { variants: 2, count: 1 },
+  floodplain: { variants: 1, count: 1 },
+  riverbank: { variants: 1, count: 1 },
+  meadow: { variants: 1, count: 1 },
+  field: { variants: 1, count: 1 },
+  coast: { variants: 1, count: 1 },
+  sea: { variants: 1, count: 1 }
+});
+
+// Высота объекта на картинке, px (ширина — по пропорциям PNG; без PNG — заглушка такой высоты).
+const OBJECT_SIZE = Object.freeze({
+  building: 120, boss: 100, monster: 55, self: 60, slime: 40, decor: 45, mountain: 110, resource: 26
+});
+
+// Слоты объектов в клетке: доли радиуса (x вправо, y вниз до сжатия).
+const SLOTS = Object.freeze({
+  center: [0, -0.05],
+  front: [0, 0.45],
+  frontLeft: [-0.42, 0.38],
+  frontRight: [0.42, 0.38],
+  backLeft: [-0.4, -0.4],
+  backRight: [0.42, -0.36],
+  left: [-0.55, 0.02],
+  right: [0.55, 0.02]
+});
+
+const MAX_SLIMES_SHOWN = 3;
+
+module.exports = {
+  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
+  MAX_SLIMES_SHOWN
+};

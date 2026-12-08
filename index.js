@@ -35,6 +35,8 @@ const { registerAuctionHandlers } = require('./src/handlers/auction-handlers');
 const { registerWarHandlers } = require('./src/handlers/war-handlers');
 const { registerPartyHandlers } = require('./src/handlers/party-handlers');
 const { systemClock } = require('./src/sim/clock');
+const { photoMessageMiddleware } = require('./src/middlewares/photoMessage');
+const { createMapPhotoService } = require('./src/services/mapPhotoService');
 
 if (!process.env.BOT_TOKEN) {
   console.error('[BOOT] BOT_TOKEN не задан — см. .env.example');
@@ -50,11 +52,13 @@ bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
 // Апдейты одного чата обрабатываются строго по очереди.
 bot.use(sequentialize((ctx) => ctx.chat?.id.toString()));
 bot.use(localeMiddleware);
+// Карта — фото с подписью: переходы с неё на текстовые экраны (GDD §15.5).
+bot.use(photoMessageMiddleware);
 
 const movement = createMovementService({ database, clock: systemClock });
 const activity = createActivityService({ database, clock: systemClock });
 const combat = createCombatService({ database, clock: systemClock });
-const screen = registerSlimeHandlers(bot, { database, movement, activity });
+const screen = registerSlimeHandlers(bot, { database, movement, activity, mapPhoto: createMapPhotoService() });
 registerLifeHandlers(bot, { database, activity, combat, ...screen });
 const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
 registerAfkHandlers(bot, { database, afk, ...screen });

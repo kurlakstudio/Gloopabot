@@ -1,0 +1,90 @@
+'use strict';
+
+// Фото экрана «Карта» (GDD §15.5): данные окрестности → сцена → JPEG → Telegram.
+// Готовая картинка запоминается как Telegram file_id под подписью сцены (как coopHousesPhoto в
+// Farm-tg): повторный вход в ту же обстановку не рисует заново и не заливает файл.
+
+const crypto = require('crypto');
+const { InputFile } = require('grammy');
+const neighbourhood = require('../repositories/neighbourhood');
+const mapScene = require('./mapScene');
+const defaultRenderer = require('./mapRenderer');
+const { MAP_RENDER } = require('../constants/map-render');
+
+const ASSETS_VERSION_TTL_MS = 60 * 1000;
+
+/**
+ * @param {object} [opts]
+ * @param {object} [opts.renderer] { renderMapScene, isAvailable, assetsVersion } — подмена в тестах
+ * @param {() => Date} [opts.now]
+ */
+function createMapPhotoService({ renderer = defaultRenderer, now = () => new Date() } = {}) {
+  const cache = new Map();   // signature → { fileId, at }; LRU по порядку вставки
+  let assets = { version: null, at: 0 };
+
+  function assetsVersion() {
+    const t = Date.now();
+    if (assets.version === null || t - assets.at > ASSETS_VERSION_TTL_MS) {
+      assets = { version: renderer.assetsVersion(), at: t };
+    }
+    return assets.version;
+  }
+
+  function cachedFileId(signature) {
+    const e = cache.get(signature);
+    if (!e) return null;
+    if (Date.now() - e.at > MAP_RENDER.photoCacheTtlMs) { cache.delete(signature); return null; }
+    cache.delete(signature);
+    cache.set(signature, e);
+    return e.fileId;
+  }
+
+  /** Данные окрестности и сцена для слайма. */
+  async function sceneFor(db, slime, lang) {
+    const { q, r } = slime;
+    const radius = MAP_RENDER.radius;
+    const cells = await neighbourhood.listCellsAround(db, q, r, radius);
+    const buildings = await neighbourhood.listBuildingsAround(db, q, r, radius);
+    const slimes = await neighbourhood.listSlimesAround(db, q, r, radius);
+    const territories = await neighbourhood.territoriesInfo(db, cells.map((c) => c.territory_id));
+    const me = slimes.find((s) => s.id === slime.id);
+    return mapScene.buildMapScene({
+      center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,
+      cells, buildings, slimes: slimes.filter((s) => s.id !== slime.id), territories, lang, now: now()
+    });
+  }
+
+  /**
+   * Медиа для экрана: file_id из кеша или свежий рендер.
+   * @returns {Promise<{media, signature, cached: boolean}|null>} null — картинки не будет (нет canvas)
+   */
+  async function get(db, slime, lang, { fresh = false } = {}) {
+    if (!renderer.isAvailable()) return null;
+    const scene = await sceneFor(db, slime, lang);
+    const signature = crypto.createHash('sha1')
+      .update(`${lang}|${assetsVersion()}|${mapScene.sceneSignature(scene)}`).digest('hex');
+    const fileId = fresh ? null : cachedFileId(signature);
+    if (fileId) return { media: fileId, signature, cached: true };
+    const buffer = renderer.renderMapScene(scene);
+    if (!buffer) return null;
+    return { media: new InputFile(buffer, 'map.jpg'), signature, cached: false };
+  }
+
+  /** Запомнить file_id отправленного фото. */
+  function remember(signature, message) {
+    const sizes = message?.photo;
+    const fileId = sizes && sizes.length ? sizes[sizes.length - 1].file_id : null;
+    if (!signature || !fileId) return;
+    cache.delete(signature);
+    cache.set(signature, { fileId, at: Date.now() });
+    while (cache.size > MAP_RENDER.photoCacheLimit) cache.delete(cache.keys().next().value);
+  }
+
+  function forget(signature) {
+    cache.delete(signature);
+  }
+
+  return { get, remember, forget, sceneFor, cacheSize: () => cache.size };
+}
+
+module.exports = { createMapPhotoService };

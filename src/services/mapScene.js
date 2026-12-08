@@ -1,0 +1,308 @@
+'use strict';
+
+// Сцена картинки «окрестность слайма» (GDD §15.5): клетка слайма и всё в радиусе MAP_RENDER.radius.
+// Чистая сборка — без БД и canvas: на входе данные из репозиториев, на выходе экранные координаты,
+// порядок отрисовки и ключи ассетов (docs/art/map-assets.md). Рисует её mapRenderer.
+
+const hex = require('../sim/hex');
+const worldSim = require('../sim/world');
+const combatSim = require('../sim/combat');
+const { TERRAINS } = require('../constants/terrain');
+const { GATHERABLES } = require('../constants/gathering');
+const { RUINS } = require('../constants/ruins');
+const {
+  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN
+} = require('../constants/map-render');
+
+const SQRT3 = Math.sqrt(3);
+const TOWN_HALL_BY_LEVEL = { 1: 'town_hall', 2: 'town_hall_town', 3: 'town_hall_city', 4: 'town_hall_capital' };
+// Вершины гекса с острой вершиной вверх, углы в градусах (y вниз).
+const VERTEX_ANGLES = [-90, -30, 30, 90, 150, 210];
+// Ребро к соседу: пара вершин.
+const EDGE_OF_DIR = { ne: [0, 1], e: [1, 2], se: [2, 3], sw: [3, 4], w: [4, 5], nw: [5, 0] };
+
+/** Детерминированный хеш клетки (декор и выбор монстра не «прыгают» между открытиями). */
+function cellHash(q, r, salt = 0) {
+  let h = (Math.imul(q, 73856093) ^ Math.imul(r, 19349663) ^ Math.imul(salt + 1, 83492791)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** Клетки в радиусе от центра (осевые координаты). */
+function cellsInRadius(center, radius) {
+  const out = [];
+  for (let dq = -radius; dq <= radius; dq++) {
+    for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
+      out.push({ q: center.q + dq, r: center.r + dr });
+    }
+  }
+  return out;
+}
+
+/** Экранный центр верха плитки. */
+function screenOf(center, q, r, terrain) {
+  const s = MAP_RENDER.hexSize;
+  const dq = q - center.q;
+  const dr = r - center.r;
+  return {
+    x: MAP_RENDER.width / 2 + s * SQRT3 * (dq + dr / 2),
+    y: MAP_RENDER.originY + s * 1.5 * dr * MAP_RENDER.squash - (TERRAIN_ELEVATION[terrain] || 0)
+  };
+}
+
+function vertex(tile, i) {
+  const a = (VERTEX_ANGLES[i] * Math.PI) / 180;
+  const s = MAP_RENDER.hexSize;
+  return { x: tile.x + s * Math.cos(a), y: tile.y + s * Math.sin(a) * MAP_RENDER.squash };
+}
+
+/** Ключ PNG постройки по статусу; null — не рисуется. */
+function buildingAssets(b) {
+  if (b.upgrade_of) return null;
+  if (b.status === 'site') return { asset: 'buildings/_site', overlay: null };
+  if (b.status === 'abandoned') return { asset: 'buildings/_ruins', overlay: null };
+  if (b.status !== 'active' && b.status !== 'neglected') return null;
+  const kind = b.kind === 'town_hall' ? TOWN_HALL_BY_LEVEL[Number(b.state?.level) || 1] || 'town_hall' : b.kind;
+  return { asset: `buildings/${kind}`, overlay: b.status === 'neglected' ? 'buildings/_neglected' : null };
+}
+
+/** Уровень запаса ресурса территории словами (как в natureLines на экране карты). */
+function reserveLevelOf(res, territory, fx) {
+  const max = worldSim.reserveMax(res, territory.counts || {});
+  if (!max) return null;
+  if (!fx.inSeason(res)) return 'out_of_season';
+  const known = (territory.reserves || []).find((x) => x.resource === res);
+  const r = known || { amount: max, max };
+  return worldSim.reserveLevel(r.amount, r.max);
+}
+
+function slotPoint(tile, slot) {
+  const [fx, fy] = SLOTS[slot];
+  const s = MAP_RENDER.hexSize;
+  return { x: tile.x + fx * s, y: tile.y + fy * s * MAP_RENDER.squash };
+}
+
+/**
+ * @param {object} input
+ * @param {{q,r}} input.center клетка слайма
+ * @param {{id, house_id}} input.self
+ * @param {object[]} input.cells клетки окрестности: q, r, terrain, territory_id, territory_ru/en,
+ *   is_starter_zone, region_key
+ * @param {object[]} [input.buildings] q, r, kind, status, upgrade_of, state, territory_id
+ * @param {object[]} [input.slimes] слаймы в окрестности (кроме своего): id, q, r, house_id, outlaw
+ * @param {boolean} [input.selfOutlaw]
+ * @param {Object<number, {reserves, counts, bosses}>} [input.territories]
+ * @param {string} input.lang
+ * @param {Date} input.now
+ */
+function buildMapScene(input) {
+  const { center, self, lang = 'ru', now = new Date() } = input;
+  const fx = worldSim.effectsAt(now);
+  const byKey = new Map((input.cells || []).map((c) => [hex.key(c.q, c.r), c]));
+  const tiles = [];
+  for (const pos of cellsInRadius(center, MAP_RENDER.radius)) {
+    const cell = byKey.get(hex.key(pos.q, pos.r));
+    if (!cell) continue;   // за краем мира — пусто
+    const p = screenOf(center, cell.q, cell.r, cell.terrain);
+    tiles.push({
+      q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null,
+      x: p.x, y: p.y, elevation: TERRAIN_ELEVATION[cell.terrain] || 0,
+      side: TERRAIN_SIDE[cell.terrain] || 'earth', distance: hex.distance(center, cell),
+      borders: [], objects: [], icons: [], _cell: cell, _free: new Set(Object.keys(SLOTS))
+    });
+  }
+  const tileAt = new Map(tiles.map((t) => [hex.key(t.q, t.r), t]));
+  const nearestFirst = (a, b) => (a.distance - b.distance) || (a.r - b.r) || (a.q - b.q);
+
+  function place(tile, slots, obj) {
+    const slot = slots.find((s) => tile._free.has(s));
+    if (!slot) return false;
+    tile._free.delete(slot);
+    tile.objects.push({ ...obj, slot, ...slotPoint(tile, slot) });
+    return true;
+  }
+
+  // Границы территорий: ребро к видимому соседу другой территории.
+  for (const t of tiles) {
+    if (t.territoryId == null) continue;
+    for (const dir of hex.DIRECTION_KEYS) {
+      const n = hex.neighbor(t.q, t.r, dir);
+      const other = tileAt.get(hex.key(n.q, n.r));
+      if (!other || other.territoryId == null || other.territoryId === t.territoryId) continue;
+      const [a, b] = EDGE_OF_DIR[dir];
+      const va = vertex(t, a);
+      const vb = vertex(t, b);
+      t.borders.push({ x1: va.x, y1: va.y, x2: vb.x, y2: vb.y });
+    }
+  }
+
+  // Постройки — в центре клетки.
+  for (const b of input.buildings || []) {
+    const t = tileAt.get(hex.key(b.q, b.r));
+    const a = buildingAssets(b);
+    if (!t || !a) continue;
+    place(t, ['center'], { type: 'building', asset: a.asset, overlay: a.overlay, size: OBJECT_SIZE.building });
+  }
+
+  // Рейд-боссы и стражи руин живут на территории; рисуются на одной видимой клетке.
+  const territories = input.territories || {};
+  for (const [tid, info] of Object.entries(territories)) {
+    for (const boss of info.bosses || []) {
+      const own = tiles.filter((t) => String(t.territoryId) === String(tid));
+      let candidates;
+      if (boss.resource === RUINS.resource) {
+        const ruins = new Set((input.buildings || []).filter((b) => b.status === 'abandoned').map((b) => hex.key(b.q, b.r)));
+        candidates = own.filter((t) => ruins.has(hex.key(t.q, t.r)));
+      } else {
+        const terrains = GATHERABLES[boss.resource]?.terrains || [];
+        candidates = own.filter((t) => terrains.includes(t.terrain));
+        if (!candidates.length) candidates = own;
+      }
+      const t = [...candidates].sort(nearestFirst)[0];
+      if (!t) continue;
+      const key = boss.resource === RUINS.resource ? RUINS.boss : boss.boss_key;
+      place(t, ['center', 'frontRight', 'right', 'left'], {
+        type: 'boss', asset: `monsters/${key}`, fallbackAsset: key.endsWith('_young') ? `monsters/${key.replace(/_young$/, '')}` : null,
+        young: key.endsWith('_young'), size: OBJECT_SIZE.boss, hp: boss.hp, maxHp: boss.max_hp
+      });
+    }
+  }
+
+  // Свой слайм.
+  const selfTile = tileAt.get(hex.key(center.q, center.r));
+  if (selfTile) {
+    place(selfTile, ['center', 'front', 'frontLeft', 'frontRight'], {
+      type: 'slime', asset: 'slimes/self', self: true, overlay: input.selfOutlaw ? 'slimes/_outlaw' : null, size: OBJECT_SIZE.self
+    });
+  }
+
+  // Чужие слаймы: до трёх фигурок на клетку, остальные — «+N».
+  const slimesByCell = new Map();
+  for (const s of input.slimes || []) {
+    if (self && s.id === self.id) continue;
+    const k = hex.key(s.q, s.r);
+    if (!slimesByCell.has(k)) slimesByCell.set(k, []);
+    slimesByCell.get(k).push(s);
+  }
+  for (const [k, list] of slimesByCell) {
+    const t = tileAt.get(k);
+    if (!t) continue;
+    list.sort((a, b) => a.id - b.id);
+    let shown = 0;
+    for (const s of list.slice(0, MAX_SLIMES_SHOWN)) {
+      const own = self && s.house_id === self.house_id;
+      if (place(t, ['frontLeft', 'frontRight', 'left', 'right', 'front'], {
+        type: 'slime', asset: own ? 'slimes/house' : 'slimes/other', overlay: s.outlaw ? 'slimes/_outlaw' : null,
+        size: OBJECT_SIZE.slime
+      })) shown++;
+    }
+    if (list.length > shown) t.more = list.length - shown;
+  }
+
+  // Монстр охоты — один на клетку без построек, вид по хешу клетки.
+  for (const t of tiles) {
+    if (!TERRAINS[t.terrain]?.passable || t.objects.some((o) => o.type === 'building')) continue;
+    // Рейд-боссы и страж руин в monstersAt не попадают: у них пустой список ландшафтов.
+    const kinds = combatSim.monstersAt({
+      terrain: t.terrain, isStarterZone: !!t._cell.is_starter_zone, regionKey: t._cell.region_key, now
+    });
+    if (!kinds.length) continue;
+    const kind = kinds[cellHash(t.q, t.r, 1) % kinds.length];
+    place(t, ['backRight', 'right', 'backLeft'], { type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster });
+  }
+
+  // Декор ландшафта в свободных слотах.
+  for (const t of tiles) {
+    const d = DECOR[t.terrain];
+    if (!d) continue;
+    const hasBuilding = t.objects.some((o) => o.type === 'building');
+    const count = hasBuilding ? Math.min(1, d.count) : d.count;
+    const slots = t.terrain === 'mountain' ? ['center', 'backLeft'] : ['backLeft', 'left', 'right', 'backRight', 'frontLeft'];
+    for (let i = 0; i < count; i++) {
+      const variant = (cellHash(t.q, t.r, 10 + i) % d.variants) + 1;
+      place(t, slots, {
+        type: 'decor', asset: `decor/${t.terrain}_${variant}`,
+        size: t.terrain === 'mountain' ? OBJECT_SIZE.mountain : OBJECT_SIZE.decor
+      });
+    }
+  }
+
+  // Значки ресурсов у переднего края клетки (сзади стоят монстры и декор).
+  for (const t of tiles) {
+    const territory = t.territoryId != null ? territories[t.territoryId] : null;
+    if (!territory) continue;
+    const list = Object.keys(GATHERABLES).filter((res) => GATHERABLES[res].terrains.includes(t.terrain));
+    const icons = list.map((res) => ({ resource: res, level: reserveLevelOf(res, territory, fx) })).filter((i) => i.level);
+    const step = OBJECT_SIZE.resource + 4;
+    icons.forEach((icon, i) => {
+      t.icons.push({
+        ...icon, asset: `resources/${icon.resource}`, size: OBJECT_SIZE.resource,
+        x: t.x + (i - (icons.length - 1) / 2) * step,
+        y: t.y + MAP_RENDER.hexSize * MAP_RENDER.squash * 0.64
+      });
+    });
+  }
+
+  // Подписи территорий: под передним краем самой ближней видимой клетки (у переднего края —
+  // значки ресурсов, у заднего края следующего ряда — только декор и монстры), без наложений.
+  const groups = new Map();
+  for (const t of tiles) {
+    if (t.territoryId == null) continue;
+    if (!groups.has(t.territoryId)) groups.set(t.territoryId, []);
+    groups.get(t.territoryId).push(t);
+  }
+  const labels = [];
+  for (const [tid, list] of groups) {
+    const c = list[0]._cell;
+    const text = (lang === 'en' ? (c.territory_en || c.territory_ru) : (c.territory_ru || c.territory_en)) || '';
+    if (!text) continue;
+    const front = list.filter((t) => t.r === Math.max(...list.map((u) => u.r)));
+    const x = front.reduce((sum, t) => sum + t.x, 0) / front.length;
+    const y = Math.max(...front.map((t) => t.y)) + MAP_RENDER.hexSize * MAP_RENDER.squash * 1.22;
+    labels.push({ territoryId: tid, text, x, y, w: text.length * 10.5 + 24, h: 26 });
+  }
+  labels.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  for (let i = 0; i < labels.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const a = labels[j];
+      const b = labels[i];
+      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2) b.y = a.y + a.h + 2;
+    }
+  }
+  for (const l of labels) {
+    l.x = Math.max(l.w / 2 + 4, Math.min(MAP_RENDER.width - l.w / 2 - 4, l.x));
+    l.y = Math.max(l.h / 2 + 4, Math.min(MAP_RENDER.height - l.h / 2 - 4, l.y));
+  }
+
+  // Порядок: ряды сзади вперёд; внутри ряда — плитки слева направо, затем объекты по y.
+  const rows = [];
+  const rowMap = new Map();
+  for (const t of [...tiles].sort((a, b) => (a.r - b.r) || (a.q - b.q))) {
+    if (!rowMap.has(t.r)) { rowMap.set(t.r, { r: t.r, tiles: [], objects: [] }); rows.push(rowMap.get(t.r)); }
+    rowMap.get(t.r).tiles.push(t);
+  }
+  for (const row of rows) {
+    for (const t of row.tiles) {
+      for (const o of t.objects) row.objects.push(o);
+      t.objects.sort((a, b) => a.y - b.y);
+    }
+    row.objects.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  }
+
+  for (const t of tiles) { delete t._cell; delete t._free; }
+  return { width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels };
+}
+
+/** Подпись сцены для кеша file_id: одинаковая сцена — одна картинка. */
+function sceneSignature(scene) {
+  const round = (n) => Math.round(n);
+  return JSON.stringify({
+    t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0,
+      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '']),
+      t.icons.map((i) => [i.resource, i.level])]),
+    l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)])
+  });
+}
+
+module.exports = { buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets };

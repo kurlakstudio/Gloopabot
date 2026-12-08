@@ -1,0 +1,228 @@
+// Сцена картинки «окрестность слайма» (GDD §15.5; docs/art/map-assets.md): чистая сборка.
+
+const { buildMapScene, sceneSignature, cellsInRadius, buildingAssets } = require('../../src/services/mapScene');
+const { MAP_RENDER } = require('../../src/constants/map-render');
+const hex = require('../../src/sim/hex');
+
+const NOW = new Date('2026-06-10T12:00:00Z');
+
+/** Мир 7×7 вокруг (0,0): ландшафт по функции, территория по функции. */
+function world(terrainOf, territoryOf = () => 1) {
+  const cells = [];
+  for (let q = -4; q <= 4; q++) {
+    for (let r = -4; r <= 4; r++) {
+      const terrain = terrainOf(q, r);
+      const tid = ['river', 'mountain', 'sea'].includes(terrain) ? null : territoryOf(q, r);
+      cells.push({
+        q, r, terrain, territory_id: tid,
+        territory_ru: tid ? `Земля ${tid}` : null, territory_en: tid ? `Land ${tid}` : null,
+        is_starter_zone: false, region_key: 'center'
+      });
+    }
+  }
+  return cells;
+}
+
+function scene(extra = {}) {
+  return buildMapScene({
+    center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 },
+    cells: world(() => 'meadow'), lang: 'ru', now: NOW, ...extra
+  });
+}
+
+const tileAt = (s, q, r) => s.tiles.find((t) => t.q === q && t.r === r);
+const objectsAt = (s, q, r) => tileAt(s, q, r).objects;
+
+describe('mapScene', () => {
+  test('радиус 2 — 19 клеток, центр — клетка слайма в середине картинки', () => {
+    expect(cellsInRadius({ q: 5, r: -3 }, 2)).toHaveLength(19);
+    const s = scene();
+    expect(s.tiles).toHaveLength(19);
+    expect(s.tiles.every((t) => hex.distance({ q: 0, r: 0 }, t) <= 2)).toBe(true);
+    const c = tileAt(s, 0, 0);
+    expect(c.x).toBeCloseTo(MAP_RENDER.width / 2);
+    expect(c.y).toBeCloseTo(MAP_RENDER.originY);
+  });
+
+  test('за краем мира клеток нет — их не рисуем', () => {
+    const cells = world(() => 'meadow').filter((c) => c.q >= 0);
+    const s = scene({ cells });
+    expect(s.tiles.every((t) => t.q >= 0)).toBe(true);
+    expect(s.tiles.length).toBeLessThan(19);
+  });
+
+  test('порядок: ряды сзади вперёд (3-4-5-4-3), в ряду слева направо', () => {
+    const s = scene();
+    expect(s.rows.map((r) => r.r)).toEqual([-2, -1, 0, 1, 2]);
+    expect(s.rows.map((r) => r.tiles.length)).toEqual([3, 4, 5, 4, 3]);
+    for (const row of s.rows) {
+      const xs = row.tiles.map((t) => t.x);
+      expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    }
+  });
+
+  test('высота плитки: горы выше, река ниже; боковая грань по ландшафту', () => {
+    const s = scene({ cells: world((q) => (q < 0 ? 'river' : q > 0 ? 'mountain' : 'meadow')) });
+    const river = tileAt(s, -1, 0);
+    const mountain = tileAt(s, 1, 0);
+    expect(river.y).toBeGreaterThan(MAP_RENDER.originY);
+    expect(mountain.y).toBeLessThan(MAP_RENDER.originY);
+    expect([river.side, mountain.side, tileAt(s, 0, 0).side]).toEqual(['water', 'rock', 'earth']);
+  });
+
+  test('граница — только между видимыми клетками разных территорий', () => {
+    const s = scene({ cells: world(() => 'meadow', (q) => (q < 0 ? 1 : 2)) });
+    const total = s.tiles.reduce((n, t) => n + t.borders.length, 0);
+    expect(total).toBeGreaterThan(0);
+    // Клетка в глубине своей территории границ не имеет.
+    expect(tileAt(s, 2, -1).borders).toHaveLength(0);
+    // Клетки по обе стороны шва рисуют своё ребро.
+    expect(tileAt(s, 0, 0).borders.length).toBeGreaterThan(0);
+    expect(tileAt(s, -1, 0).borders.length).toBeGreaterThan(0);
+  });
+
+  test('река (без территории) границ не даёт', () => {
+    const s = scene({ cells: world((q) => (q === -1 ? 'river' : 'meadow')) });
+    expect(s.tiles.every((t) => t.borders.length === 0)).toBe(true);
+  });
+
+  test('подписи территорий по языку, без наложений', () => {
+    const cells = world(() => 'meadow', (q, r) => (r < 0 ? 1 : r === 0 ? 2 : 3));
+    const ru = scene({ cells });
+    expect(ru.labels.map((l) => l.text).sort()).toEqual(['Земля 1', 'Земля 2', 'Земля 3']);
+    const en = scene({ cells, lang: 'en' });
+    expect(en.labels.map((l) => l.text).sort()).toEqual(['Land 1', 'Land 2', 'Land 3']);
+    for (let i = 0; i < ru.labels.length; i++) {
+      for (let j = i + 1; j < ru.labels.length; j++) {
+        const a = ru.labels[i];
+        const b = ru.labels[j];
+        const overlap = Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+
+  test('свой слайм — в центре своей клетки; при постройке — спереди', () => {
+    expect(objectsAt(scene(), 0, 0).find((o) => o.self).slot).toBe('center');
+    const s = scene({ buildings: [{ q: 0, r: 0, kind: 'tavern', status: 'active' }] });
+    const objs = objectsAt(s, 0, 0);
+    expect(objs.find((o) => o.type === 'building')).toMatchObject({ asset: 'buildings/tavern', slot: 'center' });
+    expect(objs.find((o) => o.self).slot).toBe('front');
+  });
+
+  test('чужие слаймы: свой род / чужой, метка преступника, больше трёх — «+N»', () => {
+    const slimes = [
+      { id: 2, q: 1, r: 0, house_id: 10, outlaw: false },
+      { id: 3, q: 1, r: 0, house_id: 11, outlaw: true },
+      { id: 4, q: 1, r: 0, house_id: 11 }, { id: 5, q: 1, r: 0, house_id: 11 }, { id: 6, q: 1, r: 0, house_id: 11 }
+    ];
+    const s = scene({ slimes });
+    const figures = objectsAt(s, 1, 0).filter((o) => o.type === 'slime');
+    expect(figures).toHaveLength(3);
+    expect(figures.map((o) => o.asset).sort()).toEqual(['slimes/house', 'slimes/other', 'slimes/other']);
+    expect(figures.find((o) => o.overlay === 'slimes/_outlaw')).toBeTruthy();
+    expect(tileAt(s, 1, 0).more).toBe(2);
+  });
+
+  test('свой слайм в списке чужих не дублируется', () => {
+    const s = scene({ slimes: [{ id: 1, q: 0, r: 0, house_id: 10 }] });
+    expect(objectsAt(s, 0, 0).filter((o) => o.type === 'slime')).toHaveLength(1);
+  });
+
+  test('постройки по статусу: стройка, запустение, руины; разрушенные и улучшения не рисуются', () => {
+    expect(buildingAssets({ kind: 'smithy', status: 'site' })).toEqual({ asset: 'buildings/_site', overlay: null });
+    expect(buildingAssets({ kind: 'smithy', status: 'neglected' })).toEqual({ asset: 'buildings/smithy', overlay: 'buildings/_neglected' });
+    expect(buildingAssets({ kind: 'smithy', status: 'abandoned' }).asset).toBe('buildings/_ruins');
+    expect(buildingAssets({ kind: 'smithy', status: 'ruined' })).toBeNull();
+    expect(buildingAssets({ kind: 'smithy', status: 'cancelled' })).toBeNull();
+    expect(buildingAssets({ kind: 'town_hall_town', status: 'site', upgrade_of: 5 })).toBeNull();
+  });
+
+  test('ратуша — по размеру поселения из state.level', () => {
+    const asset = (level) => buildingAssets({ kind: 'town_hall', status: 'active', state: level ? { level } : {} }).asset;
+    expect([asset(null), asset(1), asset(2), asset(3), asset(4)]).toEqual([
+      'buildings/town_hall', 'buildings/town_hall', 'buildings/town_hall_town', 'buildings/town_hall_city', 'buildings/town_hall_capital'
+    ]);
+  });
+
+  test('рейд-босс — на ближайшей к слайму клетке своей территории с ландшафтом ресурса', () => {
+    const cells = world((q, r) => ((q === 2 && r === -1) || (q === -2 && r === 0) ? 'grove' : 'meadow'));
+    const territories = { 1: { counts: { grove: 2, meadow: 40 }, reserves: [], bosses: [{ resource: 'wood', boss_key: 'old_oak', hp: 300, max_hp: 600 }] } };
+    const s = scene({ cells, territories });
+    const withBoss = s.tiles.filter((t) => t.objects.some((o) => o.type === 'boss'));
+    expect(withBoss).toHaveLength(1);
+    expect(withBoss[0].terrain).toBe('grove');
+    expect(withBoss[0].objects.find((o) => o.type === 'boss')).toMatchObject({ asset: 'monsters/old_oak', hp: 300, maxHp: 600 });
+  });
+
+  test('молодой босс: свой PNG, запасной — взрослый спрайт', () => {
+    const territories = { 1: { counts: { meadow: 40 }, reserves: [], bosses: [{ resource: 'herbs', boss_key: 'thorn_giant_young', hp: 10, max_hp: 100 }] } };
+    const boss = scene({ territories }).tiles.flatMap((t) => t.objects).find((o) => o.type === 'boss');
+    expect(boss).toMatchObject({ asset: 'monsters/thorn_giant_young', fallbackAsset: 'monsters/thorn_giant', young: true });
+  });
+
+  test('страж руин — на клетке заброшенной постройки; без видимых руин не рисуется', () => {
+    const bosses = [{ resource: 'ruins', boss_key: 'ruin_guardian', hp: 100, max_hp: 150 }];
+    const s = scene({
+      territories: { 1: { counts: {}, reserves: [], bosses } },
+      buildings: [{ q: 1, r: -1, kind: 'manor', status: 'abandoned' }]
+    });
+    const objs = objectsAt(s, 1, -1);
+    expect(objs.find((o) => o.type === 'building').asset).toBe('buildings/_ruins');
+    expect(objs.find((o) => o.type === 'boss').asset).toBe('monsters/ruin_guardian');
+    const none = scene({ territories: { 1: { counts: {}, reserves: [], bosses } } });
+    expect(none.tiles.flatMap((t) => t.objects).some((o) => o.type === 'boss')).toBe(false);
+  });
+
+  test('монстр охоты — по ландшафту, детерминированно; на клетке с постройкой его нет', () => {
+    const a = scene({ cells: world(() => 'hill') });
+    const b = scene({ cells: world(() => 'hill') });
+    const kinds = (s) => s.tiles.map((t) => t.objects.find((o) => o.type === 'monster')?.asset);
+    expect(kinds(a)).toEqual(kinds(b));
+    expect(kinds(a).every((k) => ['monsters/stone_crab', 'monsters/coin_golem'].includes(k))).toBe(true);
+    const built = scene({ cells: world(() => 'hill'), buildings: [{ q: 0, r: 1, kind: 'smithy', status: 'active' }] });
+    expect(objectsAt(built, 0, 1).some((o) => o.type === 'monster')).toBe(false);
+    // Река — непроходима, охоты нет.
+    const water = scene({ cells: world(() => 'river') });
+    expect(water.tiles.flatMap((t) => t.objects).some((o) => o.type === 'monster')).toBe(false);
+  });
+
+  test('значки ресурсов: по ландшафту, уровень запаса территории', () => {
+    const territories = {
+      1: { counts: { hill: 61 }, reserves: [{ resource: 'stone', amount: 1, max: 100 }, { resource: 'tin_ore', amount: 0, max: 100 }], bosses: [] }
+    };
+    const s = scene({ cells: world(() => 'hill'), territories });
+    const icons = tileAt(s, 0, 0).icons;
+    expect(icons.map((i) => i.resource)).toEqual(['stone', 'tin_ore', 'copper_ore']);
+    expect(Object.fromEntries(icons.map((i) => [i.resource, i.level]))).toEqual({ stone: 'low', tin_ore: 'depleted', copper_ore: 'plenty' });
+    expect(icons[0].asset).toBe('resources/stone');
+  });
+
+  test('зимой ягоды и травы — «не сезон»', () => {
+    const territories = { 1: { counts: { meadow: 61 }, reserves: [], bosses: [] } };
+    const winter = scene({ territories, now: new Date('2026-06-20T12:00:00Z') });
+    expect(tileAt(winter, 0, 0).icons.map((i) => [i.resource, i.level])).toEqual([['berries', 'out_of_season'], ['herbs', 'out_of_season']]);
+    const autumn = scene({ territories });
+    expect(tileAt(autumn, 0, 0).icons.map((i) => i.level)).toEqual(['plenty', 'plenty']);
+  });
+
+  test('клетка без территории — без значков', () => {
+    const s = scene({ cells: world(() => 'river'), territories: { 1: { counts: {}, reserves: [], bosses: [] } } });
+    expect(s.tiles.every((t) => t.icons.length === 0)).toBe(true);
+  });
+
+  test('декор детерминирован по координатам; горы — один пик', () => {
+    const a = scene({ cells: world(() => 'grove') });
+    const b = scene({ cells: world(() => 'grove') });
+    const decor = (s) => s.tiles.map((t) => t.objects.filter((o) => o.type === 'decor').map((o) => o.asset));
+    expect(decor(a)).toEqual(decor(b));
+    expect(decor(a).every((list) => list.every((k) => /^decor\/grove_[123]$/.test(k)))).toBe(true);
+    const peaks = scene({ cells: world(() => 'mountain') }).tiles.map((t) => t.objects.filter((o) => o.type === 'decor'));
+    expect(peaks.every((list) => list.length === 1 && list[0].asset.startsWith('decor/mountain_'))).toBe(true);
+  });
+
+  test('подпись сцены: та же обстановка — та же подпись; новый слайм рядом — другая', () => {
+    expect(sceneSignature(scene())).toBe(sceneSignature(scene()));
+    expect(sceneSignature(scene({ slimes: [{ id: 9, q: 1, r: 1, house_id: 3 }] }))).not.toBe(sceneSignature(scene()));
+  });
+});

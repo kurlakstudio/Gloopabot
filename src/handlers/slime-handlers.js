@@ -13,10 +13,20 @@ const { ACTIVE_INDICATOR, SECTIONS } = require('../constants/menu');
 const hex = require('../sim/hex');
 const { escapeHtml } = require('../utils/html');
 const { SLIME_NAME } = require('../constants/sim');
+const { fitCaption } = require('../utils/caption');
 
 const RENAME_TTL_MS = 5 * 60 * 1000;
 
-function registerSlimeHandlers(bot, { database, movement, activity }) {
+/** Ошибка Telegram «сообщение не изменилось» — не ошибка для экрана. */
+function notModified(err) {
+  return String(err?.description || err?.message).includes('message is not modified');
+}
+
+/**
+ * mapPhoto (необязателен) — сервис фото окрестности (mapPhotoService): с ним раздел «Карта» —
+ * картинка с подписью; без него или при сбое рендера — текст, как раньше.
+ */
+function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = null }) {
   const awaitingRename = new Map(); // userId → { slimeId, until }
 
   async function currentSlime(db, userId) {
@@ -33,15 +43,77 @@ function registerSlimeHandlers(bot, { database, movement, activity }) {
     const s = slime || await currentSlime(database, ctx.from.id);
     if (!s) return ctx.reply(ctx.t('start.need_start'));
     const { text, keyboard } = await SECTION_BUILDERS[section](database, ctx, s);
+    if (section === 'map' && mapPhoto) {
+      const sent = await showMapPhoto(ctx, s, { text, keyboard, edit });
+      if (sent !== null) return sent;
+    }
+    const current = edit ? ctx.callbackQuery?.message : null;
+    if (current?.photo) {
+      // С фото (карта) на текстовый экран: текст в фото не вписать — заменяем сообщение.
+      await deleteCurrent(ctx);
+      return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    }
     if (edit) {
       try {
         return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
       } catch (err) {
-        if (String(err.description || err.message).includes('message is not modified')) return undefined;
+        if (notModified(err)) return undefined;
         throw err;
       }
     }
     return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
+  }
+
+  async function deleteCurrent(ctx) {
+    try {
+      await ctx.deleteMessage();
+    } catch (err) {
+      // Сообщение уже удалено или старше 48 часов — новое всё равно уйдёт.
+    }
+  }
+
+  /**
+   * Карта картинкой (GDD §15.5). @returns сообщение, undefined (не изменилось) или null — картинки
+   * не будет, показать текстом.
+   */
+  async function showMapPhoto(ctx, slime, { text, keyboard, edit }) {
+    const caption = fitCaption(text);
+    const current = edit ? ctx.callbackQuery?.message : null;
+    const send = async (media) => {
+      if (current?.photo) {
+        return ctx.editMessageMedia({ type: 'photo', media, caption, parse_mode: 'HTML' }, { reply_markup: keyboard });
+      }
+      if (current) await deleteCurrent(ctx);
+      return ctx.replyWithPhoto(media, { caption, parse_mode: 'HTML', reply_markup: keyboard });
+    };
+    let photo;
+    try {
+      photo = await mapPhoto.get(database, slime, ctx.lang);
+      if (!photo) return null;
+      let msg;
+      try {
+        msg = await send(photo.media);
+      } catch (err) {
+        if (notModified(err)) return undefined;
+        if (!photo.cached) throw err;
+        // Протухший file_id — рисуем заново.
+        mapPhoto.forget(photo.signature);
+        photo = await mapPhoto.get(database, slime, ctx.lang, { fresh: true });
+        if (!photo) return null;
+        msg = await send(photo.media);
+      }
+      mapPhoto.remember(photo.signature, msg);
+      return msg;
+    } catch (err) {
+      if (notModified(err)) return undefined;
+      console.error('[MAP] Картинка карты не отправлена, показываю текстом:', err.message);
+      // Текущее сообщение могло быть уже удалено — отвечаем новым.
+      if (current) {
+        await deleteCurrent(ctx);
+        return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
+      }
+      return null;
+    }
   }
 
   /** Совместимость: экран слайма (используется уведомлениями и ремеслом). */

@@ -1,0 +1,206 @@
+// Интеграция: экран «Карта» картинкой окрестности (GDD §15.5) на PostgreSQL.
+// Нужна DATABASE_URL_TEST (все таблицы в ней очищаются!). Без неё — пропуск.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createMovementService } = require('../../src/services/movementService');
+const { createActivityService } = require('../../src/services/activityService');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { createMapPhotoService } = require('../../src/services/mapPhotoService');
+const neighbourhood = require('../../src/repositories/neighbourhood');
+const land = require('../../src/repositories/land');
+const players = require('../../src/repositories/players');
+const world = require('../../src/repositories/world');
+const { assertTelegramHtml } = require('../utils/telegram-html');
+const { translate } = require('../../src/locales');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+
+let hasCanvas = true;
+try { require('canvas'); } catch (err) { hasCanvas = false; }
+
+function createFakeBot() {
+  const commands = {};
+  const callbacks = [];
+  const hears = new Map();
+  return {
+    command: (name, fn) => { commands[name] = fn; },
+    hears: (text, fn) => { hears.set(text, fn); },
+    callbackQuery: (pattern, fn) => { callbacks.push({ pattern, fn }); },
+    on: () => {},
+    async sendCommand(ctx, name) { await commands[name](ctx); },
+    async sendHears(ctx, text) { ctx.message = { text }; await hears.get(text)(ctx); },
+    async sendCallback(ctx, data) {
+      for (const { pattern, fn } of callbacks) {
+        const match = typeof pattern === 'string' ? (pattern === data ? [data] : null) : data.match(pattern);
+        if (match) { ctx.match = match; return fn(ctx); }
+      }
+      throw new Error(`Нет обработчика для ${data}`);
+    }
+  };
+}
+
+let fileSeq = 0;
+
+/** ctx, который помнит, какое сообщение «под кнопкой» (текст или фото), как Telegram. */
+function createCtx(userId, lang = 'ru') {
+  const out = { log: [] };
+  const photoMessage = (caption) => ({ message_id: 100 + fileSeq, caption, photo: [{ file_id: `f${++fileSeq}-s` }, { file_id: `f${fileSeq}` }] });
+  const ctx = {
+    from: { id: userId, first_name: 'Тест', username: `u${userId}` },
+    lang,
+    t: (key, params) => translate(lang, key, params),
+    reply: async (text, extra) => { assertTelegramHtml(text, extra); out.log.push(['reply', text]); return { message_id: 1, text }; },
+    editMessageText: async (text, extra) => { assertTelegramHtml(text, extra); out.log.push(['editText', text]); return { message_id: 1, text }; },
+    replyWithPhoto: async (media, extra) => {
+      assertTelegramHtml(extra.caption, extra);
+      out.log.push(['photo', media, extra]);
+      return photoMessage(extra.caption);
+    },
+    editMessageMedia: async (media, extra) => {
+      if (ctx.failMedia) { const e = new Error(ctx.failMedia); ctx.failMedia = null; throw e; }
+      out.log.push(['editMedia', media.media, { ...extra, caption: media.caption }]);
+      return photoMessage(media.caption);
+    },
+    deleteMessage: async () => { out.log.push(['delete']); },
+    answerCallbackQuery: async () => {},
+    /** Нажатие кнопки под сообщением: текстовым или фото. */
+    under(message) { ctx.callbackQuery = { message }; return ctx; },
+    out
+  };
+  return ctx;
+}
+
+describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
+  let bot;
+  let renderer;
+  let mapPhoto;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE buildings, items, slime_skills, outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    bot = createFakeBot();
+    const clock = createFakeClock();
+    // Настоящий рендер, если canvas есть; иначе — заглушка-JPEG (проверяем поток сообщений).
+    const real = require('../../src/services/mapRenderer');
+    renderer = {
+      isAvailable: () => true,
+      assetsVersion: () => 'test',
+      renderMapScene: jest.fn((scene) => (hasCanvas ? real.renderMapScene(scene) : Buffer.from([0xff, 0xd8])))
+    };
+    mapPhoto = createMapPhotoService({ renderer });
+    registerSlimeHandlers(bot, {
+      database,
+      movement: createMovementService({ database, clock }),
+      activity: createActivityService({ database, clock }),
+      mapPhoto
+    });
+    await bot.sendCommand(createCtx(3001), 'start');
+    await bot.sendCommand(createCtx(3002), 'start');
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  async function slimeOf(userId) {
+    return players.getSlime(database, (await players.getUser(database, userId)).selected_slime_id);
+  }
+
+  test('окрестность из БД: 19 клеток вокруг спавна, постройки и слаймы в радиусе', async () => {
+    const me = await slimeOf(3001);
+    const cells = await neighbourhood.listCellsAround(database, me.q, me.r, 2);
+    expect(cells).toHaveLength(19);
+    expect(cells.every((c) => c.terrain && c.region_key)).toBe(true);
+    const slimes = await neighbourhood.listSlimesAround(database, me.q, me.r, 2);
+    expect(slimes.map((s) => s.id).sort()).toEqual([me.id, (await slimeOf(3002)).id].sort());
+    expect(slimes.every((s) => s.outlaw === false)).toBe(true);
+
+    const cell = await world.getCellInfo(database, me.q, me.r);
+    const b = await land.createBuilding(database, { territoryId: cell.territory_id, q: me.q + 1, r: me.r, kind: 'tavern', houseId: me.house_id });
+    const far = await land.createBuilding(database, { territoryId: cell.territory_id, q: me.q + 3, r: me.r, kind: 'smithy', houseId: me.house_id });
+    const around = await neighbourhood.listBuildingsAround(database, me.q, me.r, 2);
+    expect(around.map((x) => x.id)).toEqual([b.id]);
+    expect(around[0]).toMatchObject({ kind: 'tavern', status: 'site' });
+    expect(around.map((x) => x.id)).not.toContain(far.id);   // за радиусом 2
+
+    const info = await neighbourhood.territoriesInfo(database, cells.map((c) => c.territory_id));
+    expect(Object.keys(info)).toContain(String(cell.territory_id));
+    expect(info[cell.territory_id].counts).toBeTruthy();
+  });
+
+  test('🗺 — фото с подписью экрана карты и той же клавиатурой', async () => {
+    const ctx = createCtx(3001);
+    await bot.sendHears(ctx, '🗺');
+    const photo = ctx.out.log.find((e) => e[0] === 'photo');
+    expect(photo).toBeTruthy();
+    expect(photo[2].caption).toContain('Срединные поля');
+    expect(photo[2].caption.length).toBeLessThanOrEqual(1024);
+    const kb = photo[2].reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+    expect(kb).toEqual(expect.arrayContaining(['s:mv:nw', 's:goto', 'm:map']));
+  });
+
+  test('«Обновить» под фото — замена фото; та же обстановка — file_id из кеша без рендера', async () => {
+    const ctx = createCtx(3001);
+    await bot.sendHears(ctx, '🗺');
+    const sent = ctx.out.log.find((e) => e[0] === 'photo');
+    const renders = renderer.renderMapScene.mock.calls.length;
+    ctx.under({ photo: [{ file_id: 'x' }] });
+    await bot.sendCallback(ctx, 'm:map');
+    const edit = ctx.out.log.find((e) => e[0] === 'editMedia');
+    expect(typeof edit[1]).toBe('string');   // file_id, а не новый файл
+    expect(renderer.renderMapScene.mock.calls.length).toBe(renders);
+    expect(edit[2].caption).toBe(sent[2].caption);
+  });
+
+  test('протухший file_id — рисуем заново', async () => {
+    const ctx = createCtx(3001).under({ photo: [{ file_id: 'x' }] });
+    await bot.sendCallback(ctx, 'm:map');   // file_id в кеше
+    const renders = renderer.renderMapScene.mock.calls.length;
+    ctx.failMedia = 'Bad Request: wrong file identifier/HTTP URL specified';
+    ctx.out.log.length = 0;
+    await bot.sendCallback(ctx, 'm:map');
+    expect(renderer.renderMapScene.mock.calls.length).toBe(renders + 1);
+    expect(typeof ctx.out.log.find((e) => e[0] === 'editMedia')[1]).not.toBe('string');
+  });
+
+  test('с текстового экрана на карту — текст удаляется, приходит фото; с карты на текст — наоборот', async () => {
+    const ctx = createCtx(3001).under({ text: 'экран слайма' });
+    await bot.sendCallback(ctx, 'm:map');
+    expect(ctx.out.log.map((e) => e[0])).toEqual(['delete', 'photo']);
+    ctx.out.log.length = 0;
+    ctx.under({ photo: [{ file_id: 'x' }] });
+    await bot.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.log.map((e) => e[0])).toEqual(['delete', 'reply']);
+  });
+
+  test('рендер упал — карта текстом, как раньше', async () => {
+    renderer.renderMapScene.mockImplementationOnce(() => { throw new Error('boom'); });
+    const ctx = createCtx(3002, 'en').under({ text: 'старый экран' });
+    // В кеше этой обстановки на en ещё нет — будет рендер.
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    await bot.sendCallback(ctx, 'm:map');
+    console.error.mockRestore();
+    expect(ctx.out.log.map((e) => e[0])).toEqual(['delete', 'reply']);
+    expect(ctx.out.log[1][1]).toContain('Middle Fields');
+  });
+
+  test('сервис без картинки (нет canvas) — экран текстом через editMessageText', async () => {
+    const off = createMapPhotoService({ renderer: { ...renderer, isAvailable: () => false } });
+    const plain = createFakeBot();
+    registerSlimeHandlers(plain, { database, movement: createMovementService({ database, clock: createFakeClock() }), mapPhoto: off });
+    const ctx = createCtx(3001).under({ text: 'старый экран' });
+    await plain.sendCallback(ctx, 'm:map');
+    expect(ctx.out.log.map((e) => e[0])).toEqual(['editText']);
+  });
+});

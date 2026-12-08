@@ -1,0 +1,269 @@
+# Каталог ассетов карты окрестности (изометрия)
+
+Картинка экрана «🗺 Карта»: клетка слайма и всё в радиусе **2 гексов** (19 клеток). Стиль —
+**изометрическая диорама** (выбран 2026-12-08, варианты — [map-styles.md](map-styles.md)).
+Ключи файлов — ключи из констант и глоссария (`src/constants/terrain.js`, `gathering.js`,
+`monsters.js`, `buildings.js`).
+
+Любого файла может не быть: рендер рисует вместо него цветную заливку или простую фигуру
+(как в Farm-tg). Так что ассеты можно добавлять по одному, и код от этого не меняется.
+
+---
+
+## 1. Как собирается картинка
+
+| Слой (снизу вверх) | Что | Откуда |
+|---|---|---|
+| 1. Фон | небо / туман за краем мира | код (заливка) или `ui/background.png` |
+| 2. Боковые грани гексов | «земля» под плиткой, видна снизу-спереди | `sides/*.png`, иначе тёмный цвет |
+| 3. Верх гексов | поверхность ландшафта | `terrain/*.png`, иначе цвет ландшафта |
+| 4. Границы территорий | пунктир между клетками разных территорий | код |
+| 5. Объекты, от дальних к ближним | декор, постройки, монстры, слаймы | `decor/`, `buildings/`, `monsters/`, `slimes/` |
+| 6. Значки ресурсов | маленькие иконки запаса у переднего края клетки | `resources/*.png` + уровень запаса кодом |
+| 7. Подписи | названия территорий, полоски здоровья боссов | код (текст на плашке) |
+
+**Почему поверхности — плоские текстуры.** ChatGPT не умеет повторять один и тот же
+изометрический ракурс гекса с точностью до пикселя. Поэтому поверхность генерируется как
+**квадратная бесшовная текстура строго сверху**, а код вырезает гекс, сжимает его по вертикали
+(×0.6) и дорисовывает боковую грань. Объёмными картинками остаются только **объекты** на
+клетках: у них ракурс должен быть одним и тем же, но пиксельная точность не нужна.
+
+## 2. Технические требования
+
+### Геометрия рендера (для справки, задаётся в коде)
+- Картинка 960×640, JPEG. Гекс с острой вершиной вверх, радиус 96 px, сжатие по вертикали ×0.6,
+  так что верх гекса — 166×115 px. Боковая грань — 24 px плюс высота ландшафта.
+- Высота плиток (только для красоты, на игру не влияет): море −8, река −6, болото −2,
+  холм +12, предгорье +18, горы +30, остальные 0.
+
+### Файлы
+| Тип | Размер PNG | Фон | Опорная точка |
+|---|---|---|---|
+| Поверхность `terrain/` | 512×512, бесшовная | непрозрачный | — |
+| Боковая грань `sides/` | 512×128, бесшовная по горизонтали | непрозрачный | — |
+| Объект (`decor/`, `buildings/`, `monsters/`, `slimes/`) | 512×512 | прозрачный | низ-центр, точка опоры ≈ (256, 470) |
+| Значок ресурса `resources/` | 256×256 | прозрачный | центр |
+
+Объекты на картинке рисуются в масштабе: постройка ≈ 120 px шириной, рейд-босс ≈ 100 px, монстр
+≈ 55 px, свой слайм ≈ 60 px, чужой ≈ 40 px, дерево декора ≈ 45 px, значок ресурса 26 px.
+**Силуэт должен читаться на 48 px** — мелкие детали пропадут.
+
+Путь: `src/images/map/<папка>/<key>.png`.
+
+### Общие части промптов
+
+**СТИЛЬ** — дописывать в начало каждого промпта:
+> Stylized isometric diorama game art, cozy hand-painted low-poly look like a premium tabletop
+> board game, soft warm daylight from the top-left, gentle ambient occlusion, saturated but
+> soft palette, chunky readable shapes, no outlines.
+
+**ОБЪЕКТ** — дописывать в конец промптов объектов:
+> Single isolated object, 3/4 front view with the camera elevated about 35° and facing the
+> viewer straight on (not rotated 45°), standing on an invisible ground plane, its base
+> touching the bottom-centre of the frame, small soft contact shadow only, no ground tile, no
+> pedestal, transparent background, no text, no letters, silhouette readable at 48 px.
+> 512×512 PNG.
+
+**ПОВЕРХНОСТЬ** — дописывать в конец промптов поверхностей:
+> Seamless tileable ground texture seen strictly from directly above (orthographic top-down,
+> no perspective, no horizon), flat lighting, only ground-level detail (grass blades, pebbles,
+> ripples) — no trees, rocks, buildings or anything that casts a tall shadow, no text.
+> 512×512 PNG, edges wrap seamlessly.
+
+**ЗНАЧОК** — дописывать в конец промптов значков ресурсов:
+> Small chunky 3D game icon of the item, 3/4 view, centered, fills ~80% of the frame,
+> transparent background, no text, readable at 32 px. 256×256 PNG.
+
+**Совет по единообразию.** Генерировать всё в одном чате. Первый удачный объект (лучше слайма)
+прикладывать к следующим запросам: «same style, camera angle and lighting as the reference».
+
+---
+
+## 3. Поверхности ландшафтов — `terrain/<key>.png` (12)
+
+Промпт: СТИЛЬ + сюжет + ПОВЕРХНОСТЬ.
+
+| key | Ландшафт | Цвет-заглушка | Сюжет (en) |
+|---|---|---|---|
+| `field` | Поле | #f0cd66 | golden dry grass field with faint furrows and a few wheat stalks lying flat |
+| `meadow` | Луг | #8fd36e | lush bright green meadow grass with tiny scattered white and pink flowers |
+| `coast` | Побережье | #e8d8a8 | pale sandy beach with small shells and pebbles, a thin wet darker band |
+| `riverbank` | Берег реки | #a9c98a | muddy green riverbank grass with wet pebbles and small puddles |
+| `grove` | Роща | #52ad6c | shady forest floor: dark green moss, fallen leaves, twigs |
+| `hill` | Холм | #c9b18a | dry hillside: sparse yellow-green grass over brown soil, small stones |
+| `foothill` | Предгорье | #b39c80 | rocky foothill ground: grey gravel, cracked stone slabs, tufts of hardy grass |
+| `floodplain` | Пойма | #9cc48a | wet floodplain: damp green grass, shallow puddles reflecting the sky, silt patches |
+| `marsh` | Болото | #87a976 | murky marsh: dark olive water patches between moss hummocks, duckweed |
+| `river` | Река | #4ea6e0 | clear blue river water with soft ripples and light caustics, flowing left to right |
+| `mountain` | Горы | #9a958e | bare grey mountain rock with snow patches in crevices |
+| `sea` | Море | #2f7fc4 | deep blue sea water with gentle waves and small white foam crests |
+
+### Боковые грани — `sides/<key>.png` (3)
+
+Промпт: СТИЛЬ + сюжет + «Seamless horizontal strip texture, side cross-section view, tiles
+left-to-right. 512×128 PNG, no text.»
+
+| key | Для ландшафтов | Сюжет (en) |
+|---|---|---|
+| `earth` | поле, луг, роща, берег, пойма, болото, побережье | layered brown soil cross-section with a thin grass lip on top, small roots and pebbles |
+| `rock` | холм, предгорье, горы | layered grey-brown rock strata cross-section with cracks |
+| `water` | река, море | translucent blue water cross-section darkening downward, sandy bottom line |
+
+## 4. Декор ландшафтов — `decor/<terrain>_<n>.png`
+
+Объекты, которые делают плитку объёмной. 1–3 варианта на ландшафт, код расставляет их
+по клетке детерминированно (по координатам), чтобы картинка не прыгала между открытиями.
+Промпт: СТИЛЬ + сюжет + ОБЪЕКТ.
+
+| Файл | Сюжет (en) |
+|---|---|
+| `grove_1`, `grove_2`, `grove_3` | a stylized round deciduous tree, oak / birch / maple variants, chunky canopy |
+| `hill_1`, `hill_2` | a low grassy mound with a couple of grey boulders / a single weathered rock outcrop |
+| `foothill_1`, `foothill_2` | a jagged grey rock spire with moss / a pile of broken stone slabs |
+| `mountain_1`, `mountain_2` | a tall snow-capped mountain peak, chunky low-poly, fills the whole frame width |
+| `marsh_1`, `marsh_2` | a clump of cattails and reeds / a dead twisted tree stump in water |
+| `floodplain_1` | a small clump of reeds with a willow shrub |
+| `riverbank_1` | a cluster of reeds and smooth river stones |
+| `meadow_1` | a small flowering bush with pink and white blossoms |
+| `field_1` | a small haystack / a cluster of tall wild wheat |
+| `coast_1` | a piece of driftwood with a few seashells |
+| `sea_1` | a small rocky islet with a seagull |
+
+## 5. Значки ресурсов — `resources/<key>.png` (12)
+
+Стоят у переднего края клетки, где ресурс можно добыть (ландшафт из `GATHERABLES`). Запас в
+`territory_reserves` хранится на всю территорию, поэтому уровень у всех её клеток общий.
+Кодом под значком рисуется 3 точки (много / средне / мало), а при уровне «истощено» или
+«не сезон» значок становится серым. Промпт: СТИЛЬ + сюжет + ЗНАЧОК.
+
+| key | Ресурс | Где | Сюжет (en) |
+|---|---|---|---|
+| `berries` | Ягоды | луг | a small sprig of bright red and blue wild berries with leaves |
+| `herbs` | Травы | луг, пойма | a tied bundle of fresh green healing herbs |
+| `wild_grain` | Дикие злаки | поле | three golden wild grain ears tied together |
+| `flax` | Лён | поле | a bundle of flax stalks with small blue flowers |
+| `mushrooms` | Грибы | роща | two brown forest mushrooms with a red-capped one |
+| `reed` | Тростник | пойма, берег | a bundle of tall green-brown reeds with cattail heads |
+| `clay` | Глина | пойма, берег | a wet lump of orange-brown clay with finger marks |
+| `wood` | Древесина | роща | two chopped logs stacked with visible tree rings |
+| `fish` | Рыба | берег, побережье | a silver river fish, slightly curved, glossy |
+| `stone` | Камень | холм, предгорье | a rough grey stone block, chipped edges |
+| `tin_ore` | Оловянная руда | холм, предгорье | a grey rock chunk with pale silvery tin veins |
+| `copper_ore` | Медная руда | холм, предгорье | a dark rock chunk with bright orange-green copper veins |
+
+## 6. Монстры — `monsters/<key>.png`
+
+Промпт: СТИЛЬ + сюжет + ОБЪЕКТ. Все монстры **милые, но опасные на вид**: мир про слаймов, без
+жести и крови.
+
+### Монстры охоты (6)
+На клетке, где идёт охота (`combat.monstersAt`), рисуется одна маленькая фигурка; если видов
+несколько, вид выбирается по координатам клетки. Под фигуркой код рисует красное кольцо.
+
+| key | Монстр | Где | Сюжет (en) |
+|---|---|---|---|
+| `slug_beetle` | Жук-слизнеед | луг, поле | a round shiny green-bronze beetle with a slimy trail and small mandibles |
+| `biter_hare` | Заяц-кусака | луг, поле | a grumpy brown hare with oversized front teeth, ears back, ready to bite |
+| `marsh_toad` | Болотная жаба | болото, пойма | a fat warty olive-green toad with puffed cheeks, about to spit |
+| `stone_crab` | Каменный краб | холм, побережье | a crab whose shell is a grey mossy boulder, big stone claws raised |
+| `steppe_wolf` | Степной волк | луг (восток) | a lean grey-tan steppe wolf, low stance, yellow eyes |
+| `coin_golem` | Монетный голем | холм, предгорье | a small golem made of stacked tin, copper and bronze coins, glinting |
+
+### Рейд-боссы (5 + 5 молодых)
+Босс живёт на территории (`raid_bosses`), а не на клетке. На картинке он стоит на ближайшей к
+слайму клетке этой территории, где добывается его ресурс. Над боссом код рисует полоску общего
+здоровья. Боссы в 2 раза крупнее монстров. Молодые боссы стартовой зоны (`*_young`) — отдельные
+файлы; если файла нет, берётся взрослый спрайт в масштабе 0.7.
+
+| key | Босс | За какие ресурсы | Сюжет (en) |
+|---|---|---|---|
+| `thorn_giant` | Чертополох-великан | ягоды, травы, злаки, лён, грибы, тростник | a towering humanoid made of thistle stalks and thorny vines, purple thistle crown |
+| `thorn_giant_young` | Молодой чертополох | — | a small knee-high thistle sprout creature with a single purple flower head, angry face |
+| `clay_golem` | Глиняный голем | глина, камень | a hulking golem of wet orange clay with stones embedded, dripping |
+| `clay_golem_young` | Глиняный големчик | — | a small chubby clay golem, lumpy, with pebble eyes |
+| `old_oak` | Старый Дуб | древесина | an ancient walking oak tree with a stern bark face, root legs, mossy beard |
+| `old_oak_young` | Дубовый пень | — | a grumpy oak stump creature with a few sprouting leaves and root feet |
+| `river_pike` | Речная Щука | рыба | a huge pike fish leaping out of a water splash, toothy grin, green-gold scales |
+| `river_pike_young` | Щурёнок | — | a small cheeky pike fish jumping out of a little splash |
+| `ore_golem` | Рудный голем | олово, медь | a massive golem of dark rock with glowing copper and tin ore veins |
+| `ore_golem_young` | Рудный голёмчик | — | a small squat rock golem with a few shiny ore crystals on its back |
+
+### Страж руин (1)
+| key | Монстр | Где | Сюжет (en) |
+|---|---|---|---|
+| `ruin_guardian` | Страж руин | на клетке руин (данж) | a hulking moss-covered stone sentinel assembled from broken masonry, glowing green eyes, holding a cracked door as a shield |
+
+## 7. Постройки — `buildings/<key>.png`
+
+Рисуется на своей клетке (`buildings.q, r`). Промпт: СТИЛЬ + сюжет + ОБЪЕКТ. Все постройки —
+деревня слаймов: округлые формы, мягкие крыши, немного зелёной слизи в декоре.
+
+| key | Постройка | Сюжет (en) |
+|---|---|---|
+| `manor` | Усадьба | a cozy fortified manor house of stone and timber with a small tower and a banner |
+| `house_home` | Дом рода | a round cottage with a thatched roof, round door and a little garden |
+| `storage` | Склад рода | a sturdy timber barn-warehouse with crates and barrels by the door |
+| `mint` | Монетный двор | a small stone workshop with a chimney and a big coin sign, stacks of coins |
+| `tavern` | Таверна | a warm two-storey timber tavern with a hanging mug sign and lit windows |
+| `smithy` | Кузница | an open-front stone smithy with an anvil, glowing forge and chimney smoke |
+| `tannery` | Кожевня | a timber shed with hides stretched on wooden frames and a vat |
+| `weaving` | Ткацкая | a small cottage workshop with a loom visible and skeins of flax yarn |
+| `farm` | Ферма | a small farmhouse with tilled crop rows and a wooden fence |
+| `market` | Рынок | a cluster of colourful canvas market stalls with goods |
+| `quest_board` | Доска объявлений | a wooden notice board with a little roof and pinned paper notes |
+| `library` | Библиотека | a small stone library with arched windows, a book emblem and a dome |
+| `town_hall` | Ратуша (посёлок) | a modest timber village hall with a bell on the roof |
+| `town_hall_town` | Ратуша (городок) | a two-storey stone-and-timber town hall with a clock tower |
+| `town_hall_city` | Ратуша (город) | a grand stone city hall with columns, a tall clock tower and flags |
+| `town_hall_capital` | Ратуша (столица) | a majestic palace-like capitol with a golden dome and banners |
+
+Размер ратуши — из её `state.level` (1–4, `settlementService.levelOf`).
+
+### Состояния построек (`buildings.status`)
+| Файл | Когда | Сюжет (en) |
+|---|---|---|
+| `_site.png` | `site` (стройка) | a construction site: wooden scaffolding, a half-built timber frame, a pile of planks and stones |
+| `_neglected.png` (наложение) | `neglected` (запустение) | overlay only: creeping vines, cobwebs and a few loose boards, transparent everywhere else, same 512×512 framing as buildings |
+| `_ruins.png` | `abandoned` (данж) | crumbling overgrown stone ruins of a building, broken walls, moss and ivy |
+
+`ruined` и `cancelled` не рисуются.
+
+## 8. Слаймы — `slimes/<key>.png`
+
+Промпт: СТИЛЬ + сюжет + ОБЪЕКТ.
+
+| key | Что | Сюжет (en) |
+|---|---|---|
+| `self` | свой слайм (центр картинки) | a cute glossy translucent mint-green slime blob with big friendly eyes and a highlight, happy |
+| `house` | слаймы своего рода | the same cute slime blob, soft blue color |
+| `other` | чужие слаймы | the same cute slime blob, warm orange color |
+| `_outlaw.png` (наложение) | метка «преступник» | overlay only: a small red bandit mask over the eyes of a slime, transparent elsewhere, same framing |
+
+Под своим слаймом код рисует светящееся кольцо. Если чужих на клетке больше трёх, видны три
+фигурки и плашка «+N».
+
+## 9. Подписи и интерфейс — кодом
+
+Названия территорий, полоски здоровья, «+N», кольца и линия пути рисуются **текстом и
+фигурами в коде**, без ассетов. Эмодзи на canvas не рисуются (правило Farm-tg). Название
+территории ставится над её клеткой, ближайшей к верхнему краю, на светлой плашке, шрифт с
+обводкой. Подписи берутся из `name_ru` / `name_en` по языку игрока.
+
+Необязательный ассет:
+| Файл | Сюжет (en) |
+|---|---|
+| `ui/background.png` | soft pastel sky with light clouds, 960×640, no horizon line, no text |
+
+---
+
+## 10. Порядок генерации
+
+1. **Минимум**: `slimes/self`, 12 поверхностей, `sides/earth`, `sides/rock`, `sides/water`. С ними
+   карта уже выглядит как карта.
+2. Декор: `grove_*`, `mountain_*`, `hill_1`, `marsh_1`.
+3. Значки ресурсов (12).
+4. Постройки (16) + `_site`, `_ruins`.
+5. Монстры охоты (6), боссы (10), `ruin_guardian`.
+6. Остальное: `slimes/house`, `slimes/other`, наложения, остальной декор, фон.
+
+Итого ≈ 90 картинок.
