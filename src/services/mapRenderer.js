@@ -446,6 +446,29 @@ function hillImage(t, w) {
     o.globalAlpha = 1;
     o.drawImage(src, 0, 0, W, h);
   }
+  // Заметнее на равнине того же цвета: светлый левый склон, тёмный правый и низ, горизонтали.
+  o.globalAlpha = 1;
+  o.globalCompositeOperation = 'source-atop';
+  const side = o.createLinearGradient(0, 0, W, 0);
+  side.addColorStop(0, 'rgba(255, 250, 220, 0.28)');
+  side.addColorStop(0.45, 'rgba(255, 250, 220, 0.05)');
+  side.addColorStop(0.7, 'rgba(40, 25, 10, 0.12)');
+  side.addColorStop(1, 'rgba(40, 25, 10, 0.4)');
+  o.fillStyle = side;
+  o.fillRect(0, 0, W, h);
+  const low = o.createLinearGradient(0, h * 0.6, 0, h);
+  low.addColorStop(0, 'rgba(40, 25, 10, 0)');
+  low.addColorStop(1, 'rgba(40, 25, 10, 0.28)');
+  o.fillStyle = low;
+  o.fillRect(0, 0, W, h);
+  o.strokeStyle = `rgba(${INK}, 0.3)`;
+  o.lineWidth = 1.2;
+  for (const [k, rx] of [[0.86, 0.36], [0.76, 0.24]]) {
+    o.beginPath();
+    o.ellipse(W / 2, h * k, W * rx, h * 0.07, 0, 0.08 * Math.PI, 0.92 * Math.PI);
+    o.stroke();
+  }
+  o.globalCompositeOperation = 'source-over';
   hillCache.set(key, out);
   while (hillCache.size > 64) hillCache.delete(hillCache.keys().next().value);
   return out;
@@ -462,7 +485,14 @@ function drawMound(ctx, t) {
   const bottom = t.y + S * SQ * 0.58;
   const img = hillImage(t, w);
   if (img) {
+    // Тень холма на равнину — вправо-вниз от силуэта: холм отрывается от земли того же цвета.
+    ctx.save();
+    ctx.shadowColor = 'rgba(40, 25, 10, 0.5)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetX = 5;
+    ctx.shadowOffsetY = 4;
     ctx.drawImage(img, t.x - img.width / 2, bottom - img.height);
+    ctx.restore();
     return;
   }
   const g = ctx.createRadialGradient(t.x - w * 0.12, t.y - t.mound.height * 0.6, 2, t.x, t.y, w * 0.5);
