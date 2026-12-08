@@ -175,6 +175,18 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));
     if (totals.length) lines.push(totals.join(' · '));
     const kinds = (o) => Object.entries(o).map(([k, n]) => `${t(`building.${k}`)}${n > 1 ? ` ×${n}` : ''}`).join(', ');
+    // Мир: истощил запас (проснулся рейд-босс), победы в рейде и над стражем руин.
+    const worldLines = [];
+    for (const e of mine) {
+      if (e.type === 'world.depleted') {
+        worldLines.push(t('digest.depleted', { resource: t(`item.${e.params.resource}`), boss: t(`monster.${e.params.boss}`) }));
+      }
+      if (e.type === 'raid.win') {
+        worldLines.push(t('digest.raid_win', { boss: t(`monster.${e.params.monster}`), item: t(`item.${e.params.resource === 'game' ? 'meat' : e.params.resource}`), n: e.params.quantity || 0 }));
+      }
+      if (e.type === 'ruins.win') worldLines.push(t('digest.ruins_win'));
+    }
+    lines.push(...worldLines);
     const building = [];
     if (Object.keys(laid).length) building.push(t('digest.laid', { list: kinds(laid) }));
     if (Object.keys(delivered).length) building.push(t('digest.delivered', { list: list(delivered) }));

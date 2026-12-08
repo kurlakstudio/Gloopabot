@@ -101,6 +101,10 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     const [boss] = await reserves.listAliveBosses(database, territoryId);
     expect(boss).toMatchObject({ resource: 'berries', boss_key: 'thorn_giant_young', hp: 100, max_hp: 100 });
     expect(await outboxKeys()).toContain('gather.depleted');
+    // Для сводки рода — запись в журнале: истощил и разбудил рейд-босса.
+    const { rows: dep } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'world.depleted'", [slime.id]);
+    expect(dep).toHaveLength(1);
+    expect(dep[0].params).toMatchObject({ resource: 'berries' });
     await expect(activity.startGather(slime.id, 'berries')).rejects.toMatchObject({ code: 'depleted' });
   });
 

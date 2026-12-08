@@ -220,6 +220,11 @@ function createCombatService({ database, clock, rng = null }) {
       if (gameLeft.depleted) {
         const o = await players.getSlimeOwner(db, slime.id);
         await events.enqueueMessage(db, { chatId: o.user_id, payload: { key: 'hunt.depleted', params: { name: slime.name } } });
+        if (gameLeft.boss) {
+          await events.addJournalEntry(db, {
+            houseId: o.house_id, slimeId: slime.id, type: 'world.depleted', params: { resource: GAME.resource, boss: gameLeft.boss.boss_key }
+          });
+        }
       }
       const hunt = await addPractice(db, slime, 'hunting', true, now, !act.afk);
       if (hunt.justMastered) mastered.push('hunting');

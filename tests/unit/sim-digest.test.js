@@ -111,6 +111,22 @@ describe('сборка сводки (§3–§4)', () => {
     expect(telegramHtmlError(text)).toBeNull();
   });
 
+  test('мир в сводке: истощил запас и разбудил босса, победа в рейде, руины', () => {
+    const { text } = digest.buildDigest({
+      ...base,
+      skillsNow: {},
+      entries: [
+        { slime_id: 1, type: 'world.depleted', params: { resource: 'herbs', boss: 'thorn_giant' } },
+        { slime_id: 1, type: 'raid.win', params: { monster: 'pack_leader', resource: 'game', quantity: 4 } },
+        { slime_id: 1, type: 'ruins.win', params: { loot: [] } }
+      ]
+    });
+    expect(text).toContain('🪫 истощил запас «Травы» — проснулся рейд-босс «Чертополох-великан»');
+    expect(text).toContain('👑 рейд: «Вожак стаи» повержен, награда — Мясо ×4');
+    expect(text).toContain('🏚 руины: страж повержен');
+    expect(telegramHtmlError(text)).toBeNull();
+  });
+
   test('недавние варианты шаблонов не повторяются', () => {
     const recent = {};
     const used = new Set();

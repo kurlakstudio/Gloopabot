@@ -511,6 +511,12 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (exhausted?.depleted) {
         await notify(db, slime, 'gather.depleted', {}, { keys: { resource: `item.${act.resource}` } });
       }
+      // Истощил запас и разбудил рейд-босса — в журнал, для сводки рода.
+      if (exhausted?.boss) {
+        await events.addJournalEntry(db, {
+          houseId: owner.house_id, slimeId: slime.id, type: 'world.depleted', params: { resource: act.resource, boss: exhausted.boss.boss_key }
+        });
+      }
       return 'done';
     }
 

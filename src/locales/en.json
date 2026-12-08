@@ -676,7 +676,10 @@
     "laid": "🏗 laid: {{list}}",
     "delivered": "📦 handed in to sites: {{list}}",
     "build_steps": "🔨 building actions: {{n}}",
-    "built": "🏠 completed: {{list}}"
+    "built": "🏠 completed: {{list}}",
+    "depleted": "🪫 depleted «{{resource}}» — the raid boss «{{boss}}» woke up",
+    "raid_win": "👑 raid: «{{boss}}» defeated, reward — {{item}} ×{{n}}",
+    "ruins_win": "🏚 ruins: the guardian is defeated, loot taken"
   },
   "notify": {
     "btn_digest": "📜 Digest",
