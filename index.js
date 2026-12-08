@@ -28,6 +28,8 @@ const { registerBuildingHandlers } = require('./src/handlers/building-handlers')
 const { registerMarketHandlers } = require('./src/handlers/market-handlers');
 const { registerBookHandlers } = require('./src/handlers/book-handlers');
 const { registerQuestHandlers } = require('./src/handlers/quest-handlers');
+const { createPvpService } = require('./src/services/pvpService');
+const { registerPvpHandlers } = require('./src/handlers/pvp-handlers');
 const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
@@ -62,6 +64,7 @@ registerBuildingHandlers(bot, { database, activity, ...screen });
 registerMarketHandlers(bot, { database, ...screen });
 registerBookHandlers(bot, { database, activity, ...screen });
 registerQuestHandlers(bot, { database, ...screen });
+registerPvpHandlers(bot, { database, activity, pvp: createPvpService({ database, clock: systemClock, activity, combat }), ...screen });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

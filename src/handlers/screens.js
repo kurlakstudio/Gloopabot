@@ -87,6 +87,8 @@ async function activityLine(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'pvp') return ctx.t('slime.pvp', { them: escapeHtml(act.opponent) });
+  if (act?.type === 'banditry') return ctx.t('slime.banditry', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'book') return ctx.t(`slime.book_${act.op}`, { skill: ctx.t(`skill.${act.skill}`), left: remainingText(act) });
   if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), left: remainingText(act) });
   if (act?.type === 'build') return ctx.t('slime.building', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
@@ -99,11 +101,12 @@ async function activityLine(db, ctx, slime, cell) {
 
 /** Можно ли остановить занятие кнопкой «Стоп» (бой и гибель — нельзя). */
 function stoppable(slime) {
-  return Boolean(slime.activity) && !['fight', 'dead'].includes(slime.activity.type);
+  return Boolean(slime.activity) && !['fight', 'pvp', 'dead'].includes(slime.activity.type);
 }
 
 function addCommonRows(kb, ctx, slime, section) {
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
+  if (slime.activity?.type === 'pvp') kb.text(ctx.t('fight.btn_back'), 'p:v').row();
   if (stoppable(slime)) kb.text(ctx.t('menu.btn_stop'), `s:stop:${section}`).row();
 }
 
@@ -115,6 +118,7 @@ async function slimeSection(db, ctx, slime) {
     statusLine(ctx, slime),
     inspirationText(ctx.t, slime),
     await shelterLine(db, ctx, slime),
+    ...(await outlawLine(db, ctx, slime)),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
@@ -163,7 +167,11 @@ async function mapSection(db, ctx, slime) {
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
   for (const boss of nature.bosses) kb.text(ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
-  if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('trade.btn_list'), 't:list').row();
+  if (nearby.some((x) => x.house_id !== slime.house_id)) {
+    kb.text(ctx.t('trade.btn_list'), 't:list');
+    if (!cell.is_starter_zone) kb.text(ctx.t('pvp.btn_attack'), 'p:list');
+    kb.row();
+  }
   // Рынок на этой клетке (слой 7c).
   const here = await land.buildingAt(db, slime.q, slime.r);
   if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();
@@ -178,6 +186,12 @@ async function mapSection(db, ctx, slime) {
     .text(ctx.t('land.btn_open'), 'l:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** Метка «преступник» (слой 8c). */
+async function outlawLine(db, ctx, slime) {
+  const { rows } = await db.query('SELECT until FROM outlaws WHERE slime_id = $1 AND until > now()', [slime.id]);
+  return rows[0] ? [ctx.t('pvp.outlaw_line', { left: leftText(ctx.t, rows[0].until) })] : [];
 }
 
 /** Убежище и отдых (GDD §3.5.1; слой 7b). */

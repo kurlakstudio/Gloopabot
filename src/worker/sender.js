@@ -8,6 +8,7 @@ const events = require('../repositories/events');
 const { translate, normalizeLanguage } = require('../locales');
 const { SENDER } = require('../constants/sim');
 const { renderFight } = require('../handlers/fight-view');
+const { renderPvp } = require('../handlers/pvp-view');
 const digestSim = require('../sim/digest');
 
 /**
@@ -73,6 +74,11 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
             await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.payload.lang), {
               parse_mode: 'HTML', ...(msg.payload.thread ? { message_thread_id: msg.payload.thread } : {})
             });
+          } else if (msg.kind === 'pvp') {
+            const lang = normalizeLanguage(msg.language);
+            const t = (key, params) => translate(lang, key, params);
+            const view = renderPvp(t, msg.payload.pvp);
+            await api.sendMessage(msg.chat_id, `${renderMessage(msg.payload, msg.language)}\n\n${view.text}`, { parse_mode: 'HTML', reply_markup: view.keyboard });
           } else if (msg.kind === 'fight') {
             const lang = normalizeLanguage(msg.language);
             const t = (key, params) => translate(lang, key, params);

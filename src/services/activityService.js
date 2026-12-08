@@ -17,6 +17,8 @@ const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
 const bookService = require('./bookService');
+const trades = require('../repositories/trades');
+const { BANDITRY } = require('../sim/pvp');
 const { BOOKS } = require('../constants/books');
 const { MILESTONES } = require('../constants/skills');
 const crafting = require('../sim/crafting');
@@ -263,6 +265,35 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     });
   }
 
+  // ── Разбой (слой 8c, GDD §6.3.2) ────────────────────────────────────────────
+
+  /** Контейнер добычи разбоя: склад рода или снесённое на стройку. */
+  function banditryContainer(b) {
+    if (b.kind === 'storage' && ['active', 'neglected'].includes(b.status)) return 'storage';
+    if (b.status === 'site') return 'site';
+    return null;
+  }
+
+  /**
+   * Разграбить чужой склад или стройку, стоя на их клетке: 30 игровых минут. Владелец узнаёт
+   * сразу; у него появляется повод для войны против рода разбойника (войны — слой 9).
+   */
+  async function startBanditry(slimeId, buildingId) {
+    return database.transaction(async (db) => {
+      const slime = await lockFreeSlime(db, slimeId);
+      const b = await land.getBuilding(db, buildingId);
+      if (!b || !banditryContainer(b) || b.q !== slime.q || b.r !== slime.r) throw new ActivityError('not_here');
+      if (b.house_id === slime.house_id) throw new ActivityError('own_building');
+      await db.query('INSERT INTO casus_belli (house_id, against_house_id, reason) VALUES ($1, $2, $3)', [b.house_id, slime.house_id, 'banditry']);
+      const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
+      await events.enqueueMessage(db, {
+        chatId: house.user_id,
+        payload: { key: 'banditry.alarm', params: { name: slime.name, q: b.q, r: b.r }, keys: { kind: `building.${b.kind}` } }
+      });
+      return schedule(db, slime, { type: 'banditry', buildingId: Number(b.id), kind: b.kind }, BANDITRY.minutes);
+    });
+  }
+
   /** Лечь спать «где придётся» (убежища — слой 7). */
   async function startSleep(slimeId) {
     return database.transaction(async (db) => {
@@ -301,7 +332,17 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return database.transaction(async (db) => {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       // Путь останавливает movementService; бой и гибель кнопкой «Стоп» не прерываются.
-      if (!slime?.activity || ['move', 'fight', 'dead'].includes(slime.activity.type)) return false;
+      if (!slime?.activity || ['move', 'fight', 'pvp', 'dead'].includes(slime.activity.type)) return false;
+      return interrupt(db, slime);
+    });
+  }
+
+  /**
+   * Прервать занятие (в транзакции вызывающего, слайм заблокирован): вернуть взятое на него,
+   * учесть прерванный сон. Используют «Стоп» и нападение на слайма (слой 8c).
+   */
+  async function interrupt(db, slime) {
+    {
       await events.cancelEvent(db, slime.activity_event_id);
       if (slime.activity.type === 'craft') {
         for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe].inputs)) {
@@ -327,7 +368,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
       return true;
-    });
+    }
   }
 
   async function notify(db, slime, key, params = {}, extra = {}) {
@@ -492,6 +533,52 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'banditry') {
+      const b = await land.getBuilding(db, act.buildingId, { forUpdate: true });
+      const container = b && banditryContainer(b);
+      const taken = [];
+      if (container && b.q === slime.q && b.r === slime.r) {
+        const { rows } = await db.query('SELECT * FROM items WHERE container_type = $1 AND container_id = $2 ORDER BY id FOR UPDATE', [container, b.id]);
+        const inv = await items.listInventory(db, slime.id);
+        const limits = await items.inventoryLimits(db, slime.id);
+        for (const row of rows) {
+          let q = Math.ceil(Number(row.quantity) * BANDITRY.share);
+          while (q > 0 && gathering.inventoryFits(inv, row.type_key, q, limits)) q -= 1;
+          if (q <= 0) continue;
+          const movedId = await trades.moveItem(db, row, q, 'transit', b.id);
+          const moved = (await db.query('SELECT * FROM items WHERE id = $1', [movedId])).rows[0];
+          await trades.deliver(db, { ...moved, quantity: Number(moved.quantity) }, { slimeId: slime.id, houseId: slime.house_id });
+          inv.push({ type_key: row.type_key, quantity: q });
+          taken.push({ item: row.type_key, quantity: q });
+          // Со стройки — уменьшить и вклад (иначе отмена стройки вернула бы украденное).
+          if (container === 'site') {
+            await db.query(
+              `UPDATE site_contributions SET quantity = GREATEST(0, quantity - $3)
+                WHERE building_id = $1 AND type_key = $2 AND slime_id = (
+                  SELECT slime_id FROM site_contributions WHERE building_id = $1 AND type_key = $2 ORDER BY quantity DESC LIMIT 1)`,
+              [b.id, row.type_key, q]
+            );
+          }
+        }
+      }
+      const after = await applySkill(db, slime, 'ambush', taken.length > 0, now);
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'banditry.done', params: { kind: act.kind, taken } });
+      if (b) {
+        const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
+        await events.addJournalEntry(db, { houseId: b.house_id, type: 'banditry.suffered', params: { by: slime.name, kind: act.kind, taken } });
+        await events.enqueueMessage(db, {
+          chatId: house.user_id,
+          payload: { key: 'banditry.robbed', params: { name: slime.name, n: taken.reduce((s, x) => s + x.quantity, 0) }, keys: { kind: `building.${act.kind}` } }
+        });
+      }
+      await finish(db, slime);
+      await notify(db, slime, 'banditry.done', { n: taken.reduce((s, x) => s + x.quantity, 0) }, {
+        keys: { kind: `building.${act.kind}` }, buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+      });
+      await afterSkillNotes(db, slime, 'ambush', after, {});
+      return 'done';
+    }
+
     if (act.type === 'book') {
       if (act.op === 'write') await bookService.addBook(db, slime.id, { skill: act.skill, milestone: act.milestone, author: slime.name, copyist: null });
       if (act.op === 'copy') await bookService.addBook(db, slime.id, { skill: act.skill, milestone: act.milestone, author: act.author, copyist: slime.name });
@@ -571,7 +658,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

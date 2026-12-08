@@ -41,6 +41,7 @@ const TARGETS = Object.freeze({
 
 function validParams(template, p) {
   if (!QUESTS.templates.includes(template)) return false;
+  if (template === 'bounty') return Number.isInteger(p.target) && p.n === 1;
   const target = template === 'hunt' ? p.monster : p.item;
   if (!TARGETS[template].includes(target)) return false;
   if (!(p.n >= 1 && p.n <= 100)) return false;
@@ -65,10 +66,17 @@ async function getQuest(db, id, { forUpdate = false } = {}) {
 }
 
 /** Повесить квест. Сбор — владельцу доски; награда за все повторы — в эскроу. */
-async function post(db, slime, { template, params, rewardCoin, rewardAmount, days, repeats = 1, now }) {
+async function post(db, slime, { template, params: rawParams, rewardCoin, rewardAmount, days, repeats = 1, now }) {
+  let params = rawParams;
   const here = await boardHere(db, slime);
   if (!validParams(template, params) || !MARKET.coins.includes(rewardCoin) || !(rewardAmount > 0)
     || !QUESTS.days.includes(days) || !QUESTS.repeats.includes(repeats)) throw new QuestError('bad_params');
+  if (template === 'bounty') {
+    // Награда за голову: цель — слайм другого рода; имя — в условия (для доски и журнала).
+    const target = await players.getSlime(db, params.target);
+    if (!target || target.house_id === slime.house_id || repeats !== 1) throw new QuestError('bad_params');
+    params = { ...params, name: target.name };
+  }
   const fee = here.building.house_id === slime.house_id ? { coin: rewardCoin, amount: 0 } : boardFee(here.building);
   const escrow = rewardAmount * repeats;
   const counts = await items.countByType(db, slime.id);
@@ -148,7 +156,31 @@ async function progress(db, q) {
     );
     return rows[0].n;
   }
+  if (q.template === 'bounty') {
+    const { rows } = await db.query(
+      `SELECT count(*)::int AS n FROM journal_entries
+        WHERE slime_id = $1 AND type = 'pvp.kill' AND (params->>'victimId')::int = $2 AND created_at >= $3`,
+      [q.taker_slime_id, q.params.target, q.taken_at]
+    );
+    return rows[0].n;
+  }
   return null;
+}
+
+/**
+ * Кого можно заказать «Наградой за голову»: действующие преступники и те, кто нападал на
+ * слаймов рода заказчика за последние 7 дней.
+ */
+async function bountyTargets(db, houseId, now) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.name FROM slimes s WHERE s.house_id <> $1 AND (
+        s.id IN (SELECT slime_id FROM outlaws WHERE until > $2)
+        OR s.id IN (SELECT (params->>'withId')::int FROM journal_entries
+                     WHERE house_id = $1 AND type = 'pvp.was_attacked' AND created_at > $3))
+      ORDER BY s.name LIMIT 20`,
+    [houseId, now, new Date(now.getTime() - 7 * DAY)]
+  );
+  return rows;
 }
 
 /** Вещи, которые исполнитель сдаёт: строки сумки, подходящие под квест (на n штук). */
@@ -164,7 +196,7 @@ async function handIn(db, slime, questId, now) {
   await boardHere(db, slime);
   const q = await getQuest(db, questId, { forUpdate: true });
   if (!q || q.status !== 'taken' || q.taker_slime_id !== slime.id) throw new QuestError('not_taker');
-  if (['gather', 'hunt'].includes(q.template)) {
+  if (['gather', 'hunt', 'bounty'].includes(q.template)) {
     const done = await progress(db, q);
     if (done < q.params.n) throw new QuestError('not_complete', { done, n: q.params.n });
   } else {
@@ -271,6 +303,6 @@ async function handleExpireEvent(db, event) {
 }
 
 module.exports = {
-  QuestError, TARGETS, EXPIRE_EVENT, boardHere, boardFee, getQuest, post, openQuests, takenBy, postedBy, isMastered,
+  QuestError, TARGETS, EXPIRE_EVENT, bountyTargets, boardHere, boardFee, getQuest, post, openQuests, takenBy, postedBy, isMastered,
   take, progress, handIn, cancel, boxOf, pickup, setFee, handleExpireEvent
 };

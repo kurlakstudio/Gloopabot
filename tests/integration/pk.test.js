@@ -1,0 +1,239 @@
+// Интеграция слоя 8c: ПК, «преступник», «Награда за голову», разбой (техдизайн слоя 8, §4).
+// Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createCombatService } = require('../../src/services/combatService');
+const { createPvpService } = require('../../src/services/pvpService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerPvpHandlers } = require('../../src/handlers/pvp-handlers');
+const { ensurePlayer } = require('../../src/services/playerService');
+const questService = require('../../src/services/questService');
+const land = require('../../src/repositories/land');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { BUILDINGS } = require('../../src/constants/buildings');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const MIN = 60 * 1000;
+const zeroRng = { next: () => 0 };
+
+describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
+  let clock;
+  let activity;
+  let pvp;
+  let scheduler;
+  let cell;
+  let starter;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    process.env.INSPIRATION_MODE = 'test';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, slime_perks, quest_mastery, quests, pvp_fights, outlaws, casus_belli,
+      outbox, journal_entries, world_firsts, payments, inspiration_activations, trades, market_accounts, market_lots, shelters,
+      site_contributions, buildings, raid_damage, raid_bosses, territory_reserves, slimes, houses, scheduled_events, cells,
+      territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    cell = (await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE NOT t.is_starter_zone AND c.terrain = 'meadow' ORDER BY c.q, c.r LIMIT 1`)).rows[0];
+    starter = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone AND c.terrain = 'meadow' LIMIT 1`)).rows[0];
+  });
+
+  afterAll(async () => {
+    delete process.env.INSPIRATION_MODE;
+    await database.close();
+  });
+
+  beforeEach(async () => {
+    clock = createFakeClock(NEUTRAL_TIME);
+    activity = createActivityService({ database, clock, rngFor: () => zeroRng });
+    const combat = createCombatService({ database, clock, rng: zeroRng });
+    pvp = createPvpService({ database, clock, activity, combat, rng: zeroRng });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, [pvp.TURN_EVENT]: pvp.handleTurnEvent,
+        'slime.think': async () => 'done', [combat.REVIVE_EVENT]: combat.handleReviveEvent }
+    });
+    await database.query('DELETE FROM outbox');
+  });
+
+  let nextUser = 9900;
+  async function slimeAt(c, { afk = false } = {}) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3, afk = $4 WHERE id = $1', [slime.id, c.q, c.r, afk]);
+    return { ...(await players.getSlime(database, slime.id)), userId: nextUser };
+  }
+  const give = (s, typeKey, quantity) => items.addToInventory(database, s.id, { typeKey, quantity });
+  const count = async (s, typeKey) => (await items.countByType(database, s.id))[typeKey] || 0;
+  const strong = (s) => items.saveSkill(database, s.id, 'melee', { practice: 300, manual_successes: 0, mastered_at: null }, clock.now());
+  const fightOf = async (s) => (await database.query('SELECT * FROM pvp_fights WHERE (a_slime_id = $1 OR b_slime_id = $1) ORDER BY id DESC LIMIT 1', [s.id])).rows[0];
+  async function fightToEnd(attacker) {
+    for (let i = 0; i < 40; i++) {
+      const f = await fightOf(attacker);
+      if (f.status === 'done') return f;
+      await pvp.choose(attacker.id, 'melee');
+    }
+    return fightOf(attacker);
+  }
+
+  test('нападение: не в стартовой зоне, на своей клетке; прерывает занятие жертвы', async () => {
+    const a = await slimeAt(starter);
+    const b = await slimeAt(starter);
+    await expect(pvp.attack(a.id, b.id)).rejects.toMatchObject({ code: 'starter_zone' });
+
+    const x = await slimeAt(cell);
+    const y = await slimeAt({ q: cell.q + 1, r: cell.r });
+    await expect(pvp.attack(x.id, y.id)).rejects.toMatchObject({ code: 'not_here' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [y.id, cell.q, cell.r]);
+    await activity.startGather(y.id, 'berries');
+    await pvp.attack(x.id, y.id);
+    expect((await players.getSlime(database, y.id)).activity).toMatchObject({ type: 'pvp', opponent: x.name });
+    const keys = (await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k);
+    expect(keys).toContain('pvp.attacked');
+  });
+
+  test('руками против АФК: победитель забирает 30 % груза, проигравший гибнет', async () => {
+    const a = await slimeAt(cell);
+    const b = await slimeAt(cell, { afk: true });
+    await strong(a);
+    await give(b, 'wood', 10);
+    await give(b, 'coin_tin', 20);
+    await pvp.attack(a.id, b.id);
+    const f = await fightToEnd(a);
+    expect(f.outcome).toBe('a_won');
+    expect(await count(a, 'coin_tin')).toBe(6);
+    expect(await count(a, 'wood')).toBe(3);
+    const loser = await players.getSlime(database, b.id);
+    expect(loser.state).toBe('dead');
+    const kill = (await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'pvp.kill'", [a.id])).rows[0];
+    expect(kill.params.victimId).toBe(b.id);
+    expect((await players.getSlime(database, a.id)).activity).toBeNull();
+    expect((await items.getSkill(database, a.id, 'tactics')).practice).toBeGreaterThan(0);
+  });
+
+  test('руками против рук: раунд ждёт обоих; не выбрал за 30 секунд — блок', async () => {
+    const a = await slimeAt(cell);
+    const b = await slimeAt(cell);
+    await pvp.attack(a.id, b.id);
+    expect(await pvp.choose(a.id, 'melee')).toMatchObject({ waiting: true });
+    await expect(pvp.choose(a.id, 'ranged')).rejects.toMatchObject({ code: 'chosen' });
+    const res = await pvp.choose(b.id, 'ranged');
+    expect(res.view.last).toMatchObject({ aAction: 'melee', bAction: 'ranged' });
+    clock.advance(31 * 1000);
+    await scheduler.runOnce();
+    const f = await fightOf(a);
+    expect(f.round).toBe(3);
+    expect(f.last).toMatchObject({ aAction: 'block', bAction: 'block' });
+  });
+
+  test('запрет ПК: нападение — метка «преступник» на 3 дня; на преступника — без последствий', async () => {
+    await database.query('UPDATE territories SET pk_forbidden = true WHERE id = $1', [cell.territory_id]);
+    const a = await slimeAt(cell);
+    const b = await slimeAt(cell, { afk: true });
+    await pvp.attack(a.id, b.id);
+    const { rows: [mark] } = await database.query('SELECT until FROM outlaws WHERE slime_id = $1', [a.id]);
+    expect(new Date(mark.until).getTime()).toBe(clock.now().getTime() + 3 * 24 * 60 * MIN);
+    expect((await fightOf(a)).crime).toBe(true);
+    await fightToEnd(a);
+
+    const c = await slimeAt(cell);
+    await database.query('UPDATE slimes SET activity = NULL, state = $2 WHERE id = $1', [a.id, 'alive']);
+    await pvp.attack(c.id, a.id);
+    expect((await fightOf(c)).crime).toBe(false);
+    expect((await database.query('SELECT 1 FROM outlaws WHERE slime_id = $1', [c.id])).rows).toHaveLength(0);
+    await database.query('UPDATE territories SET pk_forbidden = false WHERE id = $1', [cell.territory_id]);
+  });
+
+  test('реакция «бежать»: АФК-жертва убегает', async () => {
+    const a = await slimeAt(cell);
+    const b = await slimeAt(cell, { afk: true });
+    const s = await players.getSlime(database, b.id);
+    await players.setBehavior(database, b.id, { ...(s.behavior || {}), scenarios: [], reactions: { attacked: { action: 'flee' } } });
+    await pvp.attack(a.id, b.id);
+    await pvp.choose(a.id, 'melee');
+    expect((await fightOf(a)).outcome).toBe('fled');
+  });
+
+  test('«Награда за голову»: убил цель после взятия — сдать и получить награду', async () => {
+    const owner = await slimeAt(cell);
+    const b = await land.createBuilding(database, { territoryId: cell.territory_id, q: cell.q, r: cell.r, kind: 'quest_board', houseId: owner.house_id });
+    await land.setStatus(database, b.id, 'active', { durability: BUILDINGS.quest_board.durability });
+    const villain = await slimeAt(cell, { afk: true });
+    await database.query('INSERT INTO outlaws (slime_id, until) VALUES ($1, $2)', [villain.id, new Date(clock.now().getTime() + 60 * MIN)]);
+    const giver = await slimeAt(cell);
+    await give(giver, 'coin_tin', 30);
+    await give(giver, 'coin_copper', 5);
+    const targets = await questService.bountyTargets(database, giver.house_id, clock.now());
+    expect(targets.map((t) => t.id)).toContain(villain.id);
+    const { quest } = await database.transaction((db) => questService.post(db, giver, {
+      template: 'bounty', params: { target: villain.id, n: 1 }, rewardCoin: 'coin_tin', rewardAmount: 20, days: 3, repeats: 1, now: clock.now()
+    }));
+    expect(quest.params.name).toBe(villain.name);
+    const hunter = await slimeAt(cell);
+    await strong(hunter);
+    await database.transaction((db) => questService.take(db, hunter, quest.id, clock.now()));
+    await expect(database.transaction((db) => questService.handIn(db, hunter, quest.id, clock.now()))).rejects.toMatchObject({ code: 'not_complete' });
+    await pvp.attack(hunter.id, villain.id);
+    await fightToEnd(hunter);
+    await database.transaction((db) => questService.handIn(db, hunter, quest.id, clock.now()));
+    expect(await count(hunter, 'coin_tin')).toBe(20);
+  });
+
+  test('разбой: 30 минут, 10 % склада, тревога владельцу и повод для войны', async () => {
+    const owner = await slimeAt({ q: cell.q, r: cell.r });
+    const spot = (await database.query('SELECT q, r FROM cells WHERE territory_id = $1 AND NOT (q = $2 AND r = $3) LIMIT 1', [cell.territory_id, cell.q, cell.r])).rows[0];
+    const st = await land.createBuilding(database, { territoryId: cell.territory_id, q: spot.q, r: spot.r, kind: 'storage', houseId: owner.house_id });
+    await land.setStatus(database, st.id, 'active', { durability: BUILDINGS.storage.durability });
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('wood', 20, 'storage', $1), ('coin_tin', 15, 'storage', $1)", [st.id]);
+    const thief = await slimeAt(spot);
+    await expect(activity.startBanditry(owner.id, st.id)).rejects.toMatchObject({ code: 'not_here' });
+    await activity.startBanditry(thief.id, st.id);
+    expect((await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k)).toContain('banditry.alarm');
+    const { rows: [cb] } = await database.query('SELECT * FROM casus_belli WHERE against_house_id = $1', [thief.house_id]);
+    expect(cb).toMatchObject({ house_id: owner.house_id, reason: 'banditry' });
+    clock.advance(31 * MIN);
+    await scheduler.runOnce();
+    expect(await count(thief, 'wood')).toBe(2);
+    expect(await count(thief, 'coin_tin')).toBe(2);
+    const left = (await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY type_key", [st.id])).rows;
+    expect(left.map((r) => Number(r.quantity))).toEqual([13, 18]);
+  });
+
+  test('экраны: «Напасть» в 🗺, бой кнопками; запрет ПК в доступе земли', async () => {
+    const a = await slimeAt(cell);
+    const b = await slimeAt(cell, { afk: true });
+    await strong(a);
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+    const ctx = createCtx(a.userId);
+    await bot.sendCallback(ctx, 'm:map');
+    expect(buttons(ctx.out.edits[0].extra)).toContain('p:list');
+    await bot.sendCallback(ctx, 'p:list');
+    expect(buttons(ctx.out.edits[1].extra)).toContain(`p:a:${b.id}`);
+    await bot.sendCallback(ctx, `p:a:${b.id}`);
+    expect(buttons(ctx.out.replies[0].extra)).toEqual(['p:melee', 'p:ranged', 'p:block', 'p:flee']);
+    await bot.sendCallback(ctx, 'p:melee');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Раунд 2');
+
+    await land.setOwner(database, cell.territory_id, a.house_id, clock.now());
+    await bot.sendCallback(ctx, 'p:pk');
+    expect((await land.getTerritory(database, cell.territory_id)).pk_forbidden).toBe(true);
+  });
+});

@@ -26,7 +26,7 @@ const BUILDINGS = Object.freeze({
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).
 const QUESTS = Object.freeze({
-  templates: ['deliver', 'gather', 'hunt', 'craft'],
+  templates: ['deliver', 'gather', 'hunt', 'craft', 'bounty'],   // bounty — награда за голову (8c)
   perTaker: 3,                     // у слайма до 3 взятых квестов
   feeCoin: 'coin_copper', fee: 2,  // сбор за объявление по умолчанию — владельцу доски
   fees: [0, 1, 2, 5, 10],

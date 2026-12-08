@@ -43,7 +43,9 @@
     "farming": "🌾 Farm: {{op}} — {{left}}",
     "book_write": "✍️ Writing a book: {{skill}} — {{left}}",
     "book_copy": "✍️ Copying a book: {{skill}} — {{left}}",
-    "book_read": "📖 Reading a book: {{skill}} — {{left}}"
+    "book_read": "📖 Reading a book: {{skill}} — {{left}}",
+    "pvp": "⚔️ Fighting {{them}}",
+    "banditry": "🗡 Plundering: {{kind}} — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -112,7 +114,8 @@
     "error_book_too_high": "The slime has not reached this milestone itself.",
     "error_no_book": "No such book in the bag.",
     "error_read_in_shelter": "Books are read only in a shelter — standing on its cell.",
-    "error_wrong_book": "The book for milestone {{theory}} is needed now — milestones open in order."
+    "error_wrong_book": "The book for milestone {{theory}} is needed now — milestones open in order.",
+    "error_own_building": "That is your house’s building."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
@@ -150,7 +153,9 @@
     "trading": "Trading",
     "scholarship": "Scholarship",
     "questing": "Errands",
-    "persuasion": "Eloquence"
+    "persuasion": "Eloquence",
+    "tactics": "Tactics",
+    "ambush": "Ambush"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -457,7 +462,10 @@
     "wizard_quest": "📋 Which quest to do? (only mastered ones — done by hand)",
     "wizard_quest_none": "No mastered quests: complete a quest by hand at least once.",
     "step_quest": "📋 Quest #{{id}}: take and hand in at the board",
-    "fail_no_board": "📋 {{name}}: in “{{scenario}}” there is no quest board here — add a “Go” step to it."
+    "fail_no_board": "📋 {{name}}: in “{{scenario}}” there is no quest board here — add a “Go” step to it.",
+    "reaction_attacked_fight": "⚔️ If attacked — fight",
+    "reaction_attacked_flee": "🏃 If attacked — flee",
+    "btn_reaction_attacked": "⚔️ Attacked: fight / flee"
   },
   "journal": {
     "gather_success": [
@@ -1017,6 +1025,56 @@
     "error_not_complete": "Not done yet: {{done}}/{{n}}.",
     "error_no_room": "Not enough room in the bag.",
     "error_not_giver": "Not your notice.",
-    "error_empty": "The box is empty."
+    "error_empty": "The box is empty.",
+    "tpl_bounty": "Bounty",
+    "w_bounty": "🎯 Whose head? (outlaws and those who attacked your house)",
+    "w_bounty_none": "Nobody: no outlaws and no attackers of your house this week."
+  },
+  "pvp": {
+    "btn_attack": "⚔️ Attack",
+    "list_title": "⚔️ <b>Whom to attack?</b> ☠️ — outlaw, attacking them has no consequences.",
+    "list_empty": "No slimes of other houses nearby.",
+    "forbidden_here": "🚫 The owner forbade PK here: attacking a non-outlaw is a crime (3-day mark).",
+    "list_hint": "The loser falls and gives the winner 30% of resources and coins from the bag. No attacks in the starter zone.",
+    "started": "To battle!",
+    "waiting": "Move chosen — waiting for the opponent",
+    "title": "⚔️ <b>{{me}}</b> vs <b>{{them}}</b>",
+    "bars": "❤️ {{hp}}/{{hpMax}} · opponent ❤️ {{thp}}/{{thpMax}}",
+    "round_line": "You: {{me}} (−{{dealt}}) · opponent: {{it}} (−{{taken}} to you)",
+    "crime": "☠️ PK is forbidden here — you are now an outlaw for 3 days.",
+    "choose": "Round {{round}}. Choose a move ({{seconds}} s, or block):",
+    "outcome_won": "🏆 Victory over {{them}}! Loot is in the bag.",
+    "outcome_lost": "💀 {{them}} defeated you. The slime will revive in the starter zone.",
+    "outcome_fled": "🏃 The fight is over: someone fled.",
+    "outcome_draw": "🤝 The fight dragged on — a draw.",
+    "attacked": "⚔️ {{name}} is attacked! Choose a move:",
+    "attacked_afk": "⚔️ {{name}} is attacked — AFK responds by the “attacked” reaction.",
+    "round": "⚔️ {{name}}: a new round.",
+    "end_won": "🏆 {{name}} won the fight.",
+    "end_lost": "💀 {{name}} lost the fight.",
+    "end_fled": "🏃 {{name}}: the fight ended in flight.",
+    "end_draw": "🤝 {{name}}: the fight ended in a draw.",
+    "outlaw_line": "☠️ Outlaw for {{left}} more — can be attacked without consequences",
+    "btn_pk_forbid": "🚫 Forbid PK on the land",
+    "btn_pk_allow": "✅ Allow PK on the land",
+    "pk_forbidden": "PK forbidden on the land: attacking a non-outlaw makes an outlaw.",
+    "pk_allowed": "PK allowed on the land.",
+    "pk_forbidden_line": "🚫 PK forbidden",
+    "pk_allowed_line": "⚔️ PK allowed",
+    "error_not_found": "Slime not found.",
+    "error_same_house": "That slime is from your house.",
+    "error_not_here": "Both must stand on the same cell.",
+    "error_starter_zone": "No attacks in the starter zone.",
+    "error_busy": "One of the slimes is already fighting or busy.",
+    "error_dead": "The slime has fallen and awaits revival.",
+    "error_not_fighting": "The slime is not fighting.",
+    "error_chosen": "Move already chosen."
+  },
+  "banditry": {
+    "btn": "🗡 Plunder",
+    "started": "Plunder started — the owner already knows",
+    "alarm": "🚨 {{name}} is plundering your {{kind}} (cell {{q}}, {{r}})! You have a casus belli.",
+    "robbed": "🚨 {{name}} carried off {{n}} items from the {{kind}}.",
+    "done": "🗡 {{name}} plundered the {{kind}}: {{n}} items taken."
   }
 }

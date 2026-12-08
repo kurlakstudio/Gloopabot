@@ -136,6 +136,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       kb.text(ctx.t('land.btn_deliver'), `l:dl:${b.id}`).text(ctx.t('land.btn_build'), `l:b:${b.id}`).row();
     }
     if (b.house_id === slime.house_id) kb.text(ctx.t('land.btn_cancel'), `l:x:${b.id}`).row();
+    else if (b.q === slime.q && b.r === slime.r) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
     kb.text(ctx.t('common.back'), 'l:open');
     return edit(ctx, lines.join('\n'), kb);
   }
@@ -201,8 +202,9 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       kb.text(ctx.t('land.btn_toll_coin', { coin: ctx.t(`item.${t.toll_coin}`) }), 'l:tc')
         .text(ctx.t('land.btn_toll_amount', { amount: t.toll_amount }), 'l:ta').row();
     }
+    kb.text(ctx.t(t.pk_forbidden ? 'pvp.btn_pk_allow' : 'pvp.btn_pk_forbid'), 'p:pk').row();
     kb.text(ctx.t('common.back'), 'l:open');
-    return edit(ctx, [ctx.t('land.access_title'), accessText(ctx, info), '', `<i>${ctx.t('land.access_hint')}</i>`].join('\n'), kb);
+    return edit(ctx, [ctx.t('land.access_title'), accessText(ctx, info), ctx.t(t.pk_forbidden ? 'pvp.pk_forbidden_line' : 'pvp.pk_allowed_line'), '', `<i>${ctx.t('land.access_hint')}</i>`].join('\n'), kb);
   }
 
   async function changeAccess(ctx, slime, fn) {

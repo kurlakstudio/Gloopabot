@@ -250,7 +250,7 @@ function createCombatService({ database, clock, rng = null }) {
   }
 
   /** Гибель: штраф и воскрешение через 30 игровых минут (GDD §3.3). */
-  async function die(db, slime, { now, monster }) {
+  async function die(db, slime, { now, monster, killer = null }) {
     await events.cancelEvent(db, slime.activity_event_id);
     const lost = await items.loseResourcesShare(db, slime.id, DEATH.lostResourcesShare,
       (k) => ITEM_TYPES[k]?.kind === 'resource');
@@ -263,7 +263,7 @@ function createCombatService({ database, clock, rng = null }) {
       q: slime.q, r: slime.r, activity: { type: 'dead', monster, revive_at: reviveAt.toISOString() }, activityEventId: eventId
     });
     const owner = await players.getSlimeOwner(db, slime.id);
-    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'death', params: { monster, lost } });
+    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'death', params: { monster, lost, ...(killer ? { killer } : {}) } });
   }
 
   /** Ход игрока (кнопка в бою). */
@@ -332,7 +332,7 @@ function createCombatService({ database, clock, rng = null }) {
     return 'done';
   }
 
-  return { startHunt, startRaid, act, handleTurnEvent, handleReviveEvent, TURN_EVENT, REVIVE_EVENT };
+  return { startHunt, startRaid, act, die, handleTurnEvent, handleReviveEvent, TURN_EVENT, REVIVE_EVENT };
 }
 
 module.exports = { createCombatService, CombatError, TURN_EVENT, REVIVE_EVENT };

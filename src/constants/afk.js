@@ -21,7 +21,8 @@ const LIMITS = Object.freeze({
 const DEFAULT_REACTIONS = Object.freeze({
   hpLow: { threshold: 30 },
   inventoryFull: { action: 'stop' },
-  toolBroken: { action: 'skip' }
+  toolBroken: { action: 'skip' },
+  attacked: { action: 'fight' }   // на слайма напали (слой 8c): fight | flee
 });
 
 const HP_THRESHOLDS = Object.freeze([0, 30, 50, 70]);

@@ -1,0 +1,47 @@
+'use strict';
+
+// Бой слайма со слаймом (GDD §3.12, §6.3; техдизайн слоя 8, §4). Те же правила, что с монстром:
+// треугольник натиск > блок > плевок > натиск, урон от практики и оружия, броня снижает урон.
+
+const { COMBAT } = require('../constants/monsters');
+const { matchupMultiplier, affordableAction } = require('./combat');
+
+/** Урон стороны x по стороне y. */
+function damage(x, xAction, y, yAction) {
+  const raw = (COMBAT.baseDamage + x.practice / COMBAT.practicePerDamage + (x.weaponBonus || 0))
+    * matchupMultiplier(xAction, yAction) - (y.armor || 0);
+  return Math.max(1, Math.round(raw));
+}
+
+/**
+ * Раунд. a, b — { action, practice, weaponBonus, armor, stamina }; flee — ход «бежать»:
+ * бегущий не бьёт (успех бегства решает вызывающий).
+ * @returns {{ aAction, bAction, toA, toB, aSpent, bSpent }}
+ */
+function resolvePvpRound(a, b) {
+  const aAction = a.action === 'flee' ? 'flee' : affordableAction(a.action, a.stamina);
+  const bAction = b.action === 'flee' ? 'flee' : affordableAction(b.action, b.stamina);
+  const asIfA = aAction === 'flee' ? 'block' : aAction;
+  const asIfB = bAction === 'flee' ? 'block' : bAction;
+  return {
+    aAction,
+    bAction,
+    toB: aAction === 'flee' ? 0 : damage(a, asIfA, b, asIfB),
+    toA: bAction === 'flee' ? 0 : damage(b, asIfB, a, asIfA),
+    aSpent: aAction === 'flee' ? 0 : COMBAT.staminaCost[aAction],
+    bSpent: bAction === 'flee' ? 0 : COMBAT.staminaCost[bAction]
+  };
+}
+
+/** Ход АФК: бьёт то, что сильнее прошлого хода соперника; в первом раунде — блок. */
+function autoAction(opponentLast) {
+  if (!opponentLast || opponentLast === 'flee') return 'block';
+  return Object.keys(COMBAT.beats).find((x) => COMBAT.beats[x] === opponentLast) || 'block';
+}
+
+/** Доля переносимого груза, которую проигравший отдаёт победителю. */
+const LOOT_SHARE = 0.3;
+const OUTLAW_DAYS = 3;
+const BANDITRY = Object.freeze({ share: 0.1, minutes: 30 });
+
+module.exports = { resolvePvpRound, autoAction, LOOT_SHARE, OUTLAW_DAYS, BANDITRY };

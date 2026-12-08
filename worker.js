@@ -20,6 +20,7 @@ const worldService = require('./src/services/worldService');
 const landService = require('./src/services/landService');
 const houseService = require('./src/services/houseService');
 const questService = require('./src/services/questService');
+const { createPvpService } = require('./src/services/pvpService');
 const { createTradeService } = require('./src/services/tradeService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
@@ -40,6 +41,7 @@ async function main() {
   const digest = createDigestService({ database, clock: systemClock });
   const inspiration = createInspirationService({ database, clock: systemClock });
   const trade = createTradeService({ database, clock: systemClock });
+  const pvp = createPvpService({ database, clock: systemClock, activity, combat });
   const scheduler = createScheduler({
     database,
     clock: systemClock,
@@ -54,6 +56,7 @@ async function main() {
       [inspiration.WARN_EVENT]: inspiration.handleWarnEvent,
       [trade.EXPIRE_EVENT]: trade.handleExpireEvent,
       [questService.EXPIRE_EVENT]: questService.handleExpireEvent,
+      [pvp.TURN_EVENT]: pvp.handleTurnEvent,
       [houseService.UPKEEP_EVENT]: (db, event) => houseService.handleUpkeepEvent(db, event, systemClock.now()),
       [landService.LAND_CHECK_EVENT]: (db, event) => landService.handleLandCheckEvent(db, event, systemClock.now()),
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())

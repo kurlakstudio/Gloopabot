@@ -176,6 +176,11 @@ function registerQuestHandlers(bot, { database, currentSlime }) {
     if (tpl === '-') {
       title = ctx.t('quest.w_template');
       for (const t of QUESTS.templates) kb.text(`${ICON[t]} ${ctx.t(`quest.tpl_${t}`)}`, data(0, t)).row();
+    } else if (target === '-' && tpl === 'bounty') {
+      // Цель «Награды за голову» — преступники и те, кто нападал на твой род.
+      const list = await questService.bountyTargets(database, slime.house_id, new Date());
+      title = ctx.t(list.length ? 'quest.w_bounty' : 'quest.w_bounty_none');
+      for (const s of list) kb.text(`🎯 ${s.name}`, `qb:w:bounty:${s.id}:1:0:-:-:-:1`).row();
     } else if (target === '-') {
       title = ctx.t('quest.w_target');
       questService.TARGETS[tpl].forEach((x, i) => {
@@ -206,7 +211,8 @@ function registerQuestHandlers(bot, { database, currentSlime }) {
       for (const r of QUESTS.repeats) kb.text(`×${r}`, data(7, String(r)));
       kb.row();
     } else {
-      const params = tpl === 'hunt' ? { monster: target, n: Number(n) } : { item: target, n: Number(n), ...(tpl === 'craft' ? { quality: Number(quality) } : {}) };
+      const params = tpl === 'bounty' ? { target: Number(target), n: 1 }
+        : tpl === 'hunt' ? { monster: target, n: Number(n) } : { item: target, n: Number(n), ...(tpl === 'craft' ? { quality: Number(quality) } : {}) };
       let res;
       try {
         res = await database.transaction((db) => questService.post(db, slime, {

@@ -97,7 +97,7 @@ function entryParams(t, entry, slimeName) {
     name: escapeHtml(slimeName),
     item: p.resource ? t(`item.${p.resource}`) : p.recipe ? t(`item.${RECIPES[p.recipe]?.output || p.recipe}`) : '',
     quantity: p.quantity ?? 1,
-    monster: p.monster ? t(`monster.${p.monster}`) : '',
+    monster: p.monster ? t(`monster.${p.monster}`) : p.killer ? escapeHtml(p.killer) : '', // в ПК — имя убийцы
     skill: p.skill ? t(`skill.${p.skill}`) : ''
   };
 }

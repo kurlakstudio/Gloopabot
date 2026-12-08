@@ -424,6 +424,13 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     });
   }
 
+  /** Реакция «на меня напали» (слой 8c): драться или бежать. */
+  function toggleAttackedReaction(slimeId) {
+    return editBehavior(slimeId, (b) => {
+      b.reactions.attacked = { action: b.reactions.attacked?.action === 'flee' ? 'fight' : 'flee' };
+    });
+  }
+
   function toggleToolReaction(slimeId) {
     return editBehavior(slimeId, (b) => {
       b.reactions.toolBroken = { action: b.reactions.toolBroken.action === 'skip' ? 'continue' : 'skip' };
@@ -432,7 +439,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
-    addStep, deleteStep, toggleRepeat, toggleSeason, cycleStopHp, cycleHpReaction, toggleToolReaction,
+    addStep, deleteStep, toggleRepeat, toggleSeason, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction,
     THINK_EVENT
   };
 }
