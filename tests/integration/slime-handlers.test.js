@@ -329,7 +329,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'k:add');
     await bot.sendCallback(ctx, 'k:p:forage_eat');
     let screen = ctx.out.edits.pop();
-    expect(screen.text).toContain('Собирать и есть');
+    expect(screen.text).toContain('🧺 Собирать');
     expect(screen.text).toContain('Добывать: Ягоды — пока в инвентаре меньше 20 🔒');
     const sid = buttons(screen.extra).find((b) => b.startsWith('k:en:')).slice(5);
 
@@ -343,7 +343,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `k:ar:${sid}:herbs`);
     await bot.sendCallback(ctx, `k:au:${sid}:herbs:t5`);
     screen = ctx.out.edits.pop();
-    expect(screen.text).toContain('3. 🧺 Добывать: Травы — 5 раз');
+    expect(screen.text).toContain('2. 🧺 Добывать: Травы — 5 раз');
 
     // Освоили собирательство — сценарий включается, АФК тоже.
     await items.saveSkill(database, slimeId, 'foraging', { practice: 5, manual_successes: 5, mastered_at: new Date() }, new Date());
@@ -376,7 +376,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(screen.text).toContain('Уже освоено: Кулинария');
     const labels = screen.extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
     expect(labels).toContain('✅ 🍳 Готовить, пока есть материалы');
-    expect(labels).toContain('🔒 🧺 Собирать и есть');
+    expect(labels).toContain('🔒 🧺 Собирать');
 
     await bot.sendCallback(ctx, 'k:p:craft_all');
     screen = ctx.out.edits.pop();

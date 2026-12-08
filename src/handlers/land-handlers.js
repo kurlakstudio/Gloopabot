@@ -10,6 +10,7 @@
 const { InlineKeyboard } = require('grammy');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
+const items = require('../repositories/items');
 const buildingSim = require('../sim/building');
 const inspirationRepo = require('../repositories/inspiration');
 const landService = require('../services/landService');
@@ -151,17 +152,73 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     return showSite(ctx, slime, Number(ctx.match[1]));
   }));
 
-  bot.callbackQuery(/^l:dl:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+  // Сдать материалы: всё нужное разом или по одному материалу — всё, что есть, или число текстом.
+  const awaitingQty = new Map(); // userId → { siteId, type, until }
+  const QTY_TTL_MS = 5 * 60 * 1000;
+
+  async function showDeliver(ctx, slime, id) {
+    const b = await land.getBuilding(database, id);
+    if (!b || b.status !== 'site') return showLand(ctx, slime);
+    const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(database, b.id));
+    const have = await items.countByType(database, slime.id);
+    const lines = [ctx.t('land.deliver_title', { kind: ctx.t(`building.${b.kind}`) }), ''];
+    const kb = new InlineKeyboard();
+    let any = false;
+    for (const [type, n] of Object.entries(need)) {
+      const mine = have[type] || 0;
+      lines.push(ctx.t('land.deliver_line', { item: ctx.t(`item.${type}`), need: n, have: mine }));
+      if (!mine) continue;
+      any = true;
+      const item = ctx.t(`item.${type}`);
+      kb.text(ctx.t('land.btn_deliver_all_of', { item, n: Math.min(n, mine) }), `l:dlq:${b.id}:${type}`)
+        .text(ctx.t('land.btn_deliver_count', { item }), `l:dln:${b.id}:${type}`).row();
+    }
+    if (!Object.keys(need).length) lines.push(ctx.t('land.deliver_nothing'));
+    else if (!any) lines.push('', ctx.t('land.deliver_none_in_bag'));
+    if (any) kb.text(ctx.t('land.btn_deliver_all'), `l:dla:${b.id}`).row();
+    kb.text(ctx.t('common.back'), `l:s:${b.id}`);
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  async function doDeliver(ctx, slime, id, only, { fromText = false } = {}) {
     let moved;
     try {
-      moved = await database.transaction((db) => landService.deliver(db, slime, Number(ctx.match[1])));
+      moved = await database.transaction((db) => landService.deliver(db, slime, id, only));
     } catch (err) {
-      return fail(ctx, err);
+      if (!fromText) return fail(ctx, err);
+      if (!(err instanceof landService.LandError)) throw err;
+      return ctx.reply(ctx.t(`land.error_${err.code}`));
     }
     const list = Object.entries(moved).map(([type, n]) => `${ctx.t(`item.${type}`)} ×${n}`).join(', ');
-    await ctx.answerCallbackQuery(ctx.t('land.delivered', { list }));
-    return showSite(ctx, slime, Number(ctx.match[1]));
+    if (!fromText) {
+      await ctx.answerCallbackQuery(ctx.t('land.delivered', { list }));
+      return showDeliver(ctx, slime, id);
+    }
+    return ctx.reply(ctx.t('land.delivered', { list }), { reply_markup: new InlineKeyboard().text(ctx.t('land.btn_back_site'), `l:dl:${id}`) });
+  }
+
+  bot.callbackQuery(/^l:dl:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showDeliver(ctx, slime, Number(ctx.match[1]));
   }));
+  bot.callbackQuery(/^l:dla:(\d+)$/, (ctx) => withSlime(ctx, (slime) => doDeliver(ctx, slime, Number(ctx.match[1]), null)));
+  bot.callbackQuery(/^l:dlq:(\d+):([a-z_]+)$/, (ctx) => withSlime(ctx, (slime) => doDeliver(ctx, slime, Number(ctx.match[1]), { type: ctx.match[2] })));
+  bot.callbackQuery(/^l:dln:(\d+):([a-z_]+)$/, (ctx) => withSlime(ctx, async () => {
+    await ctx.answerCallbackQuery();
+    awaitingQty.set(ctx.from.id, { siteId: Number(ctx.match[1]), type: ctx.match[2], until: Date.now() + QTY_TTL_MS });
+    return ctx.reply(ctx.t('land.deliver_prompt', { item: ctx.t(`item.${ctx.match[2]}`) }));
+  }));
+
+  bot.on('message:text', async (ctx, next) => {
+    const w = awaitingQty.get(ctx.from.id);
+    if (!w || w.until < Date.now() || ctx.message.text.startsWith('/')) return next();
+    const n = Number(ctx.message.text.trim());
+    if (!Number.isInteger(n) || n <= 0) return ctx.reply(ctx.t('land.deliver_bad_number'));
+    awaitingQty.delete(ctx.from.id);
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.reply(ctx.t('start.need_start'));
+    return doDeliver(ctx, slime, w.siteId, { type: w.type, quantity: n }, { fromText: true });
+  });
 
   bot.callbackQuery(/^l:b:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     try {

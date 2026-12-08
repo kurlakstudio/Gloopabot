@@ -70,10 +70,12 @@ async function startSite(db, slime, kind) {
 }
 
 /**
- * Снести на стройку всё нужное из сумки слайма (стоя на её клетке). Помогать может любой род.
+ * Сдать на стройку материалы из сумки (стоя на её клетке). Помогать может любой род.
+ * only = { type, quantity } — только этот материал и не больше quantity (null — сколько нужно);
+ * без only — всё нужное.
  * @returns {Object<string, number>} сколько чего снесено
  */
-async function deliver(db, slime, buildingId) {
+async function deliver(db, slime, buildingId, only = null) {
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
   if (!b || b.status !== 'site') throw new LandError('not_site');
   if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
@@ -81,7 +83,8 @@ async function deliver(db, slime, buildingId) {
   const have = await items.countByType(db, slime.id);
   const moved = {};
   for (const [type, n] of Object.entries(need)) {
-    const q = Math.min(n, have[type] || 0);
+    if (only && only.type !== type) continue;
+    const q = Math.min(n, have[type] || 0, only?.quantity > 0 ? only.quantity : Infinity);
     if (q <= 0) continue;
     await items.takeFromInventory(db, slime.id, type, q);
     await land.addSiteStock(db, b.id, type, q);

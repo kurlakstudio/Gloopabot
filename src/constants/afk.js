@@ -46,10 +46,10 @@ const TACTICS = Object.freeze(['counter', 'melee', 'ranged', 'block']);
 
 // Заготовки сценариев (GDD §3.5.6): стартовая точка, которую игрок правит.
 const PRESETS = Object.freeze({
+  // «Собирать»: ест слайм и так — по правилу «Еда» (GDD §3.5.2), отдельный шаг не нужен.
   forage_eat: {
     steps: [
-      { type: 'gather', resource: 'berries', until: { kind: 'count', n: 20 } },
-      { type: 'eat' }
+      { type: 'gather', resource: 'berries', until: { kind: 'count', n: 20 } }
     ],
     repeat: true
   },

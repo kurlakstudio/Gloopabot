@@ -193,7 +193,18 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     expect(site.text).toContain('Усадьба');
     const siteId = buttons(site.extra).find((d) => d.startsWith('l:dl:')).split(':')[2];
     await bot.sendCallback(ctx, `l:dl:${siteId}`);
-    expect(ctx.out.answers.pop()).toContain('Древесина ×10');
+    const deliver = ctx.out.edits.at(-1);
+    expect(deliver.text).toContain('Сдать материалы');
+    expect(buttons(deliver.extra)).toEqual(expect.arrayContaining([`l:dla:${siteId}`, `l:dlq:${siteId}:wood`, `l:dln:${siteId}:wood`]));
+    // Сколько — числом: 3 древесины, потом всё нужное.
+    await bot.sendCallback(ctx, `l:dln:${siteId}:wood`);
+    expect(ctx.out.replies.at(-1).text).toContain('Сколько сдать');
+    await bot.sendText(ctx, 'abc');
+    expect(ctx.out.replies.at(-1).text).toContain('целое число');
+    await bot.sendText(ctx, '3');
+    expect(ctx.out.replies.at(-1).text).toContain('Древесина ×3');
+    await bot.sendCallback(ctx, `l:dla:${siteId}`);
+    expect(ctx.out.answers.pop()).toContain('Древесина ×7');
     await bot.sendCallback(ctx, `l:b:${siteId}`);
     expect((await players.getSlime(database, s.id)).activity.type).toBe('build');
   });

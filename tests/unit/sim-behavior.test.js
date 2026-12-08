@@ -74,11 +74,12 @@ describe('решение АФК: реакции, сон, еда (техдиза�
 });
 
 describe('сценарии: шаги, уточнения, приоритет', () => {
-  test('заготовка «Собирать и есть»: собирать ягоды, пока их меньше 20', () => {
+  test('заготовка «Собирать»: собирать ягоды, пока их меньше 20; отдельного шага «есть» нет', () => {
     const w = world({ behavior: { scenarios: [scenario(PRESETS.forage_eat.steps, { repeat: true })] } });
     const d = behavior.decide(w);
     expect(d.action).toEqual({ type: 'gather', resource: 'berries' });
     expect(d.state).toMatchObject({ scenario_id: 's1', step: 0, started: 1 });
+    expect(PRESETS.forage_eat.steps.map((s) => s.type)).toEqual(['gather']);
   });
 
   test('шаг выполнен (ягод уже 20) — следующий шаг', () => {
