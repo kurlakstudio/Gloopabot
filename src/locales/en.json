@@ -61,7 +61,13 @@
     "wp_error_not_visited": "The slime has not been here yet.",
     "wp_error_limit": "No more waypoints: {{max}}. Travel practice adds more.",
     "wp_error_exists": "This waypoint already exists.",
-    "wp_error_not_found": "No such waypoint."
+    "wp_error_not_found": "No such waypoint.",
+    "wp_btn_rename": "✏️ Rename",
+    "wp_btn_remove": "❌ Remove",
+    "wp_card": "📍 <b>{{name}}</b>\n{{place}}",
+    "wp_name_prompt": "What should the waypoint be called? Send a name (up to {{max}} characters).",
+    "wp_renamed": "📍 The waypoint is now called <b>{{name}}</b>.",
+    "wp_error_bad_name": "A waypoint name is 1 to {{max}} characters. Try again."
   },
   "move": {
     "started": "Let's go!",

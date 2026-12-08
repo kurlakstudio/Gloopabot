@@ -8,7 +8,7 @@ const { WAYPOINTS } = require('../constants/waypoints');
 class WaypointError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // need_travel | not_visited | limit | exists | not_found
+    this.code = code; // need_travel | not_visited | limit | exists | not_found | bad_name
     this.details = details;
   }
 }
@@ -21,7 +21,7 @@ function limitFor(practice) {
 /** Метки слайма с адресом клетки. */
 async function list(db, slimeId) {
   const { rows } = await db.query(
-    `SELECT w.id, w.q, w.r, c.terrain, t.name_ru, t.name_en FROM slime_waypoints w
+    `SELECT w.id, w.q, w.r, w.name, c.terrain, t.name_ru, t.name_en FROM slime_waypoints w
        LEFT JOIN cells c ON c.q = w.q AND c.r = w.r LEFT JOIN territories t ON t.id = c.territory_id
       WHERE w.slime_id = $1 ORDER BY w.id`,
     [slimeId]
@@ -90,6 +90,23 @@ async function remove(db, slime, id) {
   if (!rowCount) throw new WaypointError('not_found');
 }
 
+/** Имя метки от игрока: без управляющих символов и лишних пробелов, 1–24 символа; иначе null. */
+function normalizeName(text) {
+  const name = String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return name && [...name].length <= WAYPOINTS.nameMax ? name : null;
+}
+
+/** Назвать метку как хочет игрок (тоже с освоенным «Странствием»). */
+async function rename(db, slime, id, text) {
+  const skill = await travel(db, slime.id);
+  if (!skill.mastered_at) throw new WaypointError('need_travel');
+  const name = normalizeName(text);
+  if (!name) throw new WaypointError('bad_name', { max: WAYPOINTS.nameMax });
+  const { rowCount } = await db.query('UPDATE slime_waypoints SET name = $3 WHERE id = $1 AND slime_id = $2', [id, slime.id, name]);
+  if (!rowCount) throw new WaypointError('not_found');
+  return name;
+}
+
 /** Свои постройки и стройки рода — цели «Идти к…». */
 async function houseBuildings(db, houseId) {
   const { rows } = await db.query(
@@ -100,4 +117,4 @@ async function houseBuildings(db, houseId) {
   return rows;
 }
 
-module.exports = { WaypointError, limitFor, list, get, recentCells, travel, add, remove, houseBuildings };
+module.exports = { WaypointError, limitFor, list, get, recentCells, travel, add, remove, rename, normalizeName, houseBuildings };

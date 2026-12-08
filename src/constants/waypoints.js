@@ -6,7 +6,8 @@ const WAYPOINTS = Object.freeze({
   base: 3,
   perPractice: 1 / 100,  // +1 за каждые 100 практики
   max: 10,
-  recent: 6              // последние клетки, куда слайм приходил, — на выбор
+  recent: 6,             // последние клетки, куда слайм приходил, — на выбор
+  nameMax: 24            // имя метки, которое даёт игрок
 });
 
 module.exports = { WAYPOINTS };

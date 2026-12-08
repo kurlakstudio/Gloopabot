@@ -8,6 +8,7 @@ const world = require('../repositories/world');
 const { ensurePlayer, normalizeSlimeName } = require('../services/playerService');
 const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
+const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
 const { ACTIVE_INDICATOR, SECTIONS } = require('../constants/menu');
@@ -30,6 +31,7 @@ function notModified(err) {
  */
 function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = null, biomePhoto = null }) {
   const awaitingRename = new Map(); // userId → { slimeId, until }
+  const awaitingWaypoint = new Map(); // userId → { slimeId, id, until } — имя метки текстом
 
   async function currentSlime(db, userId) {
     const user = await players.getUser(db, userId);
@@ -159,7 +161,8 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       await ctx.reply(ctx.t('start.welcome_new', { name: escapeHtml(slime.name) }), {
         parse_mode: 'HTML', reply_markup: mainKeyboard('slime')
       });
-      awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
+      awaitingWaypoint.delete(ctx.from.id);
+    awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
       await ctx.reply(ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
       return;
     }
@@ -262,7 +265,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   });
 
   // «Идти к…» (GDD §15.5): стартовая зона, свои постройки и стройки, метки слайма, территории района.
-  const placeName = (ctx, c) => `${(ctx.lang === 'en' ? c.name_en : c.name_ru) || '—'} · ${ctx.t(`terrain.${c.terrain || 'field'}`)} (${c.q}, ${c.r})`;
+  // Метка с именем игрока — «имя (q, r)»; без имени и прочие клетки — «территория · ландшафт (q, r)».
+  const placeName = (ctx, c) => (c.name
+    ? `${c.name} (${c.q}, ${c.r})`
+    : `${(ctx.lang === 'en' ? c.name_en : c.name_ru) || '—'} · ${ctx.t(`terrain.${c.terrain || 'field'}`)} (${c.q}, ${c.r})`);
 
   bot.callbackQuery('s:goto', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -289,7 +295,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const max = waypoints.limitFor(skill.practice);
     const lines = [ctx.t('slime.wp_title', { n: marks.length, max }), '', `<i>${ctx.t('slime.wp_hint')}</i>`];
     const kb = new InlineKeyboard();
-    for (const w of marks) kb.text(`❌ ${placeName(ctx, w)}`, `s:wp:x:${w.id}`).row();
+    for (const w of marks) kb.text(`✏️ ${placeName(ctx, w)}`, `s:wp:e:${w.id}`).row();
     if (marks.length < max) {
       const here = await world.getCellInfo(database, slime.q, slime.r);
       if (!marks.some((w) => w.q === slime.q && w.r === slime.r)) {
@@ -321,6 +327,34 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     await ctx.answerCallbackQuery();
     return showWaypoints(ctx, slime);
   });
+  // Экран метки: переименовать (имя — текстом) или убрать.
+  async function showWaypoint(ctx, slime, id) {
+    const w = (await waypoints.list(database, slime.id)).find((x) => Number(x.id) === Number(id));
+    if (!w) return showWaypoints(ctx, slime);
+    const kb = new InlineKeyboard()
+      .text(ctx.t('slime.wp_btn_rename'), `s:wp:n:${w.id}`).text(ctx.t('slime.wp_btn_remove'), `s:wp:x:${w.id}`).row()
+      .text(ctx.t('common.back'), 's:wp');
+    const place = placeName(ctx, { ...w, name: null });
+    return ctx.editMessageText(ctx.t('slime.wp_card', { name: escapeHtml(w.name || place), place: escapeHtml(place) }), { parse_mode: 'HTML', reply_markup: kb });
+  }
+
+  bot.callbackQuery(/^s:wp:e:(\d+)$/, async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    await ctx.answerCallbackQuery();
+    if (slime) return showWaypoint(ctx, slime, ctx.match[1]);
+    return undefined;
+  });
+
+  bot.callbackQuery(/^s:wp:n:(\d+)$/, async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery();
+    if (!(await waypoints.travel(database, slime.id)).mastered_at) return ctx.answerCallbackQuery({ text: ctx.t('slime.wp_error_need_travel'), show_alert: true });
+    await ctx.answerCallbackQuery();
+    awaitingRename.delete(ctx.from.id);
+    awaitingWaypoint.set(ctx.from.id, { slimeId: slime.id, id: Number(ctx.match[1]), until: Date.now() + RENAME_TTL_MS });
+    return ctx.reply(ctx.t('slime.wp_name_prompt', { max: WAYPOINT_NAME_MAX }));
+  });
+
   bot.callbackQuery(/^s:wp:a:(-?\d+):(-?\d+)$/, (ctx) => wpAttempt(ctx, (db, slime) => waypoints.add(db, slime, { q: Number(ctx.match[1]), r: Number(ctx.match[2]) })));
   bot.callbackQuery(/^s:wp:x:(\d+)$/, (ctx) => wpAttempt(ctx, (db, slime) => waypoints.remove(db, slime, Number(ctx.match[1]))));
 
@@ -354,6 +388,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     await ctx.answerCallbackQuery();
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return;
+    awaitingWaypoint.delete(ctx.from.id);
     awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
     await ctx.reply(ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
   });
@@ -373,6 +408,21 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     awaitingRename.delete(ctx.from.id);
     await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return showSection(ctx, 'slime');
+  });
+
+  bot.on('message:text', async (ctx, next) => {
+    const pending = awaitingWaypoint.get(ctx.from.id);
+    if (!pending || pending.until < Date.now() || ctx.message.text.startsWith('/')) return next();
+    const slime = await players.getSlime(database, pending.slimeId);
+    try {
+      const name = await database.transaction((db) => waypoints.rename(db, slime, pending.id, ctx.message.text));
+      awaitingWaypoint.delete(ctx.from.id);
+      return ctx.reply(ctx.t('slime.wp_renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    } catch (err) {
+      if (!(err instanceof waypoints.WaypointError)) throw err;
+      if (err.code !== 'bad_name') awaitingWaypoint.delete(ctx.from.id);
+      return ctx.reply(ctx.t(`slime.wp_error_${err.code}`, { max: err.details.max }));
+    }
   });
 
   return { showScreen, showSection, currentSlime };

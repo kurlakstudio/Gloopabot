@@ -26,6 +26,14 @@ describe('метки: лимит от «Странствия»', () => {
     expect(waypoints.limitFor(250)).toBe(5);
     expect(waypoints.limitFor(1000)).toBe(10);
   });
+
+  test('имя метки: обрезка пробелов, без управляющих символов, 1–24 символа', () => {
+    expect(waypoints.normalizeName('  Мой   рудник ')).toBe('Мой рудник');
+    expect(waypoints.normalizeName('a\nb')).toBe('a b');
+    expect(waypoints.normalizeName('   ')).toBeNull();
+    expect(waypoints.normalizeName('x'.repeat(25))).toBeNull();
+    expect(waypoints.normalizeName('🐸'.repeat(24))).toBe('🐸'.repeat(24));
+  });
 });
 
 describeDb('«Идти к…»: постройки и метки (PostgreSQL)', () => {
@@ -108,7 +116,23 @@ describeDb('«Идти к…»: постройки и метки (PostgreSQL)', 
     slime = await reload(slime);
     expect(slime.activity).toMatchObject({ type: 'move', target: { q: cells[3].q, r: cells[3].r } });
 
+    // Назвать метку: экран метки → «Назвать» → имя текстом; в «Идти к…» — с именем.
     await bot.sendCallback(ctx, 's:wp');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`s:wp:e:${mark.id}`);
+    await bot.sendCallback(ctx, `s:wp:e:${mark.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual(expect.arrayContaining([`s:wp:n:${mark.id}`, `s:wp:x:${mark.id}`]));
+    await bot.sendCallback(ctx, `s:wp:n:${mark.id}`);
+    expect(ctx.out.replies.at(-1).text).toContain('Как назвать метку');
+    await bot.sendText(ctx, 'x'.repeat(30));
+    expect(ctx.out.replies.at(-1).text).toContain('от 1 до 24');
+    await bot.sendText(ctx, '  Лягушачий <пруд> ');
+    expect(ctx.out.replies.at(-1).text).toContain('Лягушачий &lt;пруд&gt;');
+    await bot.sendCallback(ctx, 's:goto');
+    expect(kbOf(ctx).find((b) => b.callback_data === `s:goto:m:${mark.id}`).text).toBe(`📍 Лягушачий <пруд> (${cells[3].q}, ${cells[3].r})`);
+    await bot.sendText(ctx, 'ещё имя'); // ожидание снято — текст не меняет метку
+    expect((await waypoints.list(database, slime.id)).find((w) => w.id === mark.id).name).toBe('Лягушачий <пруд>');
+
+    await bot.sendCallback(ctx, `s:wp:e:${mark.id}`);
     await bot.sendCallback(ctx, `s:wp:x:${mark.id}`);
     expect(await waypoints.list(database, slime.id)).toHaveLength(2);
   });

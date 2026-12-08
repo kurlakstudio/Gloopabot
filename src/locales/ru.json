@@ -61,7 +61,13 @@
     "wp_error_not_visited": "Слайм здесь ещё не был.",
     "wp_error_limit": "Больше меток нельзя: {{max}}. Практика «Странствия» добавит.",
     "wp_error_exists": "Такая метка уже есть.",
-    "wp_error_not_found": "Метки нет."
+    "wp_error_not_found": "Метки нет.",
+    "wp_btn_rename": "✏️ Назвать",
+    "wp_btn_remove": "❌ Убрать",
+    "wp_card": "📍 <b>{{name}}</b>\n{{place}}",
+    "wp_name_prompt": "Как назвать метку? Напишите имя (до {{max}} символов).",
+    "wp_renamed": "📍 Метка теперь называется <b>{{name}}</b>.",
+    "wp_error_bad_name": "Имя метки — от 1 до {{max}} символов. Напишите ещё раз."
   },
   "move": {
     "started": "Пошли!",
