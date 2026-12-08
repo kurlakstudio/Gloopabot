@@ -733,8 +733,15 @@ function drawObject(ctx, o) {
       ctx.fillRect(o.x - h * 0.45, o.y - h * 0.8, h * 0.9, h * 0.8);
     }
   }
+  // Полоска здоровья босса и запас дичи — в отдельном проходе поверх всех объектов (drawObjectBars):
+  // иначе декор и постройки ближе к зрителю их закрывали.
+  o.barH = h;
+}
+
+/** Полоска здоровья босса и запас дичи под монстром — поверх всех объектов. */
+function drawObjectBars(ctx, o) {
+  const h = o.barH || o.size;
   if (o.type === 'boss' && o.maxHp > 0) drawHpBar(ctx, o.x, o.y - h - 8, Math.max(60, h * 0.8), o.hp / o.maxHp);
-  // Запас дичи — та же плашка, что у ресурсов, под кольцом монстра.
   if (o.type === 'monster' && o.reserve) drawReserveBar(ctx, o.x, o.y + h * 0.13 + 8, o.reserve);
 }
 
@@ -882,6 +889,7 @@ function renderMapScene(scene) {
   for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
   for (const row of scene.rows) for (const o of row.objects) drawObject(ctx, o);
+  for (const row of scene.rows) for (const o of row.objects) drawObjectBars(ctx, o);
   atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
