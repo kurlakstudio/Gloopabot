@@ -497,7 +497,16 @@
     "step_city_healer": "💊 Heal at the town hall — {{until}}",
     "step_city_guard": "🛡 Guard at the town hall — {{until}}",
     "fail_no_hall": "🏛 {{name}}: «{{scenario}}» has a town hall step, but there is no town hall here.",
-    "fail_no_library": "📚 {{name}}: «{{scenario}}» has a library step, but there is no library here or no knowledge chosen."
+    "fail_no_library": "📚 {{name}}: «{{scenario}}» has a library step, but there is no library here or no knowledge chosen.",
+    "btn_stock": "📦 Storage",
+    "btn_stock_clear": "❌ Remove condition",
+    "stock_none": "📦 Storage: no condition",
+    "stock_ge": "📦 Run if storage has {{item}} ≥ {{n}}",
+    "stock_lt": "📦 Run if storage has {{item}} &lt; {{n}}",
+    "stock_title": "📦 <b>Storage condition</b> — «{{name}}»",
+    "stock_hint": "All house storages count. «≥» — there is cargo (no empty caravans); «&lt;» — gather while stock is low.",
+    "stock_empty": "Storages and bag are empty — put something into storage to pick it.",
+    "stock_pick_n": "📦 {{item}}: when should the scenario run?"
   },
   "journal": {
     "gather_success": [

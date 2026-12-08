@@ -79,6 +79,12 @@ function checkCondition(cond, w) {
       const c = countOf(w.inventory, cond.item);
       return cond.op === '<' ? c < cond.n : c >= cond.n;
     }
+    // Склад рода (все действующие склады): «запускать, если на складе есть X» — против порожних
+    // караванов; «< n» — добывать, пока запас мал.
+    case 'stock_count': {
+      const c = Number(w.stock?.[cond.item] || 0);
+      return cond.op === '<' ? c < cond.n : c >= cond.n;
+    }
     case 'free_slots': return freeSlots(w.inventory) >= cond.n;
     case 'hp_pct': return w.hpPct < cond.n;
     case 'fatigue': return Number(w.fatigue) >= cond.n;

@@ -20,7 +20,7 @@ const questService = require('./questService');
 const warService = require('./warService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
-const { FOODS } = require('../constants/items');
+const { FOODS, ITEM_TYPES } = require('../constants/items');
 const { SEASONS } = require('../constants/world');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
@@ -203,6 +203,19 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     return { kills, loot: [...loot].map(([typeKey, quantity]) => ({ typeKey, quantity })) };
   }
 
+  /** Запас складов рода по видам — только если какой-то сценарий спрашивает про склад. */
+  async function stockOf(db, slime, behavior) {
+    const uses = behavior.scenarios.some((s) => [...(s.refine?.start_if || []), ...(s.refine?.stop_if || [])].some((c) => c.field === 'stock_count'));
+    if (!uses) return {};
+    const { rows } = await db.query(
+      `SELECT i.type_key, sum(i.quantity)::int AS n FROM items i JOIN buildings b ON b.id = i.container_id
+        WHERE i.container_type = 'storage' AND b.house_id = $1 AND b.kind = 'storage' AND b.status IN ('active', 'neglected')
+        GROUP BY i.type_key`,
+      [slime.house_id]
+    );
+    return Object.fromEntries(rows.map((r) => [r.type_key, r.n]));
+  }
+
   async function notifyOwner(db, slime, note) {
     const owner = await players.getSlimeOwner(db, slime.id);
     // Остановка по здоровью — с мини-сводкой: сколько убил и что добыл с прошлой такой (до записи).
@@ -259,6 +272,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       limits: await items.inventoryLimits(database, slime.id),
       here: await hereInfo(database, slime),
       shelter: await shelterCell(database, slime),
+      stock: await stockOf(database, slime, behavior),
       now
     });
 
@@ -462,6 +476,19 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     });
   }
 
+  /** Условие запуска «на складе рода»: item, op ('>=' | '<'), n; item = null — убрать. */
+  function setStockCondition(slimeId, id, cond) {
+    return editBehavior(slimeId, (b) => {
+      const sc = findScenario(b, id);
+      const startIf = (sc.refine?.start_if || []).filter((c) => c.field !== 'stock_count');
+      if (cond?.item) {
+        if (!ITEM_TYPES[cond.item] || !['>=', '<'].includes(cond.op) || !(cond.n > 0)) throw new AfkError('not_found');
+        startIf.push({ field: 'stock_count', item: cond.item, op: cond.op, n: cond.n });
+      }
+      sc.refine = { ...(sc.refine || {}), start_if: startIf };
+    });
+  }
+
   function cycleHpReaction(slimeId) {
     return editBehavior(slimeId, (b) => {
       const cur = b.reactions.hpLow.threshold;
@@ -484,7 +511,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
-    addStep, deleteStep, toggleRepeat, toggleSeason, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction,
+    addStep, deleteStep, toggleRepeat, toggleSeason, setStockCondition, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction,
     THINK_EVENT
   };
 }

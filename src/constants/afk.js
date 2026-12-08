@@ -39,6 +39,9 @@ const STEP_CHOICES = Object.freeze({
   sellQty: [5, 10, 20]
 });
 
+// Условие запуска «на складе рода»: варианты порога (кнопки).
+const STOCK_CHOICES = Object.freeze({ ge: [1, 5, 10, 20, 50, 100], lt: [10, 20, 50, 100, 200] });
+
 const TACTICS = Object.freeze(['counter', 'melee', 'ranged', 'block']);
 
 // Заготовки сценариев (GDD §3.5.6): стартовая точка, которую игрок правит.
@@ -65,4 +68,4 @@ const PRESETS = Object.freeze({
   }
 });
 
-module.exports = { AFK, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, TACTICS, PRESETS };
+module.exports = { AFK, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS };

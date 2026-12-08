@@ -219,3 +219,22 @@ describe('решение АФК: городские дела (слой 9d)', () 
     expect(behavior.decide(w({})).action.type).not.toBe('city');
   });
 });
+
+describe('условие «на складе рода» (долг слоя 7c)', () => {
+  test('≥ n — есть что везти; < n — запас мал; нет данных — 0', () => {
+    const ge = { field: 'stock_count', item: 'flax', op: '>=', n: 10 };
+    const lt = { field: 'stock_count', item: 'flax', op: '<', n: 10 };
+    expect(behavior.checkCondition(ge, { stock: { flax: 10 } })).toBe(true);
+    expect(behavior.checkCondition(ge, { stock: { flax: 9 } })).toBe(false);
+    expect(behavior.checkCondition(lt, { stock: {} })).toBe(true);
+    expect(behavior.checkCondition(ge, {})).toBe(false);
+  });
+
+  test('сценарий с условием склада не запускается, пока условие не выполнено', () => {
+    const sc = scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 5 } }], {
+      start_if: [{ field: 'stock_count', item: 'berries', op: '<', n: 20 }]
+    });
+    expect(behavior.decide(world({ behavior: { scenarios: [sc] }, stock: { berries: 50 } })).action.type).toBe('wait');
+    expect(behavior.decide(world({ behavior: { scenarios: [sc] }, stock: { berries: 5 } })).action.type).toBe('gather');
+  });
+});

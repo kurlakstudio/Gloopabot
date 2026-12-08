@@ -15,7 +15,7 @@ const behaviorSim = require('../sim/behavior');
 const { AfkError } = require('../services/afkService');
 const { stepText, scenarioMark } = require('./afk-view');
 const { escapeHtml } = require('../utils/html');
-const { PRESETS, STEP_CHOICES, TACTICS } = require('../constants/afk');
+const { PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
@@ -122,6 +122,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     lines.push('', ctx.t(sc.refine?.repeat ? 'afk.repeat_on' : 'afk.repeat_off'));
     lines.push(stopHp ? ctx.t('afk.stop_hp', { n: stopHp }) : ctx.t('afk.stop_none'));
     lines.push(ctx.t('afk.seasons_line', { seasons: seasonsText(ctx, sc) }));
+    lines.push(stockText(ctx, sc));
 
     const kb = new InlineKeyboard()
       .text(ctx.t(sc.enabled ? 'afk.btn_disable' : 'afk.btn_enable'), `k:en:${id}`)
@@ -131,10 +132,76 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (sc.steps.length) kb.row();
     kb.text(ctx.t(sc.refine?.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off'), `k:rep:${id}`)
       .text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`).row()
-      .text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).row()
+      .text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).text(ctx.t('afk.btn_stock'), `k:stk:${id}`).row()
       .text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  // ── Условие «на складе рода» (запускать, если на складе есть X / меньше X) ─────
+  const stockCond = (sc) => (sc.refine?.start_if || []).find((c) => c.field === 'stock_count') || null;
+  const OPS = { ge: '>=', lt: '<' };
+
+  function stockText(ctx, sc) {
+    const c = stockCond(sc);
+    if (!c) return ctx.t('afk.stock_none');
+    return ctx.t(c.op === '<' ? 'afk.stock_lt' : 'afk.stock_ge', { item: ctx.t(`item.${c.item}`), n: c.n });
+  }
+
+  async function findSc(slimeId, id) {
+    const slime = await players.getSlime(database, slimeId);
+    return behaviorSim.normalizeBehavior(slime.behavior).scenarios.find((s) => s.id === id) || null;
+  }
+
+  // Что выбрать: вещи со складов рода и из сумки слайма.
+  bot.callbackQuery(/^k:stk:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const id = ctx.match[1];
+    const sc = await findSc(slime.id, id);
+    if (!sc) return showSection(ctx, 'afk', { edit: true });
+    const { rows } = await database.query(
+      `SELECT DISTINCT i.type_key FROM items i LEFT JOIN buildings b ON i.container_type = 'storage' AND b.id = i.container_id
+        WHERE (i.container_type = 'storage' AND b.house_id = $1 AND b.status IN ('active', 'neglected'))
+           OR (i.container_type = 'slime' AND i.container_id = $2)
+        ORDER BY i.type_key LIMIT 24`,
+      [slime.house_id, slime.id]
+    );
+    const kb = new InlineKeyboard();
+    rows.forEach((r, i) => {
+      kb.text(ctx.t(`item.${r.type_key}`), `k:stki:${id}:${r.type_key}`);
+      if (i % 3 === 2) kb.row();
+    });
+    kb.row();
+    if (stockCond(sc)) kb.text(ctx.t('afk.btn_stock_clear'), `k:stkx:${id}`).row();
+    kb.text(ctx.t('common.back'), `k:s:${id}`);
+    const lines = [ctx.t('afk.stock_title', { name: escapeHtml(sc.name) }), stockText(ctx, sc), '', `<i>${ctx.t('afk.stock_hint')}</i>`];
+    if (!rows.length) lines.push('', ctx.t('afk.stock_empty'));
+    return edit(ctx, lines.join('\n'), kb);
+  }));
+
+  // Порог: «есть ≥ n» или «меньше n».
+  bot.callbackQuery(/^k:stki:(\w+):([a-z_]+)$/, (ctx) => withSlime(ctx, async () => {
+    await ctx.answerCallbackQuery();
+    const [, id, item] = ctx.match;
+    const kb = new InlineKeyboard();
+    STOCK_CHOICES.ge.forEach((n) => kb.text(`≥ ${n}`, `k:stkn:${id}:${item}:ge:${n}`));
+    kb.row();
+    STOCK_CHOICES.lt.forEach((n) => kb.text(`< ${n}`, `k:stkn:${id}:${item}:lt:${n}`));
+    kb.row().text(ctx.t('common.back'), `k:stk:${id}`);
+    return edit(ctx, ctx.t('afk.stock_pick_n', { item: ctx.t(`item.${item}`) }), kb);
+  }));
+
+  bot.callbackQuery(/^k:stkn:(\w+):([a-z_]+):(ge|lt):(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const [, id, item, op, n] = ctx.match;
+    if (await attempt(ctx, () => afk.setStockCondition(slime.id, id, { item, op: OPS[op], n: Number(n) }), 'notify.saved')) {
+      await showScenario(ctx, slime.id, id);
+    }
+  }));
+
+  bot.callbackQuery(/^k:stkx:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => afk.setStockCondition(slime.id, ctx.match[1], null), 'notify.saved')) {
+      await showScenario(ctx, slime.id, ctx.match[1]);
+    }
+  }));
 
   /** Сезоны сценария: из условия запуска; нет условия — все. */
   function scenarioSeasons(sc) {

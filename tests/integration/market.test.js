@@ -216,6 +216,34 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     await afk.setAfk(caravan.id, false);
   });
 
+  test('условие «на складе есть X»: караван не ходит порожняком (долг слоя 7c)', async () => {
+    const s = await slimeAt(cells[0]);
+    await database.query('UPDATE slimes SET house_id = $2, ordinal = (SELECT max(ordinal) + 1 FROM slimes WHERE house_id = $2) WHERE id = $1', [s.id, owner.house_id]);
+    const caravan = await reload(s);
+    await items.saveSkill(database, caravan.id, 'trading', { practice: 5, manual_successes: 5, mastered_at: clock.now() }, clock.now());
+    const id = await afk.addPreset(caravan.id, 'forage_eat', 'Караван льна');
+    const b = await players.getSlime(database, caravan.id);
+    b.behavior.scenarios[0] = {
+      ...b.behavior.scenarios[0], enabled: true, refine: { repeat: false, start_if: [], stop_if: [] },
+      steps: [{ type: 'fetch', resource: 'flax', n: 10 }, { type: 'go', target: { kind: 'building', id: Number(market.id) } }]
+    };
+    await players.setBehavior(database, caravan.id, b.behavior);
+    await afk.setStockCondition(caravan.id, id, { item: 'flax', op: '>=', n: 10 });
+    await database.query("DELETE FROM items WHERE container_type = 'storage' AND type_key = 'flax'");
+    await afk.setAfk(caravan.id, true);
+    await run(60, 5);
+    expect((await reload(caravan)).activity).toBeNull(); // льна нет — стоит, не идёт к рынку
+    expect(await count(caravan, 'flax')).toBe(0);
+
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('flax', 10, 'storage', $1)", [storage.id]);
+    await run(20, 5);
+    const moved = await reload(caravan);
+    expect(await count(moved, 'flax')).toBe(10);
+    expect(moved.activity?.type === 'move' || (moved.q === cells[1].q && moved.r === cells[1].r)).toBe(true);
+    await afk.setAfk(caravan.id, false);
+    await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1", [caravan.id]);
+  });
+
   test('АФК: устал — идёт спать в убежище, если оно недалеко, и получает отдых', async () => {
     const home = await built('house_home', cells[2], owner.house_id);
     const s = await slimeAt(cells[3]);
@@ -269,5 +297,15 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     const sc = ctx.out.edits[ctx.out.edits.length - 1].text;
     expect(sc).toContain('На склад: всё, кроме еды');
     expect(sc).toContain('Идти: 🛏 Убежище');
+
+    // Условие склада: выбрать вещь (из сумки или складов) и порог.
+    await bot.sendCallback(ctx, `k:stk:${id}`);
+    expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain(`k:stki:${id}:reed`);
+    await bot.sendCallback(ctx, `k:stki:${id}:reed`);
+    expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain(`k:stkn:${id}:reed:ge:5`);
+    await bot.sendCallback(ctx, `k:stkn:${id}:reed:ge:5`);
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Запускать, если на складе Тростник ≥ 5');
+    await bot.sendCallback(ctx, `k:stkx:${id}`);
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Склад: без условия');
   });
 });
