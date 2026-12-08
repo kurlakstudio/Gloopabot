@@ -163,7 +163,10 @@ function buildMapScene(input) {
     if (!cell) continue;
     const p = screenOf(center, cell.q, cell.r, null);
     if (p.x < -margin || p.x > MAP_RENDER.width + margin || p.y < -margin || p.y > MAP_RENDER.height + margin) continue;
-    context.push({ q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null, x: p.x, y: p.y, distance: d });
+    context.push({
+      q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null, x: p.x, y: p.y, distance: d,
+      flooded: flooded.has(cell.terrain)
+    });
   }
   context.sort((a, b) => (a.r - b.r) || (a.q - b.q));
 
@@ -372,7 +375,7 @@ function sceneSignature(scene) {
       t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '']),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
-    c: (scene.context || []).map((c) => [c.q, c.r, c.terrain]),
+    c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),
     w: scene.climate ? [scene.climate.season, scene.climate.weather, scene.climate.weatherFrom, scene.climate.lines] : null,
     f: scene.tiles.filter((t) => t.flooded).map((t) => [t.q, t.r])
   });

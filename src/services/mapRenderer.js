@@ -187,11 +187,14 @@ function drawLayer(ctx, pattern, x, y, ox = 0, oy = 0, alpha = 1) {
   ctx.restore();
 }
 
+const FLOOD_ALPHA = 0.55;
+
 /** Сезонные слои поверх клетки: затопленная пойма, лепестки, листья, грязь, иней заморозка. */
 function drawSurfaceLayers(ctx, t) {
   if (t.flooded) {
     const flood = layerPattern('seasons/flood');
-    if (flood) drawLayer(ctx, flood, t.x, t.y, 0, 0, 0.9);
+    // Полупрозрачно: сквозь воду видна трава поймы, а не ровная гладь на весь остров.
+    if (flood) drawLayer(ctx, flood, t.x, t.y, 0, 0, FLOOD_ALPHA);
     else {
       ctx.fillStyle = 'rgba(90, 160, 190, 0.7)';
       ctx.fillRect(t.x - S - 2, t.y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
@@ -225,6 +228,10 @@ function drawBackground(ctx, scene) {
     pathPoly(ctx, hexPoints(c.x, c.y, S + SEAM_OVERLAP));
     ctx.clip();
     drawTexture(ctx, c.terrain, c.x, c.y);
+    if (c.flooded) {
+      const flood = layerPattern('seasons/flood');
+      if (flood) drawLayer(ctx, flood, c.x, c.y, 0, 0, FLOOD_ALPHA);
+    }
     ctx.restore();
   }
   if (context.length) {
