@@ -143,7 +143,7 @@
     "done_sick": "🤒 {{name}} slept in the shelter, but the settlement is sick — no rest."
   },
   "skill": {
-    "mastered": "🎓 {{name}} mastered “{{skill}}”! Now it can do this on its own (AFK — coming soon).",
+    "mastered": "🎓 {{name}} mastered “{{skill}}”! Now it can do this on its own in AFK.",
     "foraging": "Foraging",
     "woodcutting": "Woodcutting",
     "mining": "Mining",
