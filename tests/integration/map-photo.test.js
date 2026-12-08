@@ -35,7 +35,11 @@ function createFakeBot() {
     callbackQuery: (pattern, fn) => { callbacks.push({ pattern, fn }); },
     on: () => {},
     async sendCommand(ctx, name) { await commands[name](ctx); },
-    async sendHears(ctx, text) { ctx.message = { text }; await hears.get(text)(ctx); },
+    // Шаблон кнопки меню — строка или RegExp (значок со словом в режиме для незрячих).
+    async sendHears(ctx, text) {
+      ctx.message = { text };
+      await [...hears.entries()].find(([k]) => (k instanceof RegExp ? k.test(text) : k === text))[1](ctx);
+    },
     async sendCallback(ctx, data) {
       for (const { pattern, fn } of callbacks) {
         const match = typeof pattern === 'string' ? (pattern === data ? [data] : null) : data.match(pattern);

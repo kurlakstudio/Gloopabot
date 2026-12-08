@@ -5,10 +5,13 @@
 // Callback-данные: n:open — экран настроек; n:digest — сводка сейчас;
 //   n:new — настройки новым сообщением (кнопка в сводке);
 //   n:f — выбор частоты, n:f:<0|1|2|4>; n:c:<category> — вкл/выкл категорию;
+//   n:acc:<on|off|go> — режим для незрячих (go — из предложения при /start; и команда /access);
 //   n:d — тихие часы вкл/выкл, n:ds:<±>, n:de:<±> — их начало/конец; n:tz:<±> — часовой пояс ±1 час.
 
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
+const { setAccessible } = require('../middlewares/accessible');
+const { mainKeyboard } = require('../keyboards/main-keyboard');
 const digestSim = require('../sim/digest');
 const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
 
@@ -36,17 +39,22 @@ function settingsScreen(ctx, user, now = new Date()) {
     ctx.t('notify.cats'),
     ...ALERT_CATEGORIES.map((c) => `${mark(s.categories[c])} ${ctx.t(`notify.cat_${c}`)}`),
     '',
+    ctx.t(user.accessible ? 'a11y.setting_on' : 'a11y.setting_off'),
+    '',
     `<i>${ctx.t('notify.hint')}</i>`
   ];
   const kb = new InlineKeyboard().text(ctx.t('notify.btn_freq'), 'n:f').row();
+  // Режим для незрячих (GDD §8.4).
+  kb.text(ctx.t(user.accessible ? 'a11y.btn_disable' : 'a11y.btn_enable'), `n:acc:${user.accessible ? 'off' : 'on'}`).row();
   ALERT_CATEGORIES.forEach((c, i) => {
     kb.text(`${mark(s.categories[c])} ${ctx.t(`notify.cat_${c}`)}`, `n:c:${c}`);
     if (i % 2 === 1) kb.row();
   });
   kb.row().text(ctx.t(s.dnd.enabled ? 'notify.btn_dnd_off' : 'notify.btn_dnd_on'), 'n:d').row();
   if (s.dnd.enabled) {
-    kb.text('◀', 'n:ds:-').text(ctx.t('notify.btn_dnd_start', { hour: s.dnd.start }), 'n:ds:+').row()
-      .text('◀', 'n:de:-').text(ctx.t('notify.btn_dnd_end', { hour: s.dnd.end }), 'n:de:+').row();
+    const back = ctx.accessible ? ctx.t('a11y.btn_earlier') : '◀';
+    kb.text(back, 'n:ds:-').text(ctx.t('notify.btn_dnd_start', { hour: s.dnd.start }), 'n:ds:+').row()
+      .text(back, 'n:de:-').text(ctx.t('notify.btn_dnd_end', { hour: s.dnd.end }), 'n:de:+').row();
   }
   kb.text(ctx.t('notify.btn_tz_minus'), 'n:tz:-').text(ctx.t('notify.btn_tz_plus'), 'n:tz:+').row()
     .text(ctx.t('common.back'), 'm:slime');
@@ -87,6 +95,31 @@ function registerNotifyHandlers(bot, { database, digest }) {
     await ctx.answerCallbackQuery(ctx.t('notify.saved'));
     return show(ctx);
   }
+
+  // Режим для незрячих: кнопка в настройках, предложение при /start и команда /access (GDD §8.4).
+  async function toggleAccessible(ctx, on) {
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user) return false;
+    const next = on === null ? !user.accessible : on;
+    await setAccessible(database, ctx.from.id, next);
+    ctx.accessible = next;
+    return next;
+  }
+
+  // n:acc:on|off — из настроек (экран перерисовывается); n:acc:go — из предложения при /start.
+  bot.callbackQuery(/^n:acc:(on|off|go)$/, async (ctx) => {
+    const on = await toggleAccessible(ctx, ctx.match[1] !== 'off');
+    await ctx.answerCallbackQuery(ctx.t(on ? 'a11y.enabled' : 'a11y.disabled'));
+    await ctx.reply(ctx.t(on ? 'a11y.enabled_long' : 'a11y.disabled'), { reply_markup: mainKeyboard(null, on ? (k) => ctx.t(`menu.${k}`) : null) });
+    if (ctx.match[1] === 'go') return undefined;
+    return show(ctx);
+  });
+
+  bot.command('access', async (ctx) => {
+    const on = await toggleAccessible(ctx, null);
+    if (on === false && !(await players.getUser(database, ctx.from.id))) return ctx.reply(ctx.t('start.need_start'));
+    return ctx.reply(ctx.t(on ? 'a11y.enabled_long' : 'a11y.disabled'), { reply_markup: mainKeyboard(null, on ? (k) => ctx.t(`menu.${k}`) : null) });
+  });
 
   bot.callbackQuery('n:open', async (ctx) => {
     await ctx.answerCallbackQuery();

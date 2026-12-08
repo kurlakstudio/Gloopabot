@@ -6,6 +6,8 @@
 const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
 const players = require('../repositories/players');
+const { describeNeighbourhood } = require('../handlers/map-describe');
+const { escapeHtml } = require('../utils/html');
 const { translate, normalizeLanguage } = require('../locales');
 const { SENDER } = require('../constants/sim');
 const { renderFight } = require('../handlers/fight-view');
@@ -64,7 +66,17 @@ function shouldSkip(msg, now) {
 function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null }) {
   /** Отправить картинкой окрестности слайма; false — картинки нет, слать текстом. */
   async function sendWithMap(db, msg, text, extra) {
-    if (!mapPhoto || !msg.payload.mapOf) return false;
+    if (!msg.payload.mapOf) return false;
+    // Режим для незрячих (GDD §8.4): вместо картинки — описание окрестности текстом.
+    if (msg.accessible) {
+      const slime = await players.getSlime(db, msg.payload.mapOf);
+      if (!slime) return false;
+      const lang = normalizeLanguage(msg.language);
+      const lines = await describeNeighbourhood(db, slime, { t: (k, p) => translate(lang, k, p), lang, escape: escapeHtml });
+      await api.sendMessage(msg.chat_id, `${text}\n\n${lines.join('\n')}`, extra);
+      return true;
+    }
+    if (!mapPhoto) return false;
     try {
       const slime = await players.getSlime(db, msg.payload.mapOf);
       if (!slime) return false;

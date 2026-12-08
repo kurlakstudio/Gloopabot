@@ -35,7 +35,7 @@ async function listCellsAround(db, q, r, radius) {
 /** Постройки (кроме разрушенных и отменённых) с состоянием — для размера ратуши. */
 async function listBuildingsAround(db, q, r, radius) {
   const { rows } = await db.query(
-    `SELECT id, territory_id, q, r, kind, status, upgrade_of, state
+    `SELECT id, territory_id, q, r, kind, status, upgrade_of, state, house_id
        FROM buildings
       WHERE ${box()} AND status NOT IN ('ruined', 'cancelled')
       ORDER BY (upgrade_of IS NOT NULL), id`,

@@ -68,7 +68,7 @@ async function enqueueMessage(db, { chatId, kind = 'text', payload }) {
 
 async function claimOutboxBatch(db, limit) {
   const { rows } = await db.query(
-    `SELECT o.*, u.language, u.timezone_offset, u.notification_settings
+    `SELECT o.*, u.language, u.timezone_offset, u.notification_settings, u.accessible
        FROM outbox o LEFT JOIN users u ON u.user_id = o.chat_id
       WHERE o.status = 'pending'
       ORDER BY o.created_at, o.id

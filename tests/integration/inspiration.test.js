@@ -193,7 +193,11 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
       await database.query('INSERT INTO slime_skills (slime_id, skill, practice, mastered_at) VALUES ($1, $2, 20, now()) ON CONFLICT DO NOTHING', [slime.id, skill]);
     }
     await bot.sendCallback(ctx, 's:list');
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Условия выполнены');
+    const list = ctx.out.edits[ctx.out.edits.length - 1].text;
+    expect(list).toContain('Условия выполнены');
+    // У каждого слайма — где он и чем занят.
+    expect(list).toMatch(/📍 .+ › .+ · .+ \(-?\d+, -?\d+\)/);
+    expect(list).toContain('Стоит на месте');
     await bot.sendCallback(ctx, 's:new');
     expect(ctx.out.replies.some((r) => r.text.includes('новый слайм'))).toBe(true);
     const slimes = await players.listSlimesOfHouse(database, house.id);

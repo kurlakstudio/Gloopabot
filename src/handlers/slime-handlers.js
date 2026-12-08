@@ -8,6 +8,7 @@ const world = require('../repositories/world');
 const { ensurePlayer, normalizeSlimeName } = require('../services/playerService');
 const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
+const { bearing } = require('./map-describe');
 const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
@@ -47,7 +48,8 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const s = slime || await currentSlime(database, ctx.from.id);
     if (!s) return ctx.reply(ctx.t('start.need_start'));
     const { text, keyboard } = await SECTION_BUILDERS[section](database, ctx, s);
-    if (section === 'map' && mapPhoto) {
+    // Режим для незрячих — без картинок: экран карты текстом с описанием окрестности (GDD §8.4).
+    if (section === 'map' && mapPhoto && !ctx.accessible) {
       const sent = await showPhotoScreen(ctx, mapPhoto, s, { text, keyboard, edit });
       if (sent !== null) return sent;
     }
@@ -133,13 +135,16 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
 
   // Кнопки главного меню: обычная — сначала переключаем маркер 🔸 (как в Farm-tg), затем экран;
   // уже активная — просто экран заново.
+  const menuWord = (ctx) => (ctx.accessible ? (key) => ctx.t(`menu.${key}`) : null);
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const [section, emoji] of Object.entries(SECTIONS)) {
-    bot.hears(emoji, async (ctx) => {
+    // Кнопка — значок, в режиме для незрячих — значок со словом (GDD §8.4).
+    bot.hears(new RegExp(`^${escapeRe(emoji)}(\\s.*)?$`, 'u'), async (ctx) => {
       if (!requireDb(ctx)) return;
-      await ctx.reply(emoji, { reply_markup: mainKeyboard(section) });
+      await ctx.reply(emoji, { reply_markup: mainKeyboard(section, menuWord(ctx)) });
       await showSection(ctx, section);
     });
-    bot.hears(`${ACTIVE_INDICATOR}${emoji}`, async (ctx) => {
+    bot.hears(new RegExp(`^${escapeRe(ACTIVE_INDICATOR + emoji)}(\\s.*)?$`, 'u'), async (ctx) => {
       if (!requireDb(ctx)) return;
       await showSection(ctx, section);
     });
@@ -159,14 +164,20 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     });
     if (created) {
       await ctx.reply(ctx.t('start.welcome_new', { name: escapeHtml(slime.name) }), {
-        parse_mode: 'HTML', reply_markup: mainKeyboard('slime')
+        parse_mode: 'HTML', reply_markup: mainKeyboard('slime', menuWord(ctx))
       });
       awaitingWaypoint.delete(ctx.from.id);
-    awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
-      await ctx.reply(ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+      awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
+      // Один раз — предложить режим для незрячих (GDD §8.4): кнопкой под просьбой дать имя.
+      const user = await players.getUser(database, ctx.from.id);
+      const offer = user && !user.accessible_offered;
+      if (offer) await database.query('UPDATE users SET accessible_offered = true WHERE user_id = $1', [ctx.from.id]);
+      const prompt = ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength });
+      await ctx.reply(offer ? `${prompt}\n\n${ctx.t('a11y.offer')}` : prompt,
+        offer ? { reply_markup: new InlineKeyboard().text(ctx.t('a11y.btn_enable'), 'n:acc:go') } : undefined);
       return;
     }
-    await ctx.reply(SECTIONS.slime, { reply_markup: mainKeyboard('slime') });
+    await ctx.reply(SECTIONS.slime, { reply_markup: mainKeyboard('slime', menuWord(ctx)) });
     await showSection(ctx, 'slime', { slime });
   });
 
@@ -233,6 +244,33 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return [ctx.t('map.biome_house', counts)];
   }
 
+  /**
+   * Режим для незрячих (GDD §8.4): карта биома словами — до стартовой зоны, к цели пути,
+   * постройки и слаймы рода — с направлением и числом шагов.
+   */
+  async function biomeWords(ctx, slime) {
+    const out = [''];
+    const spawn = await world.getSpawnCell(database);
+    const zone = (await world.getCellInfo(database, slime.q, slime.r))?.is_starter_zone;
+    out.push(zone ? `🛡 ${ctx.t('a11y.in_starter')}` : `🛡 ${ctx.t('a11y.to_starter', { way: bearing(ctx.t, slime, spawn) })}`);
+    if (slime.activity?.type === 'move' && slime.activity.target) {
+      out.push(`🧭 ${ctx.t('a11y.to_target', { way: bearing(ctx.t, slime, slime.activity.target) })}`);
+    }
+    const buildings = await waypoints.houseBuildings(database, slime.house_id);
+    if (buildings.length) {
+      out.push('', ctx.t('a11y.house_buildings'));
+      for (const b of buildings) {
+        out.push(`🏠 ${ctx.t(`building.${b.kind}`)}${b.status === 'site' ? ` (${ctx.t('a11y.site')})` : ''} — ${bearing(ctx.t, slime, b)}`);
+      }
+    }
+    const mates = (await players.listSlimesOfHouse(database, slime.house_id)).filter((s) => s.id !== slime.id);
+    if (mates.length) {
+      out.push('', ctx.t('a11y.house_slimes'));
+      for (const s of mates) out.push(`🟢 ${escapeHtml(s.name)} — ${bearing(ctx.t, slime, s)}`);
+    }
+    return out;
+  }
+
   // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
   bot.callbackQuery('bm:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -251,13 +289,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
         territory: pick(cell?.territory_ru, cell?.territory_en)
       }),
       ...(await routeLine(ctx, slime)),
-      ...(await houseLine(ctx, slime)),
-      '',
-      ctx.t('map.biome_starter'),
-      ctx.t('map.biome_hint')
+      ...(ctx.accessible ? await biomeWords(ctx, slime) : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'), ctx.t('map.biome_hint')])
     ].join('\n');
     const keyboard = new InlineKeyboard().text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), 'bm:o');
-    if (biomePhoto) {
+    if (biomePhoto && !ctx.accessible) {
       const sent = await showPhotoScreen(ctx, biomePhoto, slime, { text, keyboard, edit: true });
       if (sent !== null) return sent;
     }

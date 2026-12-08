@@ -10,6 +10,7 @@
 
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
+const world = require('../repositories/world');
 const repo = require('../repositories/inspiration');
 const insp = require('../sim/inspiration');
 const { InspirationError } = require('../services/inspirationService');
@@ -54,9 +55,19 @@ async function slimesScreen(db, ctx, user, house, status) {
   const slimes = await players.listSlimesOfHouse(db, house.id);
   const lines = [ctx.t('slimes.title'), ''];
   const kb = new InlineKeyboard();
+  // У каждого — где он и чем занят, чтобы понимать, кто это (как на его экране).
+  const { activityLine, pick } = require('./screens');
   for (const s of slimes) {
     const mark = s.id === user.selected_slime_id ? '🔸' : '🟢';
-    lines.push(`${mark} <b>${escapeHtml(s.name)}</b> · ${inspirationText(ctx.t, s)}`);
+    const cell = await world.getCellInfo(db, s.q, s.r);
+    lines.push(`${mark} <b>${escapeHtml(s.name)}</b>${s.afk ? ` · ${ctx.t('slimes.afk_mark')}` : ''}`);
+    lines.push(ctx.t('slimes.where', {
+      region: escapeHtml(pick(ctx.lang, cell?.region_ru, cell?.region_en) || '—'),
+      territory: escapeHtml(pick(ctx.lang, cell?.territory_ru, cell?.territory_en) || '—'),
+      terrain: ctx.t(`terrain.${cell?.terrain || 'field'}`), q: s.q, r: s.r
+    }));
+    lines.push(`   ${await activityLine(db, ctx, s, cell)}`);
+    lines.push(`   ${inspirationText(ctx.t, s)}`, '');
     kb.text(`${mark} ${s.name}`, `s:sel:${s.id}`).row();
   }
   lines.push('', ctx.t('slimes.next_title'));

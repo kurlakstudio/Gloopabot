@@ -10,6 +10,7 @@ const { apiThrottler } = require('@grammyjs/transformer-throttler');
 const database = require('./src/services/database');
 const { startWebServer } = require('./src/services/webServer');
 const { localeMiddleware } = require('./src/locales');
+const { accessibleMiddleware } = require('./src/middlewares/accessible');
 const { registerSlimeHandlers } = require('./src/handlers/slime-handlers');
 const { createMovementService } = require('./src/services/movementService');
 const { createActivityService } = require('./src/services/activityService');
@@ -54,6 +55,8 @@ bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
 // Апдейты одного чата обрабатываются строго по очереди.
 bot.use(sequentialize((ctx) => ctx.chat?.id.toString()));
 bot.use(localeMiddleware);
+// Режим для незрячих (GDD §8.4): ctx.accessible из настройки игрока.
+bot.use(accessibleMiddleware({ database }));
 // Карта — фото с подписью: переходы с неё на текстовые экраны (GDD §15.5).
 bot.use(photoMessageMiddleware);
 

@@ -31,9 +31,9 @@ function createFakeBot() {
   return {
     command: (name, fn) => { commands[name] = fn; },
     hears: (text, fn) => { hears.set(text, fn); },
-    /** Нажать кнопку главного меню (reply-клавиатура). */
+    /** Нажать кнопку главного меню (reply-клавиатура); шаблон — строка или RegExp, как в grammY. */
     async sendHears(ctx, text) {
-      const fn = hears.get(text);
+      const fn = [...hears.entries()].find(([k]) => (k instanceof RegExp ? k.test(text) : k === text))?.[1];
       if (!fn) throw new Error(`Нет кнопки меню ${text}`);
       ctx.message = { text };
       await fn(ctx);

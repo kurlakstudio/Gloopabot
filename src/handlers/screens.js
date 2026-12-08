@@ -5,6 +5,7 @@
 
 const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
+const { describeNeighbourhood } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
@@ -46,13 +47,17 @@ function msText(ms) {
  * (разлив) и погоды. Непроходимо или край карты — 🚫.
  */
 async function arrowLabel(db, ctx, slime, dir, now = new Date()) {
+  const head = ctx.accessible ? `${ARROWS[dir]} ${ctx.t(`a11y.dirn_${dir}`)}:` : ARROWS[dir];
   const fx = worldSim.effectsAt(now);
   const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
   const to = hex.neighbor(slime.q, slime.r, dir);
   const raw = (await world.loadTerrainMap(db))(to.q, to.r);
-  if (!raw || !isPassable(raw)) return `${ARROWS[dir]} 🚫${raw ? ` ${ctx.t(`terrain.${raw}`)}` : ''}`;
-  const flood = terrainAt(to.q, to.r) !== raw ? '🌊' : '';
-  return `${ARROWS[dir]} ${ctx.t(`terrain.${raw}`)}${flood} ${msText(stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier))}`;
+  if (!raw || !isPassable(raw)) {
+    const what = raw ? ` ${ctx.t(`terrain.${raw}`)}` : '';
+    return ctx.accessible ? `${head} 🚫 ${ctx.t('a11y.no_way')}${what}` : `${head} 🚫${what}`;
+  }
+  const flood = terrainAt(to.q, to.r) !== raw ? (ctx.accessible ? ` 🌊 ${ctx.t('a11y.flooded')}` : '🌊') : '';
+  return `${head} ${ctx.t(`terrain.${raw}`)}${flood} ${msText(stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier))}`;
 }
 
 function pick(lang, ru, en) {
@@ -210,13 +215,17 @@ async function mapSection(db, ctx, slime) {
   const here = await land.buildingAt(db, slime.q, slime.r);
   if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();
   if (here?.kind === 'quest_board' && here.status === 'active') kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
+  // Режим для незрячих: окрестность текстом вместо картинки (GDD §8.4).
+  if (ctx.accessible) {
+    lines.push('', ...(await describeNeighbourhood(db, slime, { t: ctx.t, lang: ctx.lang, escape: escapeHtml })));
+  }
   // Роза из 6 гексовых направлений (GDD §15.5): на стрелке — ландшафт клетки и время шага.
   const arrow = {};
   for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir);
   kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
     .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
     .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();
-  if (moving) kb.text(ctx.t('slime.btn_stop'), 's:stop:map').row();
+  if (moving) kb.text(ctx.t(ctx.accessible ? 'a11y.btn_stop' : 'slime.btn_stop'), 's:stop:map').row();
   kb
     .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
     .text(ctx.t('map.btn_biome'), 'bm:o').text(ctx.t('land.btn_open'), 'l:open').row()
