@@ -66,10 +66,15 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         if (['active', 'neglected'].includes(b.status)) kb.text(ctx.t('land.btn_building', { kind }), `h:bd:${b.id}`).row();
       }
     }
+    // Шалаш — и в стартовой зоне (GDD §3.9.4).
+    if (cell.is_starter_zone && cell.territory_id && !(await land.buildingAt(database, slime.q, slime.r))) {
+      kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row();
+    }
     if (!cell.is_starter_zone && cell.territory_id) {
       if (!info.owner_house_id) lines.push('', ctx.t('land.hint_free'));
       if (!info.owner_house_id && !(await land.buildingAt(database, slime.q, slime.r))) {
         kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
+        kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row(); // шалаш — без претензии на землю
       }
       if (mine) {
         if (!(await land.buildingAt(database, slime.q, slime.r))) kb.text(ctx.t('land.btn_new_building'), 'l:nk').row();

@@ -1,0 +1,171 @@
+// Шалаш (GDD §3.9.4): на ничьей земле без претензии на неё, склад на клетке, ночлег. Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
+const { ensurePlayer } = require('../../src/services/playerService');
+const landService = require('../../src/services/landService');
+const houseService = require('../../src/services/houseService');
+const land = require('../../src/repositories/land');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { BUILDINGS, LAND, REST } = require('../../src/constants/buildings');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const HOUR = 60 * 60 * 1000;
+
+describeDb('шалаш (PostgreSQL)', () => {
+  let clock;
+  let activity;
+  let scheduler;
+  let spots; // по 2 клетки в 5 разных ничьих территориях
+  let A;
+  let hut;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    process.env.INSPIRATION_MODE = 'test';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, slime_waypoints, outbox, journal_entries, shelters, site_contributions,
+      casus_belli, buildings, slimes, houses, scheduled_events, cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    const { rows } = await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r`);
+    const byT = new Map();
+    for (const c of rows) (byT.get(c.territory_id) || byT.set(c.territory_id, []).get(c.territory_id)).push(c);
+    spots = [...byT.values()].filter((cs) => cs.length >= 2).slice(0, 5);
+  });
+
+  afterAll(async () => {
+    delete process.env.INSPIRATION_MODE;
+    await database.close();
+  });
+
+  beforeEach(() => {
+    clock = createFakeClock(NEUTRAL_TIME);
+    activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, 'slime.think': async () => 'done' }
+    });
+  });
+
+  let nextUser = 17000;
+  async function newHouse(cell) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
+    return { slime: await players.getSlime(database, slime.id), houseId: slime.house_id, userId: nextUser };
+  }
+  const tx = (fn) => database.transaction(fn);
+  const moveTo = async (s, cell) => {
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [s.id, cell.q, cell.r]);
+    return players.getSlime(database, s.id);
+  };
+  async function buildHut(s) {
+    const site = await tx((db) => landService.startSite(db, s, 'hut'));
+    await tx(async (db) => landService.completeBuilding(db, await land.getBuilding(db, site.id), clock.now()));
+    return land.getBuilding(database, site.id);
+  }
+
+  test('ставится на ничьей земле, земля остаётся ничьей; до 3 у рода, один на территорию; чужая земля — нельзя', async () => {
+    A = await newHouse(spots[0][0]);
+    hut = await buildHut(A.slime);
+    expect(hut).toMatchObject({ kind: 'hut', status: 'active', house_id: A.houseId });
+    expect((await land.getTerritory(database, spots[0][0].territory_id)).owner_house_id).toBeNull();
+    await expect(tx(async (db) => landService.startSite(db, await moveTo(A.slime, spots[0][1]), 'hut'))).rejects.toMatchObject({ code: 'hut_here' });
+    await buildHut(await moveTo(A.slime, spots[1][0]));
+    await buildHut(await moveTo(A.slime, spots[2][0]));
+    await expect(tx(async (db) => landService.startSite(db, await moveTo(A.slime, spots[3][0]), 'hut')))
+      .rejects.toMatchObject({ code: 'hut_limit', details: { max: LAND.hutsPerHouse } });
+    const B = await newHouse(spots[4][0]);
+    await land.setOwner(database, spots[4][0].territory_id, B.houseId, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'hut' AND territory_id = $1", [spots[2][0].territory_id]);
+    await expect(tx(async (db) => landService.startSite(db, await moveTo(A.slime, spots[4][1]), 'hut'))).rejects.toMatchObject({ code: 'hut_owned' });
+  });
+
+  test('склад шалаша — на его клетке, 10 видов; ночлег с отдыхом +10 %', async () => {
+    let s = await moveTo(A.slime, hut);
+    expect(Number((await houseService.storageHere(database, s)).id)).toBe(Number(hut.id));
+    const kinds = ['herbs', 'reed', 'clay', 'flax', 'berries', 'wild_grain', 'mushrooms', 'wood', 'stone', 'fish', 'meat'];
+    for (const k of kinds) await items.addToInventory(database, s.id, { typeKey: k, quantity: 1 });
+    const inv = await items.listInventory(database, s.id);
+    for (const it of inv.filter((i) => kinds.slice(0, 10).includes(i.type_key))) await tx((db) => houseService.putToStorage(db, s, it.id, 1));
+    const meat = inv.find((i) => i.type_key === 'meat');
+    await expect(tx((db) => houseService.putToStorage(db, s, meat.id, 1))).rejects.toMatchObject({ code: 'full' });
+    expect(await houseService.storageHere(database, await moveTo(A.slime, spots[0][1]))).toBeNull(); // соседняя клетка — нет
+
+    s = await moveTo(A.slime, hut);
+    await tx((db) => houseService.settleHome(db, s, hut.id, clock.now()));
+    await database.query('UPDATE slimes SET fatigue = 50 WHERE id = $1', [s.id]);
+    await activity.startSleep(s.id);
+    clock.advance(10 * HOUR);
+    while (await scheduler.runOnce()) { /* сон */ }
+    s = await players.getSlime(database, s.id);
+    expect(houseService.restMultiplier(s, clock.now())).toBeCloseTo(1 + BUILDINGS.hut.shelter.restBonus);
+    expect(BUILDINGS.hut.shelter.restBonus).toBeLessThan(REST.bonus);
+  });
+
+  test('чужой род занял землю или земля потеряна — шалаш остаётся своему роду; чужой может разграбить', async () => {
+    const C = await newHouse(spots[0][1]);
+    const manor = await tx((db) => landService.startSite(db, C.slime, 'manor'));
+    await tx(async (db) => landService.completeBuilding(db, await land.getBuilding(db, manor.id), clock.now()));
+    expect((await land.getTerritory(database, hut.territory_id)).owner_house_id).toBe(C.houseId);
+    expect(await land.getBuilding(database, hut.id)).toMatchObject({ house_id: A.houseId, status: 'active' });
+
+    // Земля снова ничья (срок закрепления) — усадьба заброшена, шалаш — нет.
+    await database.query('UPDATE territories SET hold_until = $2 WHERE id = $1', [hut.territory_id, clock.now()]);
+    await tx((db) => landService.checkLand(db, clock.now()));
+    expect((await land.getBuilding(database, manor.id)).status).toBe('abandoned');
+    expect(await land.getBuilding(database, hut.id)).toMatchObject({ house_id: A.houseId, status: 'active' });
+
+    const thief = await moveTo(C.slime, hut);
+    await expect(activity.startBanditry(thief.id, hut.id)).resolves.toBeTruthy();
+  });
+
+  test('в стартовой зоне шалаш можно, усадьбу и прочее — нет', async () => {
+    const { rows: [start] } = await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone AND c.terrain IN ('field', 'meadow')
+        AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) LIMIT 1`);
+    const E = await newHouse(start);
+    await expect(tx((db) => landService.startSite(db, E.slime, 'manor'))).rejects.toMatchObject({ code: 'starter_zone' });
+    await expect(tx((db) => landService.startSite(db, E.slime, 'storage'))).rejects.toMatchObject({ code: 'starter_zone' });
+    const h = await buildHut(E.slime);
+    expect(h).toMatchObject({ kind: 'hut', status: 'active', house_id: E.houseId });
+  });
+
+  test('экраны: на ничьей земле — «Поставить шалаш»; у шалаша — ночлег и склад', async () => {
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+    const D = await newHouse(spots[3][1]);
+    const ctx = createCtx(D.userId);
+    await bot.sendCallback(ctx, 'l:open');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual(expect.arrayContaining(['l:new:manor', 'l:new:hut']));
+
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [A.slime.id]);
+    await moveTo(A.slime, hut);
+    const a = createCtx(A.userId);
+    await bot.sendCallback(a, `h:bd:${hut.id}`);
+    const out = a.out.edits.at(-1);
+    expect(out.text).toContain('Шалаш');
+    expect(out.text).toContain('Содержание: не нужно');
+    expect(buttons(out.extra)).toEqual(expect.arrayContaining([`h:sh:${hut.id}`, 'h:st']));
+  });
+});

@@ -70,7 +70,9 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       ctx.t('house.building_title', { kind: ctx.t(`building.${b.kind}`), q: b.q, r: b.r }),
       ctx.t(`building.desc_${b.kind}`),
       ctx.t('house.durability', { dur: b.durability ?? def.durability, max: def.durability }),
-      ctx.t('house.upkeep', { list: Object.entries(def.upkeep).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') })
+      def.upkeep
+        ? ctx.t('house.upkeep', { list: Object.entries(def.upkeep).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') })
+        : ctx.t('house.upkeep_none')
     ];
     if (b.status === 'neglected') lines.push(ctx.t('house.neglected'));
     const kb = new InlineKeyboard();
@@ -82,7 +84,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       if (Number(my?.building_id) === Number(b.id)) {
         lines.push(my.paid_until ? ctx.t('house.my_room_until', { left: leftText(ctx.t, my.paid_until, now) }) : ctx.t('house.my_home'));
       }
-      if (b.kind === 'house_home' && mine && here && active) kb.text(ctx.t('house.btn_settle'), `h:sh:${b.id}`).row();
+      if (['house_home', 'hut'].includes(b.kind) && mine && here && active) kb.text(ctx.t('house.btn_settle'), `h:sh:${b.id}`).row();
       if (b.kind === 'tavern') {
         const { coin, price } = houseService.tavernPrice(b);
         lines.push(ctx.t('house.room_price', { price, coin: ctx.t(`item.${coin}`) }));
@@ -91,7 +93,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       }
     }
     if (b.kind === 'storage' && mine) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
-    if (b.kind === 'storage' && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
+    if (b.kind === 'hut' && mine && here && active) kb.text(ctx.t('house.btn_storage'), 'h:st').row(); // склад шалаша — на клетке
+    if (['storage', 'hut'].includes(b.kind) && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
     if (def.townHall) {

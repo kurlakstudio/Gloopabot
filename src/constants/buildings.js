@@ -24,6 +24,9 @@ const BUILDINGS = Object.freeze({
   market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true },
   quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true },
   library:    { cost: { wood: 40, stone: 30, linen_cloth: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true },
+  // Шалаш (GDD §3.9.4): на ничьей или своей земле, на землю не претендует (claimless); тайник и ночлег.
+  hut:        { cost: { herbs: 30 }, builder: 0, durability: 100, claimless: true, ownerOnly: true,
+                storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1 } },
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true },
   // Улучшения ратуши — стройки на её клетке (не закладываются из меню построек).
@@ -70,6 +73,7 @@ const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
 
 const LAND = Object.freeze({
   extraBuildings: 3,         // усадьба + 3 постройки на территорию
+  hutsPerHouse: 3,           // шалашей у рода (по одному на территорию)
   unclaimAfterDays: 3,       // земля без вдохновения рода — ничья через 3 дня
   checkHours: 6,             // как часто worker проверяет землю
   accessModes: ['open', 'toll', 'closed'],

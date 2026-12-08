@@ -877,7 +877,9 @@
     "town_hall_capital": "Town hall → capital",
     "desc_town_hall_town": "Upgrade the town hall to a town.",
     "desc_town_hall_city": "Upgrade the town hall to a city.",
-    "desc_town_hall_capital": "Upgrade the town hall to a capital."
+    "desc_town_hall_capital": "Upgrade the town hall to a capital.",
+    "hut": "Hut",
+    "desc_hut": "A cheap grass shelter: can stand on unowned land without claiming it. A small stash (10 kinds, on its cell) and beds for 2 house slimes with +10% rest."
   },
   "land": {
     "btn_open": "🏰 Land",
@@ -933,7 +935,11 @@
     "new_title": "🏗 <b>What do we build on this cell?</b>",
     "new_line": "\n<b>{{kind}}</b> — {{desc}}\nCost: {{cost}} · builder from {{min}}",
     "error_has_hall": "This territory already has a town hall.",
-    "error_dungeon": "There is a dungeon here — defeat the ruin guardian first."
+    "error_dungeon": "There is a dungeon here — defeat the ruin guardian first.",
+    "btn_new_hut": "🛖 Put up a hut (no land claim)",
+    "error_hut_here": "Your house already has a hut on this territory.",
+    "error_hut_limit": "A house can have at most {{max}} huts.",
+    "error_hut_owned": "This land belongs to another house — a hut goes only on unowned or your own land."
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
@@ -990,7 +996,8 @@
     "error_no_access": "Not your house’s building.",
     "error_capacity": "No places left (capacity {{max}}).",
     "error_no_coins": "Not enough coins: {{amount}} × {{coin}}.",
-    "error_equipped": "Unequip the item first."
+    "error_equipped": "Unequip the item first.",
+    "upkeep_none": "Upkeep: none"
   },
   "upkeep": {
     "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: house storage lacked the upkeep. Durability {{durability}}/{{max}}.",

@@ -22,7 +22,7 @@ const DAY = 24 * 60 * 60 * 1000;
 class LandError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | has_hall | dungeon | already_site | not_site | not_here | nothing_needed | dead
+    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | dead
     this.details = details;
   }
 }
@@ -36,10 +36,19 @@ async function startSite(db, slime, kind) {
   if (!BUILDINGS[kind] || BUILDINGS[kind].upgradeOf) throw new LandError('unknown');
   if (slime.state === 'dead') throw new LandError('dead');
   const cell = await world.getCellInfo(db, slime.q, slime.r);
-  if (!cell?.territory_id || cell.is_starter_zone) throw new LandError('starter_zone');
+  // Стартовая зона — без построек, кроме шалаша (GDD §3.9.4).
+  if (!cell?.territory_id || (cell.is_starter_zone && !BUILDINGS[kind].claimless)) throw new LandError('starter_zone');
   const t = await land.getTerritory(db, cell.territory_id, { forUpdate: true });
   const buildings = await land.listBuildings(db, t.id);
-  if (BUILDINGS[kind].claims) {
+  if (BUILDINGS[kind].claimless) {
+    // Шалаш (GDD §3.9.4): ничья или своя земля, без претензии на неё; до 3 у рода, один на территорию.
+    if (t.owner_house_id && t.owner_house_id !== slime.house_id) throw new LandError('hut_owned');
+    const { rows: huts } = await db.query(
+      "SELECT territory_id FROM buildings WHERE house_id = $1 AND kind = $2 AND status NOT IN ('ruined', 'cancelled')", [slime.house_id, kind]
+    );
+    if (huts.some((h) => h.territory_id === t.id)) throw new LandError('hut_here');
+    if (huts.length >= LAND.hutsPerHouse) throw new LandError('hut_limit', { max: LAND.hutsPerHouse });
+  } else if (BUILDINGS[kind].claims) {
     if (await require('./ruinsService').guardianOf(db, t.id)) throw new LandError('dungeon');
     // Своя земля без усадьбы (захвачена в войне, слой 9b) — тоже можно.
     const ownNoManor = t.owner_house_id === slime.house_id && !buildings.some((b) => b.kind === kind && b.status !== 'site');
@@ -51,7 +60,7 @@ async function startSite(db, slime, kind) {
     const hall = buildings.find((b) => b.kind === 'town_hall' && !b.upgrade_of);
     if (BUILDINGS[kind].townHall && hall) throw new LandError('has_hall');
     if (!BUILDINGS[kind].townHall && !hall) {
-      const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims && !BUILDINGS[b.kind]?.townHall && !b.upgrade_of);
+      const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims && !BUILDINGS[b.kind]?.townHall && !BUILDINGS[b.kind]?.claimless && !b.upgrade_of);
       const max = LAND.extraBuildings + ((await require('./knowledgeService').has(db, slime.house_id, 'building_up')) ? SCIENCE.effects.extraBuildings : 0);
       if (others.length >= max) throw new LandError('limit', { max });
     }
@@ -129,7 +138,8 @@ async function completeBuilding(db, building, now) {
     await land.setOwner(db, t.id, building.house_id, now);
     await require('./ruinsService').clearOnClaim(db, t.id);
     for (const other of await land.listBuildings(db, t.id)) {
-      if (other.id !== building.id && other.status === 'site') await cancelSite(db, other, now, { reason: 'lost_race' });
+      // Шалаши на землю не претендуют — их стройки не отменяются.
+      if (other.id !== building.id && other.status === 'site' && !BUILDINGS[other.kind]?.claimless) await cancelSite(db, other, now, { reason: 'lost_race' });
     }
     await worldFeed.publish(db, { key: 'feed.land_claimed', localized: names(t), params: {} });
   }
@@ -218,6 +228,7 @@ async function checkLand(db, now) {
 async function unclaim(db, t, now) {
   const houseId = t.owner_house_id;
   for (const b of await land.listBuildings(db, t.id)) {
+    if (BUILDINGS[b.kind]?.claimless) continue; // шалаш остаётся своему роду
     if (b.status === 'site') await cancelSite(db, b, now);
     else await land.setStatus(db, b.id, 'abandoned', { at: now });
   }

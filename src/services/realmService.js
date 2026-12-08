@@ -120,7 +120,7 @@ async function taxOn(db, territory, gathererHouseId, quantity, random) {
 async function transferTerritory(db, territoryId, houseId, now) {
   await land.setOwner(db, territoryId, houseId, now);
   await db.query(
-    "UPDATE buildings SET house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled')",
+    "UPDATE buildings SET house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') AND kind <> 'hut'",
     [territoryId, houseId]
   );
   // Дом рода — убежище только своего рода.

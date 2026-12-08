@@ -282,7 +282,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   /** Контейнер добычи разбоя: склад рода или снесённое на стройку. */
   function banditryContainer(b) {
-    if (b.kind === 'storage' && ['active', 'neglected'].includes(b.status)) return 'storage';
+    if ((b.kind === 'storage' || b.kind === 'hut') && ['active', 'neglected'].includes(b.status)) return 'storage';
     if (b.status === 'site') return 'site';
     return null;
   }
@@ -754,7 +754,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (act.shelter) {
         const sh = await houseService.shelterOf(db, slime.id);
         const b = sh && await land.getBuilding(db, sh.building_id);
-        const bonus = b ? await settlementService.restBonus(db, b, REST.bonus) : REST.bonus;
+        // Шалаш — отдых меньше (+10 %), дом и таверна — +20 %; в поселении — сильнее.
+        const base = (b && BUILDINGS[b.kind]?.shelter?.restBonus) ?? REST.bonus;
+        const bonus = b ? await settlementService.restBonus(db, b, base) : REST.bonus;
         if (bonus !== null) rested = { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000), rest_bonus: bonus };
       }
       await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now, ...rested });
