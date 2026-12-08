@@ -56,6 +56,11 @@ function renderFight(t, p) {
     lines.push(t('fight.fled', { name: escapeHtml(p.name), monster: monsterName }));
   } else if (p.outcome === 'dead') {
     lines.push(t('fight.dead', { name: escapeHtml(p.name), monster: monsterName }));
+    // Что именно потеряно (20 % стопок ресурсов) и как износилось надетое (−10 % прочности).
+    const lost = (p.lost || []).map((l) => `${t(`item.${l.typeKey}`)} ×${l.quantity}`).join(', ');
+    const worn = (p.worn || []).map((w) => `${t(`item.${w.typeKey}`)} ${w.from} → ${w.to}`).join(', ');
+    lines.push(lost ? t('fight.dead_lost', { list: lost }) : t('fight.dead_nothing_lost'));
+    if (worn) lines.push(t('fight.dead_worn', { list: worn }));
   }
   for (const skill of p.mastered || []) lines.push(t('skill.mastered', { name: escapeHtml(p.name), skill: t(`skill.${skill}`) }));
   return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('slime.btn_open'), 's:open') };

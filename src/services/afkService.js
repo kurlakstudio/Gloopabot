@@ -46,12 +46,30 @@ function noteSig(note) {
   return JSON.stringify([note.key, note.params || {}]);
 }
 
-/** Состояние сценария с последней отправленной заметкой (без неё — как было). */
+/** Состояние сценария с последней отправленной заметкой { sig, at } (без неё — как было). */
 function withNote(state, lastNote) {
   const rest = { ...(state || {}) };
   delete rest.last_note;
-  if (lastNote) rest.last_note = lastNote;
+  delete rest.last_note_at;
+  delete rest.last_note_worked;
+  if (lastNote?.sig) {
+    rest.last_note = lastNote.sig;
+    rest.last_note_at = lastNote.at;
+    if (lastNote.worked) rest.last_note_worked = true;
+  }
   return Object.keys(rest).length ? rest : null;
+}
+
+/**
+ * Слать ли заметку (баг 2026-12-08: спам «запас истощён» при сценарии «идти → … → истощено»):
+ * та же заметка — не чаще AFK.noteRepeatHours, что бы слайм ни делал между кругами; другая —
+ * сразу. «Здоровье на исходе» — каждый раз после настоящей работы (в нём мини-сводка).
+ */
+function shouldNotify(note, prev, now, didWork) {
+  const sig = noteSig(note);
+  if (sig !== prev?.sig) return true;
+  if (note.key === 'afk.stopped_hp') return didWork;
+  return !prev.at || now.getTime() - new Date(prev.at).getTime() >= AFK.noteRepeatHours * 3600 * 1000;
 }
 
 /** Активно ли вдохновение слайма (техдизайн слоя 5). */
@@ -281,15 +299,15 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       now
     });
 
-    // Одинаковая заметка подряд не повторяется: слайм в простое перепроверяет сценарии каждые
-    // 15 игровых минут, и без этого «инвентарь полон» приходил бы каждый раз (баг 2026-12-08).
-    // Снова сообщать можно, когда слайм занялся делом или причина сменилась.
-    const prevNote = slime.afk_state?.last_note || null;
-    let lastNote = decision.action.type === 'wait' ? prevNote : null;
-    if (decision.note) {
-      const sig = noteSig(decision.note);
-      if (sig !== prevNote) await notifyOwner(database, slime, decision.note);
-      lastNote = sig;
+    // Повторы заметок — см. shouldNotify. Память о заметке живёт, пока слайм ходит кругами.
+    const prevNote = slime.afk_state?.last_note
+      ? { sig: slime.afk_state.last_note, at: slime.afk_state.last_note_at || null, worked: Boolean(slime.afk_state.last_note_worked) } : null;
+    let lastNote = prevNote;
+    if (decision.note && shouldNotify(decision.note, prevNote, now, prevNote?.worked)) {
+      await notifyOwner(database, slime, decision.note);
+      lastNote = { sig: noteSig(decision.note), at: now.toISOString(), worked: false };
+    } else if (lastNote && !['wait', 'move', 'eat', 'sleep'].includes(decision.action.type)) {
+      lastNote = { ...lastNote, worked: true }; // занялся делом после заметки
     }
     await players.setAfkState(database, slime.id, withNote(decision.state, lastNote));
 
@@ -327,8 +345,12 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       // причину — игроку, подумать снова позже. Мир не зацикливается.
       if (!err.code) throw err;
       const note = { key: 'afk.fail_start', params: { reason: err.code } };
-      if (noteSig(note) !== prevNote) await notifyOwner(database, slime, note);
-      await players.setAfkState(database, slime.id, withNote(null, noteSig(note)));
+      let kept = prevNote;
+      if (shouldNotify(note, prevNote, now, false)) {
+        await notifyOwner(database, slime, note);
+        kept = { sig: noteSig(note), at: now.toISOString() };
+      }
+      await players.setAfkState(database, slime.id, withNote(null, kept));
       await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes)));
       return `failed:${err.code}`;
     }

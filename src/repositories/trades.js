@@ -50,6 +50,24 @@ async function listSide(db, tradeId, side) {
  * @returns {number} id строки в новом месте
  */
 async function moveItem(db, item, quantity, containerType, containerId) {
+  // Одинаковая стопка в новом месте — сливаем (склад, обмен, ящик квеста): тот же вид, качество,
+  // класс и мастер; без прочности и особых свойств. «transit» — промежуточный, не сливаем.
+  const plain = item.durability == null && (!item.attrs || !Object.keys(item.attrs).length) && !item.equipped_slot;
+  if (plain && containerType !== 'transit') {
+    const { rows: [dest] } = await db.query(
+      `SELECT id FROM items
+        WHERE container_type = $1 AND container_id = $2 AND id <> $3 AND type_key = $4 AND quality = $5 AND rarity = $6
+          AND maker_slime_id IS NOT DISTINCT FROM $7 AND durability IS NULL AND attrs = '{}'::jsonb AND equipped_slot IS NULL
+        ORDER BY id LIMIT 1 FOR UPDATE`,
+      [containerType, containerId, item.id, item.type_key, item.quality, item.rarity, item.maker_slime_id]
+    );
+    if (dest) {
+      await db.query('UPDATE items SET quantity = quantity + $2 WHERE id = $1', [dest.id, quantity]);
+      if (quantity >= Number(item.quantity)) await db.query('DELETE FROM items WHERE id = $1', [item.id]);
+      else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [item.id, quantity]);
+      return dest.id;
+    }
+  }
   if (quantity >= Number(item.quantity)) {
     await db.query(
       'UPDATE items SET container_type = $2, container_id = $3, equipped_slot = NULL WHERE id = $1',

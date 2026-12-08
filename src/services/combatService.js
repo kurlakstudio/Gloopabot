@@ -237,8 +237,8 @@ function createCombatService({ database, clock, rng = null }) {
     }
 
     if (hp <= 0) {
-      await die(db, slime, { now, monster: act.monster });
-      return { outcome: 'dead', round, hp: 0, hpMax: v.max.hp, mastered };
+      const penalty = await die(db, slime, { now, monster: act.monster });
+      return { outcome: 'dead', round, hp: 0, hpMax: v.max.hp, mastered, ...penalty };
     }
 
     if (act.round >= COMBAT.maxRounds) {
@@ -277,12 +277,19 @@ function createCombatService({ database, clock, rng = null }) {
   }
 
   /** Гибель: штраф и воскрешение через 30 игровых минут (GDD §3.3). */
+  /** Текст гибели в АФК: с потерями и износом — или «ничего не потеряно». */
+  function deathKey(r) {
+    const lost = r.lost?.length;
+    const worn = r.worn?.length;
+    return lost && worn ? 'fight.dead_afk_both' : lost ? 'fight.dead_afk_lost' : worn ? 'fight.dead_afk_worn' : 'fight.dead_afk';
+  }
+
   async function die(db, slime, { now, monster, killer = null }) {
     await events.cancelEvent(db, slime.activity_event_id);
     const lost = await items.loseResourcesShare(db, slime.id, DEATH.lostResourcesShare,
       (k) => ITEM_TYPES[k]?.kind === 'resource');
     const maxByType = Object.fromEntries(Object.entries(GEAR).map(([k, g]) => [k, g.durability]));
-    await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, maxByType);
+    const worn = await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, maxByType);
     const reviveAt = new Date(now.getTime() + minutesToMs(DEATH.reviveMinutes));
     const eventId = await events.scheduleEvent(db, { type: REVIVE_EVENT, dueAt: reviveAt, payload: { slimeId: slime.id } });
     await players.updateSlimeNeeds(db, slime.id, { hp: 0, hp_at: now, state: 'dead', revive_at: reviveAt });
@@ -290,7 +297,8 @@ function createCombatService({ database, clock, rng = null }) {
       q: slime.q, r: slime.r, activity: { type: 'dead', monster, revive_at: reviveAt.toISOString() }, activityEventId: eventId
     });
     const owner = await players.getSlimeOwner(db, slime.id);
-    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'death', params: { monster, lost, ...(killer ? { killer } : {}) } });
+    await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'death', params: { monster, lost, worn, ...(killer ? { killer } : {}) } });
+    return { lost, worn };
   }
 
   /** Ход игрока (кнопка в бою). */
@@ -323,7 +331,10 @@ function createCombatService({ database, clock, rng = null }) {
         const owner = await players.getSlimeOwner(db, slime.id);
         await events.enqueueMessage(db, {
           chatId: owner.user_id,
-          payload: { key: 'fight.dead_afk', params: { name: slime.name }, keys: { monster: `monster.${monster}` } }
+          payload: {
+            key: deathKey(result), params: { name: slime.name },
+            keys: { monster: `monster.${monster}` }, lists: { lost: result.lost || [], worn: result.worn || [] }
+          }
         });
       }
       return 'done';

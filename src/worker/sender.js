@@ -31,7 +31,10 @@ function renderMessage(payload, language) {
     params[name] = translate(lang, key);
   }
   for (const [name, list] of Object.entries(payload.lists || {})) {
-    params[name] = (list || []).map((x) => `${translate(lang, `item.${x.typeKey}`)} ×${x.quantity}`).join(', ');
+    // { typeKey, quantity } → «🪵 Древесина ×3»; износ { typeKey, from, to } → «🏏 Дубина 40 → 36».
+    params[name] = (list || []).map((x) => (x.from != null
+      ? `${translate(lang, `item.${x.typeKey}`)} ${x.from} → ${x.to}`
+      : `${translate(lang, `item.${x.typeKey}`)} ×${x.quantity}`)).join(', ');
   }
   return translate(lang, payload.key, params);
 }

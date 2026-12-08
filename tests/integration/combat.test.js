@@ -200,6 +200,12 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const losing = COMBAT.beats[habit];
     const res = await combat.act(slime.id, losing);
     expect(res.outcome).toBe('dead');
+    // Что именно потеряно — в результате боя и в его тексте.
+    expect(res.lost).toEqual([{ typeKey: 'berries', quantity: 2 }]);
+    const { renderFight } = require('../../src/handlers/fight-view');
+    const { translate } = require('../../src/locales');
+    const view = renderFight((k, p) => translate('ru', k, p), { ...res, name: 'T' });
+    expect(view.text).toContain('🎒 Потеряно: 🫐 Ягоды ×2');
 
     const dead = await players.getSlime(database, slime.id);
     expect(dead.state).toBe('dead');

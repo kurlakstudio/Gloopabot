@@ -288,7 +288,7 @@
     "act_flee": "Flee",
     "win": "🏆 {{name}} defeated: {{monster}}! Loot: {{loot}}",
     "fled": "🏃 {{name}} got away from the {{monster}}.",
-    "dead": "💀 {{name}} fell in battle: {{monster}}. Some resources lost, gear battered. Revival in 30 minutes at the starter zone center.",
+    "dead": "💀 {{name}} fell in battle: {{monster}}. Revives in 30 minutes at the starter zone centre.",
     "timeout": "⏰ {{name}} got no order and blocked on its own.",
     "revived": "✨ {{name}} is alive again — at the starter zone center.\n<i>“That was… educational.”</i>",
     "started": "To battle!",
@@ -304,7 +304,13 @@
     "error_not_here": "The boss is on another territory.",
     "act_block": "Block",
     "error_depleted": "The game here is hunted out — the pack leader has woken. Defeat it and the beasts return (see 🗺).",
-    "error_no_game_found": "No beast found — game is scarce here. Try again or hunt in another territory."
+    "error_no_game_found": "No beast found — game is scarce here. Try again or hunt in another territory.",
+    "dead_lost": "🎒 Lost: {{list}}",
+    "dead_nothing_lost": "🎒 No resources lost.",
+    "dead_worn": "🛡 Gear wear: {{list}}",
+    "dead_afk_lost": "💀 {{name}} fell to «{{monster}}» in AFK. Lost: {{lost}}. Revives in 30 minutes at the starter zone centre.",
+    "dead_afk_worn": "💀 {{name}} fell to «{{monster}}» in AFK. Gear wear: {{worn}}. Revives in 30 minutes at the starter zone centre.",
+    "dead_afk_both": "💀 {{name}} fell to «{{monster}}» in AFK. Lost: {{lost}}. Gear wear: {{worn}}. Revives in 30 minutes at the starter zone centre."
   },
   "monster": {
     "slug_beetle": "Slug beetle",

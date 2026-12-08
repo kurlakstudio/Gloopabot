@@ -134,12 +134,18 @@ async function wearItems(db, itemIds, amount) {
 }
 
 /** Износ долей от максимума (штраф гибели): durability -= max * share. */
+/** Износ надетого на долю share от полной прочности. @returns [{ typeKey, from, to }] — что и как изношено */
 async function wearEquippedShare(db, slimeId, share, maxByType) {
+  const worn = [];
   for (const it of await listEquipped(db, slimeId)) {
     const max = maxByType[it.type_key];
     if (!max || it.durability === null) continue;
-    await db.query('UPDATE items SET durability = GREATEST(0, durability - $2) WHERE id = $1', [it.id, max * share]);
+    const from = Number(it.durability);
+    const to = Math.max(0, from - max * share);
+    await db.query('UPDATE items SET durability = $2 WHERE id = $1', [it.id, to]);
+    worn.push({ typeKey: it.type_key, from: Math.round(from), to: Math.round(to) });
   }
+  return worn;
 }
 
 /** Штраф гибели: из каждой стопки ресурсов в инвентаре теряется доля share (вниз). @returns потери */

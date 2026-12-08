@@ -109,6 +109,30 @@ describeDb('ручное управление (PostgreSQL)', () => {
     expect((await players.getSlime(database, slime.id)).activity.type).toBe('gather');
   });
 
+  test('перенос сливает одинаковые стопки (склад); разное качество и вещи с прочностью — отдельно', async () => {
+    const trades = require('../../src/repositories/trades');
+    const { slime } = await newSlime();
+    const ST = 990001; // условный склад
+    const stack = async (typeKey, quantity, extra = {}) => (await database.query(
+      `INSERT INTO items (type_key, quantity, quality, durability, container_type, container_id) VALUES ($1, $2, $3, $4, 'slime', $5) RETURNING *`,
+      [typeKey, quantity, extra.quality ?? 3, extra.durability ?? null, slime.id]
+    )).rows[0];
+    const inStorage = async () => (await database.query(
+      "SELECT type_key, quantity, quality FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY type_key, quality", [ST]
+    )).rows.map((r) => `${r.type_key}:${r.quality}:${r.quantity}`);
+    await database.transaction(async (db) => {
+      await trades.moveItem(db, await stack('hide', 3), 3, 'storage', ST);
+      await trades.moveItem(db, await stack('hide', 2), 2, 'storage', ST);
+      const part = await stack('hide', 5);
+      await trades.moveItem(db, part, 1, 'storage', ST); // часть стопки — тоже в ту же
+      await trades.moveItem(db, await stack('hide', 1, { quality: 4 }), 1, 'storage', ST);
+      await trades.moveItem(db, await stack('club', 1, { durability: 40 }), 1, 'storage', ST);
+      await trades.moveItem(db, await stack('club', 1, { durability: 40 }), 1, 'storage', ST);
+    });
+    expect(await inStorage()).toEqual(['club:3:1', 'club:3:1', 'hide:3:6', 'hide:4:1']);
+    expect((await items.countByType(database, slime.id)).hide).toBe(4); // от стопки 5 осталось 4
+  });
+
   test('выбросить: выбор стопки, 1 шт или всё; надетое не выбросить', async () => {
     const bot = setup();
     const { slime, userId } = await newSlime();

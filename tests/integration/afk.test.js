@@ -207,6 +207,46 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await afk.setAfk(slime.id, false);
   });
 
+  test('«запас истощён» в сценарии, который ходит туда-обратно, — одно сообщение, не на каждом круге (баг 2026-12-08)', async () => {
+    const land = require('../../src/repositories/land');
+    const reserves = require('../../src/repositories/reserves');
+    const hexSim = require('../../src/sim/hex');
+    const terrainAt = await world.loadTerrainMap(database);
+    const near = hexSim.DIRECTION_KEYS.map((d) => hexSim.neighbor(meadow.q, meadow.r, d)).find((c) => terrainAt(c.q, c.r) === 'meadow');
+    const cellA = await world.getCellInfo(database, near.q, near.r);
+    const slime = await slimeAt(meadow, ['foraging']);
+    // Точки сценария: A — соседняя клетка, B — клетка слайма (там ягоды истощены).
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE (q = $1 AND r = $2) OR (q = $3 AND r = $4)", [near.q, near.r, meadow.q, meadow.r]);
+    const a = await land.createBuilding(database, { territoryId: cellA.territory_id, q: near.q, r: near.r, kind: 'hut', houseId: slime.house_id });
+    const cellB = await world.getCellInfo(database, meadow.q, meadow.r);
+    const b = await land.createBuilding(database, { territoryId: cellB.territory_id, q: meadow.q, r: meadow.r, kind: 'hut', houseId: slime.house_id });
+    await reserves.lockReserve(database, cellB.territory_id, 'berries');
+    await database.query("UPDATE territory_reserves SET amount = 0 WHERE territory_id = $1 AND resource = 'berries'", [cellB.territory_id]);
+    const id = await afk.addPreset(slime.id, null, 'Круги');
+    await afk.addStep(slime.id, id, [
+      { type: 'go', target: { kind: 'building', id: Number(a.id) } },
+      { type: 'go', target: { kind: 'building', id: Number(b.id) } },
+      { type: 'gather', resource: 'berries', until: { kind: 'count', n: 20 } }
+    ]);
+    await afk.toggleScenario(slime.id, id);
+    await database.query('DELETE FROM outbox');
+    await afk.setAfk(slime.id, true);
+    const notes = async () => (await database.query(
+      "SELECT o.payload->>'key' AS key FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1 AND o.payload->>'key' = 'afk.fail_depleted'",
+      [slime.house_id]
+    )).rows.length;
+    await run(3 * 60, 5); // несколько кругов «A → B → истощено»
+    const arrivals = (await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type = 'move.arrived'", [slime.id])).rows[0].n;
+    expect(arrivals).toBeGreaterThanOrEqual(4); // действительно ходил кругами
+    expect(await notes()).toBe(1);
+    clock.advance((AFK.noteRepeatHours + 1) * 60 * MIN); // через 6 часов можно напомнить
+    await run(60, 5);
+    expect(await notes()).toBe(2);
+    await afk.setAfk(slime.id, false);
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'berries'", [cellB.territory_id]);
+    await database.query('DELETE FROM buildings WHERE id IN ($1, $2)', [a.id, b.id]);
+  });
+
   test('сценарий не может продолжаться — сообщение с причиной', async () => {
     const slime = await slimeAt(meadow, ['foraging']);
     await afk.addPreset(slime.id, 'forage_eat', 'Грибы');
