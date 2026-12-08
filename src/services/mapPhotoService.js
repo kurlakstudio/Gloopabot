@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { InputFile } = require('grammy');
 const neighbourhood = require('../repositories/neighbourhood');
+const hex = require('../sim/hex');
 const mapScene = require('./mapScene');
 const defaultRenderer = require('./mapRenderer');
 const { MAP_RENDER } = require('../constants/map-render');
@@ -43,10 +44,12 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
   async function sceneFor(db, slime, lang) {
     const { q, r } = slime;
     const radius = MAP_RENDER.radius;
-    const cells = await neighbourhood.listCellsAround(db, q, r, radius);
+    // Клетки — с запасом до края кадра (фон-карта); постройки, слаймы и запасы — только острова.
+    const cells = await neighbourhood.listCellsAround(db, q, r, MAP_RENDER.contextRadius);
     const buildings = await neighbourhood.listBuildingsAround(db, q, r, radius);
     const slimes = await neighbourhood.listSlimesAround(db, q, r, radius);
-    const territories = await neighbourhood.territoriesInfo(db, cells.map((c) => c.territory_id));
+    const inner = cells.filter((c) => hex.distance({ q, r }, c) <= radius);
+    const territories = await neighbourhood.territoriesInfo(db, inner.map((c) => c.territory_id));
     const me = slimes.find((s) => s.id === slime.id);
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,

@@ -87,11 +87,14 @@ function isAvailable() {
 // ── Геометрия ───────────────────────────────────────────────────────────────
 const S = MAP_RENDER.hexSize;
 const SQ = MAP_RENDER.squash;
+// Верх плитки чуть больше гекса: соседние плитки перекрываются, щелей от сглаживания нет.
+const SEAM_OVERLAP = 0.8;
+const WATER = new Set(['river', 'sea']);
 
-function hexPoints(x, y) {
+function hexPoints(x, y, size = S) {
   return [-90, -30, 30, 90, 150, 210].map((a) => {
     const rad = (a * Math.PI) / 180;
-    return [x + S * Math.cos(rad), y + S * Math.sin(rad) * SQ];
+    return [x + size * Math.cos(rad), y + size * Math.sin(rad) * SQ];
   });
 }
 
@@ -101,61 +104,298 @@ function pathPoly(ctx, pts) {
   ctx.closePath();
 }
 
+/** Детерминированный ГПСЧ (mulberry32): фон одинаков при одинаковой клетке. */
+function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Квадратная бесшовная текстура сверху, сжатая по вертикали, в текущий клип вокруг (x, y).
+ * Текстура привязана к сетке всей картинки, а не к клетке: соседние клетки одной местности
+ * продолжают рисунок друг друга, и шва между ними нет. ox, oy — сдвиг холста-черновика.
+ */
+function drawTexture(ctx, terrain, x, y, ox = 0, oy = 0) {
+  const img = loadAsset(`terrain/${terrain}`);
+  if (!img) {
+    ctx.fillStyle = TERRAIN_COLORS[terrain] || '#999999';
+    ctx.fillRect(x - ox - S - 2, y - oy - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
+    return;
+  }
+  const T = 2 * S;
+  const x0 = x - S - 2;
+  const x1 = x + S + 2;
+  const y0 = (y - S * SQ - 2) / SQ;
+  const y1 = (y + S * SQ + 2) / SQ;
+  ctx.save();
+  ctx.translate(-ox, -oy);
+  ctx.scale(1, SQ);
+  for (let i = Math.floor(x0 / T); i * T < x1; i++) {
+    for (let j = Math.floor(y0 / T); j * T < y1; j++) ctx.drawImage(img, i * T, j * T, T + 0.5, T + 0.5);
+  }
+  ctx.restore();
+}
+
+// ── Фон: пергаментная карта ─────────────────────────────────────────────────
+const PARCHMENT = '#e8dab8';
+const INK = '84, 60, 36';
+
+function drawBackground(ctx, scene) {
+  const W = scene.width;
+  const H = scene.height;
+  ctx.fillStyle = PARCHMENT;
+  ctx.fillRect(0, 0, W, H);
+  const rand = seededRandom((Math.imul(scene.center.q, 73856093) ^ Math.imul(scene.center.r, 19349663)) >>> 0);
+  // Пятна старой бумаги.
+  for (let i = 0; i < 16; i++) {
+    const x = rand() * W;
+    const y = rand() * H;
+    const r = 60 + rand() * 170;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, rand() < 0.6 ? 'rgba(150, 105, 55, 0.11)' : 'rgba(255, 250, 232, 0.22)');
+    g.addColorStop(1, 'rgba(150, 105, 55, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = `rgba(110, 78, 42, ${0.04 + rand() * 0.08})`;
+    ctx.fillRect(rand() * W, rand() * H, 1 + rand() * 1.4, 1 + rand() * 1.4);
+  }
+  // Мир за пределами острова — плоские выцветшие клетки, как на бумажной карте.
+  for (const c of scene.context || []) drawContextTile(ctx, c);
+  // Виньетка к краям листа.
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
+  v.addColorStop(0, 'rgba(90, 60, 30, 0)');
+  v.addColorStop(1, 'rgba(90, 60, 30, 0.42)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawContextTile(ctx, c) {
+  const fade = c.distance <= 3 ? 0.52 : c.distance === 4 ? 0.66 : 0.78;
+  ctx.save();
+  pathPoly(ctx, hexPoints(c.x, c.y, S + SEAM_OVERLAP));
+  ctx.clip();
+  drawTexture(ctx, c.terrain, c.x, c.y);
+  // Выцветание: почти без насыщенности, в тон бумаги.
+  ctx.globalCompositeOperation = 'saturation';
+  ctx.fillStyle = 'rgba(128, 128, 128, 0.75)';
+  ctx.fillRect(c.x - S - 2, c.y - S - 2, 2 * S + 4, 2 * S + 4);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgba(205, 170, 120, 0.35)';
+  ctx.fillRect(c.x - S - 2, c.y - S - 2, 2 * S + 4, 2 * S + 4);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = `rgba(232, 218, 184, ${fade})`;
+  ctx.fillRect(c.x - S - 2, c.y - S - 2, 2 * S + 4, 2 * S + 4);
+  ctx.restore();
+  pathPoly(ctx, hexPoints(c.x, c.y));
+  ctx.strokeStyle = `rgba(${INK}, 0.22)`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** Мягкая тень под всем островом на «бумаге». */
+function drawIslandShadow(ctx, scene) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(45, 30, 15, 0.55)';
+  ctx.shadowBlur = 26;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = 'rgba(60, 42, 24, 0.45)';
+  ctx.beginPath();
+  for (const t of scene.tiles) {
+    hexPoints(t.x, t.y + t.elevation + MAP_RENDER.sideDepth).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
 // ── Плитка ──────────────────────────────────────────────────────────────────
+// Видимые боковые грани гекса с острой вершиной: юго-запад (к свету, светлее) и юго-восток (в тени).
+const SIDE_FACES = [
+  { dir: 'sw', a: 3, b: 4, tint: 'rgba(255, 240, 210, 0.07)' },
+  { dir: 'se', a: 2, b: 3, tint: 'rgba(0, 0, 0, 0.30)' }
+];
+
+function edgeOf(t, dir) {
+  return (t.edges || []).find((e) => e.dir === dir) || { neighbor: null };
+}
+
+function drawSides(ctx, t, pts, depth) {
+  const sideImg = loadAsset(`sides/${t.side}`);
+  for (const f of SIDE_FACES) {
+    const A = pts[f.a];
+    const B = pts[f.b];
+    const face = [A, B, [B[0], B[1] + depth], [A[0], A[1] + depth]];
+    ctx.save();
+    pathPoly(ctx, face);
+    ctx.clip();
+    if (sideImg) {
+      // Текстура грани идёт вдоль ребра: полоса 512×128 → параллелограмм грани.
+      ctx.save();
+      ctx.transform((B[0] - A[0]) / sideImg.width, (B[1] - A[1]) / sideImg.width, 0, depth / sideImg.height, A[0], A[1]);
+      ctx.drawImage(sideImg, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = SIDE_COLORS[t.side] || SIDE_COLORS.earth;
+      ctx.fillRect(Math.min(A[0], B[0]) - 1, Math.min(A[1], B[1]) - 1, Math.abs(B[0] - A[0]) + 2, depth + S);
+    }
+    ctx.fillStyle = f.tint;
+    ctx.fillRect(Math.min(A[0], B[0]) - 1, Math.min(A[1], B[1]) - 1, Math.abs(B[0] - A[0]) + 2, depth + S);
+    // Затенение к низу грани.
+    const top = Math.min(A[1], B[1]);
+    const g = ctx.createLinearGradient(0, top, 0, Math.max(A[1], B[1]) + depth);
+    g.addColorStop(0, 'rgba(20, 10, 0, 0)');
+    g.addColorStop(1, 'rgba(20, 10, 0, 0.38)');
+    ctx.fillStyle = g;
+    ctx.fillRect(Math.min(A[0], B[0]) - 1, top - 1, Math.abs(B[0] - A[0]) + 2, depth + S);
+    ctx.restore();
+  }
+  // Нижнее ребро и угол между гранями.
+  ctx.strokeStyle = 'rgba(40, 24, 10, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pts[2][0], pts[2][1] + depth);
+  ctx.lineTo(pts[3][0], pts[3][1] + depth);
+  ctx.lineTo(pts[4][0], pts[4][1] + depth);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(30, 18, 6, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pts[3][0], pts[3][1]);
+  ctx.lineTo(pts[3][0], pts[3][1] + depth);
+  ctx.stroke();
+}
+
 function drawTile(ctx, t) {
   const pts = hexPoints(t.x, t.y);
   const depth = Math.max(6, MAP_RENDER.sideDepth + t.elevation);
-  // Боковые грани: вершины 1→2→3→4 (правый бок, низ, левый бок), опущенные на depth.
-  const front = [pts[1], pts[2], pts[3], pts[4]];
-  const side = [...front, ...[...front].reverse().map(([x, y]) => [x, y + depth])];
-  const sideImg = loadAsset(`sides/${t.side}`);
-  ctx.save();
-  pathPoly(ctx, side);
-  ctx.clip();
-  if (sideImg) {
-    ctx.drawImage(sideImg, t.x - S, pts[1][1], 2 * S, depth + S * SQ);
-  } else {
-    ctx.fillStyle = SIDE_COLORS[t.side] || SIDE_COLORS.earth;
-    ctx.fillRect(t.x - S, pts[0][1], 2 * S, depth + 2 * S);
-  }
-  // Правая грань темнее: свет сверху-слева.
-  pathPoly(ctx, [pts[1], pts[2], [pts[2][0], pts[2][1] + depth], [pts[1][0], pts[1][1] + depth]]);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-  ctx.fill();
-  ctx.restore();
+  drawSides(ctx, t, pts, depth);
 
   // Верх: квадратная текстура сверху, сжатая по вертикали и обрезанная по гексу.
-  const top = loadAsset(`terrain/${t.terrain}`);
   ctx.save();
-  pathPoly(ctx, pts);
+  pathPoly(ctx, hexPoints(t.x, t.y, S + SEAM_OVERLAP));
   ctx.clip();
-  if (top) {
-    ctx.translate(t.x, t.y);
-    ctx.scale(1, SQ);
-    ctx.drawImage(top, -S, -S, 2 * S, 2 * S);
-  } else {
-    ctx.fillStyle = TERRAIN_COLORS[t.terrain] || '#999999';
-    ctx.fill();
-  }
+  drawTexture(ctx, t.terrain, t.x, t.y);
+  drawTransitions(ctx, t, pts);
+  // Один градиент на всю картинку — иначе у каждой клетки свой перепад яркости и виден шов.
+  const light = ctx.createLinearGradient(0, 0, MAP_RENDER.width, MAP_RENDER.height);
+  light.addColorStop(0, 'rgba(255, 250, 230, 0.16)');
+  light.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+  ctx.fillStyle = light;
+  ctx.fillRect(t.x - S - 2, t.y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
   ctx.restore();
+
+  // Едва заметная сетка: клетки различимы, но стыки не режут картинку.
   pathPoly(ctx, pts);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = `rgba(${INK}, 0.13)`;
+  ctx.lineWidth = 1;
   ctx.stroke();
+
+  // Светлая кромка обрыва — только там, где грань видна (нет соседа или он ниже).
+  ctx.strokeStyle = 'rgba(255, 248, 220, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (const f of SIDE_FACES) {
+    const n = edgeOf(t, f.dir).neighbor;
+    if (n && n.elevation >= t.elevation - 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(pts[f.a][0], pts[f.a][1]);
+    ctx.lineTo(pts[f.b][0], pts[f.b][1]);
+    ctx.stroke();
+  }
+}
+
+// ── Переходы между клетками ─────────────────────────────────────────────────
+let scratch = null;
+
+/** Полоса цвета от ребра внутрь клетки (в текущем клипе плитки). */
+function band(ctx, from, to, color, t) {
+  const g = ctx.createLinearGradient(from[0], from[1], to[0], to[1]);
+  g.addColorStop(0, color);
+  g.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
+  ctx.fillStyle = g;
+  ctx.fillRect(t.x - S - 2, t.y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
+}
+
+/** Текстура соседа, растворяющаяся от общего ребра внутрь клетки. */
+function feather(ctx, t, terrain, from, to) {
+  const W = Math.ceil(2 * S) + 4;
+  const H = Math.ceil(2 * S * SQ) + 4;
+  if (!scratch || scratch.width !== W || scratch.height !== H) scratch = canvasLib.createCanvas(W, H);
+  const o = scratch.getContext('2d');
+  o.globalCompositeOperation = 'source-over';
+  o.clearRect(0, 0, W, H);
+  const ox = t.x - W / 2;
+  const oy = t.y - H / 2;
+  drawTexture(o, terrain, t.x, t.y, ox, oy);
+  o.globalCompositeOperation = 'destination-in';
+  const g = o.createLinearGradient(from[0] - ox, from[1] - oy, to[0] - ox, to[1] - oy);
+  // На самом ребре — ровно пополам: с обеих сторон одинаковая смесь, линии стыка нет.
+  g.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
+  g.addColorStop(0.4, 'rgba(0, 0, 0, 0.22)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  o.fillStyle = g;
+  o.fillRect(0, 0, W, H);
+  o.globalCompositeOperation = 'source-over';
+  ctx.drawImage(scratch, ox, oy);
+}
+
+/** Пена вдоль ребра воды, у берега: широкая мягкая полоса и тонкая линия чуть отступя. */
+function foam(ctx, A, B, C) {
+  ctx.lineCap = 'round';
+  for (const [k, width, alpha] of [[0.05, 7, 0.22], [0.1, 1.6, 0.55]]) {
+    const a = [A[0] + (C[0] - A[0]) * k, A[1] + (C[1] - A[1]) * k];
+    const b = [B[0] + (C[0] - B[0]) * k, B[1] + (C[1] - B[1]) * k];
+    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+  }
+}
+
+function drawTransitions(ctx, t, pts) {
+  const C = [t.x, t.y];
+  const tw = WATER.has(t.terrain);
+  for (const e of t.edges || []) {
+    const n = e.neighbor;
+    if (!n) continue;
+    const A = pts[e.vertices[0]];
+    const B = pts[e.vertices[1]];
+    const M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    const L = Math.hypot(C[0] - M[0], C[1] - M[1]) || 1;
+    const inward = (w) => [M[0] + ((C[0] - M[0]) / L) * w, M[1] + ((C[1] - M[1]) / L) * w];
+    const nw = WATER.has(n.terrain);
+    const dElev = n.elevation - t.elevation;
+    if (!tw && nw) { band(ctx, M, inward(15), 'rgba(226, 208, 160, 0.8)', t); continue; }      // береговой песок
+    if (tw && !nw) { band(ctx, M, inward(26), 'rgba(205, 240, 255, 0.4)', t); foam(ctx, A, B, C); continue; }
+    if (dElev >= 8) { band(ctx, M, inward(20), 'rgba(30, 18, 6, 0.30)', t); continue; }       // тень у подножия
+    if (n.terrain !== t.terrain && dElev > -8) feather(ctx, t, n.terrain, M, inward(34));
+  }
 }
 
 function drawBorders(ctx, t) {
   if (!t.borders.length) return;
   ctx.save();
-  ctx.setLineDash([9, 6]);
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#ff7a2f';
-  ctx.lineWidth = 3.5;
-  for (const b of t.borders) {
-    ctx.beginPath();
-    ctx.moveTo(b.x1, b.y1);
-    ctx.lineTo(b.x2, b.y2);
-    ctx.stroke();
+  // Светлая подложка, поверх — пунктир цвета киновари, как граница на старой карте.
+  for (const [dash, color, width] of [[[], 'rgba(255, 248, 225, 0.55)', 6], [[9, 6], '#b8432f', 3]]) {
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (const b of t.borders) {
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -356,17 +596,17 @@ function drawMore(ctx, t) {
 }
 
 function drawLabel(ctx, l) {
-  ctx.font = `bold 16px ${FONT_FAMILY}`;
-  const w = ctx.measureText(l.text).width + 20;
-  ctx.fillStyle = 'rgba(255, 252, 240, 0.88)';
+  ctx.font = `italic bold 16px ${FONT_FAMILY}`;
+  const w = ctx.measureText(l.text).width + 22;
+  ctx.fillStyle = 'rgba(247, 239, 216, 0.95)';
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(l.x - w / 2, l.y - 13, w, 26, 13);
   else ctx.rect(l.x - w / 2, l.y - 13, w, 26);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 122, 47, 0.8)';
+  ctx.strokeStyle = `rgba(${INK}, 0.85)`;
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.fillStyle = '#2a3946';
+  ctx.fillStyle = '#3d2b18';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(l.text, l.x, l.y + 1);
@@ -379,12 +619,8 @@ function renderMapScene(scene) {
   if (!canvasLib) return null;
   const cv = canvasLib.createCanvas(scene.width, scene.height);
   const ctx = cv.getContext('2d');
-  const bg = loadAsset('ui/background');
-  if (bg) ctx.drawImage(bg, 0, 0, scene.width, scene.height);
-  else {
-    ctx.fillStyle = '#d6e9f3';
-    ctx.fillRect(0, 0, scene.width, scene.height);
-  }
+  drawBackground(ctx, scene);
+  drawIslandShadow(ctx, scene);
   for (const row of scene.rows) {
     for (const t of row.tiles) drawTile(ctx, t);
     for (const t of row.tiles) drawBorders(ctx, t);
@@ -393,7 +629,17 @@ function renderMapScene(scene) {
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
   for (const l of scene.labels) drawLabel(ctx, l);
+  drawFrame(ctx, scene);
   return cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });
+}
+
+/** Двойная рамка листа карты. */
+function drawFrame(ctx, scene) {
+  ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(8, 8, scene.width - 16, scene.height - 16);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(14, 14, scene.width - 28, scene.height - 28);
 }
 
 module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache };

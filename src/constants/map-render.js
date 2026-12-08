@@ -7,6 +7,7 @@ const path = require('path');
 
 const MAP_RENDER = Object.freeze({
   radius: 2,                       // клетка слайма и 2 кольца вокруг — 19 клеток
+  contextRadius: 5,                // дальше — фон-карта: плоские выцветшие клетки до края кадра
   width: 960,
   height: 640,
   jpegQuality: 0.9,

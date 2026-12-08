@@ -225,4 +225,44 @@ describe('mapScene', () => {
     expect(sceneSignature(scene())).toBe(sceneSignature(scene()));
     expect(sceneSignature(scene({ slimes: [{ id: 9, q: 1, r: 1, house_id: 3 }] }))).not.toBe(sceneSignature(scene()));
   });
+
+  test('фон-карта: клетки за радиусом острова — плоские, в кадре, без объектов и не в острове', () => {
+    const s = scene();
+    expect(s.context.length).toBeGreaterThan(0);
+    expect(s.context.every((c) => c.distance > MAP_RENDER.radius && c.distance <= MAP_RENDER.contextRadius)).toBe(true);
+    expect(s.context.some((c) => tileAt(s, c.q, c.r))).toBe(false);
+    const m = MAP_RENDER.hexSize;
+    expect(s.context.every((c) => c.x >= -m && c.x <= MAP_RENDER.width + m && c.y >= -m && c.y <= MAP_RENDER.height + m)).toBe(true);
+    // Плоские: холм за краем острова стоит на общем уровне, без высоты.
+    const hills = buildMapScene({
+      center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, cells: world(() => 'hill'), lang: 'ru', now: NOW
+    });
+    const c = hills.context.find((x) => x.q === 0 && x.r === 3);
+    expect(c.y).toBeCloseTo(MAP_RENDER.originY + MAP_RENDER.hexSize * 1.5 * 3 * MAP_RENDER.squash);
+  });
+
+  test('рёбра клетки: соседи острова с ландшафтом и высотой, за краем острова — null', () => {
+    const s = buildMapScene({
+      center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells: world((q, r) => (q === 1 && r === 0 ? 'river' : q === 0 && r === 1 ? 'hill' : 'meadow'))
+    });
+    const c = tileAt(s, 0, 0);
+    expect(c.edges).toHaveLength(6);
+    const byDir = Object.fromEntries(c.edges.map((e) => [e.dir, e]));
+    expect(byDir.e.neighbor).toEqual({ terrain: 'river', elevation: -6 });
+    expect(byDir.se.neighbor).toEqual({ terrain: 'hill', elevation: 12 });
+    expect(byDir.w.neighbor).toEqual({ terrain: 'meadow', elevation: 0 });
+    expect(byDir.e.vertices).toEqual([1, 2]);
+    const rim = tileAt(s, 0, 2);
+    expect(rim.edges.find((e) => e.dir === 'se').neighbor).toBeNull();
+  });
+
+  test('подпись сцены учитывает фон-карту', () => {
+    const a = scene();
+    const b = buildMapScene({
+      center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells: world((q, r) => (hex.distance({ q: 0, r: 0 }, { q, r }) === 3 ? 'sea' : 'meadow'))
+    });
+    expect(sceneSignature(a)).not.toBe(sceneSignature(b));
+  });
 });

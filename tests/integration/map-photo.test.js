@@ -11,6 +11,7 @@ const { createActivityService } = require('../../src/services/activityService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { createMapPhotoService } = require('../../src/services/mapPhotoService');
 const neighbourhood = require('../../src/repositories/neighbourhood');
+const hex = require('../../src/sim/hex');
 const land = require('../../src/repositories/land');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
@@ -137,6 +138,14 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     const info = await neighbourhood.territoriesInfo(database, cells.map((c) => c.territory_id));
     expect(Object.keys(info)).toContain(String(cell.territory_id));
     expect(info[cell.territory_id].counts).toBeTruthy();
+  });
+
+  test('сцена из БД: остров — 19 клеток, за ним — клетки фона-карты', async () => {
+    const me = await slimeOf(3001);
+    const scene = await mapPhoto.sceneFor(database, me, 'ru');
+    expect(scene.tiles).toHaveLength(19);
+    expect(scene.context.length).toBeGreaterThan(0);
+    expect(scene.context.every((c) => hex.distance(me, c) > 2)).toBe(true);
   });
 
   test('🗺 — фото с подписью экрана карты и той же клавиатурой', async () => {

@@ -137,6 +137,33 @@ function buildMapScene(input) {
     }
   }
 
+  // Соседи по рёбрам — для переходов между клетками (смешивание, берег, тень у подножия, кромка обрыва).
+  // neighbor: null — за ребром нет видимой клетки острова.
+  for (const t of tiles) {
+    t.edges = hex.DIRECTION_KEYS.map((dir) => {
+      const n = hex.neighbor(t.q, t.r, dir);
+      const other = tileAt.get(hex.key(n.q, n.r));
+      return {
+        dir, vertices: EDGE_OF_DIR[dir],
+        neighbor: other ? { terrain: other.terrain, elevation: other.elevation } : null
+      };
+    });
+  }
+
+  // Фон-карта: клетки за радиусом острова, плоские (без высоты), только видимые в кадре.
+  const context = [];
+  const margin = MAP_RENDER.hexSize;
+  for (const pos of cellsInRadius(center, MAP_RENDER.contextRadius)) {
+    const d = hex.distance(center, pos);
+    if (d <= MAP_RENDER.radius) continue;
+    const cell = byKey.get(hex.key(pos.q, pos.r));
+    if (!cell) continue;
+    const p = screenOf(center, cell.q, cell.r, null);
+    if (p.x < -margin || p.x > MAP_RENDER.width + margin || p.y < -margin || p.y > MAP_RENDER.height + margin) continue;
+    context.push({ q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null, x: p.x, y: p.y, distance: d });
+  }
+  context.sort((a, b) => (a.r - b.r) || (a.q - b.q));
+
   // Постройки — в центре клетки.
   for (const b of input.buildings || []) {
     const t = tileAt.get(hex.key(b.q, b.r));
@@ -291,7 +318,7 @@ function buildMapScene(input) {
   }
 
   for (const t of tiles) { delete t._cell; delete t._free; }
-  return { width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels };
+  return { width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels, context };
 }
 
 /** Подпись сцены для кеша file_id: одинаковая сцена — одна картинка. */
@@ -301,7 +328,8 @@ function sceneSignature(scene) {
     t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0,
       t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '']),
       t.icons.map((i) => [i.resource, i.level])]),
-    l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)])
+    l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
+    c: (scene.context || []).map((c) => [c.q, c.r, c.terrain])
   });
 }
 
