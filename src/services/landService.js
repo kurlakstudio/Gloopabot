@@ -66,7 +66,10 @@ async function startSite(db, slime, kind) {
     }
   }
   if (await land.buildingAt(db, slime.q, slime.r)) throw new LandError('cell_taken');
-  return land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
+  const site = await land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
+  // В журнал — для сводки рода («заложено: Шалаш»).
+  await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
+  return site;
 }
 
 /**

@@ -138,7 +138,11 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const gathered = {};
     const crafted = {};
     const cooked = {};
-    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0 };
+    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0 };
+    // Стройка: заложено, сдано на стройки, действия строителя, достроено.
+    const laid = {};
+    const delivered = {};
+    const built = {};
     for (const e of mine) {
       if (e.type === 'gather.success') gathered[e.params.resource] = (gathered[e.params.resource] || 0) + (e.params.quantity || 1);
       if (e.type === 'craft.done') {
@@ -152,6 +156,12 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       if (e.type === 'death') count.death++;
       if (e.type === 'move.arrived') count.walk++;
       if (e.type === 'sleep.done') count.sleep++;
+      if (e.type === 'build.site') laid[e.params.kind] = (laid[e.params.kind] || 0) + 1;
+      if (e.type === 'build.delivered') {
+        for (const [k, n] of Object.entries(e.params.moved || {})) delivered[k] = (delivered[k] || 0) + n;
+      }
+      if (e.type === 'build.step' || e.type === 'build.complete') count.buildSteps++;
+      if (e.type === 'build.complete') built[e.params.kind] = (built[e.params.kind] || 0) + 1;
     }
     const totals = [];
     const list = (o) => Object.entries(o).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
@@ -164,6 +174,13 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (count.walk) totals.push(t('digest.walks', { n: count.walk }));
     if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));
     if (totals.length) lines.push(totals.join(' · '));
+    const kinds = (o) => Object.entries(o).map(([k, n]) => `${t(`building.${k}`)}${n > 1 ? ` ×${n}` : ''}`).join(', ');
+    const building = [];
+    if (Object.keys(laid).length) building.push(t('digest.laid', { list: kinds(laid) }));
+    if (Object.keys(delivered).length) building.push(t('digest.delivered', { list: list(delivered) }));
+    if (count.buildSteps) building.push(t('digest.build_steps', { n: count.buildSteps }));
+    if (Object.keys(built).length) building.push(t('digest.built', { list: kinds(built) }));
+    if (building.length) lines.push(building.join(' · '));
 
     // Самые «интересные» события — сначала по одному каждого вида, по важности.
     const seen = new Set();

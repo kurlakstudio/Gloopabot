@@ -438,11 +438,13 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     });
   }
 
+  /** Добавить шаг (или несколько подряд — «идти к стройке + сдать + строить»). */
   function addStep(slimeId, id, step) {
+    const steps = Array.isArray(step) ? step : [step];
     return editBehavior(slimeId, (b, { limits }) => {
       const sc = findScenario(b, id);
-      if (sc.steps.length >= limits.steps) throw new AfkError('limit', { max: limits.steps });
-      sc.steps.push(step);
+      if (sc.steps.length + steps.length > limits.steps) throw new AfkError('limit', { max: limits.steps });
+      sc.steps.push(...steps);
       // Новый неосвоенный шаг выключает сценарий (GDD §3.5.3: не молча пропускать).
       return sc;
     });

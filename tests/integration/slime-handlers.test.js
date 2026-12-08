@@ -391,6 +391,18 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const ownSc = behaviorSim.normalizeBehavior((await players.getSlime(database, slimeId)).behavior).scenarios.find((x) => x.id === own);
     expect(ownSc).toMatchObject({ name: 'Мой сценарий 1', steps: [] });
 
+    // Шаг «стройка»: выбрать стройку рода → «сдать и строить» → три шага, «идти» — первым.
+    const landService = require('../../src/services/landService');
+    const site = await database.transaction(async (db) => landService.startSite(db, await players.getSlime(db, slimeId), 'hut'));
+    await bot.sendCallback(ctx, `k:at:${own}:site`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual(expect.arrayContaining([`k:lsi:${own}:${site.id}`, `k:ldl:${own}`]));
+    await bot.sendCallback(ctx, `k:lsi:${own}:${site.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`k:lsa:${own}:${site.id}:db`);
+    await bot.sendCallback(ctx, `k:lsa:${own}:${site.id}:db`);
+    const withSite = behaviorSim.normalizeBehavior((await players.getSlime(database, slimeId)).behavior).scenarios.find((x) => x.id === own);
+    expect(withSite.steps).toEqual([{ type: 'go', target: { kind: 'building', id: Number(site.id) } }, { type: 'deliver' }, { type: 'build' }]);
+    expect(ctx.out.edits.at(-1).text).toContain('Шалаш');
+
     await bot.sendCallback(ctx, 'k:p:craft_all');
     screen = ctx.out.edits.pop();
     expect(screen.text).toContain('🍳 Готовить: Лепёшка');

@@ -11,6 +11,7 @@ const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const world = require('../repositories/world');
+const waypoints = require('../services/waypointService');
 const behaviorSim = require('../sim/behavior');
 const { AfkError } = require('../services/afkService');
 const { stepText, scenarioMark } = require('./afk-view');
@@ -411,9 +412,13 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       title = ctx.t(rows.length ? 'afk.wizard_quest' : 'afk.wizard_quest_none');
       for (const q of rows) kb.text(questTitle(ctx.t, q), `k:lq:${id}:${q.id}`).row();
     } else if (type === 'site') {
-      title = ctx.t('afk.wizard_site');
-      kb.text(ctx.t('afk.btn_deliver'), `k:ldl:${id}`).row()
-        .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_build')}`, `k:lbd:${id}`).row();
+      // Стройки рода по всему миру: выбрал — дальше «сдать / строить», шаг «идти» добавится сам.
+      const sites = (await waypoints.houseBuildings(database, slime.house_id)).filter((b) => b.status === 'site');
+      title = ctx.t(sites.length ? 'afk.wizard_site_pick' : 'afk.wizard_site_none');
+      for (const b of sites) kb.text(`🏗 ${ctx.t(`building.${b.kind}`)} (${b.q}, ${b.r})`, `k:lsi:${id}:${b.id}`).row();
+      // Без перехода — для сценария, где слайм уже стоит на стройке.
+      kb.text(ctx.t('afk.btn_deliver_here'), `k:ldl:${id}`)
+        .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_build_here')}`, `k:lbd:${id}`).row();
     } else {
       title = ctx.t('afk.wizard_hunt') + (mastered.has('hunting') ? '' : `\n${ctx.t('afk.legend')}`);
       for (const n of STEP_CHOICES.huntWins) kb.text(ctx.t('afk.until_wins', { n }), `k:ah:${id}:w${n}`);
@@ -437,6 +442,27 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
   bot.callbackQuery(/^k:lsg:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'siege' })));
   bot.callbackQuery(/^k:lq:(\w+):(\d+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'quest', questId: Number(ctx.match[2]) })));
   bot.callbackQuery(/^k:lco:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'collect' })));
+  // Стройка выбрана: что делать — сдать, строить или то и другое; «идти к стройке» — первым шагом.
+  bot.callbackQuery(/^k:lsi:(\w+):(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const [, id, bid] = ctx.match;
+    const b = (await waypoints.houseBuildings(database, slime.house_id)).find((x) => Number(x.id) === Number(bid));
+    if (!b) return showScenario(ctx, slime.id, id);
+    const mastered = await masteredOf(slime.id);
+    const kb = new InlineKeyboard()
+      .text(ctx.t('afk.btn_site_deliver'), `k:lsa:${id}:${bid}:d`).row()
+      .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_site_build')}`, `k:lsa:${id}:${bid}:b`).row()
+      .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_site_both')}`, `k:lsa:${id}:${bid}:db`).row()
+      .text(ctx.t('common.back'), `k:at:${id}:site`);
+    return edit(ctx, ctx.t('afk.wizard_site_action', { kind: ctx.t(`building.${b.kind}`), q: b.q, r: b.r }), kb);
+  }));
+  bot.callbackQuery(/^k:lsa:(\w+):(\d+):(d|b|db)$/, (ctx) => withSlime(ctx, (slime) => {
+    const [, id, bid, what] = ctx.match;
+    const steps = [{ type: 'go', target: { kind: 'building', id: Number(bid) } }];
+    if (what.includes('d')) steps.push({ type: 'deliver' });
+    if (what.includes('b')) steps.push({ type: 'build' });
+    return addStep(ctx, slime.id, id, steps);
+  }));
   bot.callbackQuery(/^k:ldl:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'deliver' })));
   bot.callbackQuery(/^k:lbd:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'build' })));
 

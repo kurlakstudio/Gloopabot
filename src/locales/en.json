@@ -554,7 +554,15 @@
     "manual_takeover": "🧠 {{name}}: AFK is off — you are in control now. Turn it back on in 🧠 AFK.",
     "btn_own_scenario": "✏️ My own scenario — from the first step",
     "own_name": "My scenario {{n}}",
-    "preset_forage_res": "🧺 Gather: {{resource}}"
+    "preset_forage_res": "🧺 Gather: {{resource}}",
+    "wizard_site_pick": "🏗 Which site? A «go to it» step is added automatically.",
+    "wizard_site_none": "🏗 Your house has no construction sites. Lay one on the «🏰 Land» screen, then add the step.",
+    "btn_deliver_here": "📦 Hand in here",
+    "btn_build_here": "🔨 Build here",
+    "wizard_site_action": "🏗 {{kind}} ({{q}}, {{r}}) — what to do?",
+    "btn_site_deliver": "📦 Hand in materials",
+    "btn_site_build": "🔨 Build",
+    "btn_site_both": "📦🔨 Hand in and build"
   },
   "journal": {
     "gather_success": [
@@ -664,7 +672,11 @@
     "nothing": "Nothing new yet — the slimes are resting.",
     "btn_open": "🟢 Open",
     "btn_settings": "⚙️ Settings",
-    "cooked": "🍳 {{list}}"
+    "cooked": "🍳 {{list}}",
+    "laid": "🏗 laid: {{list}}",
+    "delivered": "📦 handed in to sites: {{list}}",
+    "build_steps": "🔨 building actions: {{n}}",
+    "built": "🏠 completed: {{list}}"
   },
   "notify": {
     "btn_digest": "📜 Digest",

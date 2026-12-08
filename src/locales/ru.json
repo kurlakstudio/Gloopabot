@@ -554,7 +554,15 @@
     "manual_takeover": "🧠 {{name}}: АФК выключен — дальше вы управляете вручную. Включить снова — в разделе 🧠 АФК.",
     "btn_own_scenario": "✏️ Свой сценарий — с первого шага",
     "own_name": "Мой сценарий {{n}}",
-    "preset_forage_res": "🧺 Собирать: {{resource}}"
+    "preset_forage_res": "🧺 Собирать: {{resource}}",
+    "wizard_site_pick": "🏗 Какая стройка? Бот сам добавит шаг «идти к ней».",
+    "wizard_site_none": "🏗 У рода нет строек. Заложите стройку на экране «🏰 Земля», потом добавьте шаг.",
+    "btn_deliver_here": "📦 Сдать здесь",
+    "btn_build_here": "🔨 Строить здесь",
+    "wizard_site_action": "🏗 {{kind}} ({{q}}, {{r}}) — что делать?",
+    "btn_site_deliver": "📦 Сдать материалы",
+    "btn_site_build": "🔨 Строить",
+    "btn_site_both": "📦🔨 Сдать и строить"
   },
   "journal": {
     "gather_success": [
@@ -664,7 +672,11 @@
     "nothing": "Пока ничего нового — слаймы отдыхают.",
     "btn_open": "🟢 Открыть",
     "btn_settings": "⚙️ Настройки",
-    "cooked": "🍳 {{list}}"
+    "cooked": "🍳 {{list}}",
+    "laid": "🏗 заложено: {{list}}",
+    "delivered": "📦 сдано на стройки: {{list}}",
+    "build_steps": "🔨 действий строителя: {{n}}",
+    "built": "🏠 достроено: {{list}}"
   },
   "notify": {
     "btn_digest": "📜 Сводка",

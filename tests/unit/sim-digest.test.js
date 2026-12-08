@@ -91,6 +91,26 @@ describe('сборка сводки (§3–§4)', () => {
     expect(digest.buildDigest({ ...base, entries: [], skillsNow: {} }).text).toBeNull();
   });
 
+  test('стройка в сводке: заложено, сдано на стройки, сколько строил, достроено', () => {
+    const { text } = digest.buildDigest({
+      ...base,
+      skillsNow: {},
+      entries: [
+        { slime_id: 1, type: 'build.site', params: { kind: 'hut' } },
+        { slime_id: 1, type: 'build.site', params: { kind: 'manor' } },
+        { slime_id: 1, type: 'build.delivered', params: { kind: 'manor', moved: { wood: 10, stone: 4 } } },
+        { slime_id: 1, type: 'build.delivered', params: { kind: 'manor', moved: { wood: 5 } } },
+        { slime_id: 1, type: 'build.step', params: { kind: 'hut', pct: 50 } },
+        { slime_id: 1, type: 'build.complete', params: { kind: 'hut', pct: 100 } }
+      ]
+    });
+    expect(text).toContain('🏗 заложено: Шалаш, Усадьба');
+    expect(text).toContain('📦 сдано на стройки: Древесина ×15, Камень ×4');
+    expect(text).toContain('🔨 действий строителя: 2');
+    expect(text).toContain('🏠 достроено: Шалаш');
+    expect(telegramHtmlError(text)).toBeNull();
+  });
+
   test('недавние варианты шаблонов не повторяются', () => {
     const recent = {};
     const used = new Set();

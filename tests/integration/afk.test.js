@@ -182,6 +182,31 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     expect((await last()).key).toBe('afk.stopped_hp');
   });
 
+  test('стройка в АФК: собрать травы → (сам идёт) к шалашу → сдать → строить — шалаш готов', async () => {
+    const land = require('../../src/repositories/land');
+    const landService = require('../../src/services/landService');
+    const hexSim = require('../../src/sim/hex');
+    const terrainAt = await world.loadTerrainMap(database);
+    // Стройка шалаша на соседнем лугу стартовой зоны.
+    const next = hexSim.DIRECTION_KEYS.map((d) => hexSim.neighbor(meadow.q, meadow.r, d)).find((c) => terrainAt(c.q, c.r) === 'meadow');
+    const slime = await slimeAt(meadow, ['foraging', 'construction']);
+    const builder = await players.getSlime(database, slime.id);
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, next.q, next.r]);
+    const site = await database.transaction(async (db) => landService.startSite(db, await players.getSlime(db, slime.id), 'hut'));
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, builder.q, builder.r]);
+    await database.query('DELETE FROM raid_damage; DELETE FROM raid_bosses; DELETE FROM territory_reserves');
+
+    // Как в мастере: «Собирать травы до 30» + «стройка → сдать и строить» (шаг «идти» — сам).
+    const id = await afk.addPreset(slime.id, null, 'Шалаш');
+    await afk.addStep(slime.id, id, { type: 'gather', resource: 'herbs', until: { kind: 'count', n: 30 } });
+    await afk.addStep(slime.id, id, [{ type: 'go', target: { kind: 'building', id: Number(site.id) } }, { type: 'deliver' }, { type: 'build' }]);
+    await afk.toggleScenario(slime.id, id);
+    await afk.setAfk(slime.id, true);
+    for (let h = 0; h < 48 && (await land.getBuilding(database, site.id)).status === 'site'; h++) await run(60, 5);
+    expect((await land.getBuilding(database, site.id)).status).toBe('active');
+    await afk.setAfk(slime.id, false);
+  });
+
   test('сценарий не может продолжаться — сообщение с причиной', async () => {
     const slime = await slimeAt(meadow, ['foraging']);
     await afk.addPreset(slime.id, 'forage_eat', 'Грибы');
