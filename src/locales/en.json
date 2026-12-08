@@ -473,7 +473,7 @@
     "fail_no_target": "🧭 {{name}}: no destination found in “{{scenario}}”.",
     "fail_no_path": "🧭 {{name}}: couldn't reach the destination in “{{scenario}}”.",
     "fail_not_here": "🧺 {{name}}: nothing to gather here for “{{scenario}}” — add a “Go” step before gathering.",
-    "fail_inventory_full": "🎒 {{name}}: inventory full — scenario “{{scenario}}” stopped.",
+    "fail_inventory_full": "🎒 {{name}}: the bag is full — {{item}} ×{{n}}, {{kg}} of {{max}} kg, {{want}} will not fit. «{{scenario}}» waits until the bag is unloaded: add a «Storage», «Construction» or «Market» step — or lower the number in the gathering step.",
     "fail_no_monsters": "🏹 {{name}}: nothing to hunt here for “{{scenario}}”.",
     "fail_unknown_step": "❓ {{name}}: “{{scenario}}” has an unknown step.",
     "fail_start": "⚠️ {{name}}: couldn't start a task ({{reason}}). Will try later.",
@@ -562,7 +562,13 @@
     "wizard_site_action": "🏗 {{kind}} ({{q}}, {{r}}) — what to do?",
     "btn_site_deliver": "📦 Hand in materials",
     "btn_site_build": "🔨 Build",
-    "btn_site_both": "📦🔨 Hand in and build"
+    "btn_site_both": "📦🔨 Hand in and build",
+    "btn_until_count": "🎒 up to {{n}}",
+    "btn_until_times": "🔁 {{n}} times",
+    "btn_until_full": "🎒 Until the bag is full",
+    "until_help": "🎒 «up to N» — gather until the bag holds N. 🔁 «N times» — that many attempts. «Until the bag is full» — as much as fits.",
+    "until_fits": "Right now the bag fits {{n}} in total.",
+    "until_full": "until the bag is full"
   },
   "journal": {
     "gather_success": [

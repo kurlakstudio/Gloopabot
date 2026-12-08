@@ -239,3 +239,39 @@ describe('условие «на складе рода» (долг слоя 7c)',
     expect(behavior.decide(world({ behavior: { scenarios: [sc] }, stock: { berries: 5 } })).action.type).toBe('gather');
   });
 });
+
+describe('полная сумка в сценарии (баг 2026-12-08)', () => {
+  const fullBag = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, type_key: ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'tin_ore', 'copper_ore'][i], quantity: 1 }));
+  const gather = { type: 'gather', resource: 'berries', until: { kind: 'count', n: 20 } };
+  test('дальше есть «сдать на стройку» — добыча завершена, сценарий идёт к стройке', () => {
+    const sc = scenario([gather, { type: 'go', target: { kind: 'building', id: 1 } }, { type: 'deliver' }]);
+    const d = behavior.decide(world({ behavior: { scenarios: [sc] }, inventory: fullBag, targets: { 's1:1': { q: 5, r: 5 } } }));
+    expect(d.action).toEqual({ type: 'move', to: { q: 5, r: 5 } });
+    expect(d.note).toBeNull();
+  });
+  test('разгрузить некуда — сообщение: сколько несёт, сколько влезает, до какого числа не дойти', () => {
+    const d = behavior.decide(world({ behavior: { scenarios: [scenario([gather])] }, inventory: fullBag, limits: { baseSlots: 12, baseWeightKg: 30 } }));
+    expect(d.note).toMatchObject({ key: 'afk.fail_inventory_full', params: { item: 'berries', n: 0, want: 20, max: 30 } });
+  });
+  test('шаг разгрузки раньше добычи при повторе тоже считается', () => {
+    const sc = scenario([{ type: 'go', target: { kind: 'building', id: 1 } }, { type: 'deliver' }, gather], { repeat: true });
+    const d = behavior.decide(world({
+      behavior: { scenarios: [sc] }, inventory: fullBag, targets: { 's1:0': { q: 5, r: 5 } },
+      afkState: { scenario_id: 's1', step: 2, started: 0, acted: true }
+    }));
+    expect(d.note).toBeNull();
+    expect(d.action).toEqual({ type: 'move', to: { q: 5, r: 5 } });
+  });
+});
+
+describe('«пока сумка не заполнится»', () => {
+  test('сумка полна — шаг выполнен, без сообщения', () => {
+    const fullBag = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, type_key: ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'tin_ore', 'copper_ore'][i], quantity: 1 }));
+    const sc = scenario([{ type: 'gather', resource: 'berries', until: { kind: 'full' } }]);
+    const d = behavior.decide(world({ behavior: { scenarios: [sc] }, inventory: fullBag }));
+    expect(d.note).toBeNull();
+    expect(d.action.type).toBe('wait');
+    expect(behavior.decide(world({ behavior: { scenarios: [sc] } })).action).toEqual({ type: 'gather', resource: 'berries' });
+  });
+});
+

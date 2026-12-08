@@ -21,8 +21,8 @@ function stepText(t, step, targetsNames = {}) {
     return t('afk.step_go', { where });
   }
   if (step.type === 'gather') {
-    const until = step.until.kind === 'count'
-      ? t('afk.until_count', { n: step.until.n }) : t('afk.until_times', { n: step.until.n });
+    const until = step.until.kind === 'count' ? t('afk.until_count', { n: step.until.n })
+      : step.until.kind === 'full' ? t('afk.until_full') : t('afk.until_times', { n: step.until.n });
     return t('afk.step_gather', { item: t(`item.${step.resource}`), until });
   }
   if (step.type === 'craft') {

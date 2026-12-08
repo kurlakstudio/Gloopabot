@@ -346,6 +346,12 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `k:as:${sid}`);
     await bot.sendCallback(ctx, `k:at:${sid}:gather`);
     await bot.sendCallback(ctx, `k:ar:${sid}:herbs`);
+    const untilScreen = ctx.out.edits.at(-1);
+    expect(untilScreen.text).toContain('Сейчас в сумку влезет всего');
+    const untilLabels = untilScreen.extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    expect(untilLabels).toEqual(expect.arrayContaining(['🎒 до 20 шт', '🔁 5 раз', '🎒 Пока сумка не заполнится']));
+    // Кнопки «до N» и «N раз» стоят по три в ряд — подпись короткая, чтобы не обрезалась.
+    for (const l of untilLabels.filter((x) => /до \d+ шт|\d+ раз/.test(x))) expect(l.length).toBeLessThanOrEqual(12);
     await bot.sendCallback(ctx, `k:au:${sid}:herbs:t5`);
     screen = ctx.out.edits.pop();
     expect(screen.text).toContain('2. 🧺 Добывать: 🌿 Травы — 5 раз');

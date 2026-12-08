@@ -22,6 +22,9 @@ const GATHER_SKILLS = new Set(Object.values(GATHERABLES).map((g) => g.skill));
 const CRAFT_SKILLS = new Set(Object.values(RECIPES).map((r) => r.skill));
 
 /** Поведение по умолчанию: без сценариев, с базовыми реакциями. */
+/** Шаги, которые освобождают сумку. */
+const UNLOAD_STEPS = new Set(['deliver', 'store', 'sell', 'quest']);
+
 function normalizeBehavior(behavior) {
   return {
     scenarios: Array.isArray(behavior?.scenarios) ? behavior.scenarios : [],
@@ -142,7 +145,22 @@ function evalStep(step, i, state, w) {
     const blocked = w.blocked?.[step.resource];
     if (blocked) return { fail: blocked };
     if (gathering.inventoryFits(w.inventory, step.resource, 1, w.limits)) {
-      return w.reactions.inventoryFull.action === 'stop' ? { fail: 'inventory_full' } : { done: true };
+      // «Пока сумка не заполнится» — цель достигнута.
+      if (step.until?.kind === 'full') return { done: true };
+      // Сумка полна, а дальше в сценарии есть шаг, который её разгрузит (сдать на стройку,
+      // на склад, продать, квест) — добыча на этот проход закончена, идём дальше (баг 2026-12-08:
+      // «сценарий остановлен», а он шёл строить).
+      if ((w.restSteps || []).some((s) => UNLOAD_STEPS.has(s.type))) return { done: true };
+      if (w.reactions.inventoryFull.action !== 'stop') return { done: true };
+      // Разгрузить некуда — честно: сколько несёт, сколько влезает, почему до цели не дойти.
+      const load = gathering.inventoryLoad(w.inventory);
+      return {
+        fail: 'inventory_full',
+        params: {
+          item: step.resource, n: countOf(w.inventory, step.resource), want: step.until?.kind === 'count' ? step.until.n : '—',
+          kg: Math.round(load.weight * 10) / 10, max: w.limits?.baseWeightKg ?? '—'
+        }
+      };
     }
     if (g.heavy && toolBroken(w.equipped, g.skill) && w.reactions.toolBroken.action === 'skip') return { done: true };
     return { action: { type: 'gather', resource: step.resource } };
@@ -316,13 +334,15 @@ function decide(w) {
       continue;
     }
 
-    const res = evalStep(sc.steps[state.step], state.step, state, world);
+    // Что ещё будет в сценарии: шаги после текущего, а при повторе — и те, что до него.
+    const rest = sc.steps.slice(state.step + 1).concat(sc.refine?.repeat ? sc.steps.slice(0, state.step) : []);
+    const res = evalStep(sc.steps[state.step], state.step, state, { ...world, restSteps: rest });
     if (res.done) {
       state = { ...state, step: state.step + 1, started: 0 };
       continue;
     }
     if (res.fail) {
-      note = { key: `afk.fail_${res.fail}`, params: { scenario: sc.name } };
+      note = { key: `afk.fail_${res.fail}`, params: { scenario: sc.name, ...(res.params || {}) } };
       tried.add(sc.id);
       state = null;
       continue;

@@ -525,22 +525,31 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     return addStep(ctx, slime.id, ctx.match[1], { type: 'go', target });
   }));
 
-  bot.callbackQuery(/^k:ar:(\w+):([a-z_]+)$/, async (ctx) => {
+  // Сколько добывать: короткие подписи на кнопках, пояснение и «сколько влезет» — в тексте.
+  bot.callbackQuery(/^k:ar:(\w+):([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const [, id, res] = ctx.match;
+    const inv = await items.listInventory(database, slime.id);
+    const limits = await items.inventoryLimits(database, slime.id);
+    const load = gatheringSim.inventoryLoad(inv);
+    const have = inv.filter((i) => i.type_key === res).reduce((n, i) => n + Number(i.quantity), 0);
+    // Новой стопке нужна свободная ячейка; иначе — сколько ещё по весу.
+    const noSlot = !have && load.slots >= limits.baseSlots;
+    const fits = noSlot ? 0 : have + Math.max(0, Math.floor((limits.baseWeightKg - load.weight + 1e-9) / ITEM_TYPES[res].weight));
     const kb = new InlineKeyboard();
-    for (const n of STEP_CHOICES.gatherCount) kb.text(ctx.t('afk.until_count', { n }), `k:au:${id}:${res}:c${n}`);
+    for (const n of STEP_CHOICES.gatherCount) kb.text(ctx.t('afk.btn_until_count', { n }), `k:au:${id}:${res}:c${n}`);
     kb.row();
-    for (const n of STEP_CHOICES.gatherTimes) kb.text(ctx.t('afk.until_times', { n }), `k:au:${id}:${res}:t${n}`);
-    kb.row().text(ctx.t('common.back'), `k:at:${id}:gather`);
-    await edit(ctx, ctx.t('afk.wizard_until', { item: ctx.t(`item.${res}`) }), kb);
-  });
+    for (const n of STEP_CHOICES.gatherTimes) kb.text(ctx.t('afk.btn_until_times', { n }), `k:au:${id}:${res}:t${n}`);
+    kb.row().text(ctx.t('afk.btn_until_full'), `k:au:${id}:${res}:f0`).row()
+      .text(ctx.t('common.back'), `k:at:${id}:gather`);
+    const text = [ctx.t('afk.wizard_until', { item: ctx.t(`item.${res}`) }), '', ctx.t('afk.until_help'), ctx.t('afk.until_fits', { n: fits })];
+    return edit(ctx, text.join('\n'), kb);
+  }));
 
-  bot.callbackQuery(/^k:au:(\w+):([a-z_]+):(c|t)(\d+)$/, (ctx) => withSlime(ctx, (slime) => {
+  bot.callbackQuery(/^k:au:(\w+):([a-z_]+):(c|t|f)(\d+)$/, (ctx) => withSlime(ctx, (slime) => {
     const [, id, res, kind, n] = ctx.match;
-    return addStep(ctx, slime.id, id, {
-      type: 'gather', resource: res, until: { kind: kind === 'c' ? 'count' : 'times', n: Number(n) }
-    });
+    const until = kind === 'f' ? { kind: 'full' } : { kind: kind === 'c' ? 'count' : 'times', n: Number(n) };
+    return addStep(ctx, slime.id, id, { type: 'gather', resource: res, until });
   }));
 
   bot.callbackQuery(/^k:ac:(\w+):([a-z_]+)$/, async (ctx) => {
