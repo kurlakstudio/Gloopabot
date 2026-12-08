@@ -12,7 +12,7 @@ const { GATHERABLES } = require('../constants/gathering');
 const { RUINS } = require('../constants/ruins');
 const { translate } = require('../locales');
 const {
-  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN
+  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER
 } = require('../constants/map-render');
 
 const SQRT3 = Math.sqrt(3);
@@ -245,19 +245,29 @@ function buildMapScene(input) {
     place(t, ['backRight', 'right', 'backLeft'], { type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster });
   }
 
-  // Декор ландшафта в свободных слотах.
+  // Декор ландшафта: не в каждой клетке (DECOR.chance), слот и небольшой сдвиг — по координатам
+  // клетки, чтобы не было ровной сетки одинаковых объектов; детерминированно — картинка не прыгает.
   for (const t of tiles) {
     const d = DECOR[t.terrain];
     if (!d) continue;
+    if (d.chance != null && (cellHash(t.q, t.r, 20) % 1000) >= d.chance * 1000) continue;
     const hasBuilding = t.objects.some((o) => o.type === 'building');
     const count = hasBuilding ? Math.min(1, d.count) : d.count;
-    const slots = t.terrain === 'mountain' ? ['center', 'backLeft'] : ['backLeft', 'left', 'right', 'backRight', 'frontLeft'];
+    const base = t.terrain === 'mountain' ? ['center', 'backLeft'] : ['backLeft', 'left', 'right', 'backRight', 'frontLeft'];
+    const shift = t.terrain === 'mountain' ? 0 : cellHash(t.q, t.r, 30) % base.length;
+    const slots = [...base.slice(shift), ...base.slice(0, shift)];
     for (let i = 0; i < count; i++) {
       const variant = (cellHash(t.q, t.r, 10 + i) % d.variants) + 1;
-      place(t, slots, {
+      const placed = place(t, slots, {
         type: 'decor', asset: `decor/${t.terrain}_${variant}`,
         size: t.terrain === 'mountain' ? OBJECT_SIZE.mountain : OBJECT_SIZE.decor
       });
+      if (placed && t.terrain !== 'mountain') {
+        const o = t.objects[t.objects.length - 1];
+        const s = MAP_RENDER.hexSize * DECOR_JITTER;
+        o.x += ((cellHash(t.q, t.r, 40 + i) % 1000) / 1000 - 0.5) * 2 * s;
+        o.y += ((cellHash(t.q, t.r, 50 + i) % 1000) / 1000 - 0.5) * 2 * s * MAP_RENDER.squash;
+      }
     }
   }
 

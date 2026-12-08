@@ -221,6 +221,35 @@ describe('mapScene', () => {
     expect(peaks.every((list) => list.length === 1 && list[0].asset.startsWith('decor/mountain_'))).toBe(true);
   });
 
+  test('декор моря и лугов — не в каждой клетке и не в одном месте клетки (не ровная сетка)', () => {
+    const big = (terrain) => {
+      const cells = [];
+      for (let q = -12; q <= 12; q++) for (let r = -12; r <= 12; r++) cells.push({ q, r, terrain, territory_id: null });
+      return cells;
+    };
+    for (const terrain of ['sea', 'meadow']) {
+      // Много сцен — много клеток: доля клеток с декором близка к DECOR.chance.
+      const seen = new Map();   // клетка → смещение декора или null (сцены перекрываются)
+      for (let cq = -6; cq <= 6; cq += 3) {
+        for (let cr = -6; cr <= 6; cr += 3) {
+          const s = buildMapScene({ center: { q: cq, r: cr }, self: { id: 1, house_id: 1 }, cells: big(terrain), lang: 'ru', now: NOW });
+          for (const t of s.tiles) {
+            if (t.q === cq && t.r === cr) continue;   // на клетке слайма слоты заняты им
+            const d = t.objects.find((o) => o.type === 'decor');
+            seen.set(`${t.q},${t.r}`, d ? `${Math.round(d.x - t.x)},${Math.round(d.y - t.y)}` : null);
+          }
+        }
+      }
+      const all = [...seen.values()];
+      const withDecor = all.filter(Boolean).length;
+      const offsets = new Set(all.filter(Boolean));
+      const share = withDecor / all.length;
+      expect(share).toBeGreaterThan(0.05);
+      expect(share).toBeLessThan(terrain === 'sea' ? 0.4 : 0.65);
+      expect(offsets.size).toBeGreaterThan(withDecor * 0.6);   // почти у каждого — своё место в клетке
+    }
+  });
+
   test('подпись сцены: та же обстановка — та же подпись; новый слайм рядом — другая', () => {
     expect(sceneSignature(scene())).toBe(sceneSignature(scene()));
     expect(sceneSignature(scene({ slimes: [{ id: 9, q: 1, r: 1, house_id: 3 }] }))).not.toBe(sceneSignature(scene()));

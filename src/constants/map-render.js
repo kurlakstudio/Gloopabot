@@ -43,20 +43,25 @@ const TERRAIN_SIDE = Object.freeze({
 });
 const SIDE_COLORS = Object.freeze({ earth: '#8a6a48', rock: '#7d7670', water: '#2d6fa8' });
 
-// Декор: сколько вариантов decor/<terrain>_<n>.png и сколько штук ставить на клетку.
+// Декор: сколько вариантов decor/<terrain>_<n>.png, сколько штук ставить на клетку и в какой доле
+// клеток (chance; нет — во всех). Без chance море и луга покрывались одинаковыми объектами в одном
+// и том же месте каждой клетки — ровной сеткой.
 const DECOR = Object.freeze({
   grove: { variants: 3, count: 3 },
   hill: { variants: 2, count: 1 },
   foothill: { variants: 2, count: 1 },
   mountain: { variants: 2, count: 1 },
-  marsh: { variants: 2, count: 1 },
-  floodplain: { variants: 1, count: 1 },
-  riverbank: { variants: 1, count: 1 },
-  meadow: { variants: 1, count: 1 },
-  field: { variants: 1, count: 1 },
-  coast: { variants: 1, count: 1 },
-  sea: { variants: 1, count: 1 }
+  marsh: { variants: 2, count: 1, chance: 0.7 },
+  floodplain: { variants: 1, count: 1, chance: 0.45 },
+  riverbank: { variants: 1, count: 1, chance: 0.5 },
+  meadow: { variants: 1, count: 1, chance: 0.4 },
+  field: { variants: 1, count: 1, chance: 0.35 },
+  coast: { variants: 1, count: 1, chance: 0.35 },
+  sea: { variants: 1, count: 1, chance: 0.2 }
 });
+
+// Сдвиг декора внутри слота — доля радиуса гекса (по координатам клетки, детерминированно).
+const DECOR_JITTER = 0.1;
 
 // Высота объекта на картинке, px (ширина — по пропорциям PNG; без PNG — заглушка такой высоты).
 const OBJECT_SIZE = Object.freeze({
@@ -92,5 +97,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER
 };
