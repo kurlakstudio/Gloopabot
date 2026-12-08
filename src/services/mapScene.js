@@ -248,8 +248,14 @@ function buildMapScene(input) {
 
   // Монстры охоты — и на клетке с постройкой (охотиться там можно): обычный вид по хешу клетки и,
   // если здесь может встретиться редкий (MONSTERS.rarity — монетный голем), он тоже — его надо видеть.
+  // Проснулся вожак стаи (дичь выбита, GDD §3.6.1) — до победы над ним обычной охоты на территории
+  // нет: монстров на её клетках не рисуем, там только сам вожак.
+  const packLed = new Set(Object.entries(territories)
+    .filter(([, info]) => (info.bosses || []).some((b) => b.resource === GAME.resource))
+    .map(([tid]) => String(tid)));
   for (const t of tiles) {
     if (!TERRAINS[t.terrain]?.passable) continue;
+    if (t.territoryId != null && packLed.has(String(t.territoryId))) continue;
     // Рейд-боссы и страж руин в monstersAt не попадают: у них пустой список ландшафтов.
     const kinds = combatSim.monstersAt({
       terrain: t.terrain, isStarterZone: !!t._cell.is_starter_zone, regionKey: t._cell.region_key, now

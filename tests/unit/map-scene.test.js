@@ -400,6 +400,32 @@ describe('mapScene', () => {
     expect(sceneSignature(low)).not.toBe(sceneSignature(full));
   });
 
+  test('проснулся вожак стаи — монстров охоты на его территории нет, на соседней — есть', () => {
+    const base = { center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells: world(() => 'meadow', (q) => (q <= 0 ? 1 : 2)) };
+    const monstersOf = (s, tid) => s.tiles.filter((t) => t.territoryId === tid).flatMap((t) => t.objects.filter((o) => o.type === 'monster'));
+    const calm = buildMapScene({ ...base, territories: {
+      1: { counts: { meadow: 30 }, reserves: [], bosses: [] }, 2: { counts: { meadow: 30 }, reserves: [], bosses: [] }
+    } });
+    expect(monstersOf(calm, 1).length).toBeGreaterThan(0);
+    const raid = buildMapScene({ ...base, territories: {
+      1: { counts: { meadow: 30 }, reserves: [{ resource: 'game', amount: 0, max: 240 }],
+        bosses: [{ resource: 'game', boss_key: 'pack_leader', hp: 400, max_hp: 500 }] },
+      2: { counts: { meadow: 30 }, reserves: [], bosses: [] }
+    } });
+    expect(monstersOf(raid, 1)).toEqual([]);
+    expect(monstersOf(raid, 2).length).toBeGreaterThan(0);
+    // Сам вожак на карте есть.
+    const bosses = raid.tiles.flatMap((t) => t.objects.filter((o) => o.type === 'boss'));
+    expect(bosses.map((o) => o.asset)).toEqual(['monsters/pack_leader']);
+    // Другой рейд-босс (не дичь) охоту не отменяет.
+    const oak = buildMapScene({ ...base, territories: {
+      1: { counts: { meadow: 30 }, reserves: [], bosses: [{ resource: 'wood', boss_key: 'old_oak', hp: 5, max_hp: 600 }] },
+      2: { counts: { meadow: 30 }, reserves: [], bosses: [] }
+    } });
+    expect(monstersOf(oak, 1).length).toBeGreaterThan(0);
+  });
+
   test('холм с постройкой — постройка на вершине (холм — сама клетка, как в Civilization)', () => {
     const plain = buildMapScene({ center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
       cells: world(() => 'meadow'), buildings: [{ q: 1, r: 0, kind: 'hut', status: 'site' }] });
