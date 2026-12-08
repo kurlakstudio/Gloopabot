@@ -15,6 +15,7 @@ const worldService = require('./worldService');
 const landService = require('./landService');
 const houseService = require('./houseService');
 const marketService = require('./marketService');
+const questService = require('./questService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const { FOODS } = require('../constants/items');
@@ -107,6 +108,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     if (b?.status === 'site') {
       out.site = { id: Number(b.id), hasStock: Object.values(await land.siteStock(db, b.id)).some((n) => n > 0) };
     }
+    if (b?.status === 'active' && b.kind === 'quest_board') out.board = { id: Number(b.id) };
     if (b?.status === 'active' && b.kind === 'market') {
       out.market = { id: Number(b.id), money: (await marketService.account(db, b.id, slime.house_id)).length > 0 };
     }
@@ -136,6 +138,16 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         if (it) await marketService.listLot(db, s, { itemId: it.id, quantity: a.n, coin: a.coin, price: a.price, afk: true, now });
       } else if (a.type === 'collect') {
         await marketService.collect(db, s);
+      } else if (a.type === 'quest') {
+        // Взять (если квест освоен и свободен) и сдать (если выполнен). Не готово — не беда.
+        const q = await questService.getQuest(db, a.questId);
+        try {
+          if (q?.status === 'open' && await questService.isMastered(db, s.id, q.id)) await questService.take(db, s, q.id, now);
+          const fresh = await questService.getQuest(db, a.questId);
+          if (fresh?.status === 'taken' && fresh.taker_slime_id === s.id) await questService.handIn(db, s, fresh.id, now);
+        } catch (err) {
+          if (!['not_complete', 'not_open', 'limit'].includes(err.code)) throw err;
+        }
       } else if (a.type === 'deliver') {
         try {
           await landService.deliver(db, s, a.buildingId);
@@ -240,7 +252,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         }
       } else if (a.type === 'move') await movement.startMove(slime.id, a.to);
       else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
-      else if (['store', 'fetch', 'sell', 'collect', 'deliver'].includes(a.type)) {
+      else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
         await logistics(slime, a, now);
         await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
       }

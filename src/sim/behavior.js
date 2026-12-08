@@ -191,6 +191,14 @@ function evalStep(step, i, state, w) {
     return { action: { type: 'build', buildingId: w.here.site.id } };
   }
 
+  // Квест (слой 8b): у доски взять освоенный квест и/или сдать его. Работу по квесту делают
+  // остальные шаги сценария (добыть, отнести, охотиться).
+  if (step.type === 'quest') {
+    if (!w.here?.board) return { fail: 'no_board' };
+    if (started >= 1) return { done: true };
+    return { action: { type: 'quest', questId: step.questId } };
+  }
+
   if (step.type === 'eat') {
     if (started >= 1) return { done: true };
     const food = bestFood(w.inventory, w.foodSlots, w.now);

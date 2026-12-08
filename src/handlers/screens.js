@@ -122,7 +122,7 @@ async function slimeSection(db, ctx, slime) {
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
-    .text(ctx.t('book.btn_open'), 'bk:o').row()
+    .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
     .text(ctx.t('notify.btn_digest'), 'n:digest').text(ctx.t('notify.btn_settings'), 'n:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
@@ -167,6 +167,7 @@ async function mapSection(db, ctx, slime) {
   // Рынок на этой клетке (слой 7c).
   const here = await land.buildingAt(db, slime.q, slime.r);
   if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();
+  if (here?.kind === 'quest_board' && here.status === 'active') kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
   // Роза из 6 гексовых направлений вокруг «Стоп» (GDD §15.5).
   kb.text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
     .text(ARROWS.w, 's:mv:w')

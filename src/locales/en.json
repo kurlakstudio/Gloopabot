@@ -148,7 +148,9 @@
     "farming": "Farming",
     "travel": "Travel",
     "trading": "Trading",
-    "scholarship": "Scholarship"
+    "scholarship": "Scholarship",
+    "questing": "Errands",
+    "persuasion": "Eloquence"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -450,7 +452,12 @@
     "step_build": "🔨 Build",
     "fail_no_storage": "📦 {{name}}: in “{{scenario}}” there is no house storage here — add a “Go: My storage” step.",
     "fail_no_market": "🏪 {{name}}: in “{{scenario}}” there is no market here — add a “Go” step to it.",
-    "fail_no_site": "🏗 {{name}}: in “{{scenario}}” there is no construction here — add a “Go” step to it."
+    "fail_no_site": "🏗 {{name}}: in “{{scenario}}” there is no construction here — add a “Go” step to it.",
+    "type_quest": "📋 Quest",
+    "wizard_quest": "📋 Which quest to do? (only mastered ones — done by hand)",
+    "wizard_quest_none": "No mastered quests: complete a quest by hand at least once.",
+    "step_quest": "📋 Quest #{{id}}: take and hand in at the board",
+    "fail_no_board": "📋 {{name}}: in “{{scenario}}” there is no quest board here — add a “Go” step to it."
   },
   "journal": {
     "gather_success": [
@@ -769,7 +776,9 @@
     "desc_weaving": "Weaving: flax → cloth → shirt. No weaving without it.",
     "desc_farm": "Farming: sow in spring, water in summer, harvest in autumn.",
     "market": "Market",
-    "desc_market": "Lots for coins: sell and buy while standing here. The owner takes a commission on sales."
+    "desc_market": "Lots for coins: sell and buy while standing here. The owner takes a commission on sales.",
+    "quest_board": "Quest board",
+    "desc_quest_board": "Quests: givers post notices, takers take and hand in — standing here. The owner takes a posting fee."
   },
   "land": {
     "btn_open": "🏰 Land",
@@ -952,5 +961,62 @@
     "done_write": "✍️ {{name}} wrote a book: {{skill}}, milestone {{milestone}}.",
     "done_copy": "✍️ {{name}} copied a book: {{skill}}, milestone {{milestone}}.",
     "done_read": "📖 {{name}} read a book: {{skill}} — milestone {{milestone}} opened, practice grows further."
+  },
+  "quest": {
+    "btn_board": "📋 Quest board",
+    "btn_my": "📋 My quests",
+    "board_title": "📋 <b>Quest board</b> · posting fee {{fee}} × {{coin}}",
+    "open_title": "<b>Quests:</b>",
+    "mine_title": "<b>I am doing:</b>",
+    "posted_title": "<b>My notices here:</b>",
+    "none": "— none",
+    "tpl_deliver": "Delivery",
+    "tpl_gather": "Gathering",
+    "tpl_hunt": "Hunt",
+    "tpl_craft": "Crafting",
+    "quality_min": " (quality from “{{q}}”)",
+    "line": "#{{id}} {{title}} — {{reward}} × {{coin}} · runs {{repeats}} · {{left}} left",
+    "progress": "done {{done}}/{{n}}",
+    "status_open": "waiting for a taker",
+    "status_taken": "taken",
+    "btn_take": "✋ Take #{{id}}",
+    "btn_hand_in": "✅ Hand in #{{id}}",
+    "btn_cancel": "❌ Remove #{{id}}",
+    "btn_pickup": "📦 Take from the box",
+    "btn_new": "➕ Post a quest",
+    "btn_fee_coin": "Fee: {{coin}}",
+    "btn_fee": "Fee: {{n}}",
+    "box": "📦 Giver’s box: {{list}}",
+    "taken": "Quest taken",
+    "handed_in": "Quest handed in! Reward: {{reward}} × {{coin}}",
+    "cancelled": "Notice removed — the reward is in the box at the board",
+    "picked": "Taken into the bag",
+    "posted": "Quest #{{id}} posted",
+    "hand_in_hint": "Hand a quest in at the board where it was taken: Delivery and Crafting — with items from the bag, Gathering and Hunt — by the counter since taking.",
+    "w_template": "➕ Which quest?",
+    "w_target": "What exactly?",
+    "w_count": "How many?",
+    "w_quality": "Minimum quality?",
+    "w_coin": "Reward in which metal?",
+    "w_reward": "Reward per completion ({{coin}}):",
+    "w_days": "Notice duration?",
+    "w_repeats": "How many times can it be done? (the full reward goes to escrow; board fee — {{fee}} × {{coin}})",
+    "days": "{{n}} d",
+    "w_hint": "The reward goes to escrow and comes back if the quest is not done.",
+    "done_giver": "📋 {{name}} completed your quest #{{quest}}. Handed-in items are in the box at the board. Runs left: {{left}}.",
+    "expired_giver": "⌛ Quest #{{quest}} expired — the remaining reward is in the box at the board.",
+    "expired_taker": "⌛ Quest #{{quest}} expired — too late.",
+    "error_no_board": "No quest board here — stand on its cell.",
+    "error_no_access": "The owner has closed the board to outsiders.",
+    "error_bad_params": "Invalid quest terms.",
+    "error_no_coins": "Not enough coins: reward {{amount}} × {{coin}}, fee {{fee}} × {{feeCoin}}.",
+    "error_not_open": "The quest is already taken or closed.",
+    "error_own_quest": "That is your house’s quest.",
+    "error_limit": "The slime already has {{max}} quests.",
+    "error_not_taker": "Not your quest.",
+    "error_not_complete": "Not done yet: {{done}}/{{n}}.",
+    "error_no_room": "Not enough room in the bag.",
+    "error_not_giver": "Not your notice.",
+    "error_empty": "The box is empty."
   }
 }

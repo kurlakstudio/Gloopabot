@@ -86,6 +86,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }
     if (b.kind === 'storage' && mine) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
+    if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
     if (def.station || def.workshop) {
       lines.push('', ctx.t('house.craft_hint'));
       kb.text(ctx.t('action.btn_cook'), 'a:cook').row();

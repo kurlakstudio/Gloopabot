@@ -20,6 +20,7 @@ const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
 const { MARKET } = require('../constants/buildings');
+const { questTitle } = require('./quest-view');
 const { ITEM_TYPES } = require('../constants/items');
 
 // Что возят и продают сценарии (слой 7c): ресурсы, еда и монеты — без снаряжения.
@@ -243,7 +244,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(t('cook'), `k:at:${id}:cook`).text(t('craft'), `k:at:${id}:craft`).row()
       .text(t('hunt'), `k:at:${id}:hunt`).text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
       .text(ctx.t('afk.type_storage'), `k:at:${id}:storage`).text(t('market'), `k:at:${id}:market`).row()
-      .text(t('site'), `k:at:${id}:site`).row()
+      .text(t('site'), `k:at:${id}:site`).text(ctx.t('afk.type_quest'), `k:at:${id}:quest`).row()
       .text(ctx.t('common.back'), `k:s:${id}`);
     await edit(ctx, [ctx.t('afk.wizard_type'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
   }));
@@ -258,7 +259,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     kb.row();
   }
 
-  bot.callbackQuery(/^k:at:(\w+):(go|gather|cook|craft|hunt|storage|market|site)$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^k:at:(\w+):(go|gather|cook|craft|hunt|storage|market|site|quest)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const [, id, type] = ctx.match;
     const mastered = await masteredOf(slime.id);
@@ -300,6 +301,15 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       title = ctx.t('afk.wizard_market') + (mastered.has('trading') ? '' : `\n${ctx.t('afk.legend')}`);
       kb.text(ctx.t('afk.btn_collect'), `k:lco:${id}`).row();
       choiceButtons(kb, TRADE_GOODS.map((res) => ({ ok: mastered.has('trading'), label: ctx.t(`item.${res}`), data: `k:lsr:${id}:${res}` })));
+    } else if (type === 'quest') {
+      // Только квесты, которые слайм уже выполнил вручную (освоил) и которые ещё действуют.
+      const { rows } = await database.query(
+        `SELECT q.* FROM quest_mastery m JOIN quests q ON q.id = m.quest_id
+          WHERE m.slime_id = $1 AND q.status IN ('open', 'taken') ORDER BY q.id`,
+        [slime.id]
+      );
+      title = ctx.t(rows.length ? 'afk.wizard_quest' : 'afk.wizard_quest_none');
+      for (const q of rows) kb.text(questTitle(ctx.t, q), `k:lq:${id}:${q.id}`).row();
     } else if (type === 'site') {
       title = ctx.t('afk.wizard_site');
       kb.text(ctx.t('afk.btn_deliver'), `k:ldl:${id}`).row()
@@ -322,6 +332,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
 
   // ── Логистика (слой 7c) ─────────────────────────────────────────────────────
   bot.callbackQuery(/^k:lst:(\w+):all$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'store', resource: 'all' })));
+  bot.callbackQuery(/^k:lq:(\w+):(\d+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'quest', questId: Number(ctx.match[2]) })));
   bot.callbackQuery(/^k:lco:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'collect' })));
   bot.callbackQuery(/^k:ldl:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'deliver' })));
   bot.callbackQuery(/^k:lbd:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'build' })));

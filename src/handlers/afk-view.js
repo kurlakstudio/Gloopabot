@@ -41,6 +41,7 @@ function stepText(t, step, targetsNames = {}) {
   if (step.type === 'collect') return t('afk.step_collect');
   if (step.type === 'deliver') return t('afk.step_deliver');
   if (step.type === 'build') return t('afk.step_build');
+  if (step.type === 'quest') return t('afk.step_quest', { id: step.questId });
   return '?';
 }
 

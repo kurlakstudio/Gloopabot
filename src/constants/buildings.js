@@ -20,7 +20,21 @@ const BUILDINGS = Object.freeze({
   weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving' },
   farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
                 farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } },
-  market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true }
+  market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true },
+  quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true }
+});
+
+// Квесты (GDD §6.5; техдизайн слоя 8, §3).
+const QUESTS = Object.freeze({
+  templates: ['deliver', 'gather', 'hunt', 'craft'],
+  perTaker: 3,                     // у слайма до 3 взятых квестов
+  feeCoin: 'coin_copper', fee: 2,  // сбор за объявление по умолчанию — владельцу доски
+  fees: [0, 1, 2, 5, 10],
+  counts: [1, 5, 10, 20, 50],
+  rewards: [1, 2, 5, 10, 20, 50],
+  days: [1, 3, 7],
+  repeats: [1, 3, 5, 10],
+  qualities: [1, 2, 3, 4, 5]
 });
 
 // Рынок (GDD §6.1; техдизайн слоя 7, §7). Сбор за выставление сгорает; комиссия — владельцу.
@@ -59,4 +73,4 @@ const LAND = Object.freeze({
 // 20 практики «Строительства».
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20 });
 
-module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET };
+module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET, QUESTS };
