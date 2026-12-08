@@ -26,6 +26,7 @@ const { registerTradeHandlers } = require('./src/handlers/trade-handlers');
 const { registerLandHandlers } = require('./src/handlers/land-handlers');
 const { registerBuildingHandlers } = require('./src/handlers/building-handlers');
 const { registerMarketHandlers } = require('./src/handlers/market-handlers');
+const { registerBookHandlers } = require('./src/handlers/book-handlers');
 const { systemClock } = require('./src/sim/clock');
 
 if (!process.env.BOT_TOKEN) {
@@ -58,6 +59,7 @@ registerTradeHandlers(bot, { database, trade: createTradeService({ database, clo
 registerLandHandlers(bot, { database, activity, ...screen });
 registerBuildingHandlers(bot, { database, activity, ...screen });
 registerMarketHandlers(bot, { database, ...screen });
+registerBookHandlers(bot, { database, activity, ...screen });
 
 bot.catch((err) => {
   console.error('[BOT] Необработанная ошибка:', err.error);

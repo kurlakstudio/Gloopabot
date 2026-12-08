@@ -40,7 +40,10 @@
     "rename_taken": "The name <b>{{name}}</b> is already taken by another slime. Try another.",
     "repairing": "🔧 Repairing: {{item}} — {{left}}",
     "building": "🔨 Building: {{kind}} — {{left}}",
-    "farming": "🌾 Farm: {{op}} — {{left}}"
+    "farming": "🌾 Farm: {{op}} — {{left}}",
+    "book_write": "✍️ Writing a book: {{skill}} — {{left}}",
+    "book_copy": "✍️ Copying a book: {{skill}} — {{left}}",
+    "book_read": "📖 Reading a book: {{skill}} — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -104,7 +107,12 @@
     "error_field_full": "The field is fully sown.",
     "error_no_seed": "No grain to sow.",
     "error_field_empty": "Nothing to do on the field.",
-    "error_already_watered": "The field is already watered."
+    "error_already_watered": "The field is already watered.",
+    "error_need_literacy": "The Literacy perk is needed.",
+    "error_book_too_high": "The slime has not reached this milestone itself.",
+    "error_no_book": "No such book in the bag.",
+    "error_read_in_shelter": "Books are read only in a shelter — standing on its cell.",
+    "error_wrong_book": "The book for milestone {{theory}} is needed now — milestones open in order."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
@@ -139,7 +147,8 @@
     "weaving": "Weaving",
     "farming": "Farming",
     "travel": "Travel",
-    "trading": "Trading"
+    "trading": "Trading",
+    "scholarship": "Scholarship"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -202,7 +211,8 @@
     "copper_pick": "Copper pick",
     "copper_axe": "Copper axe",
     "linen_cloth": "Linen cloth",
-    "linen_shirt": "Linen shirt"
+    "linen_shirt": "Linen shirt",
+    "book": "Book"
   },
   "quality": {
     "1": "very poor",
@@ -918,5 +928,29 @@
     "error_own_lot": "That is your house’s lot.",
     "error_not_seller": "Not your lot.",
     "error_empty": "No earnings."
+  },
+  "book": {
+    "btn_open": "📚 Books",
+    "title": "📚 <b>Books and theory</b>",
+    "literate": "✅ Literacy perk: can write and copy books.",
+    "literacy_ready": "✨ The Literacy perk is available — the right to write and copy books.",
+    "literacy_locked": "🔒 Literacy unlocks when any skill reaches the first milestone ({{milestone}}).",
+    "btn_literacy": "✨ Take Literacy",
+    "literacy_taken": "Literacy taken!",
+    "in_bag": "<b>Books in the bag:</b>",
+    "none": "— none",
+    "line": "{{skill}} · milestone {{milestone}} · by {{author}}{{copy}}",
+    "copied_by": " (copied by {{name}})",
+    "btn_read": "📖 Read: {{skill}} {{milestone}}",
+    "btn_copy": "✍️ Copy",
+    "btn_write": "✍️ Write a book",
+    "hint": "Practice stops at a milestone and only grows past it after reading that milestone’s book. Read in a shelter; a read book is gone. Write: {{write}}, 2 h; copy: {{copy}}, 1 h.",
+    "write_skill": "✍️ Write a book for which skill? (only milestones the slime reached itself)",
+    "write_none": "Nothing to write about yet: no skill has reached milestone {{milestone}}.",
+    "write_milestone": "{{skill}} — book for which milestone?",
+    "btn_milestone": "Milestone {{milestone}}",
+    "done_write": "✍️ {{name}} wrote a book: {{skill}}, milestone {{milestone}}.",
+    "done_copy": "✍️ {{name}} copied a book: {{skill}}, milestone {{milestone}}.",
+    "done_read": "📖 {{name}} read a book: {{skill}} — milestone {{milestone}} opened, practice grows further."
   }
 }

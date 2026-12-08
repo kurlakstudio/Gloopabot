@@ -90,7 +90,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
       lines.push('', ctx.t('cook.skill_header', {
         skill: ctx.t(`skill.${skill}`),
         practice: fmt1(s ? s.practice : 0),
-        cap: skillsSim.practiceCap(0),
+        cap: skillsSim.practiceCap(s?.theory || 0),
         mastery: s?.mastered_at
           ? ctx.t('skills.mastered')
           : ctx.t('skills.mastery_progress', { n: s ? s.manual_successes : 0, max: MASTERY_SUCCESSES })
@@ -127,7 +127,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
       lines.push(ctx.t('skills.item', {
         skill: ctx.t(`skill.${s.skill}`),
         practice: fmt1(s.practice),
-        cap: skillsSim.practiceCap(0),
+        cap: skillsSim.practiceCap(s.theory || 0),
         mastery: s.mastered_at
           ? ctx.t('skills.mastered')
           : ctx.t('skills.mastery_progress', { n: s.manual_successes, max: MASTERY_SUCCESSES })

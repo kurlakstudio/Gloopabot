@@ -6,7 +6,7 @@ const { PRACTICE_MAX, MILESTONES, MASTERY_SUCCESSES, PRACTICE_GAIN } = require('
 
 /**
  * Предел роста практики: следующая неоткрытая веха.
- * @param {number} openedMilestones сколько вех открыто книгами (слой 8; пока 0)
+ * @param {number} openedMilestones сколько вех открыто книгами (теория навыка, слой 8a)
  */
 function practiceCap(openedMilestones = 0) {
   return MILESTONES[Math.min(openedMilestones, MILESTONES.length - 1)] ?? PRACTICE_MAX;
@@ -25,7 +25,7 @@ function practiceGain(practice, success) {
  *   multiplier — бонус к приросту (отдых после сна в убежище, слой 7b)
  * @returns {{practice, manual_successes, mastered_at, justMastered:boolean, atMilestone:boolean}}
  */
-function applyAction(skill, { success, manual, now, openedMilestones = 0, multiplier = 1 }) {
+function applyAction(skill, { success, manual, now, openedMilestones = Number(skill.theory || 0), multiplier = 1 }) {
   const cap = practiceCap(openedMilestones);
   const practice = Math.min(cap, Number(skill.practice) + practiceGain(Number(skill.practice), success) * multiplier);
   let manualSuccesses = skill.manual_successes;

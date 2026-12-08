@@ -160,7 +160,7 @@ async function getSkill(db, slimeId, skill) {
   const { rows } = await db.query('SELECT * FROM slime_skills WHERE slime_id = $1 AND skill = $2', [slimeId, skill]);
   return rows[0]
     ? { ...rows[0], practice: Number(rows[0].practice) }
-    : { slime_id: slimeId, skill, practice: 0, manual_successes: 0, mastered_at: null };
+    : { slime_id: slimeId, skill, practice: 0, manual_successes: 0, mastered_at: null, theory: 0 };
 }
 
 async function saveSkill(db, slimeId, skill, { practice, manual_successes, mastered_at }, now) {
@@ -182,6 +182,15 @@ async function inventoryLimits(db, slimeId) {
   return { baseSlots: INVENTORY.baseSlots, baseWeightKg: INVENTORY.baseWeightKg + bonus };
 }
 
+/** Открыть следующую веху навыка (прочитана книга). */
+async function addTheory(db, slimeId, skill) {
+  await db.query(
+    `INSERT INTO slime_skills (slime_id, skill, practice, theory) VALUES ($1, $2, 0, 1)
+     ON CONFLICT (slime_id, skill) DO UPDATE SET theory = slime_skills.theory + 1`,
+    [slimeId, skill]
+  );
+}
+
 async function listSkills(db, slimeId) {
   const { rows } = await db.query('SELECT * FROM slime_skills WHERE slime_id = $1 ORDER BY skill', [slimeId]);
   return rows.map((r) => ({ ...r, practice: Number(r.practice) }));
@@ -190,5 +199,5 @@ async function listSkills(db, slimeId) {
 module.exports = {
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
   addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
-  getSkill, saveSkill, listSkills, inventoryLimits
+  getSkill, saveSkill, listSkills, inventoryLimits, addTheory
 };

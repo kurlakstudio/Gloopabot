@@ -1,7 +1,7 @@
 'use strict';
 
 // Каталог типов предметов (техдизайн слоя 2, §4, §6, §7). Экземпляры — в таблице items.
-// kind: resource | food | gear | coin. Съедобность — наличие ключа в FOODS (сырые ягоды тоже едят).
+// kind: resource | food | gear | coin | book. Съедобность — наличие ключа в FOODS (сырые ягоды тоже едят).
 // Снаряжение (gear) — слоты и эффекты в constants/equipment.js.
 
 const ITEM_TYPES = Object.freeze({
@@ -31,6 +31,8 @@ const ITEM_TYPES = Object.freeze({
   copper_pick: { kind: 'gear', weight: 3.0 },
   linen_shirt: { kind: 'gear', weight: 0.5 },
   linen_cloth: { kind: 'resource', weight: 0.5 },
+  // Книга вехи (слой 8a): каждая — отдельная строка, attrs { skill, milestone, author, copyist }.
+  book:        { kind: 'book', weight: 0.5 },
   copper_axe:  { kind: 'gear', weight: 2.5 },
   stone_axe:  { kind: 'gear', weight: 2.5 },
   stone_pick: { kind: 'gear', weight: 3.0 },

@@ -83,8 +83,8 @@ async function deliver(db, item, { slimeId, houseId }) {
     const { rows } = await db.query(
       `SELECT id FROM items WHERE container_type = 'slime' AND container_id = $1 AND equipped_slot IS NULL
          AND type_key = $2 AND quality = $3 AND rarity = $4 AND maker_slime_id IS NOT DISTINCT FROM $5
-         AND durability IS NULL ORDER BY id LIMIT 1 FOR UPDATE`,
-      [slimeId, item.type_key, item.quality, item.rarity, item.maker_slime_id]
+         AND durability IS NULL AND attrs = $6::jsonb ORDER BY id LIMIT 1 FOR UPDATE`,
+      [slimeId, item.type_key, item.quality, item.rarity, item.maker_slime_id, JSON.stringify(item.attrs || {})]
     );
     if (rows[0]) {
       await db.query('UPDATE items SET quantity = quantity + $2 WHERE id = $1', [rows[0].id, item.quantity]);

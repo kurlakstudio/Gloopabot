@@ -25,6 +25,7 @@ const equipment = require('../sim/equipment');
 const reserves = require('../repositories/reserves');
 const land = require('../repositories/land');
 const { ownerLine } = require('./land-view');
+const { bookLine } = require('./book-view');
 const houseService = require('../services/houseService');
 
 const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
@@ -86,6 +87,7 @@ async function activityLine(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'book') return ctx.t(`slime.book_${act.op}`, { skill: ctx.t(`skill.${act.skill}`), left: remainingText(act) });
   if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), left: remainingText(act) });
   if (act?.type === 'build') return ctx.t('slime.building', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'repair') return ctx.t('slime.repairing', { item: ctx.t(`item.${act.typeKey}`), left: remainingText(act) });
@@ -120,6 +122,7 @@ async function slimeSection(db, ctx, slime) {
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
+    .text(ctx.t('book.btn_open'), 'bk:o').row()
     .text(ctx.t('notify.btn_digest'), 'n:digest').text(ctx.t('notify.btn_settings'), 'n:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
@@ -295,6 +298,10 @@ async function itemsSection(db, ctx, slime) {
       kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
       const plan = equipment.repairPlan(it);
       if (plan) kb.text(repairLabel(ctx, it, plan), `a:rp:${it.id}`).row();
+      continue;
+    }
+    if (it.type_key === 'book') {
+      lines.push(`📖 ${bookLine(ctx.t, it.attrs)}`);
       continue;
     }
     lines.push(ctx.t('inventory.item', {

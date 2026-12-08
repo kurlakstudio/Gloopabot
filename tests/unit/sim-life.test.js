@@ -130,3 +130,15 @@ describe('добыча (техдизайн слоя 2, §4)', () => {
     expect(gathering.inventoryFits(twelve, 'herbs', 1)).toBeNull();
   });
 });
+
+describe('теория: вехи открываются книгами (слой 8a)', () => {
+  const skillsSim = require('../../src/sim/skills');
+  const { MILESTONES } = require('../../src/constants/skills');
+  test('практика упирается в первую веху; прочитанная книга (теория 1) пускает до второй', () => {
+    const near = { practice: MILESTONES[0] - 0.01, manual_successes: 0, mastered_at: null, theory: 0 };
+    expect(skillsSim.applyAction(near, { success: true, manual: true, now: new Date() }).practice).toBe(MILESTONES[0]);
+    const capped = { ...near, practice: MILESTONES[0] };
+    expect(skillsSim.applyAction(capped, { success: true, manual: true, now: new Date() }).practice).toBe(MILESTONES[0]);
+    expect(skillsSim.applyAction({ ...capped, theory: 1 }, { success: true, manual: true, now: new Date() }).practice).toBeGreaterThan(MILESTONES[0]);
+  });
+});

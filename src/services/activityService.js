@@ -16,6 +16,9 @@ const land = require('../repositories/land');
 const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
+const bookService = require('./bookService');
+const { BOOKS } = require('../constants/books');
+const { MILESTONES } = require('../constants/skills');
 const crafting = require('../sim/crafting');
 const equipment = require('../sim/equipment');
 const { GEAR, WEAR_PER_USE, REPAIR } = require('../constants/equipment');
@@ -207,6 +210,59 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     });
   }
 
+  // ── Книги (слой 8a) ─────────────────────────────────────────────────────────
+
+  async function takeCost(db, slime, cost) {
+    const counts = await items.countByType(db, slime.id);
+    const missing = Object.entries(cost).filter(([k, n]) => (counts[k] || 0) < n).map(([k]) => k);
+    if (missing.length) throw new ActivityError('no_inputs', { missing });
+    for (const [k, n] of Object.entries(cost)) await items.takeFromInventory(db, slime.id, k, n);
+  }
+
+  /** Написать книгу вехи milestone навыка skill: Грамотность и своя практика до этой вехи. */
+  async function startWrite(slimeId, skill, milestone) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      if (!(await bookService.perksOf(db, slime.id)).has('literacy')) throw new ActivityError('need_literacy');
+      const s = await items.getSkill(db, slime.id, skill);
+      if (!(milestone >= 0 && MILESTONES[milestone] && s.practice >= MILESTONES[milestone])) throw new ActivityError('book_too_high');
+      await takeCost(db, slime, BOOKS.write.cost);
+      const minutes = BOOKS.write.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'book', op: 'write', skill, milestone, cost: BOOKS.write.cost }, minutes);
+    });
+  }
+
+  /** Переписать книгу из сумки (она не тратится): копия хранит автора и переписчика. */
+  async function startCopy(slimeId, itemId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      if (!(await bookService.perksOf(db, slime.id)).has('literacy')) throw new ActivityError('need_literacy');
+      const book = (await bookService.booksOf(db, slime.id)).find((b) => String(b.id) === String(itemId));
+      if (!book) throw new ActivityError('no_book');
+      await takeCost(db, slime, BOOKS.copy.cost);
+      const minutes = BOOKS.copy.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'book', op: 'copy', ...book.attrs, cost: BOOKS.copy.cost }, minutes);
+    });
+  }
+
+  /** Прочитать книгу — в убежище; открывает следующую веху навыка; книга исчезает. */
+  async function startRead(slimeId, itemId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      const book = (await bookService.booksOf(db, slime.id)).find((b) => String(b.id) === String(itemId));
+      if (!book) throw new ActivityError('no_book');
+      if (!(await houseService.sleepsInShelter(db, slime, now))) throw new ActivityError('read_in_shelter');
+      const s = await items.getSkill(db, slime.id, book.attrs.skill);
+      if (Number(s.theory || 0) !== book.attrs.milestone) throw new ActivityError('wrong_book', { theory: Number(s.theory || 0) });
+      await db.query('DELETE FROM items WHERE id = $1', [book.id]); // при отмене — вернём
+      const minutes = BOOKS.readMinutesPerMilestone * (book.attrs.milestone + 1) * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'book', op: 'read', ...book.attrs }, minutes);
+    });
+  }
+
   /** Лечь спать «где придётся» (убежища — слой 7). */
   async function startSleep(slimeId) {
     return database.transaction(async (db) => {
@@ -254,6 +310,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       if (slime.activity.type === 'farm' && slime.activity.seeds) {
         await items.addToInventory(db, slime.id, { typeKey: BUILDINGS.farm.farm.seed, quantity: slime.activity.seeds });
+      }
+      if (slime.activity.type === 'book') {
+        const a = slime.activity;
+        if (a.op === 'read') await bookService.addBook(db, slime.id, { skill: a.skill, milestone: a.milestone, author: a.author, copyist: a.copyist || null });
+        else for (const [k, n] of Object.entries(a.cost || {})) await items.addToInventory(db, slime.id, { typeKey: k, quantity: n });
       }
       if (slime.activity.type === 'repair') {
         await items.addToInventory(db, slime.id, { typeKey: slime.activity.material, quantity: slime.activity.cost });
@@ -431,6 +492,25 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'book') {
+      if (act.op === 'write') await bookService.addBook(db, slime.id, { skill: act.skill, milestone: act.milestone, author: slime.name, copyist: null });
+      if (act.op === 'copy') await bookService.addBook(db, slime.id, { skill: act.skill, milestone: act.milestone, author: act.author, copyist: slime.name });
+      if (act.op === 'read') await items.addTheory(db, slime.id, act.skill);
+      const after = await applySkill(db, slime, 'scholarship', true, now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: `book.${act.op}`, params: { skill: act.skill, milestone: act.milestone }
+      });
+      await finish(db, slime);
+      await notify(db, slime, `book.done_${act.op}`, { milestone: MILESTONES[act.milestone] }, {
+        keys: { skill: `skill.${act.skill}` }, buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+      });
+      await afterSkillNotes(db, slime, 'scholarship', after, {});
+      return 'done';
+    }
+
     if (act.type === 'repair') {
       const { rows } = await db.query(
         "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 FOR UPDATE",
@@ -491,7 +571,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };
