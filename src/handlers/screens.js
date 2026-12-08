@@ -11,7 +11,9 @@ const items = require('../repositories/items');
 const needs = require('../sim/needs');
 const gathering = require('../sim/gathering');
 const combatSim = require('../sim/combat');
-const { remainingSteps } = require('../sim/movement');
+const { remainingSteps, stepDurationMs } = require('../sim/movement');
+const hex = require('../sim/hex');
+const { isPassable } = require('../sim/terrain');
 const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
 const { FOOD } = require('../constants/needs');
@@ -30,7 +32,27 @@ const { bookLine } = require('./book-view');
 const houseService = require('../services/houseService');
 const warService = require('../services/warService');
 
-const ARROWS = { nw: '↖', ne: '↗', w: '←', e: '→', sw: '↙', se: '↘' };
+const ARROWS = { nw: '↖️', ne: '↗️', w: '⬅️', e: '➡️', sw: '↙️', se: '↘️' };
+
+/** «м:сс» из миллисекунд. */
+function msText(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Подпись стрелки: куда ведёт (ландшафт соседней клетки) и сколько идти — с учётом сезона
+ * (разлив) и погоды. Непроходимо или край карты — 🚫.
+ */
+async function arrowLabel(db, ctx, slime, dir, now = new Date()) {
+  const fx = worldSim.effectsAt(now);
+  const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
+  const to = hex.neighbor(slime.q, slime.r, dir);
+  const raw = (await world.loadTerrainMap(db))(to.q, to.r);
+  if (!raw || !isPassable(raw)) return `${ARROWS[dir]} 🚫${raw ? ` ${ctx.t(`terrain.${raw}`)}` : ''}`;
+  const flood = terrainAt(to.q, to.r) !== raw ? '🌊' : '';
+  return `${ARROWS[dir]} ${ctx.t(`terrain.${raw}`)}${flood} ${msText(stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier))}`;
+}
 
 function pick(lang, ru, en) {
   return lang === 'en' ? (en || ru) : (ru || en);
@@ -187,12 +209,14 @@ async function mapSection(db, ctx, slime) {
   const here = await land.buildingAt(db, slime.q, slime.r);
   if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();
   if (here?.kind === 'quest_board' && here.status === 'active') kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
-  // Роза из 6 гексовых направлений вокруг «Стоп» (GDD §15.5).
-  kb.text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
-    .text(ARROWS.w, 's:mv:w')
-    .text(moving ? ctx.t('slime.btn_stop') : '·', moving ? 's:stop:map' : 'm:map')
-    .text(ARROWS.e, 's:mv:e').row()
-    .text(ARROWS.sw, 's:mv:sw').text(ARROWS.se, 's:mv:se').row()
+  // Роза из 6 гексовых направлений (GDD §15.5): на стрелке — ландшафт клетки и время шага.
+  const arrow = {};
+  for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir);
+  kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
+    .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
+    .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();
+  if (moving) kb.text(ctx.t('slime.btn_stop'), 's:stop:map').row();
+  kb
     .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
     .text(ctx.t('land.btn_open'), 'l:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');

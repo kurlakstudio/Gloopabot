@@ -99,15 +99,15 @@ function effectsAt(date) {
 }
 
 /**
- * Ландшафт с учётом сезона: затопленные клетки непроходимы (кроме той, где слайм стоит).
+ * Ландшафт для перемещения с учётом сезона: затопленная клетка проходима, но шаг на неё вдвое
+ * дольше (`<ландшафт>_flooded`). Полностью закрывать клетки сезоном нельзя — там постройки.
  * @param {function} terrainAt (q, r) → ландшафт
  */
-function seasonalTerrain(terrainAt, flooded, from = null) {
+function seasonalTerrain(terrainAt, flooded) {
   if (!flooded.length) return terrainAt;
   return (q, r) => {
     const t = terrainAt(q, r);
-    if (flooded.includes(t) && !(from && from.q === q && from.r === r)) return 'river';
-    return t;
+    return flooded.includes(t) ? `${t}_flooded` : t;
   };
 }
 

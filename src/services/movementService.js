@@ -19,7 +19,7 @@ const STEP_EVENT = 'slime.step';
 class MovementError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // no_path | flooded | busy_other | not_found | already_moving | exhausted | dead
+    this.code = code; // no_path | busy_other | not_found | already_moving | exhausted | dead
   }
 }
 
@@ -54,14 +54,9 @@ function createMovementService({ database, clock }) {
 
       // Сезон: затопленные поймы непроходимы, шаг быстрее или медленнее (GDD §3.11).
       const fx = worldSim.effectsAt(clock.now());
-      const baseTerrain = await world.loadTerrainMap(db);
-      const terrainAt = worldSim.seasonalTerrain(baseTerrain, fx.flooded, { q: slime.q, r: slime.r });
+      const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
       const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier);
-      if (!plan) {
-        // Без разлива путь есть — объяснить игроку, что мешает сезон, а не карта.
-        const dry = fx.flooded.length && planMove({ q: slime.q, r: slime.r }, target, baseTerrain, fx.stepMultiplier);
-        throw new MovementError(dry ? 'flooded' : 'no_path');
-      }
+      if (!plan) throw new MovementError('no_path');
 
       await events.cancelEvent(db, slime.activity_event_id);
       const dueAt = new Date(clock.now().getTime() + plan.firstStepMs);
@@ -103,8 +98,9 @@ function createMovementService({ database, clock }) {
     if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.activity?.type !== 'move') {
       return 'cancelled';
     }
-    const terrainAt = await world.loadTerrainMap(db);
     const fx = worldSim.effectsAt(clock.now());
+    // Разлив: шаг по затопленной пойме вдвое дольше и утомляет вдвое сильнее.
+    const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
     const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier);
     // Ходьба утомляет (техдизайн слоя 2, §3.1); летом и в жару — сильнее (слой 6).
     const stepTerrain = terrainAt(result.position.q, result.position.r);

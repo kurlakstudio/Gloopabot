@@ -128,6 +128,12 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(map.text).toContain('Срединные поля');
     expect(map.text).toContain('Стартовая зона');
     expect(buttons(map.extra)).toEqual(expect.arrayContaining(['s:mv:nw', 's:mv:e', 's:goto']));
+    // На стрелках — эмодзи, ландшафт соседней клетки и время шага (или 🚫).
+    const arrows = map.extra.reply_markup.inline_keyboard.flat().filter((b) => /^s:mv:/.test(b.callback_data));
+    expect(arrows.find((b) => b.callback_data === 's:mv:w').text).toMatch(/^⬅️ /);
+    expect(arrows.find((b) => b.callback_data === 's:mv:e').text).toMatch(/^➡️ /);
+    for (const b of arrows) expect(b.text).toMatch(/^\S+ (🚫|\S.* \d+:\d\d$)/u);
+    expect(arrows.some((b) => /(Поле|Луг|Роща|Пойма|Берег реки)/.test(b.text))).toBe(true);
   });
 
   test('повторный /start показывает экран, а не создаёт нового слайма', async () => {

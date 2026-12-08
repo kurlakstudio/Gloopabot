@@ -62,8 +62,7 @@
     "error_not_found": "Slime not found.",
     "arrived": "🟢 {{name}} reached “{{territory}}” · {{terrain}} ({{q}}, {{r}}).\n<i>“We're here! I have no feet, but they're tired anyway.”</i>",
     "error_exhausted": "The slime is worn out — sleep first.",
-    "error_dead": "The slime has fallen and awaits revival.",
-    "error_flooded": "🌊 Can't get there: the spring flood — floodplains are under water until summer. Find a way around or wait."
+    "error_dead": "The slime has fallen and awaits revival."
   },
   "terrain": {
     "field": "Field",

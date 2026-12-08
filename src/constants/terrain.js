@@ -13,6 +13,9 @@ const TERRAINS = Object.freeze({
   foothill:   { passable: true,  stepMinutes: 18 },
   floodplain: { passable: true,  stepMinutes: 20 },
   marsh:      { passable: true,  stepMinutes: 20 },
+  // Весенний разлив (GDD §3.11.2): пойма проходима, но вдвое медленнее — на ней могут стоять
+  // постройки, закрывать их на весь сезон нельзя. Только для перемещения, в мире такой клетки нет.
+  floodplain_flooded: { passable: true, stepMinutes: 40 },
   river:      { passable: false, stepMinutes: null },
   mountain:   { passable: false, stepMinutes: null },
   sea:        { passable: false, stepMinutes: null }

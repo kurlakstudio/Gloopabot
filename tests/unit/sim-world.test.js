@@ -39,12 +39,14 @@ describe('сезоны (GDD §3.11.1, техдизайн слоя 6, §3)', () =
     expect(summer.fatigueMultiplier).toBeGreaterThanOrEqual(1.2);
   });
 
-  test('затопленная клетка непроходима, кроме той, где слайм стоит', () => {
+  test('затопленная пойма проходима, но шаг вдвое дольше (решение 2026-12-08)', () => {
+    const { isPassable, stepMinutes } = require('../../src/sim/terrain');
     const base = (q) => (q === 1 ? 'floodplain' : 'field');
-    const t = w.seasonalTerrain(base, ['floodplain'], { q: 0, r: 0 });
-    expect(t(1, 0)).toBe('river');
+    const t = w.seasonalTerrain(base, ['floodplain']);
+    expect(t(1, 0)).toBe('floodplain_flooded');
     expect(t(2, 0)).toBe('field');
-    expect(w.seasonalTerrain(base, ['floodplain'], { q: 1, r: 0 })(1, 0)).toBe('floodplain');
+    expect(isPassable(t(1, 0))).toBe(true);
+    expect(stepMinutes(t(1, 0))).toBe(2 * stepMinutes('floodplain'));
   });
 });
 

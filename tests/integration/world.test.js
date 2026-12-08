@@ -144,10 +144,16 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
 
     const flood = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.terrain = 'floodplain'
       ORDER BY abs(c.q - $1) + abs(c.r - $2) LIMIT 1`, [meadow.q, meadow.r])).rows[0];
+    // Весной в пойму пройти можно, но дольше: постройки там не отрезаны на весь сезон.
     clock.set(SPRING);
-    await expect(movement.startMove(slime.id, flood)).rejects.toMatchObject({ code: 'flooded' });
+    const wet = await movement.startMove(slime.id, flood);
+    expect(wet).toBeTruthy();
+    const springMinutes = (await players.getSlime(database, slime.id)).activity.totalMinutes;
+    await movement.stop(slime.id);
     clock.set(NEUTRAL_TIME);
     await expect(movement.startMove(slime.id, flood)).resolves.toBeTruthy();
+    const dryMinutes = (await players.getSlime(database, slime.id)).activity.totalMinutes;
+    expect(springMinutes).toBeGreaterThan(dryMinutes);
   });
 
   test('смена сезона: одно событие, объявление в ленте и следующее', async () => {
