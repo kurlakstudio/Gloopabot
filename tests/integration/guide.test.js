@@ -1,0 +1,49 @@
+// Справочник (GDD §8.5): разделы механик по образцу библиотеки Farm-tg. БД не нужна.
+
+const { registerGuideHandlers, SECTIONS } = require('../../src/handlers/guide-handlers');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+const { HUNT_SEARCH, BOSS_ENCOUNTER } = require('../../src/constants/monsters');
+const { MILESTONES } = require('../../src/constants/skills');
+
+describe('справочник', () => {
+  const bot = createFakeBot();
+  registerGuideHandlers(bot);
+
+  test('/help — список разделов кнопками; назад — к слайму', async () => {
+    const ctx = createCtx(1);
+    await bot.sendCommand(ctx, 'help');
+    const list = ctx.out.replies.at(-1);
+    expect(list.text).toContain('Справочник');
+    const data = buttons(list.extra);
+    expect(data).toEqual([...Object.keys(SECTIONS).map((k) => `g:s:${k}`), 'm:slime']);
+  });
+
+  test.each(['ru', 'en'])('каждый раздел (%s): заголовок, числа подставлены, без пустых {{…}}, влезает в сообщение; листание', async (lang) => {
+    const keys = Object.keys(SECTIONS);
+    for (const [i, key] of keys.entries()) {
+      const ctx = createCtx(1, lang);
+      await bot.sendCallback(ctx, `g:s:${key}`);
+      const page = ctx.out.edits.at(-1);
+      expect(page.text).not.toMatch(/\{\{|\}\}/);
+      expect(page.text.length).toBeLessThan(4096);
+      const data = buttons(page.extra);
+      if (i > 0) expect(data).toContain(`g:s:${keys[i - 1]}`);
+      if (i < keys.length - 1) expect(data).toContain(`g:s:${keys[i + 1]}`);
+      expect(data).toContain('g:o');
+    }
+  });
+
+  test('числа — из констант игры', async () => {
+    const ctx = createCtx(1);
+    await bot.sendCallback(ctx, 'g:s:hunt');
+    expect(ctx.out.edits.at(-1).text).toContain(`поиска зверя: ${HUNT_SEARCH.minutes} мин`);
+    await bot.sendCallback(ctx, 'g:s:bosses');
+    expect(ctx.out.edits.at(-1).text).toContain(`шанс ${Math.round(BOSS_ENCOUNTER.chance * 100)} %`);
+    await bot.sendCallback(ctx, 'g:s:skills');
+    expect(ctx.out.edits.at(-1).text).toContain(MILESTONES.join(' · '));
+    await bot.sendCallback(ctx, 'g:s:work');
+    expect(ctx.out.edits.at(-1).text).toContain('⚪ очень плохое — 89 %');
+    await bot.sendCallback(ctx, 'g:o');
+    expect(ctx.out.edits.at(-1).text).toContain('по разделам');
+  });
+});

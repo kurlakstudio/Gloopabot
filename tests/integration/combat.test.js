@@ -104,6 +104,37 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(worn.durability).toBe(GEAR.stone_axe.durability - 1);
   });
 
+  test('качество (GDD §3.13.3): сбор — природное (rng 0 → ⚪); «Стоп» возвращает тем же качеством; ремесло не выше 🔵', async () => {
+    const slime = await slimeAt(meadow);
+    await activity.startGather(slime.id, 'berries');
+    clock.advance(HOUR);
+    await scheduler.runOnce();
+    const berries = (await items.listInventory(database, slime.id)).filter((i) => i.type_key === 'berries');
+    expect(berries.length).toBeGreaterThan(0);
+    expect(berries.every((i) => i.quality === 1)).toBe(true);
+
+    // Материалы разного качества: списываются худшие, «Стоп» возвращает их же — не 🔵.
+    await items.addToInventory(database, slime.id, { typeKey: 'stone', quantity: 1, quality: 1 });
+    await items.addToInventory(database, slime.id, { typeKey: 'stone', quantity: 3, quality: 2 });
+    await items.addToInventory(database, slime.id, { typeKey: 'wood', quantity: 2, quality: 1 });
+    const stacks = async () => (await items.listInventory(database, slime.id))
+      .filter((i) => ['stone', 'wood'].includes(i.type_key)).map((i) => `${i.type_key}:${i.quality}:${i.quantity}`).sort();
+    const before = await stacks();
+    await activity.startCraft(slime.id, 'stone_axe');
+    expect(await stacks()).toEqual(['stone:2:2']);
+    await activity.stop(slime.id);
+    expect(await stacks()).toEqual(before);
+
+    // Мастер с огромной практикой — всё равно не выше 🔵.
+    const { RECIPES } = require('../../src/constants/recipes');
+    await items.saveSkill(database, slime.id, RECIPES.stone_axe.skill, { practice: 5000, manual_successes: 0, mastered_at: null }, clock.now());
+    await activity.startCraft(slime.id, 'stone_axe');
+    clock.advance(HOUR);
+    await scheduler.runOnce();
+    const axe = (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'stone_axe');
+    expect(axe.quality).toBe(3);
+  });
+
   test('охота на лугу стартовой зоны: бой по раундам до победы, добыча и практика', async () => {
     const slime = await slimeAt(meadow);
     const started = await hunt(combat, slime.id);

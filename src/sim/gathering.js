@@ -3,7 +3,7 @@
 // Добыча ресурсов (техдизайн слоя 2, §4).
 
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
-const { ITEM_TYPES } = require('../constants/items');
+const { ITEM_TYPES, FOODS, NATURAL_QUALITY } = require('../constants/items');
 const { INVENTORY } = require('../constants/recipes');
 
 /** Ресурсы, которые можно добыть на ландшафте. */
@@ -55,4 +55,44 @@ function inventoryLoad(items) {
   };
 }
 
-module.exports = { gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryLoad };
+/**
+ * Качество природных ресурсов по единице (GDD §3.13.3, NATURAL_QUALITY).
+ * @returns {{quality:number, quantity:number}[]} стопки по качеству, от худшего
+ */
+function rollNaturalQuality(rng, quantity) {
+  const by = {};
+  for (let i = 0; i < quantity; i++) {
+    const x = rng.next();
+    let acc = 0;
+    let q = NATURAL_QUALITY[NATURAL_QUALITY.length - 1][0];
+    for (const [quality, p] of NATURAL_QUALITY) {
+      acc += p;
+      if (x < acc) { q = quality; break; }
+    }
+    by[q] = (by[q] || 0) + 1;
+  }
+  return Object.keys(by).map(Number).sort((a, b) => a - b).map((quality) => ({ quality, quantity: by[quality] }));
+}
+
+/** Отнять n единиц из стопок по качеству — с худших. @returns {{rest, taken}} */
+function splitParts(parts, n) {
+  const rest = [];
+  const taken = [];
+  let left = n;
+  for (const p of parts) {
+    const t = Math.min(left, p.quantity);
+    left -= t;
+    if (t) taken.push({ ...p, quantity: t });
+    if (p.quantity - t) rest.push({ ...p, quantity: p.quantity - t });
+  }
+  return { rest, taken };
+}
+
+/** Монеты и прочее без качества природным броском не катаем. */
+function hasNaturalQuality(typeKey) {
+  return ITEM_TYPES[typeKey]?.kind === 'resource' || Boolean(FOODS[typeKey]);
+}
+
+module.exports = {
+  gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
+};

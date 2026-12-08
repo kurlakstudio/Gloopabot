@@ -22,6 +22,7 @@ const { registerFallbackHandlers } = require('./src/handlers/fallback-handlers')
 const { registerAfkHandlers } = require('./src/handlers/afk-handlers');
 const { createDigestService } = require('./src/services/digestService');
 const { registerNotifyHandlers } = require('./src/handlers/notify-handlers');
+const { registerGuideHandlers } = require('./src/handlers/guide-handlers');
 const { createInspirationService } = require('./src/services/inspirationService');
 const { registerInspirationHandlers } = require('./src/handlers/inspiration-handlers');
 const { createTradeService } = require('./src/services/tradeService');
@@ -72,6 +73,7 @@ registerLifeHandlers(bot, { database, activity, combat, ...screen });
 registerAfkHandlers(bot, { database, afk, ...screen });
 const digest = createDigestService({ database, clock: systemClock });
 registerNotifyHandlers(bot, { database, digest });
+registerGuideHandlers(bot);
 const inspiration = createInspirationService({ database, clock: systemClock });
 registerInspirationHandlers(bot, { database, inspiration, ...screen });
 registerTradeHandlers(bot, { database, trade: createTradeService({ database, clock: systemClock }), ...screen });

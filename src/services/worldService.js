@@ -9,6 +9,7 @@ const events = require('../repositories/events');
 const reserves = require('../repositories/reserves');
 const worldSim = require('../sim/world');
 const gathering = require('../sim/gathering');
+const { createRng } = require('../sim/rng');
 const worldFeed = require('./worldFeedService');
 const { RAID, GAME } = require('../constants/world');
 
@@ -58,7 +59,7 @@ async function takeFromReserve(db, cell, resource, quantity, now) {
  * Босс повержен: запас восстанавливается, участники получают награду по доле урона.
  * @returns {Map<number, number>} slimeId → сколько ресурса получил
  */
-async function defeatBoss(db, boss, now) {
+async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number(boss.id)) >>> 0)) {
   await reserves.markDefeated(db, boss.id, now);
   const { rows } = await db.query(
     `SELECT tr.max, t.name_ru, t.name_en FROM territory_reserves tr JOIN territories t ON t.id = tr.territory_id
@@ -79,11 +80,14 @@ async function defeatBoss(db, boss, now) {
     let q = reward.quantity;
     const limits = await items.inventoryLimits(db, reward.slimeId);
     while (q > 0 && gathering.inventoryFits(inv, rewardItem, q, limits)) q -= 1;
-    if (q > 0) await items.addToInventory(db, reward.slimeId, { typeKey: rewardItem, quantity: q });
+    // Качество — природное, по единице (GDD §3.13.3); в сумку — сколько влезет, начиная с лучших.
+    const parts = gathering.rollNaturalQuality(rng, reward.quantity).reverse();
+    const bagParts = gathering.splitParts(parts, q);
+    for (const p of bagParts.taken) await items.addToInventory(db, reward.slimeId, { typeKey: rewardItem, quantity: p.quantity, quality: p.quality });
     const stored = reward.quantity - q;
     const slime = await players.getSlime(db, reward.slimeId);
     const owner = await players.getSlimeOwner(db, reward.slimeId);
-    if (stored > 0) await require('./houseService').income(db, owner.house_id, boss.territory_id, rewardItem, stored);
+    for (const p of bagParts.rest) await require('./houseService').income(db, owner.house_id, boss.territory_id, rewardItem, p.quantity, p.quality);
     got.set(Number(reward.slimeId), q);
     await events.addJournalEntry(db, {
       houseId: owner.house_id, slimeId: reward.slimeId, type: 'raid.win',

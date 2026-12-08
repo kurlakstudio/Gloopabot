@@ -173,6 +173,8 @@ describeDb('ручное управление (PostgreSQL)', () => {
     const ctx = createCtx(userId);
     await bot.sendCallback(ctx, 'm:slime');
     expect(ctx.out.edits.at(-1).text).toContain('Сытость: пусто');
+    // Справочник (GDD §8.5) — кнопкой с экрана слайма.
+    expect(ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toContain('g:o');
     await database.query('UPDATE slimes SET food_slots = $2 WHERE id = $1', [slime.id, JSON.stringify([{ food: 'berries', eaten_at: new Date().toISOString() }])]);
     await bot.sendCallback(ctx, 'm:slime');
     const text = ctx.out.edits.at(-1).text;

@@ -116,13 +116,16 @@ async function takeFromStorage(db, slime, itemId, quantity) {
   return { typeKey: item.type_key, quantity: q };
 }
 
-async function addToContainer(db, containerType, containerId, typeKey, quantity) {
+async function addToContainer(db, containerType, containerId, typeKey, quantity, quality = 3) {
+  // Стопка того же качества (GDD §3.13.3): разное качество — разные стопки.
   const { rows } = await db.query(
-    'UPDATE items SET quantity = quantity + $4 WHERE id = (SELECT id FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 AND durability IS NULL ORDER BY id LIMIT 1 FOR UPDATE) RETURNING id',
-    [containerType, containerId, typeKey, quantity]
+    `UPDATE items SET quantity = quantity + $4 WHERE id = (SELECT id FROM items WHERE container_type = $1 AND container_id = $2
+       AND type_key = $3 AND quality = $5 AND rarity = 1 AND maker_slime_id IS NULL AND durability IS NULL AND attrs = '{}'::jsonb
+       ORDER BY id LIMIT 1 FOR UPDATE) RETURNING id`,
+    [containerType, containerId, typeKey, quantity, quality]
   );
   if (!rows[0]) {
-    await db.query('INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)', [typeKey, quantity, containerType, containerId]);
+    await db.query('INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, $3, $4, $5)', [typeKey, quantity, quality, containerType, containerId]);
   }
 }
 
@@ -130,18 +133,18 @@ async function addToContainer(db, containerType, containerId, typeKey, quantity)
  * Доход рода (пошлина, аренда комнаты): на склад этой территории, иначе — на любой склад рода,
  * иначе — в запас рода.
  */
-async function income(db, houseId, territoryId, typeKey, quantity) {
+async function income(db, houseId, territoryId, typeKey, quantity, quality = 3) {
   const { rows } = await db.query(
     `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'
       ORDER BY (territory_id = $2) DESC, id LIMIT 1`,
     [houseId, territoryId]
   );
-  if (rows[0]) return addToContainer(db, STORAGE, rows[0].id, typeKey, quantity);
+  if (rows[0]) return addToContainer(db, STORAGE, rows[0].id, typeKey, quantity, quality);
   await db.query(
-    `INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)
+    `INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, $5, $3, $4)
      ON CONFLICT (container_id, type_key) WHERE container_type = '${INSPIRATION.stockContainer}'
-     DO UPDATE SET quantity = items.quantity + EXCLUDED.quantity`,
-    [typeKey, quantity, INSPIRATION.stockContainer, houseId]
+     DO UPDATE SET quantity = items.quantity + EXCLUDED.quantity, quality = LEAST(items.quality, EXCLUDED.quality)`,
+    [typeKey, quantity, INSPIRATION.stockContainer, houseId, quality]
   );
 }
 

@@ -245,8 +245,8 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       let q = Math.floor(it.quantity * pvp.LOOT_SHARE);
       while (q > 0 && gathering.inventoryFits(winInv, it.type_key, q, limits)) q -= 1;
       if (q <= 0) continue;
-      await items.takeFromInventory(db, loser.id, it.type_key, q);
-      await items.addToInventory(db, winner.id, { typeKey: it.type_key, quantity: q });
+      const parts = await items.takeFromInventory(db, loser.id, it.type_key, q);
+      for (const p of parts || []) await items.addToInventory(db, winner.id, { typeKey: it.type_key, quantity: p.quantity, quality: p.quality, rarity: p.rarity });
       winInv.push({ type_key: it.type_key, quantity: q });
       loot.push({ item: it.type_key, quantity: q });
     }

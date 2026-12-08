@@ -321,7 +321,9 @@ function createCombatService({ database, clock, rng = null }) {
         let q = l.quantity;
         while (q > 0 && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1;
         if (q > 0) {
-          await items.addToInventory(db, slime.id, { typeKey: l.typeKey, quantity: q });
+          // Лут — природный ресурс: качество по единице (GDD §3.13.3); монеты — без качества.
+          const parts = gathering.hasNaturalQuality(l.typeKey) ? gathering.rollNaturalQuality(r, q) : [{ quality: 3, quantity: q }];
+          for (const p of parts) await items.addToInventory(db, slime.id, { typeKey: l.typeKey, quantity: p.quantity, quality: p.quality });
           inv.push({ type_key: l.typeKey, quantity: q });
           taken.push({ typeKey: l.typeKey, quantity: q });
         }

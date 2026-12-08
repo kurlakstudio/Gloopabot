@@ -61,4 +61,10 @@ const FOODS = Object.freeze({
 // Значок качества стопки (GDD §3.13.3): 1 — очень плохое … 5 — очень хорошее.
 const QUALITY_ICON = Object.freeze({ 1: '⚪', 2: '🟢', 3: '🔵', 4: '🔴', 5: '🟠' });
 
-module.exports = { ITEM_TYPES, FOODS, QUALITY_ICON };
+// Качество природных ресурсов Междуречья (GDD §3.13.3): сбор, урожай, лут монстров, награда
+// рейда — по единице: 89 % ⚪, 10 % 🟢, 1 % 🔵. Выше 🔵 пока не даём никому (ни сбор, ни ремесло)
+// — до следующих обновлений.
+const NATURAL_QUALITY = Object.freeze([[1, 0.89], [2, 0.10], [3, 0.01]]);
+const QUALITY_CAP = 3;
+
+module.exports = { ITEM_TYPES, FOODS, QUALITY_ICON, NATURAL_QUALITY, QUALITY_CAP };

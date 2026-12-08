@@ -37,6 +37,7 @@ const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
+const { QUALITY_CAP } = require('../constants/items');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
 
@@ -132,14 +133,15 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       const workshop = usable?.def.workshop?.skill === recipe.skill ? usable.def.workshop : null;
       if (usable?.toll && (recipe.station || workshop)) await landService.payToll(db, slime, usable.toll);
+      const taken = {}; // что списано по качеству — вернуть тем же при «Стоп»
       for (const [typeKey, n] of Object.entries(recipe.inputs)) {
-        await items.takeFromInventory(db, slime.id, typeKey, n);
+        taken[typeKey] = await items.takeFromInventory(db, slime.id, typeKey, n);
       }
       const L = workshop ? await settlementService.sizeOf(db, usable.building.territory_id) : 0;
       const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now) * (workshop?.speed || 1) * (1 - SETTLEMENT.bonus.craftSpeed * L);
       // Знание «Мастерство» страны владельца мастерской — +2 к качеству вместо +1 (слой 9c).
       const quality = workshop ? ((await knowledgeService.has(db, usable.building.house_id, 'mastery')) ? SCIENCE.effects.masteryQuality : workshop.quality) : 0;
-      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: quality }, minutes);
+      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: quality, taken }, minutes);
     });
   }
 
@@ -161,11 +163,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const here = await landService.buildingHere(db, slime);
       const discount = here?.usable && here.def.workshop?.skill === plan.skill ? here.def.workshop.repairDiscount : 0;
       if (discount) plan.cost = Math.max(1, Math.ceil(plan.cost * (1 - discount)));
-      if (!(await items.takeFromInventory(db, slime.id, plan.material, plan.cost))) {
-        throw new ActivityError('no_inputs', { missing: [plan.material] });
-      }
+      const taken = await items.takeFromInventory(db, slime.id, plan.material, plan.cost);
+      if (!taken) throw new ActivityError('no_inputs', { missing: [plan.material] });
       const minutes = REPAIR.minutes * needs.durationMultiplier(slime.food_slots, now);
-      return schedule(db, slime, { type: 'repair', itemId: Number(itemId), typeKey: rows[0].type_key, material: plan.material, cost: plan.cost }, minutes);
+      return schedule(db, slime, { type: 'repair', itemId: Number(itemId), typeKey: rows[0].type_key, material: plan.material, cost: plan.cost, taken }, minutes);
     });
   }
 
@@ -207,12 +208,13 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!need) throw new ActivityError('not_here');
       if (season !== need) throw new ActivityError('farm_season', { season: need });
       let n = 0;
+      let seedParts = null;
       if (op === 'sow') {
         if (field.sown >= def.plots) throw new ActivityError('field_full');
         const have = (await items.countByType(db, slime.id))[def.seed] || 0;
         n = Math.min(FARMING.sowPerAction, def.plots - field.sown, have);
         if (n <= 0) throw new ActivityError('no_seed');
-        await items.takeFromInventory(db, slime.id, def.seed, n);
+        seedParts = await items.takeFromInventory(db, slime.id, def.seed, n);
       } else if (!field.sown) {
         throw new ActivityError('field_empty');
       } else if (op === 'water' && field.watered) {
@@ -224,7 +226,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       if (here.toll) await landService.payToll(db, slime, here.toll);
       const minutes = FARMING.minutes * needs.durationMultiplier(slime.food_slots, now);
-      return schedule(db, slime, { type: 'farm', op, buildingId: Number(buildingId), seeds: n }, minutes);
+      return schedule(db, slime, { type: 'farm', op, buildingId: Number(buildingId), seeds: n, ...(seedParts ? { taken: seedParts } : {}) }, minutes);
     });
   }
 
@@ -234,7 +236,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const counts = await items.countByType(db, slime.id);
     const missing = Object.entries(cost).filter(([k, n]) => (counts[k] || 0) < n).map(([k]) => k);
     if (missing.length) throw new ActivityError('no_inputs', { missing });
-    for (const [k, n] of Object.entries(cost)) await items.takeFromInventory(db, slime.id, k, n);
+    const taken = {};
+    for (const [k, n] of Object.entries(cost)) taken[k] = await items.takeFromInventory(db, slime.id, k, n);
+    return taken;
   }
 
   /** Написать книгу вехи milestone навыка skill: Грамотность и своя практика до этой вехи. */
@@ -245,9 +249,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!(await bookService.perksOf(db, slime.id)).has('literacy')) throw new ActivityError('need_literacy');
       const s = await items.getSkill(db, slime.id, skill);
       if (!(milestone >= 0 && MILESTONES[milestone] && s.practice >= MILESTONES[milestone])) throw new ActivityError('book_too_high');
-      await takeCost(db, slime, BOOKS.write.cost);
+      const taken = await takeCost(db, slime, BOOKS.write.cost);
       const minutes = BOOKS.write.minutes * needs.durationMultiplier(slime.food_slots, now);
-      return schedule(db, slime, { type: 'book', op: 'write', skill, milestone, cost: BOOKS.write.cost }, minutes);
+      return schedule(db, slime, { type: 'book', op: 'write', skill, milestone, cost: BOOKS.write.cost, taken }, minutes);
     });
   }
 
@@ -259,9 +263,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!(await bookService.perksOf(db, slime.id)).has('literacy')) throw new ActivityError('need_literacy');
       const book = (await bookService.booksOf(db, slime.id)).find((b) => String(b.id) === String(itemId));
       if (!book) throw new ActivityError('no_book');
-      await takeCost(db, slime, BOOKS.copy.cost);
+      const taken = await takeCost(db, slime, BOOKS.copy.cost);
       const minutes = BOOKS.copy.minutes * needs.durationMultiplier(slime.food_slots, now);
-      return schedule(db, slime, { type: 'book', op: 'copy', ...book.attrs, cost: BOOKS.copy.cost }, minutes);
+      return schedule(db, slime, { type: 'book', op: 'copy', ...book.attrs, cost: BOOKS.copy.cost, taken }, minutes);
     });
   }
 
@@ -407,19 +411,19 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await events.cancelEvent(db, slime.activity_event_id);
       if (slime.activity.type === 'craft') {
         for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe]?.inputs || {})) {
-          await items.addToInventory(db, slime.id, { typeKey, quantity: n });
+          await items.giveBack(db, slime.id, typeKey, slime.activity.taken?.[typeKey], n);
         }
       }
       if (slime.activity.type === 'farm' && slime.activity.seeds) {
-        await items.addToInventory(db, slime.id, { typeKey: BUILDINGS.farm.farm.seed, quantity: slime.activity.seeds });
+        await items.giveBack(db, slime.id, BUILDINGS.farm.farm.seed, slime.activity.taken, slime.activity.seeds);
       }
       if (slime.activity.type === 'book') {
         const a = slime.activity;
         if (a.op === 'read') await bookService.addBook(db, slime.id, { skill: a.skill, milestone: a.milestone, author: a.author, copyist: a.copyist || null });
-        else for (const [k, n] of Object.entries(a.cost || {})) await items.addToInventory(db, slime.id, { typeKey: k, quantity: n });
+        else for (const [k, n] of Object.entries(a.cost || {})) await items.giveBack(db, slime.id, k, a.taken?.[k], n);
       }
       if (slime.activity.type === 'repair') {
-        await items.addToInventory(db, slime.id, { typeKey: slime.activity.material, quantity: slime.activity.cost });
+        await items.giveBack(db, slime.id, slime.activity.material, slime.activity.taken, slime.activity.cost);
       }
       if (slime.activity.type === 'sleep') {
         // Прерванный сон снимает усталость пропорционально проспанному.
@@ -480,16 +484,22 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         const cell = await world.getCellInfo(db, slime.q, slime.r);
         exhausted = await worldService.takeFromReserve(db, cell, act.resource, quantity, now);
         quantity = exhausted.taken;
+        let taxed = null;
         // Налог с добычи на земле вассала — господину (GDD §3.8.4; слой 9a).
         if (quantity > 0 && cell.territory_id) {
           const t = await land.getTerritory(db, cell.territory_id);
           const tax = await realmService.taxOn(db, t, slime.house_id, quantity, rng.next);
-          if (tax) {
-            quantity -= tax.tax;
-            await houseService.income(db, tax.liegeId, t.id, act.resource, tax.tax);
-          }
+          if (tax) taxed = { liegeId: tax.liegeId, territoryId: t.id, n: tax.tax };
         }
-        if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity });
+        // Качество — по единице (GDD §3.13.3): в Междуречье 89 % ⚪, 10 % 🟢, 1 % 🔵. Налог — с худших.
+        let parts = gathering.rollNaturalQuality(rng, quantity);
+        if (taxed) {
+          const split = gathering.splitParts(parts, taxed.n);
+          parts = split.rest;
+          for (const p of split.taken) await houseService.income(db, taxed.liegeId, taxed.territoryId, act.resource, p.quantity, p.quality);
+          quantity -= taxed.n;
+        }
+        for (const p of parts) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity: p.quantity, quality: p.quality });
       }
       const after = await applySkill(db, slime, g.skill, roll.success, now);
       const worn = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { gatherSkill: g.skill });
@@ -524,7 +534,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const recipe = RECIPES[act.recipe];
       if (!recipe) return 'done'; // рецепт убран из игры (чеканка, GDD §4.1) — занятие просто кончается
       const skill = await items.getSkill(db, slime.id, recipe.skill);
-      const quality = Math.min(5, crafting.rollQuality(rng, skill.practice) + (act.qualityBonus || 0));
+      const quality = Math.min(QUALITY_CAP, crafting.rollQuality(rng, skill.practice) + (act.qualityBonus || 0)); // выше 🔵 пока не даём (GDD §3.13.3)
       const rarity = crafting.rollRarity(rng);
       const product = { typeKey: recipe.output, quality, rarity, makerSlimeId: slime.id, makerName: slime.name };
       if (GEAR[recipe.output]) await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
@@ -592,7 +602,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           quantity = total - field.harvested;
           const limits = await items.inventoryLimits(db, slime.id);
           while (quantity > 0 && gathering.inventoryFits(inv, def.seed, quantity, limits)) quantity -= 1;
-          if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: def.seed, quantity });
+          for (const p of gathering.rollNaturalQuality(rng, quantity)) {
+            await items.addToInventory(db, slime.id, { typeKey: def.seed, quantity: p.quantity, quality: p.quality });
+          }
           next.harvested += quantity;
         }
         await db.query("UPDATE buildings SET state = jsonb_set(state, '{field}', $2::jsonb) WHERE id = $1", [b.id, JSON.stringify(next)]);

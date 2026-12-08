@@ -38,11 +38,11 @@ async function addToInventory(db, slimeId, { typeKey, quantity, quality = 3, rar
 
 /**
  * Забрать quantity предметов типа typeKey (с худшего качества).
- * @returns {boolean} хватило ли
+ * @returns {false|{quality, rarity, quantity}[]} не хватило — false; иначе что списано (по качеству)
  */
 async function takeFromInventory(db, slimeId, typeKey, quantity) {
   const { rows } = await db.query(
-    `SELECT id, quantity FROM items
+    `SELECT id, quantity, quality, rarity FROM items
       WHERE container_type = $1 AND container_id = $2 AND equipped_slot IS NULL AND type_key = $3
       ORDER BY quality, id FOR UPDATE`,
     [SLIME, slimeId, typeKey]
@@ -50,18 +50,30 @@ async function takeFromInventory(db, slimeId, typeKey, quantity) {
   const total = rows.reduce((s, r) => s + Number(r.quantity), 0);
   if (total < quantity) return false;
   let left = quantity;
+  const taken = [];
   for (const r of rows) {
     if (left <= 0) break;
     const q = Number(r.quantity);
     if (q <= left) {
       await db.query('DELETE FROM items WHERE id = $1', [r.id]);
+      taken.push({ quality: r.quality, rarity: r.rarity, quantity: q });
       left -= q;
     } else {
       await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [r.id, left]);
+      taken.push({ quality: r.quality, rarity: r.rarity, quantity: left });
       left = 0;
     }
   }
-  return true;
+  return taken;
+}
+
+/**
+ * Вернуть в сумку то, что списал takeFromInventory, — тем же качеством и классом.
+ * parts нет (занятие начато до слоя качества) — quantity обычного качества, как раньше.
+ */
+async function giveBack(db, slimeId, typeKey, parts, quantity) {
+  if (!parts) return addToInventory(db, slimeId, { typeKey, quantity });
+  for (const p of parts) await addToInventory(db, slimeId, { typeKey, quantity: p.quantity, quality: p.quality, rarity: p.rarity });
 }
 
 /** Забрать один предмет конкретной стопки (съесть, выбросить). @returns {object|null} */
@@ -205,5 +217,5 @@ async function listSkills(db, slimeId) {
 module.exports = {
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
   addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
-  getSkill, saveSkill, listSkills, inventoryLimits, addTheory
+  getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack
 };
