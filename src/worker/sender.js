@@ -15,7 +15,8 @@ const digestSim = require('../sim/digest');
  * Собрать текст сообщения из payload:
  * - key, params — ключ локали и параметры;
  * - localized — значения на двух языках (названия мест из БД): берётся язык игрока;
- * - keys — параметры, которые сами являются ключами локали (ландшафт и т. п.).
+ * - keys — параметры, которые сами являются ключами локали (ландшафт и т. п.);
+ * - lists — параметры-списки предметов [{ typeKey, quantity }] → «Ягоды ×3, Мясо ×1».
  */
 function renderMessage(payload, language) {
   const lang = normalizeLanguage(language);
@@ -25,6 +26,9 @@ function renderMessage(payload, language) {
   }
   for (const [name, key] of Object.entries(payload.keys || {})) {
     params[name] = translate(lang, key);
+  }
+  for (const [name, list] of Object.entries(payload.lists || {})) {
+    params[name] = (list || []).map((x) => `${translate(lang, `item.${x.typeKey}`)} ×${x.quantity}`).join(', ');
   }
   return translate(lang, payload.key, params);
 }

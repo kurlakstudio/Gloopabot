@@ -87,3 +87,14 @@ describe('поведение: сезоны и истощение (слой 6)', 
     expect(behavior.checkCondition({ field: 'season', seasons: [] }, { now: autumn })).toBe(true);
   });
 });
+
+describe('поселение: цена плотности за сутки (слой 9d)', () => {
+  const { nextProblems } = require('../../src/services/settlementService');
+  test('грязь растёт от построек и жителей, болезни — от грязи ≥ 50, преступность — минус размер', () => {
+    expect(nextProblems({ filth: 0, disease: 0, crime: 0 }, { buildings: 6, residents: 3, size: 1 }))
+      .toEqual({ filth: 6, disease: 0, crime: 2 });
+    expect(nextProblems({ filth: 50, disease: 10, crime: 99 }, { buildings: 0, residents: 0, size: 4 }))
+      .toEqual({ filth: 51, disease: 15, crime: 95 });
+    expect(nextProblems({ filth: 100, disease: 98, crime: 0 }, { buildings: 20, residents: 20, size: 0 }).disease).toBe(100);
+  });
+});

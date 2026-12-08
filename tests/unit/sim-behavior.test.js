@@ -208,3 +208,14 @@ describe('решение АФК: сезоны и истощение (техди�
     expect(behavior.decide(world({ behavior: { scenarios: [spring] } })).action).toEqual({ type: 'gather', resource: 'berries' });
   });
 });
+
+describe('решение АФК: городские дела (слой 9d)', () => {
+  test('в ратуше — дело роли; без ратуши — шаг не выполнить', () => {
+    const step = { type: 'city', role: 'sweeper', until: { kind: 'times', n: 1 } };
+    const w = (over) => world({ behavior: { scenarios: [scenario([step])] }, mastered: new Set(['sweeping']), ...over });
+    expect(behavior.stepSkill(step)).toBe('sweeping');
+    expect(behavior.stepSkill({ type: 'city', role: 'guard' })).toBe('guarding');
+    expect(behavior.decide(w({ here: { hall: { id: 1 } } })).action).toEqual({ type: 'city', role: 'sweeper' });
+    expect(behavior.decide(w({})).action.type).not.toBe('city');
+  });
+});

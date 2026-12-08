@@ -249,7 +249,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     if (slime.activity?.type !== 'fight') return showScreen(ctx);
     const now = new Date();
     const max = needs.maxStats(slime.food_slots, now);
-    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now });
+    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
     const view = fightView(ctx, slime, {
       outcome: 'continue', activity: slime.activity, monster: slime.activity.monster, round: slime.activity.last, hp, hpMax: max.hp
     });

@@ -57,7 +57,10 @@ async function getBuilding(db, id, { forUpdate = false } = {}) {
 
 /** Постройка на клетке (кроме разрушенных и отменённых). */
 async function buildingAt(db, q, r) {
-  const { rows } = await db.query("SELECT * FROM buildings WHERE q = $1 AND r = $2 AND status NOT IN ('ruined', 'cancelled')", [q, r]);
+  // Основная постройка клетки; стройка улучшения на той же клетке (upgrade_of) — после неё.
+  const { rows } = await db.query(
+    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND status NOT IN ('ruined', 'cancelled') ORDER BY (upgrade_of IS NOT NULL), id", [q, r]
+  );
   return rows[0] || null;
 }
 

@@ -2,6 +2,7 @@
 
 // Еда, выносливость, усталость и сон (GDD §3.5.1–3.5.2; техдизайн слоя 2, §3).
 
+const SICK_REGEN = require('../constants/settlement').SETTLEMENT.sickRegen;
 const { FATIGUE, FOOD, BASE_STATS, STAMINA } = require('../constants/needs');
 const { FOODS } = require('../constants/items');
 const { HEALTH } = require('../constants/monsters');
@@ -73,9 +74,16 @@ function currentStamina({ stamina, staminaAt, max, now, sleeping = false }) {
   return Math.min(max, Number(stamina) + minutes * rate);
 }
 
-/** Здоровье сейчас: сохранённое значение + восстановление с момента hpAt (вне боя). */
-function currentHp({ hp, hpAt, max, now, sleeping = false }) {
-  const minutes = Math.max(0, minutesBetween(hpAt, now));
+/**
+ * Здоровье сейчас: сохранённое значение + восстановление с момента hpAt (вне боя).
+ * sickUntil — болезнь жителя поселения (слой 9d): до этого момента восстановление вдвое медленнее.
+ */
+function currentHp({ hp, hpAt, max, now, sleeping = false, sickUntil = null }) {
+  let minutes = Math.max(0, minutesBetween(hpAt, now));
+  if (sickUntil && new Date(sickUntil) > new Date(hpAt)) {
+    const sick = Math.max(0, Math.min(minutes, minutesBetween(hpAt, new Date(Math.min(new Date(sickUntil).getTime(), new Date(now).getTime())))));
+    minutes -= sick * (1 - SICK_REGEN);
+  }
   const rate = HEALTH.regenPerMinute * (sleeping ? HEALTH.sleepRegenMultiplier : 1);
   return Math.min(max, Number(hp) + minutes * rate);
 }

@@ -4,6 +4,7 @@
 // (сгорает), комиссия с продажи владельцу рынка, выручка на рынке на счёте рода продавца.
 // Функции работают в транзакции вызывающего; слайм должен стоять на клетке рынка.
 
+const { SETTLEMENT } = require('../constants/settlement');
 const items = require('../repositories/items');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
@@ -66,9 +67,9 @@ async function account(db, marketId, houseId) {
   return rows;
 }
 
-/** Сбор за выставление: 2 % стоимости, минимум 1 монета. */
-function listingFee(quantity, price) {
-  return Math.max(1, Math.ceil(quantity * price * MARKET.listingFee));
+/** Сбор за выставление: 2 % стоимости, минимум 1 монета; в поселении размера L — −10 % × L. */
+function listingFee(quantity, price, size = 0) {
+  return Math.max(1, Math.ceil(quantity * price * MARKET.listingFee * (1 - SETTLEMENT.bonus.listingFee * size)));
 }
 
 /**
@@ -88,7 +89,7 @@ async function listLot(db, slime, { itemId, quantity, coin, price, afk = false, 
   const lots = await houseLots(db, here.building.id, slime.house_id);
   if (lots.length >= MARKET.lotsPerHouse) throw new MarketError('limit', { max: MARKET.lotsPerHouse });
   const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
-  const fee = listingFee(q, price);
+  const fee = listingFee(q, price, await require('./settlementService').sizeOf(db, here.building.territory_id));
   // Сбор берём до того, как вещь уйдёт на рынок: монеты могут быть и самим товаром.
   const have = (await items.countByType(db, slime.id))[coin] || 0;
   const coinsInLot = item.type_key === coin ? q : 0;

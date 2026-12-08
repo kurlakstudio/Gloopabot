@@ -6,6 +6,7 @@
 //   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
 //   h:st — склад рода; h:pt — что положить; h:p:<itemId>:<1|all> — положить;
 //   h:tk:<itemId>:<1|all> — взять; h:f:<id>:<sow|water|harvest> — ферма;
+//   st:w:<id>:<role> — городское дело; st:up:<id> — улучшить ратушу;
 //   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
 const { InlineKeyboard } = require('grammy');
@@ -17,6 +18,8 @@ const { leftText } = require('./afk-view');
 const { BUILDINGS, TAVERN, LAND } = require('../constants/buildings');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const knowledgeService = require('../services/knowledgeService');
+const settlementService = require('../services/settlementService');
+const { UPGRADE_KIND } = require('../constants/settlement');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -91,6 +94,25 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (b.kind === 'storage' && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
+    if (def.townHall) {
+      const s = await settlementService.settlementOf(database, b.territory_id);
+      const level = settlementService.levelOf(b);
+      lines.push('', ctx.t('settlement.size_line', {
+        size: ctx.t(`settlement.size_${level}`),
+        effective: s?.size ? ctx.t(`settlement.size_${s.size}`) : ctx.t('settlement.size_none')
+      }));
+      if (s && s.allowed < level) lines.push(`<i>${ctx.t('settlement.size_capped')}</i>`);
+      lines.push(ctx.t('settlement.problems', {
+        filth: Number(b.state?.filth) || 0, disease: Number(b.state?.disease) || 0, crime: Number(b.state?.crime) || 0
+      }));
+      const { buildings, residents } = await settlementService.density(database, b, now);
+      lines.push(ctx.t('settlement.density', { buildings, residents }), `<i>${ctx.t('settlement.hint')}</i>`);
+      if (here && active) {
+        kb.text(ctx.t('settlement.btn_sweeper'), `st:w:${b.id}:sweeper`).text(ctx.t('settlement.btn_healer'), `st:w:${b.id}:healer`)
+          .text(ctx.t('settlement.btn_guard'), `st:w:${b.id}:guard`).row();
+        if (mine && UPGRADE_KIND[level + 1]) kb.text(ctx.t('settlement.btn_upgrade', { size: ctx.t(`settlement.size_${level + 1}`) }), `st:up:${b.id}`).row();
+      }
+    }
     if (def.library) {
       const target = b.state?.target;
       lines.push('', target ? ctx.t('science.library_target', { knowledge: ctx.t(`science.k_${target}`) }) : ctx.t('science.library_no_target'));
@@ -121,6 +143,25 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     kb.text(ctx.t('common.back'), 'l:open');
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  // ── Ратуша (слой 9d): городские дела и улучшение ───────────────────────────
+  bot.callbackQuery(/^st:w:(\d+):(sweeper|healer|guard)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (await attempt(ctx, () => activity.startCityWork(slime.id, ctx.match[2]), 'action.started')) return showSection(ctx, 'work', { edit: true });
+    return undefined;
+  }));
+
+  bot.callbackQuery(/^st:up:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    try {
+      await database.transaction((db) => settlementService.startUpgrade(db, slime, id));
+    } catch (err) {
+      if (!(err instanceof settlementService.SettlementError)) throw err;
+      const title = err.details.title ? ctx.t(`settlement.title_${err.details.title}`) : undefined;
+      return ctx.answerCallbackQuery({ text: ctx.t(`settlement.error_${err.code}`, { title }), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('settlement.upgrade_started'));
+    return showBuilding(ctx, slime, id);
+  }));
 
   // ── Библиотека (слой 9c): выбор знания и исследование ───────────────────────
   bot.callbackQuery(/^lib:t:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {

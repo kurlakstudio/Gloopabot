@@ -225,7 +225,7 @@ async function sleepsInShelter(db, slime, now) {
 
 /** Множитель прироста практики: отдых после сна в убежище. */
 function restMultiplier(slime, now) {
-  return slime.rested_until && new Date(slime.rested_until) > now ? 1 + REST.bonus : 1;
+  return slime.rested_until && new Date(slime.rested_until) > now ? 1 + Number(slime.rest_bonus ?? REST.bonus) : 1;
 }
 
 // ── Ферма ─────────────────────────────────────────────────────────────────────

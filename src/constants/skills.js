@@ -19,6 +19,8 @@ const SKILLS = Object.freeze({
   travel:      { branch: 'work' },
   trading:     { branch: 'social' },
   scholarship: { branch: 'work' },
+  sweeping:    { branch: 'work' },     // городское дело «дворник» (слой 9d)
+  healing:     { branch: 'work' },     // городское дело «лекарь» (слой 9d)
   questing:    { branch: 'social' },
   persuasion:  { branch: 'social' },
   tactics:     { branch: 'pvp' },

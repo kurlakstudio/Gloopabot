@@ -22,7 +22,7 @@ const DAY = 24 * 60 * 60 * 1000;
 class LandError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | already_site | not_site | not_here | nothing_needed | dead
+    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | has_hall | already_site | not_site | not_here | nothing_needed | dead
     this.details = details;
   }
 }
@@ -33,7 +33,7 @@ function names(t) {
 
 /** Заложить постройку на клетке слайма. На ничьей земле — только усадьба. */
 async function startSite(db, slime, kind) {
-  if (!BUILDINGS[kind]) throw new LandError('unknown');
+  if (!BUILDINGS[kind] || BUILDINGS[kind].upgradeOf) throw new LandError('unknown');
   if (slime.state === 'dead') throw new LandError('dead');
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   if (!cell?.territory_id || cell.is_starter_zone) throw new LandError('starter_zone');
@@ -46,9 +46,14 @@ async function startSite(db, slime, kind) {
     if (buildings.some((b) => b.kind === kind && b.house_id === slime.house_id)) throw new LandError('already_site');
   } else {
     if (t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
-    const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims);
-    const max = LAND.extraBuildings + ((await require('./knowledgeService').has(db, slime.house_id, 'building_up')) ? SCIENCE.effects.extraBuildings : 0);
-    if (others.length >= max) throw new LandError('limit', { max });
+    // Ратуша (слой 9d): одна на территорию, в лимит не входит и снимает его.
+    const hall = buildings.find((b) => b.kind === 'town_hall' && !b.upgrade_of);
+    if (BUILDINGS[kind].townHall && hall) throw new LandError('has_hall');
+    if (!BUILDINGS[kind].townHall && !hall) {
+      const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims && !BUILDINGS[b.kind]?.townHall && !b.upgrade_of);
+      const max = LAND.extraBuildings + ((await require('./knowledgeService').has(db, slime.house_id, 'building_up')) ? SCIENCE.effects.extraBuildings : 0);
+      if (others.length >= max) throw new LandError('limit', { max });
+    }
   }
   if (await land.buildingAt(db, slime.q, slime.r)) throw new LandError('cell_taken');
   return land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
@@ -101,6 +106,18 @@ async function cancelSite(db, building, now, { reason = 'cancelled' } = {}) {
 /** Постройка готова. Усадьба делает род владельцем земли; чужие стройки усадеб отменяются. */
 async function completeBuilding(db, building, now) {
   const def = BUILDINGS[building.kind];
+  // Улучшение ратуши (слой 9d): уровень — ратуше, стройплощадка закрывается.
+  if (def.upgradeOf) {
+    await land.clearSiteStock(db, building.id);
+    await require('./settlementService').completeUpgrade(db, building);
+    const t = await land.getTerritory(db, building.territory_id);
+    const { rows: [h] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
+    await events.enqueueMessage(db, {
+      chatId: h.user_id,
+      payload: { key: 'settlement.upgraded', localized: names(t), keys: { size: `settlement.size_${def.level}` }, params: {} }
+    });
+    return;
+  }
   await land.clearSiteStock(db, building.id);
   await land.setStatus(db, building.id, 'active', { completedAt: now, durability: def.durability });
   const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });

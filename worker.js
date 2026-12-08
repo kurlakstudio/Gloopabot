@@ -19,6 +19,7 @@ const { createInspirationService } = require('./src/services/inspirationService'
 const worldService = require('./src/services/worldService');
 const landService = require('./src/services/landService');
 const houseService = require('./src/services/houseService');
+const settlementService = require('./src/services/settlementService');
 const questService = require('./src/services/questService');
 const { createPvpService } = require('./src/services/pvpService');
 const auctionService = require('./src/services/auctionService');
@@ -62,6 +63,7 @@ async function main() {
       [warService.TICK_EVENT]: (db, event) => warService.handleTickEvent(db, event, systemClock.now()),
       [auctionService.END_EVENT]: (db, event) => auctionService.handleEndEvent(db, event, systemClock.now()),
       [houseService.UPKEEP_EVENT]: (db, event) => houseService.handleUpkeepEvent(db, event, systemClock.now()),
+      [settlementService.TICK_EVENT]: (db, event) => settlementService.handleTickEvent(db, event, systemClock.now()),
       [landService.LAND_CHECK_EVENT]: (db, event) => landService.handleLandCheckEvent(db, event, systemClock.now()),
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }
@@ -74,6 +76,7 @@ async function main() {
   await database.transaction((db) => worldService.scheduleNextSeason(db, systemClock.now()));
   await database.transaction((db) => landService.scheduleLandCheck(db, systemClock.now()));
   await database.transaction((db) => houseService.scheduleUpkeep(db, systemClock.now()));
+  await database.transaction((db) => settlementService.scheduleTick(db, systemClock.now()));
   const cleanup = setInterval(() => digest.cleanupJournal().catch((err) => console.error('[WORKER] Очистка журнала:', err)), 6 * 60 * 60 * 1000);
 
   scheduler.start();

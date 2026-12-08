@@ -47,7 +47,10 @@
     "pvp": "⚔️ Fighting {{them}}",
     "banditry": "🗡 Plundering: {{kind}} — {{left}}",
     "siege": "🏹 Besieging a manor — {{left}}",
-    "research": "📚 Researching: {{knowledge}} — {{left}}"
+    "research": "📚 Researching: {{knowledge}} — {{left}}",
+    "city_sweeper": "🧹 Sweeping the settlement — {{left}}",
+    "city_healer": "💊 Healing residents — {{left}}",
+    "city_guard": "🛡 Guarding the settlement — {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -136,7 +139,8 @@
   },
   "sleep": {
     "done": "☀️ {{name}} woke up refreshed.\n<i>“The rock was hard, but I slept well.”</i>",
-    "done_rested": "🛏 {{name}} slept in shelter: no fatigue, rest gives +20% practice for {{hours}} h."
+    "done_rested": "🛏 {{name}} slept in shelter: no fatigue, rest gives +{{pct}}% practice for {{hours}} h.",
+    "done_sick": "🤒 {{name}} slept in the shelter, but the settlement is sick — no rest."
   },
   "skill": {
     "mastered": "🎓 {{name}} mastered “{{skill}}”! Now it can do this on its own (AFK — coming soon).",
@@ -164,7 +168,9 @@
     "tactics": "Tactics",
     "ambush": "Ambush",
     "siege": "Siege",
-    "guarding": "Guarding"
+    "guarding": "Guarding",
+    "sweeping": "Sweeping",
+    "healing": "Healing"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -480,7 +486,17 @@
     "type_siege": "🏹 Siege",
     "step_siege": "🏹 Besiege the enemy manor",
     "type_research": "📚 Science",
-    "step_research": "📚 Research in a library — {{until}}"
+    "step_research": "📚 Research in a library — {{until}}",
+    "stopped_hp_summary": "❤️ {{name}}: health is low — dropped the task to eat and rest.\nSince last time: ⚔️ killed {{kills}} · 🎒 gathered: {{loot}}.",
+    "stopped_hp_kills": "❤️ {{name}}: health is low — dropped the task to eat and rest.\nSince last time: ⚔️ killed {{kills}}.",
+    "type_city_sweeper": "🧹 Sweeping",
+    "type_city_healer": "💊 Healing",
+    "type_city_guard": "🛡 Guarding",
+    "step_city_sweeper": "🧹 Sweep at the town hall — {{until}}",
+    "step_city_healer": "💊 Heal at the town hall — {{until}}",
+    "step_city_guard": "🛡 Guard at the town hall — {{until}}",
+    "fail_no_hall": "🏛 {{name}}: «{{scenario}}» has a town hall step, but there is no town hall here.",
+    "fail_no_library": "📚 {{name}}: «{{scenario}}» has a library step, but there is no library here or no knowledge chosen."
   },
   "journal": {
     "gather_success": [
@@ -808,7 +824,15 @@
     "quest_board": "Quest board",
     "desc_quest_board": "Quests: givers post notices, takers take and hand in — standing here. The owner takes a posting fee.",
     "library": "Library",
-    "desc_library": "Slimes research realm knowledge here. The owner picks what to study."
+    "desc_library": "Slimes research realm knowledge here. The owner picks what to study.",
+    "town_hall": "Town hall",
+    "desc_town_hall": "Makes the territory a settlement: no building limit, bonuses to rest, market, crafting and science. Grows filth, disease and crime.",
+    "town_hall_town": "Town hall → town",
+    "town_hall_city": "Town hall → city",
+    "town_hall_capital": "Town hall → capital",
+    "desc_town_hall_town": "Upgrade the town hall to a town.",
+    "desc_town_hall_city": "Upgrade the town hall to a city.",
+    "desc_town_hall_capital": "Upgrade the town hall to a capital."
   },
   "land": {
     "btn_open": "🏰 Land",
@@ -862,7 +886,8 @@
     "btn_building": "🏠 {{kind}}",
     "btn_new_building": "🏗 Start a building on this cell",
     "new_title": "🏗 <b>What do we build on this cell?</b>",
-    "new_line": "\n<b>{{kind}}</b> — {{desc}}\nCost: {{cost}} · builder from {{min}}"
+    "new_line": "\n<b>{{kind}}</b> — {{desc}}\nCost: {{cost}} · builder from {{min}}",
+    "error_has_hall": "This territory already has a town hall."
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
@@ -1308,5 +1333,43 @@
     "d_bronze_casting": "Unlocks the bronze sword smithing recipe.",
     "k_mastery": "🎖 Mastery",
     "d_mastery": "Realm workshops give +2 quality instead of +1."
+  },
+  "settlement": {
+    "size_1": "village",
+    "size_2": "town",
+    "size_3": "city",
+    "size_4": "capital",
+    "size_none": "inactive",
+    "title_county": "county of the district",
+    "title_duchy": "duchy of the region",
+    "title_kingdom": "kingdom of the biome",
+    "size_line": "🏛 Settlement: <b>{{size}}</b> · works as: {{effective}}",
+    "size_capped": "The realm's title is below the town hall size — bonuses use the allowed size.",
+    "problems": "🗑 Filth {{filth}} · 🤒 Disease {{disease}} · 🗡 Crime {{crime}} (of 100)",
+    "density": "Buildings: {{buildings}} · residents: {{residents}}",
+    "hint": "No building limit. Filth, disease and crime grow daily; from 50 there is trouble. Sweeping, healing and guarding lower them.",
+    "btn_sweeper": "🧹 Sweep",
+    "btn_healer": "💊 Heal",
+    "btn_guard": "🛡 Guard",
+    "btn_upgrade": "⬆️ Grow to «{{size}}»",
+    "btn_again": "🔁 Again",
+    "upgrade_started": "Town hall upgrade laid — deliver resources and build.",
+    "upgraded": "🏛 The town hall in «{{territory}}» has grown: now a {{size}}!",
+    "error_no_hall": "No working town hall here.",
+    "error_not_owner": "Only the owner can upgrade the town hall.",
+    "error_not_here": "Stand at the town hall.",
+    "error_max_size": "Nothing is bigger than a capital.",
+    "error_need_title": "This size needs the realm to hold: {{title}}.",
+    "error_taken": "A settlement of this size already exists in this unit ({{title}}).",
+    "error_upgrading": "An upgrade is already being built.",
+    "done_sweeper": "🧹 {{name}} swept the settlement: filth −{{cut}}, now {{value}}.",
+    "done_healer": "💊 {{name}} healed residents: disease −{{cut}}, now {{value}}.",
+    "done_guard": "🛡 {{name}} guarded the settlement: crime −{{cut}}, now {{value}}.",
+    "work_lost": "🏛 {{name}}: the town hall is not working — the work was lost.",
+    "alarm_filth": "🗑 Filth in «{{territory}}» reached {{value}} — disease is coming.",
+    "alarm_disease": "🤒 Disease in «{{territory}}» is {{value}}: no rest, residents fall sick.",
+    "alarm_crime": "🗡 Crime in «{{territory}}» is {{value}}: thieves raid storages.",
+    "theft": "🗡 Thieves stole from a storage: {{item}} ×{{quantity}}.",
+    "sick": "🤒 sick for {{left}}"
   }
 }

@@ -112,6 +112,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     }
     if (b?.status === 'active' && b.kind === 'quest_board') out.board = { id: Number(b.id) };
     if (b?.status === 'active' && b.kind === 'library' && b.state?.target) out.library = { id: Number(b.id) };
+    if (b?.status === 'active' && b.kind === 'town_hall' && !b.upgrade_of) out.hall = { id: Number(b.id) };
     const war = await warService.siegeWarAt(db, slime);
     if (war && await warService.targetManor(db, war)) out.siege = { warId: Number(war.id) };
     if (b?.status === 'active' && b.kind === 'market') {
@@ -176,13 +177,44 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     return out;
   }
 
+  /**
+   * Что слайм сделал с прошлой остановки «здоровье на исходе» (по журналу): убито монстров и
+   * добыто (лут боёв + сбор). @returns {{ kills, loot: [{typeKey, quantity}] }|null}
+   */
+  async function sinceLastHpStop(db, slimeId) {
+    const { rows: [last] } = await db.query(
+      "SELECT max(id) AS id FROM journal_entries WHERE slime_id = $1 AND type = 'afk.note' AND params->>'key' = 'afk.stopped_hp'",
+      [slimeId]
+    );
+    const { rows } = await db.query(
+      "SELECT type, params FROM journal_entries WHERE slime_id = $1 AND id > $2 AND type IN ('fight.win', 'gather.success') ORDER BY id",
+      [slimeId, last?.id || 0]
+    );
+    let kills = 0;
+    const loot = new Map();
+    const add = (k, n) => { if (k && n > 0) loot.set(k, (loot.get(k) || 0) + Number(n)); };
+    for (const e of rows) {
+      if (e.type === 'fight.win') {
+        kills++;
+        for (const l of e.params.loot || []) add(l.typeKey, l.quantity);
+      } else add(e.params.resource, e.params.quantity);
+    }
+    if (!kills && !loot.size) return null;
+    return { kills, loot: [...loot].map(([typeKey, quantity]) => ({ typeKey, quantity })) };
+  }
+
   async function notifyOwner(db, slime, note) {
     const owner = await players.getSlimeOwner(db, slime.id);
+    // Остановка по здоровью — с мини-сводкой: сколько убил и что добыл с прошлой такой (до записи).
+    const summary = note.key === 'afk.stopped_hp' ? await sinceLastHpStop(db, slime.id) : null;
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'afk.note', params: note });
-    await events.enqueueMessage(db, {
-      chatId: owner.user_id,
-      payload: { key: note.key, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }] }
-    });
+    const payload = { key: note.key, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }] };
+    if (summary) {
+      payload.key = summary.loot.length ? 'afk.stopped_hp_summary' : 'afk.stopped_hp_kills';
+      payload.params.kills = summary.kills;
+      payload.lists = { loot: summary.loot };
+    }
+    await events.enqueueMessage(db, { chatId: owner.user_id, payload });
   }
 
   /**
@@ -211,7 +243,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     const counts = {};
     for (const it of inventory) counts[it.type_key] = (counts[it.type_key] || 0) + Number(it.quantity);
     const max = needs.maxStats(slime.food_slots, now);
-    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now });
+    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
 
     const decision = behaviorSim.decide({
       behavior,
@@ -259,6 +291,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
       else if (a.type === 'siege') await activity.startSiege(slime.id);
       else if (a.type === 'research') await activity.startResearch(slime.id);
+      else if (a.type === 'city') await activity.startCityWork(slime.id, a.role);
       else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
         await logistics(slime, a, now);
         await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше

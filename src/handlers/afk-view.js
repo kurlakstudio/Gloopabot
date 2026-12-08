@@ -43,6 +43,7 @@ function stepText(t, step, targetsNames = {}) {
   if (step.type === 'build') return t('afk.step_build');
   if (step.type === 'quest') return t('afk.step_quest', { id: step.questId });
   if (step.type === 'siege') return t('afk.step_siege');
+  if (step.type === 'city') return t(`afk.step_city_${step.role}`, { until: t('afk.until_times', { n: step.until?.n || 1 }) });
   if (step.type === 'research') return t('afk.step_research', { until: t('afk.until_times', { n: step.until?.n || 1 }) });
   return '?';
 }

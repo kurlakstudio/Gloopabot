@@ -247,6 +247,9 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(t('site'), `k:at:${id}:site`).text(ctx.t('afk.type_quest'), `k:at:${id}:quest`).row()
       .text(`${mark(mastered.has('siege'))} ${ctx.t('afk.type_siege')}`, `k:lsg:${id}`)
       .text(`${mark(mastered.has('scholarship'))} ${ctx.t('afk.type_research')}`, `k:lrs:${id}`).row()
+      .text(`${mark(mastered.has('sweeping'))} ${ctx.t('afk.type_city_sweeper')}`, `k:lct:${id}:sweeper`)
+      .text(`${mark(mastered.has('healing'))} ${ctx.t('afk.type_city_healer')}`, `k:lct:${id}:healer`)
+      .text(`${mark(mastered.has('guarding'))} ${ctx.t('afk.type_city_guard')}`, `k:lct:${id}:guard`).row()
       .text(ctx.t('common.back'), `k:s:${id}`);
     await edit(ctx, [ctx.t('afk.wizard_type'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
   }));
@@ -334,6 +337,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
 
   // ── Логистика (слой 7c) ─────────────────────────────────────────────────────
   bot.callbackQuery(/^k:lst:(\w+):all$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'store', resource: 'all' })));
+  bot.callbackQuery(/^k:lct:(\w+):(sweeper|healer|guard)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'city', role: ctx.match[2], until: { kind: 'times', n: 3 } })));
   bot.callbackQuery(/^k:lrs:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'research', until: { kind: 'times', n: 3 } })));
   bot.callbackQuery(/^k:lsg:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'siege' })));
   bot.callbackQuery(/^k:lq:(\w+):(\d+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'quest', questId: Number(ctx.match[2]) })));

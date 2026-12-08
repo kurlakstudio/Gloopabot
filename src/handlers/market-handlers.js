@@ -10,6 +10,7 @@
 const { InlineKeyboard } = require('grammy');
 const items = require('../repositories/items');
 const marketService = require('../services/marketService');
+const settlementService = require('../services/settlementService');
 const { leftText } = require('./afk-view');
 const { MARKET } = require('../constants/buildings');
 
@@ -180,13 +181,14 @@ function registerMarketHandlers(bot, { database, currentSlime }) {
     return edit(ctx, ctx.t('market.sell_coin'), kb);
   }));
 
-  bot.callbackQuery(/^mk:sc:(\d+):(\d+):(\d)$/, (ctx) => withMarket(ctx, async () => {
+  bot.callbackQuery(/^mk:sc:(\d+):(\d+):(\d)$/, (ctx) => withMarket(ctx, async (slime, market) => {
     await ctx.answerCallbackQuery();
+    const size = await settlementService.sizeOf(database, market.territory_id);
     const [, id, q, c] = ctx.match;
     const coin = MARKET.coins[Number(c)];
     const kb = new InlineKeyboard();
     MARKET.prices.forEach((p, i) => {
-      kb.text(ctx.t('market.price_btn', { price: p, fee: marketService.listingFee(Number(q), p) }), `mk:sp:${id}:${q}:${c}:${p}`);
+      kb.text(ctx.t('market.price_btn', { price: p, fee: marketService.listingFee(Number(q), p, size) }), `mk:sp:${id}:${q}:${c}:${p}`);
       if (i % 2 === 1) kb.row();
     });
     kb.row().text(ctx.t('common.back'), `mk:sq:${id}:${q}`);

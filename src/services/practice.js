@@ -12,7 +12,7 @@ const { REST } = require('../constants/buildings');
 
 async function practice(db, slime, skill, { success = true, manual, now }) {
   const before = await items.getSkill(db, slime.id, skill);
-  const rested = slime.rested_until && new Date(slime.rested_until) > now ? 1 + REST.bonus : 1;
+  const rested = slime.rested_until && new Date(slime.rested_until) > now ? 1 + Number(slime.rest_bonus ?? REST.bonus) : 1;
   const after = skills.applyAction(before, { success, manual, now, multiplier: rested });
   await items.saveSkill(db, slime.id, skill, after, now);
   if (after.justMastered) {

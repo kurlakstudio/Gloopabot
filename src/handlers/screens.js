@@ -54,7 +54,7 @@ function remainingText(activity, now = new Date()) {
 function statusLine(ctx, slime, now = new Date()) {
   const max = needs.maxStats(slime.food_slots, now);
   const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now });
-  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now });
+  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
   return ctx.t('slime.status', {
     hp: Math.round(hp), hpMax: Math.round(max.hp),
     stamina: Math.floor(stamina), staminaMax: Math.round(max.stamina),
@@ -89,6 +89,7 @@ async function activityLine(db, ctx, slime, cell) {
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
   if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
+  if (act?.type === 'city') return ctx.t(`slime.city_${act.role}`, { left: remainingText(act) });
   if (act?.type === 'research') return ctx.t('slime.research', { knowledge: ctx.t(`science.k_${act.target}`), left: remainingText(act) });
   if (act?.type === 'pvp') return ctx.t('slime.pvp', { them: escapeHtml(act.opponent) });
   if (act?.type === 'banditry') return ctx.t('slime.banditry', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
@@ -207,8 +208,9 @@ async function shelterLine(db, ctx, slime) {
   const s = await houseService.shelterOf(db, slime.id);
   const rested = houseService.restMultiplier(slime, now) > 1
     ? ` · ${ctx.t('house.rested', { left: leftText(ctx.t, slime.rested_until, now) })}` : '';
-  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return ctx.t('house.no_shelter') + rested;
-  return ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), q: s.q, r: s.r }) + rested;
+  const sick = slime.sick_until && new Date(slime.sick_until) > now ? ` · ${ctx.t('settlement.sick', { left: leftText(ctx.t, slime.sick_until, now) })}` : '';
+  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return ctx.t('house.no_shelter') + rested + sick;
+  return ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), q: s.q, r: s.r }) + rested + sick;
 }
 
 /** «🌸 Весна, 2-й день · 🌧 дождь» (GDD §3.11). */

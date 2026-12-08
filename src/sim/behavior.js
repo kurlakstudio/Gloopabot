@@ -4,6 +4,7 @@
 // занятия: реакции → сон → еда → сценарий. Исполняют решение готовые сервисы (движение,
 // занятия, бой) — у АФК нет своих правил добычи и боя, только выбор.
 
+const { SETTLEMENT } = require('../constants/settlement');
 const needs = require('./needs');
 const gathering = require('./gathering');
 const crafting = require('./crafting');
@@ -37,6 +38,7 @@ function stepSkill(step) {
   if (step.type === 'build') return 'construction';
   if (step.type === 'siege') return 'siege';
   if (step.type === 'research') return 'scholarship';
+  if (step.type === 'city') return SETTLEMENT.roles[step.role]?.skill || null;
   return null;
 }
 
@@ -192,6 +194,13 @@ function evalStep(step, i, state, w) {
     if (!w.here?.site) return { done: true }; // достроено — шаг выполнен
     if (!w.here.site.hasStock) return { done: true };
     return { action: { type: 'build', buildingId: w.here.site.id } };
+  }
+
+  // Городское дело (слой 9d): в ратуше поселения.
+  if (step.type === 'city') {
+    if (!w.here?.hall) return { fail: 'no_hall' };
+    if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
+    return { action: { type: 'city', role: step.role } };
   }
 
   // Исследование (слой 9c): в библиотеке, где выбрано знание.

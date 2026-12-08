@@ -6,7 +6,8 @@
 
 // shelter — убежище (вместимость; rent — комнаты чужим за плату); storage — склад рода (ячейки);
 // station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
-// ownerOnly — пользоваться может только род-владелец; farm — поле фермы.
+// ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
+// upgradeOf/level — стройка улучшения постройки до уровня.
 const BUILDINGS = Object.freeze({
   manor:      { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true },
   house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true },
@@ -22,7 +23,13 @@ const BUILDINGS = Object.freeze({
                 farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } },
   market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true },
   quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true },
-  library:    { cost: { wood: 40, stone: 30, linen_cloth: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true }
+  library:    { cost: { wood: 40, stone: 30, linen_cloth: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true },
+  // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
+  town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true },
+  // Улучшения ратуши — стройки на её клетке (не закладываются из меню построек).
+  town_hall_town:    { cost: { wood: 80, stone: 120, coin_copper: 50 }, builder: 60, upgradeOf: 'town_hall', level: 2 },
+  town_hall_city:    { cost: { wood: 120, stone: 200, coin_bronze: 30 }, builder: 80, upgradeOf: 'town_hall', level: 3 },
+  town_hall_capital: { cost: { wood: 200, stone: 300, coin_bronze: 80 }, builder: 100, upgradeOf: 'town_hall', level: 4 }
 });
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).

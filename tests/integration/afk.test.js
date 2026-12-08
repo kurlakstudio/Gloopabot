@@ -17,6 +17,7 @@ const items = require('../../src/repositories/items');
 const world = require('../../src/repositories/world');
 const { AFK } = require('../../src/constants/afk');
 const { minutesToMs } = require('../../src/sim/time');
+const { renderMessage } = require('../../src/worker/sender');
 
 const { BACKGROUND_NOOP } = require('../utils/background-events');
 
@@ -146,6 +147,39 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'stone'", [slime.id]);
     await run(30, 5);
     expect((await items.countByType(database, slime.id)).berries).toBeGreaterThan(0);
+  });
+
+  test('«здоровье на исходе» — с мини-сводкой: сколько убил и что добыл с прошлой остановки', async () => {
+    const slime = await slimeAt(meadow, ['foraging']);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await afk.toggleScenario(slime.id, id);
+    await afk.setAfk(slime.id, true);
+    const j = (type, params) => database.query(
+      'INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, $3, $4)', [slime.house_id, slime.id, type, params]
+    );
+    await j('fight.win', { monster: 'biter_hare', loot: [{ typeKey: 'meat', quantity: 1 }, { typeKey: 'hide', quantity: 1 }] });
+    await j('fight.win', { monster: 'biter_hare', loot: [{ typeKey: 'meat', quantity: 1 }] });
+    await j('gather.success', { resource: 'berries', quantity: 3 });
+    const lowHp = () => database.query(
+      'UPDATE slimes SET hp = 1, hp_at = $2, activity = NULL, afk_state = $3 WHERE id = $1',
+      [slime.id, clock.now(), JSON.stringify({ scenario_id: id, step: 0, started: 0 })]
+    );
+    const last = async () => (await database.query(
+      'SELECT o.payload FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1 ORDER BY o.id DESC LIMIT 1', [slime.house_id]
+    )).rows[0].payload;
+    await database.query('DELETE FROM outbox');
+    await lowHp();
+    await afk.think(slime.id);
+    const p1 = await last();
+    expect(p1).toMatchObject({ key: 'afk.stopped_hp_summary', params: { kills: 2 } });
+    const text = renderMessage(p1, 'ru');
+    expect(text).toContain('убито 2');
+    expect(text).toContain('Мясо ×2');
+    expect(text).toContain('Ягоды ×3');
+    // Следующая остановка без новых дел — без сводки.
+    await lowHp();
+    await afk.think(slime.id);
+    expect((await last()).key).toBe('afk.stopped_hp');
   });
 
   test('сценарий не может продолжаться — сообщение с причиной', async () => {

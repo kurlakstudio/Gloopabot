@@ -19,6 +19,8 @@ const houseService = require('./houseService');
 const realmService = require('./realmService');
 const warService = require('./warService');
 const knowledgeService = require('./knowledgeService');
+const settlementService = require('./settlementService');
+const { SETTLEMENT } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const bookService = require('./bookService');
@@ -40,7 +42,7 @@ const worldFeed = require('./worldFeedService');
 const ACTIVITY_EVENT = 'slime.activity';
 
 // В АФК результаты отдельных занятий не присылаются (техдизайн слоя 3, §8) — только журнал.
-const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'gather.inventory_full', 'farm.done']);
+const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'sleep.done_sick', 'gather.inventory_full', 'farm.done']);
 
 class ActivityError extends Error {
   constructor(code, details = {}) {
@@ -130,7 +132,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       for (const [typeKey, n] of Object.entries(recipe.inputs)) {
         await items.takeFromInventory(db, slime.id, typeKey, n);
       }
-      const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now) * (workshop?.speed || 1);
+      const L = workshop ? await settlementService.sizeOf(db, usable.building.territory_id) : 0;
+      const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now) * (workshop?.speed || 1) * (1 - SETTLEMENT.bonus.craftSpeed * L);
       // Знание «Мастерство» страны владельца мастерской — +2 к качеству вместо +1 (слой 9c).
       const quality = workshop ? ((await knowledgeService.has(db, usable.building.house_id, 'mastery')) ? SCIENCE.effects.masteryQuality : workshop.quality) : 0;
       return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: quality }, minutes);
@@ -317,6 +320,21 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!target) throw new ActivityError('no_target');
       if (here.toll) await landService.payToll(db, slime, here.toll);
       return schedule(db, slime, { type: 'research', libraryId: Number(here.building.id), target }, SCIENCE.research.minutes);
+    });
+  }
+
+  // ── Городские дела (слой 9d, GDD §3.9.6) ───────────────────────────────────
+
+  /** Уборка / врачевание / стража в ратуше на клетке слайма. role: sweeper | healer | guard. */
+  async function startCityWork(slimeId, role) {
+    if (!SETTLEMENT.roles[role]) throw new ActivityError('not_here');
+    return database.transaction(async (db) => {
+      const slime = await lockFreeSlime(db, slimeId);
+      const here = await landService.buildingHere(db, slime);
+      if (!here || here.building.kind !== 'town_hall' || here.building.upgrade_of) throw new ActivityError('not_here');
+      if (!here.usable) throw new ActivityError('land_closed');
+      if (here.toll) await landService.payToll(db, slime, here.toll);
+      return schedule(db, slime, { type: 'city', role, hallId: Number(here.building.id) }, SETTLEMENT.work.minutes);
     });
   }
 
@@ -582,10 +600,29 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'city') {
+      const { skill } = SETTLEMENT.roles[act.role];
+      const row = await items.getSkill(db, slime.id, skill);
+      const res = await settlementService.work(db, act.hallId, act.role, row.practice);
+      const after = await applySkill(db, slime, skill, Boolean(res), now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'settlement.work', params: { role: act.role, cut: res?.cut || 0 } });
+      await finish(db, slime);
+      await notify(db, slime, res ? `settlement.done_${act.role}` : 'settlement.work_lost', { cut: res?.cut || 0, value: res?.value ?? 0 }, {
+        buttons: [{ key: 'settlement.btn_again', data: `st:w:${act.hallId}:${act.role}` }]
+      });
+      await afterSkillNotes(db, slime, skill, after, {});
+      return 'done';
+    }
+
     if (act.type === 'research') {
       const lib = await land.getBuilding(db, act.libraryId);
       const skill = await items.getSkill(db, slime.id, 'scholarship');
-      const points = SCIENCE.research.base + Math.floor(skill.practice * SCIENCE.research.perPractice);
+      // Библиотека в поселении — +L очков (слой 9d).
+      const L = lib ? await settlementService.sizeOf(db, lib.territory_id) : 0;
+      const points = SCIENCE.research.base + Math.floor(skill.practice * SCIENCE.research.perPractice) + SETTLEMENT.bonus.research * L;
       let res = null;
       if (lib && lib.status === 'active' && lib.state?.target === act.target) {
         res = await knowledgeService.addPoints(db, lib.house_id, act.target, points, now);
@@ -712,11 +749,18 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (act.type === 'sleep') {
       const max = needs.maxStats(slime.food_slots, now).stamina;
       const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now, sleeping: true });
-      const rested = act.shelter ? { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000) } : {};
+      // Отдых в убежище; в поселении — сильнее, при болезнях ≥ 50 — нет (слой 9d).
+      let rested = {};
+      if (act.shelter) {
+        const sh = await houseService.shelterOf(db, slime.id);
+        const b = sh && await land.getBuilding(db, sh.building_id);
+        const bonus = b ? await settlementService.restBonus(db, b, REST.bonus) : REST.bonus;
+        if (bonus !== null) rested = { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000), rest_bonus: bonus };
+      }
       await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now, ...rested });
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter) } });
       await finish(db, slime);
-      await notify(db, slime, act.shelter ? 'sleep.done_rested' : 'sleep.done', { hours: REST.hours }, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });
+      await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) }, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });
       return 'done';
     }
 
@@ -739,7 +783,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, startCityWork, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };
