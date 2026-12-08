@@ -12,7 +12,7 @@ const { GATHERABLES } = require('../constants/gathering');
 const { RUINS } = require('../constants/ruins');
 const { translate } = require('../locales');
 const {
-  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER
+  MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND
 } = require('../constants/map-render');
 
 const SQRT3 = Math.sqrt(3);
@@ -56,6 +56,12 @@ function vertex(tile, i) {
   const a = (VERTEX_ANGLES[i] * Math.PI) / 180;
   const s = MAP_RENDER.hexSize;
   return { x: tile.x + s * Math.cos(a), y: tile.y + s * Math.sin(a) * MAP_RENDER.squash };
+}
+
+/** Подъём точки (dx, dy от центра клетки) на холме: в середине — height, к краю клетки — 0 (купол). */
+function moundLift(m, dx, dy) {
+  const e = (dx / (MAP_RENDER.hexSize * 0.85)) ** 2 + (dy / (MAP_RENDER.hexSize * MAP_RENDER.squash * 0.85)) ** 2;
+  return m.height * Math.max(0, 1 - e);
 }
 
 /** Ключ PNG постройки по статусу; null — не рисуется. */
@@ -127,13 +133,17 @@ function buildMapScene(input) {
     return true;
   }
 
-  // Границы территорий: ребро к видимому соседу другой территории.
+  // Границы территорий: ребро к видимому соседу другой территории — один раз на ребро: рисует
+  // клетка выше (её край виден), на одной высоте — одна из двух по координатам. Иначе две клетки
+  // рисовали встречный пунктир по одному ребру — двойная сбитая линия.
   for (const t of tiles) {
     if (t.territoryId == null) continue;
     for (const dir of hex.DIRECTION_KEYS) {
       const n = hex.neighbor(t.q, t.r, dir);
       const other = tileAt.get(hex.key(n.q, n.r));
       if (!other || other.territoryId == null || other.territoryId === t.territoryId) continue;
+      if (other.elevation > t.elevation) continue;
+      if (other.elevation === t.elevation && (other.r < t.r || (other.r === t.r && other.q < t.q))) continue;
       const [a, b] = EDGE_OF_DIR[dir];
       const va = vertex(t, a);
       const vb = vertex(t, b);
@@ -329,6 +339,14 @@ function buildMapScene(input) {
     l.y = Math.max(l.h / 2 + 4, Math.min(MAP_RENDER.height - l.h / 2 - 4, l.y));
   }
 
+  // На холме объекты стоят на склоне купола: поднимаем по профилю купола (в центре — на вершине).
+  for (const t of tiles) {
+    const m = MOUND[t.terrain];
+    if (!m) continue;
+    t.mound = { ...m, asset: `hills/${t.terrain}_${(cellHash(t.q, t.r, 60) % m.variants) + 1}` };
+    for (const o of t.objects) o.y -= moundLift(m, o.x - t.x, o.y - t.y);
+  }
+
   // Порядок: ряды сзади вперёд; внутри ряда — плитки слева направо, затем объекты по y.
   const rows = [];
   const rowMap = new Map();
@@ -392,4 +410,4 @@ function sceneSignature(scene) {
   });
 }
 
-module.exports = { buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, climateOf };
+module.exports = { buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, climateOf, moundLift };

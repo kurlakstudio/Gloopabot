@@ -26,8 +26,18 @@ const MAP_RENDER = Object.freeze({
 });
 
 // Высота плитки над общим уровнем, px.
+// Холм и предгорье — не поднятая плита, а купол на общем уровне (MOUND): край клетки не отрывается
+// от соседей, а холм читается как холм.
 const TERRAIN_ELEVATION = Object.freeze({
-  sea: -8, river: -6, marsh: -2, hill: 12, foothill: 18, mountain: 30
+  sea: -8, river: -6, marsh: -2, mountain: 30
+});
+
+// Холм и предгорье — картинка холма hills/<terrain>_<n>.png на клетке общего уровня (как пик у гор):
+// variants — сколько PNG; width — ширина картинки в ширинах гекса; height — на сколько px подняты
+// объекты в середине клетки (на склоне — меньше, у края — 0).
+const MOUND = Object.freeze({
+  hill: { variants: 2, width: 1.05, height: 30 },
+  foothill: { variants: 2, width: 1.08, height: 40 }
 });
 
 // Цвета-заглушки поверхности, когда PNG нет.
@@ -39,7 +49,7 @@ const TERRAIN_COLORS = Object.freeze({
 
 // Какая боковая грань у ландшафта.
 const TERRAIN_SIDE = Object.freeze({
-  hill: 'rock', foothill: 'rock', mountain: 'rock', river: 'water', sea: 'water'
+  foothill: 'rock', mountain: 'rock', river: 'water', sea: 'water'
 });
 const SIDE_COLORS = Object.freeze({ earth: '#8a6a48', rock: '#7d7670', water: '#2d6fa8' });
 
@@ -97,5 +107,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND
 };

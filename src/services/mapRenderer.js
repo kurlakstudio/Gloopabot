@@ -116,6 +116,7 @@ function isAvailable() {
 // ── Геометрия ───────────────────────────────────────────────────────────────
 const S = MAP_RENDER.hexSize;
 const SQ = MAP_RENDER.squash;
+const SQRT3 = Math.sqrt(3);
 // Верх плитки чуть больше гекса: соседние плитки перекрываются, щелей от сглаживания нет.
 const SEAM_OVERLAP = 0.8;
 const WATER = new Set(['river', 'sea']);
@@ -381,6 +382,7 @@ function drawTile(ctx, t) {
   ctx.fillStyle = light;
   ctx.fillRect(t.x - S - 2, t.y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
   ctx.restore();
+  if (t.mound) drawMound(ctx, t);
 
   // Едва заметная сетка: клетки различимы, но стыки не режут картинку.
   pathPoly(ctx, pts);
@@ -400,6 +402,31 @@ function drawTile(ctx, t) {
     ctx.lineTo(pts[f.b][0], pts[f.b][1]);
     ctx.stroke();
   }
+}
+
+// ── Холм: картинка холма на клетке ──────────────────────────────────────────
+
+/**
+ * Холм в изометрии — картинка пологого холма (hills/*.png, в цветах сезона) на клетке общего
+ * уровня, под объектами: край клетки не отрывается от соседей. Объекты сцена уже подняла на склон.
+ * Нет PNG — мягкий затенённый бугор кодом.
+ */
+function drawMound(ctx, t) {
+  const w = S * SQRT3 * t.mound.width;
+  const bottom = t.y + S * SQ * 0.72;
+  const img = seasonal(t.mound.asset);
+  if (img) {
+    const h = (img.height / img.width) * w;
+    ctx.drawImage(img, t.x - w / 2, bottom - h, w, h);
+    return;
+  }
+  const g = ctx.createRadialGradient(t.x - w * 0.12, t.y - t.mound.height * 0.6, 2, t.x, t.y, w * 0.5);
+  g.addColorStop(0, 'rgba(255, 250, 225, 0.35)');
+  g.addColorStop(1, 'rgba(25, 15, 5, 0.25)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(t.x, t.y, w * 0.42, S * SQ * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 // ── Переходы между клетками ─────────────────────────────────────────────────
@@ -641,17 +668,30 @@ function drawHpBar(ctx, x, y, w, share) {
   ctx.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, share)), 6);
 }
 
+// Уровень запаса: сколько делений из трёх и их цвет.
+const RESERVE_BAR = {
+  plenty: { n: 3, color: '#4cd964' },
+  medium: { n: 2, color: '#f5c542' },
+  low: { n: 1, color: '#ff5a4f' },
+  depleted: { n: 0, color: null },
+  out_of_season: { n: 0, color: null }
+};
+
 function drawIcon(ctx, icon) {
   const img = loadAsset(icon.asset);
   const dim = icon.level === 'depleted' || icon.level === 'out_of_season';
   const r = icon.size / 2;
   ctx.save();
+  ctx.shadowColor = 'rgba(30, 20, 10, 0.45)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1;
   ctx.beginPath();
   ctx.arc(icon.x, icon.y, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.fillStyle = 'rgba(255, 252, 242, 0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(40, 50, 60, 0.35)';
-  ctx.lineWidth = 1;
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = `rgba(${INK}, 0.8)`;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   if (dim) ctx.globalAlpha = 0.35;
   if (img) {
@@ -664,14 +704,56 @@ function drawIcon(ctx, icon) {
     ctx.fillText(icon.resource.slice(0, 2).toUpperCase(), icon.x, icon.y + 1);
   }
   ctx.restore();
-  // Уровень запаса: 3/2/1 точки.
-  const dots = { plenty: 3, medium: 2, low: 1 }[icon.level] || 0;
-  for (let i = 0; i < dots; i++) {
+  drawReserveBar(ctx, icon.x, icon.y + r + 6, icon.level);
+}
+
+/**
+ * Запас под значком — тёмная плашка с тремя делениями: заполненные цветом уровня (много —
+ * зелёные, средне — жёлтые, мало — красные), пустые — контуром; истощено — красный крестик,
+ * не сезон — пустая серая плашка. Плашка тёмная — не сливается ни с травой, ни с песком, ни с водой.
+ */
+function drawReserveBar(ctx, x, y, level) {
+  const bar = RESERVE_BAR[level];
+  if (!bar) return;
+  const cell = 5;
+  const gap = 2;
+  const w = 3 * cell + 2 * gap + 6;
+  const h = cell + 6;
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
+  else ctx.rect(x - w / 2, y - h / 2, w, h);
+  ctx.fillStyle = level === 'out_of_season' ? 'rgba(90, 90, 90, 0.8)' : 'rgba(28, 22, 14, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 250, 235, 0.85)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  if (level === 'depleted') {
+    ctx.strokeStyle = '#ff5a4f';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(icon.x + (i - (dots - 1) / 2) * 7, icon.y + r + 5, 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#2f9e5a';
-    ctx.fill();
+    ctx.moveTo(x - 3, y - 2.5);
+    ctx.lineTo(x + 3, y + 2.5);
+    ctx.moveTo(x + 3, y - 2.5);
+    ctx.lineTo(x - 3, y + 2.5);
+    ctx.stroke();
+  } else {
+    for (let i = 0; i < 3; i++) {
+      const cx = x - w / 2 + 3 + i * (cell + gap);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(cx, y - cell / 2, cell, cell, 1.5);
+      else ctx.rect(cx, y - cell / 2, cell, cell);
+      if (i < bar.n) {
+        ctx.fillStyle = bar.color;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = 'rgba(255, 250, 235, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
   }
+  ctx.restore();
 }
 
 function drawMore(ctx, t) {

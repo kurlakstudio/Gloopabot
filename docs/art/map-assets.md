@@ -36,8 +36,8 @@
   радиус 100 px, сжатие по вертикали ×0.66, так что верх гекса — 173×132 px; остров из 5 гексов —
   во всю ширину, пустой бумаги сверху и снизу нет. Боковая грань — 24 px плюс высота ландшафта.
   Вверху листа — плашка сезона и погоды. Понадобится место под доп. инфо — увеличить `height`.
-- Высота плиток (только для красоты, на игру не влияет): море −8, река −6, болото −2,
-  холм +12, предгорье +18, горы +30, остальные 0.
+- Высота плиток (только для красоты, на игру не влияет): море −8, река −6, болото −2, горы +30,
+  остальные 0. Холм и предгорье — не поднятая плита, а картинка холма на клетке общего уровня (§4а).
 
 ### Файлы
 | Тип | Размер PNG | Фон | Опорная точка |
@@ -132,12 +132,26 @@ left-to-right. 512×128 PNG, no text.»
 | `coast_1` | a piece of driftwood with a few seashells |
 | `sea_1` | a small rocky islet with a seagull |
 
+## 4а. Холмы — `hills/<terrain>_<n>.png` (4)
+
+Холм и предгорье стоят на общем уровне, а сама «гора» — картинка пологого холма под всеми
+объектами клетки (как пик у гор); объекты подняты на склон. Вариант — по координатам клетки, цвет
+зелени — по сезону. Картинка 2:1, вписана в 512×512 по низу. Промпт: СТИЛЬ + сюжет + «…base flares
+out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕКТ.
+
+| Файл | Сюжет (en) |
+|---|---|
+| `hill_1` | a broad gentle rolling hill: a wide, low, rounded mound covered with dry yellow-green grass, a few small stones and grass tufts, about 2.5 times wider than tall |
+| `hill_2` | the same gentle hill, double-crested with two soft rounded tops of different height and a small patch of yellow wildflowers |
+| `foothill_1` | a broad rocky foothill: a wide rounded mound of grey stone slabs and gravel with tufts of hardy green grass, about twice as wide as tall |
+| `foothill_2` | the same rocky foothill with a few larger stone outcrops on one side and more grass on the other |
+
 ## 5. Значки ресурсов — `resources/<key>.png` (12)
 
 Стоят у переднего края клетки, где ресурс можно добыть (ландшафт из `GATHERABLES`). Запас в
 `territory_reserves` хранится на всю территорию, поэтому уровень у всех её клеток общий.
-Кодом под значком рисуется 3 точки (много / средне / мало), а при уровне «истощено» или
-«не сезон» значок становится серым. Промпт: СТИЛЬ + сюжет + ЗНАЧОК.
+Под значком кодом рисуется тёмная плашка с тремя делениями: много — 3 зелёных, средне — 2 жёлтых,
+мало — 1 красное; «истощено» — красный крестик, «не сезон» — серая плашка и бледный значок. Промпт: СТИЛЬ + сюжет + ЗНАЧОК.
 
 | key | Ресурс | Где | Сюжет (en) |
 |---|---|---|---|

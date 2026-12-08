@@ -279,7 +279,7 @@ describe('mapScene', () => {
     expect(c.edges).toHaveLength(6);
     const byDir = Object.fromEntries(c.edges.map((e) => [e.dir, e]));
     expect(byDir.e.neighbor).toEqual({ terrain: 'river', elevation: -6 });
-    expect(byDir.se.neighbor).toEqual({ terrain: 'hill', elevation: 12 });
+    expect(byDir.se.neighbor).toEqual({ terrain: 'hill', elevation: 0 });   // холм — картинкой на общем уровне
     expect(byDir.w.neighbor).toEqual({ terrain: 'meadow', elevation: 0 });
     expect(byDir.e.vertices).toEqual([1, 2]);
     const rim = tileAt(s, 0, 2);
@@ -344,5 +344,39 @@ describe('mapScene', () => {
       const overlapY = Math.abs(l.y - (me.y - me.size / 2)) < (l.h + me.size + 8) / 2;
       expect(overlapX && overlapY).toBe(false);
     }
+  });
+
+  test('холм — на общем уровне, с картинкой холма; объекты на нём подняты на склон', () => {
+    const { moundLift } = require('../../src/services/mapScene');
+    const { MOUND } = require('../../src/constants/map-render');
+    const flat = scene();
+    const s = buildMapScene({
+      center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells: world((q, r) => (q === 1 && r === 0 ? 'hill' : 'meadow'))
+    });
+    const hill = tileAt(s, 1, 0);
+    expect(hill.elevation).toBe(0);
+    expect(hill.y).toBeCloseTo(tileAt(flat, 1, 0).y);          // не поднят плитой
+    expect(hill.mound.asset).toMatch(/^hills\/hill_[12]$/);
+    for (const o of hill.objects) {
+      const dx = o.x - hill.x;
+      // До подъёма объект был в своём слоте; после — выше ровно на профиль купола.
+      expect(o.y).toBeLessThan(hill.y + MAP_RENDER.hexSize);
+      expect(moundLift(MOUND.hill, dx, 0)).toBeGreaterThanOrEqual(0);
+    }
+    expect(moundLift(MOUND.hill, 0, 0)).toBe(MOUND.hill.height);
+    expect(moundLift(MOUND.hill, MAP_RENDER.hexSize, 0)).toBe(0);
+  });
+
+  test('граница территорий — одна линия на ребро, а не две встречные', () => {
+    const s = buildMapScene({
+      center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells: world(() => 'meadow', (q) => (q <= 0 ? 1 : 2))
+    });
+    const key = (b) => [[Math.round(b.x1), Math.round(b.y1)], [Math.round(b.x2), Math.round(b.y2)]]
+      .map((p) => p.join(',')).sort().join('|');
+    const all = s.tiles.flatMap((t) => t.borders.map(key));
+    expect(all.length).toBeGreaterThan(0);
+    expect(new Set(all).size).toBe(all.length);
   });
 });
