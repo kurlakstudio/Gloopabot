@@ -92,7 +92,7 @@ describe('mapRenderer', () => {
     }
   });
 
-  testCanvas('монстр выделен контуром по силуэту: обычный — тёмно-красный, босс и редкий — со свечением', () => {
+  testCanvas('монстр и постройка выделены контуром по силуэту: монстр — тёмно-красный, босс и редкий — со свечением, постройка — тёмно-коричневый', () => {
     const renderer = require('../../src/services/mapRenderer');
     const { MONSTER_LOOK } = require('../../src/constants/map-render');
     const { createCanvas } = require('canvas');
@@ -121,6 +121,11 @@ describe('mapRenderer', () => {
       const glow = px(s2, s2.pad + 10 - Math.ceil(MONSTER_LOOK[look].width) - 4, s2.pad + 20);
       expect(glow[3]).toBeGreaterThan(0);
     }
+    // Постройка — тёмно-коричневый контур (не красный, как у монстра).
+    const b = renderer.outlinedSprite(img, 'test/square', 40, 'building');
+    const be = px(b, b.pad + 9, b.pad + 20);
+    expect(be[3]).toBe(255);
+    expect(Math.max(be[0], be[1], be[2])).toBeLessThan(80);
     // И в целой сцене: монстр, босс и редкий рисуются.
     const s = sampleScene();
     const tile = s.tiles.find((t) => t.objects.length === 0) || s.tiles[0];

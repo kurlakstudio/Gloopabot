@@ -805,9 +805,9 @@ function drawObject(ctx, o) {
     ctx.lineWidth = look.ringWidth;
     ctx.stroke();
   }
-  if (img && hostile) {
+  if (img && (hostile || o.type === 'building')) {
     const { key } = objectSprite(o);
-    const sp = outlinedSprite(img, key, h, monsterLook(o));
+    const sp = outlinedSprite(img, key, h, hostile ? monsterLook(o) : 'building');
     ctx.drawImage(sp.canvas, o.x - sp.w / 2 - sp.pad, o.y - h * 0.92 - sp.pad);
   } else if (img) drawSprite(ctx, img, o.x, o.y, h);
   else drawFallback(ctx, { ...o, size: h });
