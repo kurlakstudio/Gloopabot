@@ -7,14 +7,16 @@ const path = require('path');
 
 const MAP_RENDER = Object.freeze({
   radius: 2,                       // клетка слайма и 2 кольца вокруг — 19 клеток
-  contextRadius: 5,                // дальше — фон-карта: плоские выцветшие клетки до края кадра
-  width: 960,
-  height: 640,
+  contextRadius: 7,                // дальше — фон-карта: плоские выцветшие клетки до края кадра
+  // Портрет 3:4 — экран телефона; остров (5 гексов ≈ 866 px) во всю ширину.
+  width: 900,
+  height: 1200,
   jpegQuality: 0.9,
-  hexSize: 96,                     // от центра гекса до вершины, px
-  squash: 0.6,                     // сжатие по вертикали — изометрия
+  hexSize: 100,                    // от центра гекса до вершины, px
+  squash: 0.66,                    // сжатие по вертикали — изометрия (в портрете повыше)
   sideDepth: 24,                   // боковая грань под плиткой высоты 0
-  originY: 330,                    // экранный y центра клетки слайма
+  originY: 610,                    // экранный y центра клетки слайма
+  climateTop: 72,                  // y плашки «сезон · погода» вверху листа
   assetsDir: path.join(__dirname, '..', 'images', 'map'),
   assetCacheLimit: 200,            // декодированных PNG в памяти процесса
   photoCacheLimit: 5000,           // подпись сцены → Telegram file_id
@@ -74,7 +76,20 @@ const SLOTS = Object.freeze({
 
 const MAX_SLIMES_SHOWN = 3;
 
+// Сезон на картинке (GDD §3.11): перекраска зелёных тонов ландшафта и декора и слой поверх клеток.
+// pull — тянуть оттенки зелени (60°–170°) к to° с силой k; sat — множитель насыщенности;
+// light — сдвиг светлоты. Зима в Междуречье — дожди и грязь, а не снег.
+const SEASON_LOOK = Object.freeze({
+  spring: { sat: 1.12, light: 0.02, overlay: 'seasons/petals', alpha: 0.9,
+    on: ['meadow', 'field', 'grove', 'floodplain', 'riverbank', 'hill'] },
+  summer: { pull: { to: 58, k: 0.22 }, sat: 1.06, light: 0.02, overlay: null },
+  autumn: { pull: { to: 32, k: 0.72 }, sat: 1.05, overlay: 'seasons/leaves', alpha: 0.85,
+    on: ['meadow', 'field', 'grove', 'riverbank', 'hill', 'foothill'] },
+  winter: { pull: { to: 42, k: 0.45 }, sat: 0.55, light: -0.04, overlay: 'seasons/mud', alpha: 0.8,
+    on: ['meadow', 'field', 'grove', 'floodplain', 'riverbank', 'hill', 'foothill', 'marsh', 'coast'] }
+});
+
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN
+  MAX_SLIMES_SHOWN, SEASON_LOOK
 };

@@ -337,7 +337,9 @@
     "btn_stop": "⏹ Stop"
   },
   "map": {
-    "title": "🗺 <b>{{name}}</b> — where we are"
+    "title": "🗺 <b>{{name}}</b> — where we are",
+    "climate_season": "{{season}}, day {{day}}",
+    "climate_weather": "{{weather}} until {{until}}"
   },
   "work": {
     "title": "🔨 <b>Work</b> · {{terrain}}",

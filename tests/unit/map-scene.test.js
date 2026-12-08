@@ -265,4 +265,41 @@ describe('mapScene', () => {
     });
     expect(sceneSignature(a)).not.toBe(sceneSignature(b));
   });
+
+  test('сезон и погода: строки плашки без эмодзи, по языку игрока', () => {
+    const { climateOf } = require('../../src/services/mapScene');
+    const worldSim = require('../../src/sim/world');
+    const ru = climateOf(NOW, 'ru');
+    expect(ru.season).toBe(worldSim.seasonAt(NOW).key);
+    expect(ru.weather).toBe(worldSim.weatherAt(NOW).key);
+    expect(ru.lines).toHaveLength(2);
+    expect(ru.lines[0]).toMatch(/^[А-ЯЁ][а-яё]+, день \d+$/);
+    expect(ru.lines[1]).toMatch(/^[А-ЯЁ].* до \d{2}:\d{2}$/);
+    expect(climateOf(NOW, 'en').lines[0]).toMatch(/^[A-Z][a-z]+, day \d+$/);
+    expect(scene().climate).toEqual(ru);
+  });
+
+  test('весной пойма в разливе (шаг вдвое дольше) — клетка помечена, в другой сезон — нет', () => {
+    const worldSim = require('../../src/sim/world');
+    const cells = world((q, r) => (q === 1 && r === 0 ? 'floodplain' : 'meadow'));
+    let spring = null;
+    let summer = null;
+    for (let d = 0; d < 28 && (!spring || !summer); d++) {
+      const at = new Date(Date.parse('2026-12-07T12:00:00Z') + d * worldSim.DAY);
+      const key = worldSim.seasonAt(at).key;
+      if (key === 'spring' && !spring) spring = at;
+      if (key === 'summer' && !summer) summer = at;
+    }
+    const at = (now) => buildMapScene({ center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, cells, lang: 'ru', now });
+    expect(tileAt(at(spring), 1, 0).flooded).toBe(true);
+    expect(tileAt(at(spring), 0, 0).flooded).toBe(false);
+    expect(tileAt(at(summer), 1, 0).flooded).toBe(false);
+  });
+
+  test('подпись сцены меняется со сменой погоды', () => {
+    const a = scene();
+    const b = scene();
+    b.climate = { ...b.climate, weather: b.climate.weather === 'fog' ? 'rain' : 'fog' };
+    expect(sceneSignature(a)).not.toBe(sceneSignature(b));
+  });
 });

@@ -10,6 +10,7 @@ const combatSim = require('../sim/combat');
 const { TERRAINS } = require('../constants/terrain');
 const { GATHERABLES } = require('../constants/gathering');
 const { RUINS } = require('../constants/ruins');
+const { translate } = require('../locales');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN
 } = require('../constants/map-render');
@@ -99,6 +100,7 @@ function slotPoint(tile, slot) {
 function buildMapScene(input) {
   const { center, self, lang = 'ru', now = new Date() } = input;
   const fx = worldSim.effectsAt(now);
+  const flooded = new Set(fx.flooded || []);
   const byKey = new Map((input.cells || []).map((c) => [hex.key(c.q, c.r), c]));
   const tiles = [];
   for (const pos of cellsInRadius(center, MAP_RENDER.radius)) {
@@ -109,6 +111,7 @@ function buildMapScene(input) {
       q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null,
       x: p.x, y: p.y, elevation: TERRAIN_ELEVATION[cell.terrain] || 0,
       side: TERRAIN_SIDE[cell.terrain] || 'earth', distance: hex.distance(center, cell),
+      flooded: flooded.has(cell.terrain),
       borders: [], objects: [], icons: [], _cell: cell, _free: new Set(Object.keys(SLOTS))
     });
   }
@@ -318,7 +321,37 @@ function buildMapScene(input) {
   }
 
   for (const t of tiles) { delete t._cell; delete t._free; }
-  return { width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels, context };
+  return {
+    width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels, context,
+    climate: climateOf(now, lang),
+    climateTop: MAP_RENDER.climateTop,          // y плашки сезона и погоды
+    climateCenterY: MAP_RENDER.originY          // середина острова — туман гуще к краям от неё
+  };
+}
+
+/** Без эмодзи в начале: canvas их не рисует (правило Farm-tg). */
+function plain(text) {
+  const s = String(text).replace(/^[^\p{L}\p{N}]+/u, '');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Сезон и погода для картинки: ключи для оформления и две строки плашки. */
+function climateOf(now, lang) {
+  const season = worldSim.seasonAt(now);
+  const weather = worldSim.weatherAt(now);
+  const day = Math.floor((now - season.startsAt) / worldSim.DAY) + 1;
+  return {
+    season: season.key,
+    weather: weather.key,
+    weatherFrom: weather.from.getTime(),
+    day,
+    lines: [
+      plain(translate(lang, 'map.climate_season', { season: translate(lang, `season.${season.key}`), day })),
+      plain(translate(lang, 'map.climate_weather', {
+        weather: translate(lang, `weather.${weather.key}`), until: worldSim.localHm(weather.to)
+      }))
+    ]
+  };
 }
 
 /** Подпись сцены для кеша file_id: одинаковая сцена — одна картинка. */
@@ -329,8 +362,10 @@ function sceneSignature(scene) {
       t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '']),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
-    c: (scene.context || []).map((c) => [c.q, c.r, c.terrain])
+    c: (scene.context || []).map((c) => [c.q, c.r, c.terrain]),
+    w: scene.climate ? [scene.climate.season, scene.climate.weather, scene.climate.weatherFrom, scene.climate.lines] : null,
+    f: scene.tiles.filter((t) => t.flooded).map((t) => [t.q, t.r])
   });
 }
 
-module.exports = { buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets };
+module.exports = { buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, climateOf };

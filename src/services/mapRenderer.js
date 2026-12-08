@@ -7,8 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS
+  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK
 } = require('../constants/map-render');
+const atmosphere = require('./mapAtmosphere');
 
 let canvasLib = null;
 if (process.env.DISABLE_CANVAS !== 'true') {
@@ -62,6 +63,33 @@ function loadAsset(key) {
 
 function clearAssetCache() {
   assetCache.clear();
+  seasonalCache.clear();
+  patternCache.clear();
+}
+
+// Сезон и погода текущего кадра (рисуем синхронно — один кадр за раз).
+let SEASON = null;
+let WEATHER = null;
+
+// key@season → перекрашенный холст (зелень по сезону); считается один раз на процесс.
+const seasonalCache = new Map();
+
+/** PNG ландшафта или декора в цветах текущего сезона. */
+function seasonal(key) {
+  const img = loadAsset(key);
+  const look = SEASON && SEASON_LOOK[SEASON];
+  if (!img || !look || (!look.pull && (look.sat ?? 1) === 1 && !look.light)) return img;
+  const ck = `${key}@${SEASON}`;
+  if (seasonalCache.has(ck)) return seasonalCache.get(ck);
+  const cv = canvasLib.createCanvas(img.width, img.height);
+  const x = cv.getContext('2d');
+  x.drawImage(img, 0, 0);
+  const data = x.getImageData(0, 0, img.width, img.height);
+  atmosphere.recolorPixels(data.data, look);
+  x.putImageData(data, 0, 0);
+  seasonalCache.set(ck, cv);
+  while (seasonalCache.size > MAP_RENDER.assetCacheLimit) seasonalCache.delete(seasonalCache.keys().next().value);
+  return cv;
 }
 
 /** Версия набора ассетов: меняется, когда добавили или заменили PNG (для кеша file_id). */
@@ -121,24 +149,63 @@ function seededRandom(seed) {
  * продолжают рисунок друг друга, и шва между ними нет. ox, oy — сдвиг холста-черновика.
  */
 function drawTexture(ctx, terrain, x, y, ox = 0, oy = 0) {
-  const img = loadAsset(`terrain/${terrain}`);
-  if (!img) {
+  const pattern = layerPattern(`terrain/${terrain}`);
+  if (!pattern) {
     ctx.fillStyle = TERRAIN_COLORS[terrain] || '#999999';
     ctx.fillRect(x - ox - S - 2, y - oy - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
     return;
   }
-  const T = 2 * S;
-  const x0 = x - S - 2;
-  const x1 = x + S + 2;
-  const y0 = (y - S * SQ - 2) / SQ;
-  const y1 = (y + S * SQ + 2) / SQ;
-  ctx.save();
-  ctx.translate(-ox, -oy);
-  ctx.scale(1, SQ);
-  for (let i = Math.floor(x0 / T); i * T < x1; i++) {
-    for (let j = Math.floor(y0 / T); j * T < y1; j++) ctx.drawImage(img, i * T, j * T, T + 0.5, T + 0.5);
+  drawLayer(ctx, pattern, x, y, ox, oy);
+}
+
+// key@season → узор из PNG, уже уменьшенного до клетки и сжатого по вертикали: заливка узором
+// в разы быстрее, чем масштабировать 512-пиксельную картинку на каждую клетку.
+const patternCache = new Map();
+
+function layerPattern(key) {
+  const ck = `${key}@${SEASON || ''}`;
+  if (patternCache.has(ck)) return patternCache.get(ck);
+  const src = key.startsWith('terrain/') ? seasonal(key) : loadAsset(key);
+  let pattern = null;
+  if (src) {
+    const tile = canvasLib.createCanvas(Math.round(2 * S), Math.round(2 * S * SQ));
+    tile.getContext('2d').drawImage(src, 0, 0, tile.width, tile.height);
+    pattern = tile.getContext('2d').createPattern(tile, 'repeat');
   }
+  patternCache.set(ck, pattern);
+  while (patternCache.size > MAP_RENDER.assetCacheLimit) patternCache.delete(patternCache.keys().next().value);
+  return pattern;
+}
+
+/** Бесшовный слой-узор, привязанный к сетке всей картинки, вокруг клетки (x, y) — в текущий клип. */
+function drawLayer(ctx, pattern, x, y, ox = 0, oy = 0, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(-ox, -oy);
+  ctx.fillStyle = pattern;
+  ctx.fillRect(x - S - 2, y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
   ctx.restore();
+}
+
+/** Сезонные слои поверх клетки: затопленная пойма, лепестки, листья, грязь, иней заморозка. */
+function drawSurfaceLayers(ctx, t) {
+  if (t.flooded) {
+    const flood = layerPattern('seasons/flood');
+    if (flood) drawLayer(ctx, flood, t.x, t.y, 0, 0, 0.9);
+    else {
+      ctx.fillStyle = 'rgba(90, 160, 190, 0.7)';
+      ctx.fillRect(t.x - S - 2, t.y - S * SQ - 2, 2 * S + 4, 2 * S * SQ + 4);
+    }
+  }
+  const look = SEASON && SEASON_LOOK[SEASON];
+  if (look?.overlay && look.on.includes(t.terrain) && !t.flooded) {
+    const img = layerPattern(look.overlay);
+    if (img) drawLayer(ctx, img, t.x, t.y, 0, 0, look.alpha);
+  }
+  if (WEATHER === 'frost' && !WATER.has(t.terrain) && !t.flooded) {
+    const frost = layerPattern('weather/frost');
+    if (frost) drawLayer(ctx, frost, t.x, t.y, 0, 0, 0.2);
+  }
 }
 
 // ── Фон: пергаментная карта ─────────────────────────────────────────────────
@@ -150,6 +217,39 @@ function drawBackground(ctx, scene) {
   const H = scene.height;
   ctx.fillStyle = PARCHMENT;
   ctx.fillRect(0, 0, W, H);
+  // Мир за пределами острова — плоские выцветшие клетки, как на бумажной карте.
+  // Выцветание — одним проходом на весь лист, а не на каждую клетку (их до 200).
+  const context = scene.context || [];
+  for (const c of context) {
+    ctx.save();
+    pathPoly(ctx, hexPoints(c.x, c.y, S + SEAM_OVERLAP));
+    ctx.clip();
+    drawTexture(ctx, c.terrain, c.x, c.y);
+    ctx.restore();
+  }
+  if (context.length) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = 'rgba(128, 128, 128, 0.75)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = 'rgba(205, 170, 120, 0.35)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    const cy = scene.climateCenterY ?? MAP_RENDER.originY;
+    const fade = ctx.createRadialGradient(W / 2, cy, S * 4, W / 2, cy, S * 9);
+    fade.addColorStop(0, 'rgba(232, 218, 184, 0.5)');
+    fade.addColorStop(1, 'rgba(232, 218, 184, 0.8)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    ctx.strokeStyle = `rgba(${INK}, 0.22)`;
+    ctx.lineWidth = 1;
+    for (const c of context) {
+      pathPoly(ctx, hexPoints(c.x, c.y));
+      ctx.stroke();
+    }
+  }
   const rand = seededRandom((Math.imul(scene.center.q, 73856093) ^ Math.imul(scene.center.r, 19349663)) >>> 0);
   // Пятна старой бумаги.
   for (let i = 0; i < 16; i++) {
@@ -166,37 +266,12 @@ function drawBackground(ctx, scene) {
     ctx.fillStyle = `rgba(110, 78, 42, ${0.04 + rand() * 0.08})`;
     ctx.fillRect(rand() * W, rand() * H, 1 + rand() * 1.4, 1 + rand() * 1.4);
   }
-  // Мир за пределами острова — плоские выцветшие клетки, как на бумажной карте.
-  for (const c of scene.context || []) drawContextTile(ctx, c);
   // Виньетка к краям листа.
   const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
   v.addColorStop(0, 'rgba(90, 60, 30, 0)');
   v.addColorStop(1, 'rgba(90, 60, 30, 0.42)');
   ctx.fillStyle = v;
   ctx.fillRect(0, 0, W, H);
-}
-
-function drawContextTile(ctx, c) {
-  const fade = c.distance <= 3 ? 0.52 : c.distance === 4 ? 0.66 : 0.78;
-  ctx.save();
-  pathPoly(ctx, hexPoints(c.x, c.y, S + SEAM_OVERLAP));
-  ctx.clip();
-  drawTexture(ctx, c.terrain, c.x, c.y);
-  // Выцветание: почти без насыщенности, в тон бумаги.
-  ctx.globalCompositeOperation = 'saturation';
-  ctx.fillStyle = 'rgba(128, 128, 128, 0.75)';
-  ctx.fillRect(c.x - S - 2, c.y - S - 2, 2 * S + 4, 2 * S + 4);
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.fillStyle = 'rgba(205, 170, 120, 0.35)';
-  ctx.fillRect(c.x - S - 2, c.y - S - 2, 2 * S + 4, 2 * S + 4);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = `rgba(232, 218, 184, ${fade})`;
-  ctx.fillRect(c.x - S - 2, c.y - S - 2, 2 * S + 4, 2 * S + 4);
-  ctx.restore();
-  pathPoly(ctx, hexPoints(c.x, c.y));
-  ctx.strokeStyle = `rgba(${INK}, 0.22)`;
-  ctx.lineWidth = 1;
-  ctx.stroke();
 }
 
 /** Мягкая тень под всем островом на «бумаге». */
@@ -283,6 +358,7 @@ function drawTile(ctx, t) {
   ctx.clip();
   drawTexture(ctx, t.terrain, t.x, t.y);
   drawTransitions(ctx, t, pts);
+  drawSurfaceLayers(ctx, t);
   // Один градиент на всю картинку — иначе у каждой клетки свой перепад яркости и виден шов.
   const light = ctx.createLinearGradient(0, 0, MAP_RENDER.width, MAP_RENDER.height);
   light.addColorStop(0, 'rgba(255, 250, 230, 0.16)');
@@ -503,7 +579,7 @@ function drawFallback(ctx, o) {
 
 function drawObject(ctx, o) {
   // Молодой босс без своего PNG — взрослый спрайт (или заглушка) в масштабе 0.7.
-  let img = loadAsset(o.asset);
+  let img = o.type === 'decor' ? seasonal(o.asset) : loadAsset(o.asset);
   let h = o.size;
   if (!img && o.young) {
     img = o.fallbackAsset ? loadAsset(o.fallbackAsset) : null;
@@ -619,6 +695,8 @@ function renderMapScene(scene) {
   if (!canvasLib) return null;
   const cv = canvasLib.createCanvas(scene.width, scene.height);
   const ctx = cv.getContext('2d');
+  SEASON = scene.climate?.season || null;
+  WEATHER = scene.climate?.weather || null;
   drawBackground(ctx, scene);
   drawIslandShadow(ctx, scene);
   for (const row of scene.rows) {
@@ -626,9 +704,11 @@ function renderMapScene(scene) {
     for (const t of row.tiles) drawBorders(ctx, t);
     for (const o of row.objects) drawObject(ctx, o);
   }
+  atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
   for (const l of scene.labels) drawLabel(ctx, l);
+  atmosphere.drawClimateBadge(ctx, scene, { font: FONT_FAMILY, ink: INK });
   drawFrame(ctx, scene);
   return cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });
 }

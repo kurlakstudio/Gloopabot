@@ -37,11 +37,28 @@ function sampleScene() {
 const isJpeg = (buf) => Buffer.isBuffer(buf) && buf[0] === 0xff && buf[1] === 0xd8;
 
 describe('mapRenderer', () => {
-  testCanvas('рисует JPEG 960×640 с ассетами из репозитория', () => {
+  testCanvas('рисует портретный JPEG 900×1200 с ассетами из репозитория', () => {
     const renderer = require('../../src/services/mapRenderer');
     const buf = renderer.renderMapScene(sampleScene());
     expect(isJpeg(buf)).toBe(true);
     expect(renderer.isAvailable()).toBe(true);
+    const { loadImage } = require('canvas');
+    return loadImage(buf).then((img) => {
+      expect([img.width, img.height]).toEqual([900, 1200]);
+      expect(img.height).toBeGreaterThan(img.width);
+    });
+  });
+
+  testCanvas('каждый сезон и каждая погода рисуются (затопленная пойма весной тоже)', () => {
+    const renderer = require('../../src/services/mapRenderer');
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      for (const weather of ['clear', 'rain', 'storm', 'fog', 'heat', 'frost']) {
+        const s = sampleScene();
+        s.climate = { ...s.climate, season, weather };
+        s.tiles[0].flooded = season === 'spring';
+        expect(isJpeg(renderer.renderMapScene(s))).toBe(true);
+      }
+    }
   });
 
   testCanvas('без единого PNG — цветные заглушки, картинка всё равно есть', () => {
@@ -179,5 +196,33 @@ describe('mapPhotoService', () => {
   test('canvas нет — null', async () => {
     const svc = createMapPhotoService({ renderer: { ...fakeRenderer(), isAvailable: () => false } });
     expect(await svc.get(null, { id: 1, q: 0, r: 0 }, 'ru')).toBeNull();
+  });
+});
+
+describe('mapAtmosphere.recolorPixels', () => {
+  const { recolorPixels } = require('../../src/services/mapAtmosphere');
+  const { SEASON_LOOK } = require('../../src/constants/map-render');
+  const px = (r, g, b, a = 255) => new Uint8ClampedArray([r, g, b, a]);
+
+  test('осень: зелень уходит в рыжий, красный канал растёт', () => {
+    const d = recolorPixels(px(60, 170, 60), SEASON_LOOK.autumn);
+    expect(d[0]).toBeGreaterThan(d[1]);
+  });
+
+  test('зима: зелень тусклее (насыщенность ниже)', () => {
+    const d = recolorPixels(px(60, 170, 60), SEASON_LOOK.winter);
+    const spread = (a) => Math.max(a[0], a[1], a[2]) - Math.min(a[0], a[1], a[2]);
+    expect(spread(d)).toBeLessThan(110);
+  });
+
+  test('прозрачные, серые и не зелёные пиксели не трогает', () => {
+    expect([...recolorPixels(px(60, 170, 60, 0), SEASON_LOOK.autumn)]).toEqual([60, 170, 60, 0]);
+    expect([...recolorPixels(px(128, 128, 128), SEASON_LOOK.autumn)]).toEqual([128, 128, 128, 255]);
+    const blue = recolorPixels(px(40, 110, 220), SEASON_LOOK.autumn);
+    expect(blue[2]).toBeGreaterThan(blue[0]);   // вода остаётся синей
+  });
+
+  test('без сезона — без изменений', () => {
+    expect([...recolorPixels(px(60, 170, 60), null)]).toEqual([60, 170, 60, 255]);
   });
 });

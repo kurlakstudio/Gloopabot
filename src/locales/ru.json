@@ -337,7 +337,9 @@
     "btn_stop": "⏹ Остановить"
   },
   "map": {
-    "title": "🗺 <b>{{name}}</b> — где мы"
+    "title": "🗺 <b>{{name}}</b> — где мы",
+    "climate_season": "{{season}}, день {{day}}",
+    "climate_weather": "{{weather}} до {{until}}"
   },
   "work": {
     "title": "🔨 <b>Дела</b> · {{terrain}}",
