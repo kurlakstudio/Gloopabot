@@ -205,6 +205,7 @@ left-to-right. 512×128 PNG, no text.»
 |---|---|---|
 | `manor` | Усадьба | a cozy fortified manor house of stone and timber with a small tower and a banner |
 | `house_home` | Дом рода | a round cottage with a thatched roof, round door and a little garden |
+| `hut` | Шалаш | a small humble hut shelter made of bundled dry grass and reeds, a rounded sheaf-like thatched lean-to with a low open entrance, big enough for two small slimes, with a small woven basket cache beside it |
 | `storage` | Склад рода | a sturdy timber barn-warehouse with crates and barrels by the door |
 | `mint` | Монетный двор | a small stone workshop with a chimney and a big coin sign, stacks of coins |
 | `tavern` | Таверна | a warm two-storey timber tavern with a hanging mug sign and lit windows |

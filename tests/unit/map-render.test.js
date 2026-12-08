@@ -230,6 +230,16 @@ describe('mapPhotoService', () => {
   });
 });
 
+describe('ассеты карты', () => {
+  test('у каждой постройки из BUILDINGS есть PNG buildings/<key>.png (и стройка, руины, запустение)', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { MAP_RENDER } = require('../../src/constants/map-render');
+    const missing = [...Object.keys(BUILDINGS), '_site', '_ruins', '_neglected']
+      .filter((key) => !fs.existsSync(path.join(MAP_RENDER.assetsDir, 'buildings', `${key}.png`)));
+    expect(missing).toEqual([]);
+  });
+});
+
 describe('mapAtmosphere.recolorPixels', () => {
   const { recolorPixels } = require('../../src/services/mapAtmosphere');
   const { SEASON_LOOK } = require('../../src/constants/map-render');
