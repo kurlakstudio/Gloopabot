@@ -408,6 +408,7 @@ describe('карта биома', () => {
   testCanvas('основа и метка рисуются; сервис кеширует file_id и знает название биома', async () => {
     const world = require('../../src/repositories/world');
     jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
+    jest.spyOn(world, 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService();
     const slime = { id: 1, q: 1, r: 1 };
@@ -436,6 +437,70 @@ describe('карта биома', () => {
     expect(none.starter).toBeNull();
   });
 
+  test('страны: правитель с вассалами — одна страна; ничья земля и стартовая зона — не страна; цвет стабилен', () => {
+    // Территория = район (district_id); стартовая зона — клетки района 11 с r = -4.
+    const cells = biomeCells().map((c) => ({ ...c, territory_id: c.district_id, starter: c.district_id === 11 && c.r === -4 }));
+    const L = biomeMap.buildBiomeLayout(cells, 'ru');
+    const territories = [
+      { id: 11, owner_house_id: 1 },  // правитель
+      { id: 12, owner_house_id: 2 },  // его вассал — та же страна
+      { id: 21, owner_house_id: 5 }   // чужая страна; район 22 — ничей
+    ];
+    const houses = [
+      { id: 1, liege_house_id: null, realm_name: 'Капитошка' },
+      { id: 2, liege_house_id: 1, name: 'Вассалы' },
+      { id: 5, liege_house_id: null, name: 'Буль' }
+    ];
+    const nameOf = (h) => h.realm_name || `род «${h.name}»`;
+    const realms = biomeMap.buildRealms(L, { territories, houses }, 2, nameOf);
+    expect(realms.map((r) => [r.rulerId, r.name, r.own])).toEqual([[5, 'род «Буль»', false], [1, 'Капитошка', true]]);
+    const mine = realms.find((r) => r.own);
+    // Земля страны — районы 11 и 12 без клеток стартовой зоны.
+    const expected = L.cells.filter((c) => [11, 12].includes(c.districtId) && !c.starter);
+    expect(mine.cells).toHaveLength(expected.length);
+    expect(mine.cells.some((c) => c.starter)).toBe(false);
+    expect(realms.flatMap((r) => r.cells).some((c) => c.districtId === 22)).toBe(false);
+    // Граница — только по краю страны: ребро между районами 11 и 12 внутри неё не рисуется.
+    expect(mine.edges.length).toBeGreaterThan(0);
+    expect(mine.edges.length).toBeLessThan(mine.cells.length * 6);
+    expect(mine.label).toEqual(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
+    // Цвет — от id правителя: одинаков при каждом расчёте, у разных стран — разный, не красный.
+    expect(biomeMap.realmColor(1)).toEqual(expect.objectContaining({ hex: mine.color.hex }));
+    expect(biomeMap.buildRealms(L, { territories, houses }, 2, nameOf).find((r) => r.own).color.hex).toBe(mine.color.hex);
+    expect(realms[0].color.hex).not.toBe(mine.color.hex);
+    for (const c of biomeMap.REALM_LOOK.palette) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+      expect(b).toBeGreaterThan(g); // фиолетовые и синие: не зелень, не песок
+    }
+    // Чужой род смотрит — своя у него другая.
+    expect(biomeMap.buildRealms(L, { territories, houses }, 5, nameOf).find((r) => r.own).rulerId).toBe(5);
+    // Нет владельцев — стран нет.
+    expect(biomeMap.buildRealms(L, { territories: [], houses }, 1, nameOf)).toEqual([]);
+  });
+
+  testCanvas('страны рисуются поверх основы: своя заливка заметнее чужой', () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const kit = renderer.drawingKit();
+    const cells = biomeCells().map((c) => ({ ...c, territory_id: c.district_id }));
+    const L = biomeMap.buildBiomeLayout(cells, 'ru');
+    const houses = [{ id: 1, realm_name: 'Своя' }, { id: 5, realm_name: 'Чужая' }];
+    const realms = biomeMap.buildRealms(L, { territories: [{ id: 12, owner_house_id: 1 }, { id: 22, owner_house_id: 5 }], houses }, 1, (h) => h.realm_name);
+    const base = biomeMap.drawBase(L, kit);
+    const cv = kit.canvasLib.createCanvas(L.width, L.height);
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(base, 0, 0);
+    biomeMap.drawRealms(ctx, L, realms, kit);
+    const px = (k, c) => [...k.getImageData(Math.round(c.x), Math.round(c.y + L.size * 0.5), 1, 1).data];
+    const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    const baseCtx = base.getContext('2d');
+    // Клетки страны без подписи (дальняя от центра земель).
+    const far = (r) => r.cells.reduce((b, c) => (Math.hypot(c.x - r.label.x, c.y - r.label.y) > Math.hypot(b.x - r.label.x, b.y - r.label.y) ? c : b));
+    const own = far(realms.find((r) => r.own));
+    const other = far(realms.find((r) => !r.own));
+    expect(dist(px(ctx, own), px(baseCtx, own))).toBeGreaterThan(dist(px(ctx, other), px(baseCtx, other)));
+    expect(dist(px(ctx, other), px(baseCtx, other))).toBeGreaterThan(10);
+  });
+
   test('маршрут «Идти к…»: оставшиеся клетки пути со следующего шага; не идёт — пусто', () => {
     const act = { type: 'move', path: [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }], step: 1, target: { q: 3, r: 0 } };
     expect(biomeMap.remainingRoute(act)).toEqual([{ q: 2, r: 0 }, { q: 3, r: 0 }]);
@@ -446,6 +511,7 @@ describe('карта биома', () => {
   testCanvas('маршрут рисуется, у идущего слайма — другая картинка (кеш не путает)', async () => {
     const world = require('../../src/repositories/world');
     jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
+    jest.spyOn(world, 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService();
     const still = { id: 1, q: -4, r: 0 };
@@ -488,6 +554,7 @@ describe('карта биома', () => {
     const players = require('../../src/repositories/players');
     const land = require('../../src/repositories/land');
     jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
+    jest.spyOn(world, 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
     jest.spyOn(players, 'listSlimesOfHouse').mockResolvedValue([{ id: 1, q: 0, r: 0 }, { id: 2, q: 3, r: 1 }]);
     const sites = jest.spyOn(land, 'listHouseBuildings').mockResolvedValue([]);
     const { createBiomeMapService } = require('../../src/services/biomeMapService');

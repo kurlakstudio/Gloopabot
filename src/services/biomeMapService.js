@@ -2,7 +2,8 @@
 
 // Фото карты биома (GDD §15.5) для экрана «🌍 Карта биома»: клетки биома читаются раз в 10 минут,
 // основа картинки рисуется раз на язык и набор клеток, на запрос — только метка слайма. Готовое
-// фото запоминается как Telegram file_id под подписью «язык | клетки | клетка слайма | маршрут | род».
+// фото запоминается как Telegram file_id под подписью «язык | клетки | клетка слайма | маршрут | род |
+// страны». Страны (заливка, граница, название) рисуются на каждый запрос поверх основы.
 
 const crypto = require('crypto');
 const { InputFile } = require('grammy');
@@ -40,7 +41,9 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const e = bases.get(lang);
     if (e && e.version === version) return e;
     const layout = biomeMap.buildBiomeLayout(rows, lang, { starterLabel: translate(lang, 'map.biome_starter_label') });
-    const entry = { version, layout, base: biomeMap.drawBase(layout, renderer.drawingKit()) };
+    // Основа рисуется при первом показе картинки: странам (текст для незрячих) нужна только раскладка.
+    let base = null;
+    const entry = { version, layout, get base() { return base || (base = biomeMap.drawBase(layout, renderer.drawingKit())); } };
     bases.set(lang, entry);
     return entry;
   }
@@ -66,6 +69,21 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     };
   }
 
+  /**
+   * Страны на карте (GDD §15.5): правитель, название, своя ли, клетки и граница.
+   * Название — realm_name правителя; нет — «род «имя рода»» (имя рода или первого слайма).
+   */
+  async function realms(db, slime, lang) {
+    const data = await loadCells(db);
+    if (!data.rows.length) return [];
+    const { layout } = layoutFor(lang, data);
+    const own = await world.listRealmOwnership(db);
+    const nameOf = (h) => (h?.realm_name
+      ? h.realm_name
+      : translate(lang, 'map.realm_house', { name: h?.name || h?.first || '?' }));
+    return biomeMap.buildRealms(layout, own, slime.house_id ?? null, nameOf, { q: slime.q, r: slime.r });
+  }
+
   /** Название биома по языку (для подписи, в том числе без картинки). */
   async function biomeName(db, lang) {
     const { rows } = await loadCells(db);
@@ -86,8 +104,10 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const routeKey = route.map((c) => `${c.q},${c.r}`).join(';');
     const marks = await houseMarks(db, slime);
     const marksKey = JSON.stringify([marks.slimes, marks.buildings]);
+    const countries = await realms(db, slime, lang);
+    const realmsKey = JSON.stringify(countries.map((r) => [r.rulerId, r.name, r.own, r.cells.map((c) => `${c.q},${c.r}`).join(';')]));
     const signature = crypto.createHash('sha1')
-      .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}`).digest('hex');
+      .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}`).digest('hex');
     const hit = fresh ? null : photos.get(signature);
     if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { media: hit.fileId, signature, cached: true };
     const { layout, base } = layoutFor(lang, data);
@@ -95,7 +115,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries);
     const buffer = cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality });
     return { media: new InputFile(buffer, 'biome.jpg'), signature, cached: false };
   }
@@ -113,7 +133,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     photos.delete(signature);
   }
 
-  return { get, remember, forget, biomeName, houseMarks, cacheSize: () => photos.size };
+  return { get, remember, forget, biomeName, houseMarks, realms, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

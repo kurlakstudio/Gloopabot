@@ -89,7 +89,23 @@ async function listBiomeCells(db) {
   return rows;
 }
 
+/**
+ * Страны на карте биома (GDD §15.5): владельцы территорий и роды с господином и названием.
+ * first — имя первого слайма рода (подпись, если у рода нет имени).
+ */
+async function listRealmOwnership(db) {
+  const { rows: territories } = await db.query(
+    'SELECT id, owner_house_id FROM territories WHERE owner_house_id IS NOT NULL ORDER BY id'
+  );
+  const { rows: houses } = await db.query(
+    `SELECT h.id, h.liege_house_id, h.name, h.realm_name,
+            (SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1) AS first
+       FROM houses h ORDER BY h.id`
+  );
+  return { territories, houses };
+}
+
 module.exports = {
   loadTerrainMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
-  getTerritoryCenterCell, getSpawnCell, getStarterTerritory, listBiomeCells
+  getTerritoryCenterCell, getSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
 };

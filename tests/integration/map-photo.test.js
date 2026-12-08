@@ -272,6 +272,51 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     await movement.stop(me.id);
   });
 
+  test('карта биома: страна рода — заливка с названием; без названия — «род «…»»; для незрячих — строкой', async () => {
+    const me = await slimeOf(3001);
+    const other = await slimeOf(3002);
+    // Земля рода — территория клетки слайма (вне стартовой зоны берём любую ничью), у соседа — другая.
+    const { rows: free } = await database.query(
+      'SELECT id FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id LIMIT 2'
+    );
+    await database.query('UPDATE territories SET owner_house_id = $1 WHERE id = $2', [me.house_id, free[0].id]);
+    await database.query('UPDATE territories SET owner_house_id = $1 WHERE id = $2', [other.house_id, free[1].id]);
+    await database.query("UPDATE houses SET realm_name = 'Капитошка' WHERE id = $1", [me.house_id]);
+    await database.query('UPDATE houses SET name = NULL, realm_name = NULL WHERE id = $1', [other.house_id]);
+    try {
+      const service = createBiomeMapService();
+      const list = await service.realms(database, me, 'ru');
+      const mine = list.find((r) => r.own);
+      const theirs = list.find((r) => !r.own);
+      expect(mine.name).toBe('Капитошка');
+      expect(mine.cells.length).toBeGreaterThan(0);
+      // Без названия страны и имени рода — имя первого слайма рода.
+      expect(theirs.name).toBe(`род «${other.name}»`);
+      // Цвет — от id правителя: тот же при каждом запросе.
+      expect((await service.realms(database, me, 'ru')).find((r) => r.own).color.hex).toBe(mine.color.hex);
+
+      // Подпись под картинкой — строка о раскраске стран.
+      const ctx = createCtx(3001);
+      ctx.under({ photo: [{ file_id: 'map' }] });
+      await bot.sendCallback(ctx, 'bm:o');
+      const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
+      const caption = e[0] === 'editMedia' ? e[2].caption : e[1];
+      expect(caption).toContain(translate('ru', 'map.biome_realms'));
+
+      // Режим для незрячих: страны словами — своя и чужая с направлением.
+      const a11y = createCtx(3001);
+      a11y.accessible = true;
+      a11y.under({ text: 'map' });
+      await bot.sendCallback(a11y, 'bm:o');
+      const text = a11y.out.log.filter((x) => x[0] === 'editText' || x[0] === 'reply').pop()[1];
+      expect(text).toContain('🏳 Страна «Капитошка»: твоя земля — ');
+      expect(text).toContain(`🏳 Страна «род «${other.name}»»: граничит — `);
+    } finally {
+      await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = ANY($1)', [free.map((x) => x.id)]);
+      await database.query('UPDATE houses SET realm_name = NULL WHERE id = $1', [me.house_id]);
+    }
+  });
+
   test('карта биома: постройки, стройки и слаймы рода — в подписи и на картинке', async () => {
     const me = await slimeOf(3001);
     const { rows } = await database.query(

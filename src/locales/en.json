@@ -381,6 +381,8 @@
     "biome_house": "🏠 Your house on the map: buildings — {{buildings}}, sites — {{sites}}, slimes — {{slimes}}",
     "biome_starter_label": "Starter zone — safe",
     "biome_starter": "🛡 The green dashed line is the starter zone: it's safe, slimes can't be attacked there.",
+    "realm_house": "House “{{name}}”",
+    "biome_realms": "🏳 Countries are coloured: yours is brighter with a thick border, others are paler.",
     "biome_marker": "You are here",
     "biome_route": "🧭 Route to «{{target}}» — steps: {{steps}} (dashed on the map)"
   },
@@ -1544,6 +1546,9 @@
     "offer": "♿ Using a screen reader? You can turn on the mode for blind players: maps will come as text descriptions, buttons with words. You can turn it on later with /access.",
     "in_starter": "You are in the starter zone — it is safe here.",
     "to_starter": "To the starter zone centre: {{way}}.",
+    "realms": "<b>Countries</b>:",
+    "realm_own": "🏳 Country “{{name}}”: your land — {{way}}",
+    "realm_other": "🏳 Country “{{name}}”: borders — {{way}}",
     "to_target": "To your destination: {{way}}.",
     "house_buildings": "<b>House buildings</b>:",
     "house_slimes": "<b>House slimes</b>:",

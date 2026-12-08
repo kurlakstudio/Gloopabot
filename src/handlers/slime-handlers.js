@@ -273,6 +273,23 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return out;
   }
 
+  /**
+   * Страны на карте биома словами (для незрячих): своя — «твоя земля», чужие — куда и сколько шагов
+   * до ближайшей их клетки. Нет сервиса карты биома — пусто.
+   */
+  async function realmLines(ctx, slime) {
+    const list = biomePhoto?.realms ? await biomePhoto.realms(database, slime, ctx.lang) : [];
+    if (!list.length) return [];
+    const nearest = (cells) => cells.reduce((b, c) => (hex.distance(slime, c) < hex.distance(slime, b) ? c : b));
+    const out = ['', ctx.t('a11y.realms')];
+    for (const r of [...list].sort((a, b) => b.own - a.own)) {
+      out.push(ctx.t(r.own ? 'a11y.realm_own' : 'a11y.realm_other', {
+        name: escapeHtml(r.name), way: bearing(ctx.t, slime, nearest(r.cells))
+      }));
+    }
+    return out;
+  }
+
   // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
   bot.callbackQuery('bm:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -291,7 +308,11 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
         territory: pick(cell?.territory_ru, cell?.territory_en)
       }),
       ...(await routeLine(ctx, slime)),
-      ...(ctx.accessible ? await biomeWords(ctx, slime) : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'), ctx.t('map.biome_hint')])
+      ...(ctx.accessible
+        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime))]
+        : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'),
+          ...((biomePhoto?.realms && (await biomePhoto.realms(database, slime, lang)).length) ? [ctx.t('map.biome_realms')] : []),
+          ctx.t('map.biome_hint')])
     ].join('\n');
     const keyboard = new InlineKeyboard().text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), 'bm:o');
     if (biomePhoto && !ctx.accessible) {

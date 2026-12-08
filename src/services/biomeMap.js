@@ -44,7 +44,7 @@ function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '' } = {}) {
 
   const out = unit.map(({ c, ux, uy }) => ({
     q: c.q, r: c.r, terrain: c.terrain, regionId: c.region_id ?? null, districtId: c.district_id ?? null,
-    starter: !!c.starter,
+    territoryId: c.territory_id ?? null, starter: !!c.starter,
     x: ox + ux * size, y: oy + uy * size
   }));
   const at = new Map(out.map((t) => [hex.key(t.q, t.r), t]));
@@ -106,6 +106,157 @@ function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '' } = {}) {
     width: W, height, size, cells: out, regionEdges, districtEdges, coastEdges, starterEdges, starter, labels,
     title: b ? name(b.biome_ru, b.biome_en) : ''
   };
+}
+
+// Страны (GDD §3.8.3, §15.5): заливка цветом страны, граница, название под её землями.
+// Цвета — фиолетовые и синие: не похожи на землю (зелень, песок, поля, вода) и не красные (красное —
+// рамка окрестности и метка «Вы здесь»), иначе страну на карте не видно.
+const REALM_LOOK = Object.freeze({
+  own: { fill: 0.42, border: 3.4 },
+  other: { fill: 0.22, border: 2.2 },
+  palette: ['#7b3fa8', '#3b4fb8', '#a01d9c', '#4a2c8f', '#1e5aa8', '#6a1b9a', '#8e24aa', '#283593']
+});
+
+/** Стабильный цвет страны по id правителя: одна и та же страна — всегда один цвет. */
+function realmColor(rulerId) {
+  const pal = REALM_LOOK.palette;
+  const hexColor = pal[(Number(rulerId) * 5 + 3) % pal.length];
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hexColor.slice(i, i + 2), 16));
+  const dark = `rgb(${Math.round(r * 0.7)}, ${Math.round(g * 0.7)}, ${Math.round(b * 0.7)})`;
+  return { hex: hexColor, fill: (a) => `rgba(${r}, ${g}, ${b}, ${a})`, line: dark };
+}
+
+/** Подписи регионов и плашка стартовой зоны (на основе и ещё раз — поверх стран). */
+function drawRegionLabels(ctx, layout, kit) {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `italic bold 22px ${kit.font}`;
+  for (const l of layout.labels) {
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(247, 239, 216, 0.92)';
+    ctx.strokeText(l.text, l.x, l.y);
+    ctx.fillStyle = '#3d2b18';
+    ctx.fillText(l.text, l.x, l.y);
+  }
+  if (layout.starter) drawStarterBadge(ctx, layout.starter, kit);
+}
+
+/**
+ * Страны на карте биома. Страна — род-правитель (без господина) и все его вассалы; её земля —
+ * клетки территорий, которыми владеет кто-то из них. Ничья земля и стартовая зона — не страна.
+ * @param {object} layout buildBiomeLayout
+ * @param {{ territories: {id, owner_house_id}[], houses: {id, liege_house_id, name, realm_name, first}[] }} own
+ * @param {number|null} selfHouseId род игрока
+ * @param {(house) => string} nameOf подпись страны по роду-правителю
+ * @param {{q,r}|null} center клетка слайма: рядом с ней название страны уходит вниз, под метку
+ * @returns {{ rulerId, name, own, color, cells: {q,r,x,y}[], edges, label: {x,y} }[]}
+ */
+function buildRealms(layout, { territories, houses }, selfHouseId, nameOf, center = null) {
+  const byId = new Map(houses.map((h) => [Number(h.id), h]));
+  const rulerOf = (id) => {
+    let h = byId.get(Number(id));
+    const seen = new Set();
+    while (h && h.liege_house_id && !seen.has(h.id) && byId.has(Number(h.liege_house_id))) {
+      seen.add(h.id);
+      h = byId.get(Number(h.liege_house_id));
+    }
+    return h ? Number(h.id) : null;
+  };
+  const owner = new Map(territories.map((t) => [Number(t.id), rulerOf(t.owner_house_id)]));
+  const selfRuler = selfHouseId ? rulerOf(selfHouseId) : null;
+  const realms = new Map();
+  const at = new Map();
+  for (const c of layout.cells) {
+    if (c.starter || c.territoryId == null) continue;
+    const ruler = owner.get(Number(c.territoryId));
+    if (ruler == null) continue;
+    if (!realms.has(ruler)) {
+      realms.set(ruler, {
+        rulerId: ruler, name: nameOf(byId.get(ruler)), own: ruler === selfRuler, color: realmColor(ruler), cells: [], edges: []
+      });
+    }
+    realms.get(ruler).cells.push(c);
+    at.set(hex.key(c.q, c.r), ruler);
+  }
+  const s = layout.size;
+  center = center ? cellPoint(layout, center.q, center.r) : null;
+  for (const realm of realms.values()) {
+    for (const c of realm.cells) {
+      for (const dir of hex.DIRECTION_KEYS) {
+        const n = hex.neighbor(c.q, c.r, dir);
+        if (at.get(hex.key(n.q, n.r)) === realm.rulerId) continue;
+        const idx = { ne: [0, 1], e: [1, 2], se: [2, 3], sw: [3, 4], w: [4, 5], nw: [5, 0] }[dir];
+        const a = vertexAt(c.x, c.y, s, idx[0]);
+        const b = vertexAt(c.x, c.y, s, idx[1]);
+        realm.edges.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+      }
+    }
+    const mx = realm.cells.reduce((sum, c) => sum + c.x, 0) / realm.cells.length;
+    const my = realm.cells.reduce((sum, c) => sum + c.y, 0) / realm.cells.length;
+    const best = realm.cells.reduce((b, c) => (Math.hypot(c.x - mx, c.y - my) < Math.hypot(b.x - mx, b.y - my) ? c : b));
+    realm.label = { x: best.x, y: best.y };
+    // Слайм рядом — название под нижним краем земель: над клеткой слайма метка «Вы здесь» и значки.
+    if (center && Math.hypot(center.x - best.x, center.y - best.y) < s * 4) {
+      const bottom = Math.max(...realm.cells.filter((c) => Math.abs(c.x - best.x) < s * 2.5).map((c) => c.y));
+      realm.label.y = Math.max(bottom, center.y) + s + 16;
+    }
+    // Не на подписи региона — чуть ниже неё.
+    for (const l of layout.labels || []) {
+      if (Math.abs(l.x - realm.label.x) < 140 && Math.abs(l.y - realm.label.y) < 28) realm.label.y = l.y + 30;
+    }
+  }
+  // Своя страна — последней: её граница поверх соседних.
+  return [...realms.values()].sort((a, b) => (a.own - b.own) || (a.rulerId - b.rulerId));
+}
+
+/** Страны поверх основы карты: заливка, граница, название на плашке цвета страны. */
+function drawRealms(ctx, layout, realms, kit) {
+  if (!realms || !realms.length) return;
+  const { font } = kit;
+  const s = layout.size;
+  for (const realm of realms) {
+    const look = realm.own ? REALM_LOOK.own : REALM_LOOK.other;
+    ctx.fillStyle = realm.color.fill(look.fill);
+    for (const c of realm.cells) {
+      hexPath(ctx, c.x, c.y, s + 0.5);
+      ctx.fill();
+    }
+  }
+  ctx.lineCap = 'round';
+  for (const realm of realms) {
+    const look = realm.own ? REALM_LOOK.own : REALM_LOOK.other;
+    ctx.strokeStyle = 'rgba(255, 250, 235, 0.85)';
+    ctx.lineWidth = look.border + 3;
+    strokeEdges(ctx, realm.edges);
+    ctx.strokeStyle = realm.color.line;
+    ctx.globalAlpha = realm.own ? 1 : 0.75;
+    ctx.lineWidth = look.border;
+    strokeEdges(ctx, realm.edges);
+    ctx.globalAlpha = 1;
+  }
+  // Подписи регионов и стартовая зона — поверх заливки стран, названия стран — поверх всего.
+  drawRegionLabels(ctx, layout, kit);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const realm of realms) {
+    ctx.font = `bold ${realm.own ? 19 : 16}px ${font}`;
+    const w = ctx.measureText(realm.name).width + 22;
+    const h = realm.own ? 30 : 26;
+    const x = realm.label.x;
+    const y = realm.label.y;
+    ctx.globalAlpha = realm.own ? 1 : 0.85;
+    ctx.fillStyle = 'rgba(250, 244, 226, 0.95)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+    else ctx.rect(x - w / 2, y - h / 2, w, h);
+    ctx.fill();
+    ctx.strokeStyle = realm.color.line;
+    ctx.lineWidth = realm.own ? 2.5 : 1.6;
+    ctx.stroke();
+    ctx.fillStyle = realm.color.line;
+    ctx.fillText(realm.name, x, y + 1);
+    ctx.globalAlpha = 1;
+  }
 }
 
 /** Оставшиеся клетки пути «Идти к…» (activity.path со следующего шага); не идёт — []. */
@@ -286,18 +437,7 @@ function drawBase(layout, kit) {
   strokeEdges(ctx, layout.starterEdges || []);
   ctx.setLineDash([]);
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `italic bold 22px ${font}`;
-  for (const l of layout.labels) {
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(247, 239, 216, 0.92)';
-    ctx.strokeText(l.text, l.x, l.y);
-    ctx.fillStyle = '#3d2b18';
-    ctx.fillText(l.text, l.x, l.y);
-  }
-
-  if (layout.starter) drawStarterBadge(ctx, layout.starter, kit);
+  drawRegionLabels(ctx, layout, kit);
 
   if (layout.title) {
     ctx.font = `bold 30px ${font}`;
@@ -464,7 +604,7 @@ function drawHouseMarks(ctx, layout, marks, kit) {
  * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
  * подпись. route — оставшиеся клетки пути (необязательно).
  */
-function drawMarker(ctx, layout, center, text, kit, route = null, marks = null) {
+function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null) {
   const { font, INK } = kit;
   const s = layout.size;
   const p = cellPoint(layout, center.q, center.r);
@@ -495,6 +635,8 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null) 
   }
   ctx.stroke();
   ctx.restore();
+  // Страны — поверх подсветки окрестности (иначе своя страна вокруг слайма выцветает), под метками.
+  drawRealms(ctx, layout, realms, kit);
   drawHouseMarks(ctx, layout, marks, kit);
   drawRoute(ctx, layout, center, route);
   // Пульс и булавка.
@@ -556,4 +698,4 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null) 
   ctx.fillText(text, lx + 10, ly + 15);
 }
 
-module.exports = { BIOME_MAP, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute };
+module.exports = { BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute };
