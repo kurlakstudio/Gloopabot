@@ -99,6 +99,17 @@ const MAX_SLIMES_SHOWN = 3;
 // тень ложится вправо-назад; flatten — длина тени к высоте объекта; size — высота холста тени, px.
 const SHADOW = Object.freeze({ shear: 0.9, flatten: 0.5, alpha: 0.5, blur: 4, size: 160 });
 
+// Монстры и боссы выделены, чтобы не сливаться с землёй и постройками: контур по силуэту (как у
+// наклейки), свечение у босса и редкого, пятно под ногами. outline — цвет контура; width — толщина, px;
+// glow — цвет и размытие свечения; spot — заливка пятна под ногами; ring — его обводка.
+const MONSTER_LOOK = Object.freeze({
+  monster: { outline: '#7d1712', width: 2.5, glow: null, spot: 'rgba(255, 70, 60, 0.30)', ring: '#ff4d4d', ringWidth: 2 },
+  boss: { outline: '#5c0c08', width: 3.5, glow: { color: '#ff3b2f', blur: 14 }, spot: 'rgba(255, 50, 40, 0.38)',
+    ring: '#ff3b2f', ringWidth: 3 },
+  rare: { outline: '#8a5a00', width: 3, glow: { color: '#ffd84a', blur: 14 }, spot: 'rgba(255, 210, 60, 0.38)',
+    ring: '#f5c542', ringWidth: 3 }
+});
+
 // Сезон на картинке (GDD §3.11): перекраска зелёных тонов ландшафта и декора и слой поверх клеток.
 // pull — тянуть оттенки зелени (60°–170°) к to° с силой k; sat — множитель насыщенности;
 // light — сдвиг светлоты. Зима в Междуречье — дожди и грязь, а не снег.
@@ -114,5 +125,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK
 };

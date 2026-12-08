@@ -92,6 +92,42 @@ describe('mapRenderer', () => {
     }
   });
 
+  testCanvas('монстр выделен контуром по силуэту: обычный — тёмно-красный, босс и редкий — со свечением', () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const { MONSTER_LOOK } = require('../../src/constants/map-render');
+    const { createCanvas } = require('canvas');
+    expect(renderer.monsterLook({ type: 'monster' })).toBe('monster');
+    expect(renderer.monsterLook({ type: 'boss' })).toBe('boss');
+    expect(renderer.monsterLook({ type: 'monster', rare: true })).toBe('rare');
+    // Спрайт: белый квадрат 20×20 посреди прозрачного холста 40×40.
+    const img = createCanvas(40, 40);
+    const g = img.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(10, 10, 20, 20);
+    const px = (sp, x, y) => [...sp.canvas.getContext('2d').getImageData(x, y, 1, 1).data];
+    const sp = renderer.outlinedSprite(img, 'test/square', 40, 'monster');
+    expect(sp.canvas.width).toBe(40 + sp.pad * 2);
+    // В шаге слева от квадрата — контур цвета MONSTER_LOOK.monster.outline (#7d1712), сам квадрат — белый.
+    const edge = px(sp, sp.pad + 9, sp.pad + 20);
+    expect(edge[3]).toBe(255);
+    expect(edge[0]).toBeGreaterThan(100);
+    expect(edge[1]).toBeLessThan(50);
+    expect(px(sp, sp.pad + 20, sp.pad + 20)).toEqual([255, 255, 255, 255]);
+    // Далеко от квадрата — пусто (у обычного монстра нет свечения).
+    expect(px(sp, 1, 1)[3]).toBe(0);
+    // Босс и редкий светятся: за контуром — полупрозрачное свечение.
+    for (const look of ['boss', 'rare']) {
+      const s2 = renderer.outlinedSprite(img, 'test/square', 40, look);
+      const glow = px(s2, s2.pad + 10 - Math.ceil(MONSTER_LOOK[look].width) - 4, s2.pad + 20);
+      expect(glow[3]).toBeGreaterThan(0);
+    }
+    // И в целой сцене: монстр, босс и редкий рисуются.
+    const s = sampleScene();
+    const tile = s.tiles.find((t) => t.objects.length === 0) || s.tiles[0];
+    s.rows[0].objects.push({ type: 'monster', asset: 'monsters/coin_golem', size: 55, rare: true, x: tile.x, y: tile.y });
+    expect(isJpeg(renderer.renderMapScene(s))).toBe(true);
+  });
+
   testCanvas('без единого PNG — цветные заглушки, картинка всё равно есть', () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'map-assets-'));
     jest.isolateModules(() => {

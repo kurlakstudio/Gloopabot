@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW
+  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK
 } = require('../constants/map-render');
 const atmosphere = require('./mapAtmosphere');
 const { projectShadow } = require('./shadowProjection');
@@ -69,6 +69,7 @@ function clearAssetCache() {
   framePatterns.clear();
   hillCache.clear();
   shadowCache.clear();
+  outlineCache.clear();
 }
 
 // Сезон и погода текущего кадра (рисуем синхронно — один кадр за раз).
@@ -608,6 +609,53 @@ function drawSprite(ctx, img, x, y, h) {
   ctx.drawImage(img, x - w / 2, y - h * 0.92, w, h);
 }
 
+// asset|высота|вид → спрайт монстра с контуром и свечением; считается один раз на картинку и размер.
+const outlineCache = new Map();
+
+/** Вид выделения монстра: обычный, босс или редкий. */
+function monsterLook(o) {
+  if (o.rare) return 'rare';
+  return o.type === 'boss' ? 'boss' : 'monster';
+}
+
+/**
+ * Спрайт с контуром по силуэту (как у наклейки) и свечением — монстр не сливается с землёй и
+ * постройками. Холст шире спрайта на pad с каждой стороны; ox/oy — где на нём левый верх спрайта.
+ */
+function outlinedSprite(img, key, h, lookKey) {
+  const look = MONSTER_LOOK[lookKey];
+  const ck = `${key}|${Math.round(h)}|${lookKey}`;
+  if (outlineCache.has(ck)) return outlineCache.get(ck);
+  const w = Math.max(1, Math.round((img.width / img.height) * h));
+  const hh = Math.max(1, Math.round(h));
+  const pad = Math.ceil(look.width + (look.glow ? look.glow.blur : 0) + 2);
+  const sil = canvasLib.createCanvas(w, hh);
+  const sx = sil.getContext('2d');
+  sx.drawImage(img, 0, 0, w, hh);
+  sx.globalCompositeOperation = 'source-in';
+  sx.fillStyle = look.outline;
+  sx.fillRect(0, 0, w, hh);
+  const cv = canvasLib.createCanvas(w + pad * 2, hh + pad * 2);
+  const c = cv.getContext('2d');
+  if (look.glow) {
+    c.save();
+    c.shadowColor = look.glow.color;
+    c.shadowBlur = look.glow.blur;
+    for (let i = 0; i < 3; i++) c.drawImage(sil, pad, pad);
+    c.restore();
+  }
+  const steps = 16;
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    c.drawImage(sil, pad + Math.cos(a) * look.width, pad + Math.sin(a) * look.width);
+  }
+  c.drawImage(img, pad, pad, w, hh);
+  const out = { canvas: cv, pad, w, h: hh };
+  outlineCache.set(ck, out);
+  while (outlineCache.size > MAP_RENDER.assetCacheLimit) outlineCache.delete(outlineCache.keys().next().value);
+  return out;
+}
+
 // asset → тень-проекция силуэта (холст и точка контакта); считается один раз на картинку.
 const shadowCache = new Map();
 
@@ -745,15 +793,23 @@ function drawObject(ctx, o) {
     ctx.lineWidth = 3;
     ctx.stroke();
   }
-  if (o.type === 'monster' || o.type === 'boss') {
-    // Редкий монстр (монетный голем) — золотое кольцо: его видно сразу.
+  const hostile = o.type === 'monster' || o.type === 'boss';
+  if (hostile) {
+    // Пятно и кольцо под ногами: красные, у редкого (монетный голем) — золотые.
+    const look = MONSTER_LOOK[monsterLook(o)];
     ctx.beginPath();
     ctx.ellipse(o.x, o.y, h * 0.42, h * 0.13, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = o.rare ? '#f5c542' : '#ff4d4d';
-    ctx.lineWidth = o.rare ? 3 : 2;
+    ctx.fillStyle = look.spot;
+    ctx.fill();
+    ctx.strokeStyle = look.ring;
+    ctx.lineWidth = look.ringWidth;
     ctx.stroke();
   }
-  if (img) drawSprite(ctx, img, o.x, o.y, h);
+  if (img && hostile) {
+    const { key } = objectSprite(o);
+    const sp = outlinedSprite(img, key, h, monsterLook(o));
+    ctx.drawImage(sp.canvas, o.x - sp.w / 2 - sp.pad, o.y - h * 0.92 - sp.pad);
+  } else if (img) drawSprite(ctx, img, o.x, o.y, h);
   else drawFallback(ctx, { ...o, size: h });
   if (o.overlay) {
     const ov = loadAsset(o.overlay);
@@ -947,4 +1003,4 @@ function drawingKit() {
   return { canvasLib, font: FONT_FAMILY, seededRandom, PARCHMENT, INK, TERRAIN_COLORS, loadAsset };
 }
 
-module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit };
+module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit, outlinedSprite, monsterLook };
