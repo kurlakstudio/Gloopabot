@@ -3,6 +3,7 @@
 // Экраны пяти разделов главного меню (техдизайн слоя 3, §13): 🟢 Слайм, 🗺 Карта, 🔨 Дела,
 // 🎒 Вещи, 🧠 АФК. Каждый — текст + своё инлайн-подменю. Чистая сборка: данные из репозиториев.
 
+const { RUINS } = require('../constants/ruins');
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
@@ -171,7 +172,9 @@ async function mapSection(db, ctx, slime) {
   const moving = slime.activity?.type === 'move';
   const kb = new InlineKeyboard();
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
-  for (const boss of nature.bosses) kb.text(ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
+  for (const boss of nature.bosses) {
+    kb.text(boss.resource === RUINS.resource ? ctx.t('ruins.btn_fight') : ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
+  }
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
   if (nearby.some((x) => x.house_id !== slime.house_id)) {
     kb.text(ctx.t('trade.btn_list'), 't:list');
@@ -239,6 +242,10 @@ async function natureLines(db, ctx, cell) {
   const lines = parts.length ? [ctx.t('world.reserves', { list: parts.join(', ') })] : [];
   const bosses = await reserves.listAliveBosses(db, cell.territory_id);
   for (const b of bosses) {
+    if (b.resource === RUINS.resource) {
+      lines.push(ctx.t('ruins.boss_line', { hp: b.hp, max: b.max_hp }));
+      continue;
+    }
     lines.push(ctx.t('raid.boss_line', {
       boss: ctx.t(`monster.${b.boss_key}`), resource: ctx.t(`item.${b.resource}`), hp: b.hp, max: b.max_hp
     }));

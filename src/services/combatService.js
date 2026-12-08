@@ -6,6 +6,7 @@
 // (событие `slime.fight_turn`, 30 реальных секунд): игрок не выбрал — за него «Защита».
 // Поражение — занятие `dead` и событие `slime.revive` через 30 игровых минут.
 
+const { RUINS } = require('../constants/ruins');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
@@ -176,9 +177,15 @@ function createCombatService({ database, clock, rng = null }) {
     if (act.raid_boss_id) {
       const boss = await reserves.hitBoss(db, act.raid_boss_id, slime.id, Math.max(0, Math.round(round.damageToMonster)));
       if (!boss || boss.hp <= 0) {
-        const got = boss ? await worldService.defeatBoss(db, boss, now) : new Map();
-        const mine = got.get(Number(slime.id)) || 0;
-        const loot = mine ? [{ typeKey: (boss || await reserves.getBoss(db, act.raid_boss_id)).resource, quantity: mine }] : [];
+        let loot = [];
+        if (boss?.resource === RUINS.resource) {
+          // Страж руин (слой 9d-2): лут руин по доле урона.
+          loot = (await require('./ruinsService').defeat(db, boss, now)).get(Number(slime.id)) || [];
+        } else {
+          const got = boss ? await worldService.defeatBoss(db, boss, now) : new Map();
+          const mine = got.get(Number(slime.id)) || 0;
+          loot = mine ? [{ typeKey: (boss || await reserves.getBoss(db, act.raid_boss_id)).resource, quantity: mine }] : [];
+        }
         await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
         return { outcome: boss ? 'win' : 'raid_over', round, loot, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
       }

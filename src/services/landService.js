@@ -22,7 +22,7 @@ const DAY = 24 * 60 * 60 * 1000;
 class LandError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | has_hall | already_site | not_site | not_here | nothing_needed | dead
+    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | has_hall | dungeon | already_site | not_site | not_here | nothing_needed | dead
     this.details = details;
   }
 }
@@ -40,6 +40,7 @@ async function startSite(db, slime, kind) {
   const t = await land.getTerritory(db, cell.territory_id, { forUpdate: true });
   const buildings = await land.listBuildings(db, t.id);
   if (BUILDINGS[kind].claims) {
+    if (await require('./ruinsService').guardianOf(db, t.id)) throw new LandError('dungeon');
     // Своя земля без усадьбы (захвачена в войне, слой 9b) — тоже можно.
     const ownNoManor = t.owner_house_id === slime.house_id && !buildings.some((b) => b.kind === kind && b.status !== 'site');
     if (t.owner_house_id && !ownNoManor) throw new LandError('owned');
@@ -126,6 +127,7 @@ async function completeBuilding(db, building, now) {
   if (t.hold_until && t.owner_house_id === building.house_id) await db.query('UPDATE territories SET hold_until = NULL WHERE id = $1', [t.id]);
   if (def.claims && t.owner_house_id !== building.house_id) {
     await land.setOwner(db, t.id, building.house_id, now);
+    await require('./ruinsService').clearOnClaim(db, t.id);
     for (const other of await land.listBuildings(db, t.id)) {
       if (other.id !== building.id && other.status === 'site') await cancelSite(db, other, now, { reason: 'lost_race' });
     }
@@ -183,6 +185,8 @@ async function checkLand(db, now) {
     await unclaim(db, t, now);
     lost++;
   }
+  // Руины старше 7 дней — данжи (слой 9d-2).
+  await require('./ruinsService').checkRuins(db, now);
   if (inspirationSim.testMode()) return lost;
   for (const t of await land.listOwnedTerritories(db)) {
     const { rows: [h] } = await db.query(
@@ -215,7 +219,7 @@ async function unclaim(db, t, now) {
   const houseId = t.owner_house_id;
   for (const b of await land.listBuildings(db, t.id)) {
     if (b.status === 'site') await cancelSite(db, b, now);
-    else await land.setStatus(db, b.id, 'abandoned');
+    else await land.setStatus(db, b.id, 'abandoned', { at: now });
   }
   await land.setOwner(db, t.id, null, now);
   const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [houseId]);

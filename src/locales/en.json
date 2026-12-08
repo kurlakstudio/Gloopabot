@@ -296,7 +296,8 @@
     "river_pike_young": "Pikelet",
     "ore_golem": "Ore Golem",
     "ore_golem_young": "Ore Golemling",
-    "coin_golem": "Coin Golem"
+    "coin_golem": "Coin Golem",
+    "ruin_guardian": "Ruin guardian"
   },
   "gear": {
     "title": "🛡 <b>Gear</b>",
@@ -647,7 +648,9 @@
     "war_end_captured": "🏰 War #{{war}}: the manor fell.",
     "war_end_knocked_out": "🛡 War #{{war}}: the attackers were knocked out.",
     "war_end_peace": "🕊 War #{{war}} ended in peace.",
-    "war_end_exhausted": "💸 War #{{war}}: the attacker is exhausted."
+    "war_end_exhausted": "💸 War #{{war}}: the attacker is exhausted.",
+    "ruins_dungeon": "🏚 A guardian has settled the ruins in «{{territory}}» — a new dungeon!",
+    "ruins_cleared": "🏚 The dungeon in «{{territory}}» is cleared — the land is free."
   },
   "inspiration": {
     "btn_open": "✨ Inspiration",
@@ -887,7 +890,8 @@
     "btn_new_building": "🏗 Start a building on this cell",
     "new_title": "🏗 <b>What do we build on this cell?</b>",
     "new_line": "\n<b>{{kind}}</b> — {{desc}}\nCost: {{cost}} · builder from {{min}}",
-    "error_has_hall": "This territory already has a town hall."
+    "error_has_hall": "This territory already has a town hall.",
+    "error_dungeon": "There is a dungeon here — defeat the ruin guardian first."
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
@@ -1371,5 +1375,10 @@
     "alarm_crime": "🗡 Crime in «{{territory}}» is {{value}}: thieves raid storages.",
     "theft": "🗡 Thieves stole from a storage: {{item}} ×{{quantity}}.",
     "sick": "🤒 sick for {{left}}"
+  },
+  "ruins": {
+    "btn_fight": "⚔️ Into the ruins",
+    "boss_line": "🏚 Ruin dungeon: ruin guardian {{hp}}/{{max}} — loot from the ruins' storages is split by damage.",
+    "victory": "🏚 {{name}}: the ruin guardian in «{{territory}}» is defeated! Loot: {{loot}}. The land is free."
   }
 }

@@ -36,7 +36,9 @@ const MONSTERS = Object.freeze({
     where: { terrains: ['hill', 'foothill'], outsideStarter: true },
     loot: [{ item: 'coin_tin', min: 3, max: 8 }, { item: 'coin_copper', min: 1, max: 4 }, { item: 'coin_bronze', min: 0, max: 2 }]
   },
-  ...raidMonsters()
+  ...raidMonsters(),
+  // Страж руин (слой 9d-2): живёт в данже на месте заброшенных построек; здоровье — общее.
+  ruin_guardian: { hp: 0, raid: true, damage: 8, armor: 3, habit: 'melee', where: { terrains: [] }, loot: [] }
 });
 
 /**

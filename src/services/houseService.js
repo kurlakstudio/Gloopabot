@@ -280,7 +280,7 @@ async function collectUpkeep(db, now) {
     await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.ruined', localized, keys: { kind: `building.${b.kind}` }, params: {} } });
     if (def.claims && t.owner_house_id === b.house_id) {
       for (const other of await land.listBuildings(db, t.id)) {
-        if (other.id !== b.id && other.status !== 'site') await land.setStatus(db, other.id, 'abandoned');
+        if (other.id !== b.id && other.status !== 'site') await land.setStatus(db, other.id, 'abandoned', { at: now });
       }
       await land.setOwner(db, t.id, null, now);
       await worldFeed.publish(db, { key: 'feed.land_lost', localized, params: {} });

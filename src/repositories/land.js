@@ -76,11 +76,13 @@ async function setUsed(db, id, used) {
   await db.query('UPDATE buildings SET used = $2 WHERE id = $1', [id, JSON.stringify(used)]);
 }
 
-async function setStatus(db, id, status, { completedAt, durability } = {}) {
+async function setStatus(db, id, status, { completedAt, durability, at } = {}) {
+  // Заброшена (слой 9d-2): запоминаем когда — через 7 дней руины станут данжем.
   await db.query(
-    `UPDATE buildings SET status = $2, completed_at = COALESCE($3, completed_at), durability = COALESCE($4, durability)
+    `UPDATE buildings SET status = $2, completed_at = COALESCE($3, completed_at), durability = COALESCE($4, durability),
+            abandoned_at = CASE WHEN $2 = 'abandoned' THEN COALESCE(abandoned_at, $5::timestamptz, now()) ELSE abandoned_at END
       WHERE id = $1`,
-    [id, status, completedAt || null, durability ?? null]
+    [id, status, completedAt || null, durability ?? null, at || null]
   );
 }
 
