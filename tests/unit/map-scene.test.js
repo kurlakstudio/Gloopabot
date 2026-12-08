@@ -302,4 +302,18 @@ describe('mapScene', () => {
     b.climate = { ...b.climate, weather: b.climate.weather === 'fog' ? 'rain' : 'fog' };
     expect(sceneSignature(a)).not.toBe(sceneSignature(b));
   });
+
+  test('подпись территории не закрывает своего слайма — уходит под него', () => {
+    // Территория 2 — ряд над слаймом: её подпись по умолчанию легла бы на клетку слайма.
+    const s = buildMapScene({
+      center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW,
+      cells: world(() => 'meadow', (q, r) => (r === -1 ? 2 : 1))
+    });
+    const me = objectsAt(s, 0, 0).find((o) => o.self);
+    for (const l of s.labels) {
+      const overlapX = Math.abs(l.x - me.x) < (l.w + me.size * 1.2) / 2;
+      const overlapY = Math.abs(l.y - (me.y - me.size / 2)) < (l.h + me.size + 8) / 2;
+      expect(overlapX && overlapY).toBe(false);
+    }
+  });
 });

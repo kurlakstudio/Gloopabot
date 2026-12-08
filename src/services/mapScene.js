@@ -292,6 +292,16 @@ function buildMapScene(input) {
     const y = Math.max(...front.map((t) => t.y)) + MAP_RENDER.hexSize * MAP_RENDER.squash * 1.22;
     labels.push({ territoryId: tid, text, x, y, w: text.length * 10.5 + 24, h: 26 });
   }
+  // Подпись не закрывает своего слайма: пересеклась с его фигуркой — уходит под неё.
+  const me = selfTile?.objects.find((o) => o.self);
+  if (me) {
+    const box = { x: me.x, y: me.y - me.size / 2, w: me.size * 1.2, h: me.size + 8 };
+    for (const l of labels) {
+      if (Math.abs(l.x - box.x) < (l.w + box.w) / 2 && Math.abs(l.y - box.y) < (l.h + box.h) / 2) {
+        l.y = me.y + l.h / 2 + 10;
+      }
+    }
+  }
   labels.sort((a, b) => (a.y - b.y) || (a.x - b.x));
   for (let i = 0; i < labels.length; i++) {
     for (let j = 0; j < i; j++) {

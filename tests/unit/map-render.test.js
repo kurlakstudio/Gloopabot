@@ -37,15 +37,14 @@ function sampleScene() {
 const isJpeg = (buf) => Buffer.isBuffer(buf) && buf[0] === 0xff && buf[1] === 0xd8;
 
 describe('mapRenderer', () => {
-  testCanvas('рисует портретный JPEG 900×1200 с ассетами из репозитория', () => {
+  testCanvas('рисует JPEG почти квадратный (900×860) с ассетами из репозитория', () => {
     const renderer = require('../../src/services/mapRenderer');
     const buf = renderer.renderMapScene(sampleScene());
     expect(isJpeg(buf)).toBe(true);
     expect(renderer.isAvailable()).toBe(true);
     const { loadImage } = require('canvas');
     return loadImage(buf).then((img) => {
-      expect([img.width, img.height]).toEqual([900, 1200]);
-      expect(img.height).toBeGreaterThan(img.width);
+      expect([img.width, img.height]).toEqual([900, 860]);
     });
   });
 

@@ -152,9 +152,9 @@ function stormClouds(ctx, W, rand, loadAsset, top) {
   const cloud = loadAsset('weather/cloud');
   // PNG вписан в квадрат по низу: туча занимает нижние 2/3 — поднимаем, чтобы не закрыть остров.
   for (let i = 0; i < 5; i++) {
-    const w = 250 + rand() * 90;
-    const x = -100 + i * (W / 4) + (rand() - 0.5) * 50;
-    const y = top - w * 0.42 + (rand() - 0.5) * 30;
+    const w = 190 + rand() * 60;
+    const x = -80 + i * (W / 4) + (rand() - 0.5) * 50;
+    const y = top - w * 0.6 + (rand() - 0.5) * 20;
     ctx.save();
     ctx.globalAlpha = 0.93;
     if (cloud) ctx.drawImage(cloud, x, y, w, w * (cloud.height / cloud.width));
@@ -288,7 +288,7 @@ function drawAtmosphere(ctx, scene, { loadAsset, seededRandom }) {
     ctx.restore();
     ripples(ctx, scene, rand);
     stormClouds(ctx, W, rand, loadAsset, top);
-    lightning(ctx, rand, W, top + 90, scene.climateCenterY - 230);
+    lightning(ctx, rand, W, top + 70, top + 200);
     streaks(ctx, rand, W, H, 950, 0.38, 32);
   } else if (c.weather === 'fog') fogBanks(ctx, scene, rand, loadAsset);
   else if (c.weather === 'heat') heatGlare(ctx, W, H);
