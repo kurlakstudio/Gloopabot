@@ -27,6 +27,7 @@ const warService = require('./src/services/warService');
 const { createTradeService } = require('./src/services/tradeService');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
+const { createMapPhotoService } = require('./src/services/mapPhotoService');
 
 async function main() {
   if (!process.env.BOT_TOKEN) throw new Error('BOT_TOKEN не задан');
@@ -68,7 +69,8 @@ async function main() {
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }
   });
-  const sender = createSender({ database, api });
+  // Сообщение «дошёл» — с картой окрестности (GDD §15.5).
+  const sender = createSender({ database, api, mapPhoto: createMapPhotoService() });
 
   // Сводки всем игрокам без расписания; очистка старого журнала — сейчас и раз в 6 часов.
   console.log(`[WORKER] Сводок поставлено: ${await digest.bootstrap()}`);

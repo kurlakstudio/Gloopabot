@@ -132,7 +132,8 @@ function createMovementService({ database, clock }) {
           params: { name: slime.name, q: result.position.q, r: result.position.r },
           localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } },
           keys: { terrain: `terrain.${cell?.terrain}` },
-          buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+          buttons: [{ key: 'slime.btn_open', data: 's:open' }],
+          mapOf: Number(slime.id)   // прикрепить карту окрестности (GDD §15.5)
         }
       });
       return 'done';

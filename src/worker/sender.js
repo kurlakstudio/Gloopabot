@@ -5,6 +5,7 @@
 
 const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
+const players = require('../repositories/players');
 const { translate, normalizeLanguage } = require('../locales');
 const { SENDER } = require('../constants/sim');
 const { renderFight } = require('../handlers/fight-view');
@@ -56,7 +57,28 @@ function shouldSkip(msg, now) {
   return digestSim.inQuietHours(now, digestSim.tzOffset(msg), settings.dnd);
 }
 
-function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() } }) {
+/**
+ * @param {object} [deps.mapPhoto] сервис фото окрестности: payload.mapOf = id слайма — сообщение
+ *   уходит картинкой окрестности с текстом в подписи (без canvas — обычным текстом).
+ */
+function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null }) {
+  /** Отправить картинкой окрестности слайма; false — картинки нет, слать текстом. */
+  async function sendWithMap(db, msg, text, extra) {
+    if (!mapPhoto || !msg.payload.mapOf) return false;
+    try {
+      const slime = await players.getSlime(db, msg.payload.mapOf);
+      if (!slime) return false;
+      const photo = await mapPhoto.get(db, slime, normalizeLanguage(msg.language));
+      if (!photo) return false;
+      const sent = await api.sendPhoto(msg.chat_id, photo.media, { caption: text, ...extra });
+      mapPhoto.remember(photo.signature, sent);
+      return true;
+    } catch (err) {
+      logger.error(`[SENDER] Карта к сообщению #${msg.id} не прикреплена:`, err.message);
+      return false;
+    }
+  }
+
   let timer = null;
   let running = false;
 
@@ -90,10 +112,9 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
             const text = `${renderMessage(msg.payload, msg.language)}\n\n${view.text}`;
             await api.sendMessage(msg.chat_id, text, { parse_mode: 'HTML', reply_markup: view.keyboard });
           } else {
-            await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.language), {
-              parse_mode: 'HTML',
-              reply_markup: renderButtons(msg.payload, msg.language)
-            });
+            const text = renderMessage(msg.payload, msg.language);
+            const extra = { parse_mode: 'HTML', reply_markup: renderButtons(msg.payload, msg.language) };
+            if (!(await sendWithMap(db, msg, text, extra))) await api.sendMessage(msg.chat_id, text, extra);
           }
           await events.markOutboxSent(db, msg.id);
         } catch (err) {

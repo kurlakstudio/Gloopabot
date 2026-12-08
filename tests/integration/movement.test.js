@@ -9,6 +9,7 @@ const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { createFakeClock } = require('../../src/sim/clock');
 const { createMovementService } = require('../../src/services/movementService');
 const { createScheduler } = require('../../src/worker/scheduler');
+const { createSender } = require('../../src/worker/sender');
 const { ensurePlayer } = require('../../src/services/playerService');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
@@ -85,6 +86,29 @@ describeDb('слой 1: перемещение через планировщик
       "SELECT payload FROM outbox WHERE chat_id = 1002 AND payload->>'key' = 'move.arrived'"
     );
     expect(rows).toHaveLength(1);
+    expect(rows[0].payload.mapOf).toBe(slime.id);
+
+    // Отправитель шлёт «дошёл» картинкой окрестности с текстом в подписи; без картинки — текстом.
+    const sent = [];
+    const api = {
+      sendMessage: async (chatId, text) => { sent.push({ kind: 'text', chatId, text }); },
+      sendPhoto: async (chatId, media, extra) => { sent.push({ kind: 'photo', chatId, media, caption: extra.caption }); return { photo: [{ file_id: 'f1' }] }; }
+    };
+    const remembered = [];
+    const mapPhoto = {
+      get: async (db, s) => ({ media: `map-of-${s.id}`, signature: 'sig', cached: false }),
+      remember: (sig, msg) => remembered.push([sig, msg.photo[0].file_id])
+    };
+    await createSender({ database, api, mapPhoto, logger: { error: () => {} } }).runOnce();
+    const arrived = sent.find((m) => Number(m.chatId) === 1002 && (m.kind === 'text' ? m.text : m.caption).includes('дошёл'));
+    expect(arrived).toMatchObject({ kind: 'photo', media: `map-of-${slime.id}` });
+    expect(arrived.caption).toContain('дошёл');
+    expect(remembered).toEqual([['sig', 'f1']]);
+
+    await database.query("UPDATE outbox SET status = 'pending', sent_at = NULL WHERE chat_id = 1002");
+    sent.length = 0;
+    await createSender({ database, api, mapPhoto: { get: async () => null }, logger: { error: () => {} } }).runOnce();
+    expect(sent.find((m) => Number(m.chatId) === 1002 && (m.kind === 'text' ? m.text : m.caption).includes('дошёл'))).toMatchObject({ kind: 'text' });
   });
 
   test('повторное нажатие той же стрелки не сбрасывает таймер шага (баг 2026-12-07)', async () => {
