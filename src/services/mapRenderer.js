@@ -746,10 +746,11 @@ function drawObject(ctx, o) {
     ctx.stroke();
   }
   if (o.type === 'monster' || o.type === 'boss') {
+    // Редкий монстр (монетный голем) — золотое кольцо: его видно сразу.
     ctx.beginPath();
     ctx.ellipse(o.x, o.y, h * 0.42, h * 0.13, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = '#ff4d4d';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = o.rare ? '#f5c542' : '#ff4d4d';
+    ctx.lineWidth = o.rare ? 3 : 2;
     ctx.stroke();
   }
   if (img) drawSprite(ctx, img, o.x, o.y, h);

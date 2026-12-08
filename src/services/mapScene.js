@@ -11,6 +11,7 @@ const { TERRAINS } = require('../constants/terrain');
 const { GATHERABLES } = require('../constants/gathering');
 const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
+const { MONSTERS } = require('../constants/monsters');
 const { translate } = require('../locales');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND
@@ -245,22 +246,33 @@ function buildMapScene(input) {
     if (list.length > shown) t.more = list.length - shown;
   }
 
-  // Монстр охоты — один на клетку без построек, вид по хешу клетки.
+  // Монстры охоты — и на клетке с постройкой (охотиться там можно): обычный вид по хешу клетки и,
+  // если здесь может встретиться редкий (MONSTERS.rarity — монетный голем), он тоже — его надо видеть.
   for (const t of tiles) {
-    if (!TERRAINS[t.terrain]?.passable || t.objects.some((o) => o.type === 'building')) continue;
+    if (!TERRAINS[t.terrain]?.passable) continue;
     // Рейд-боссы и страж руин в monstersAt не попадают: у них пустой список ландшафтов.
     const kinds = combatSim.monstersAt({
       terrain: t.terrain, isStarterZone: !!t._cell.is_starter_zone, regionKey: t._cell.region_key, now
     });
     if (!kinds.length) continue;
-    const kind = kinds[cellHash(t.q, t.r, 1) % kinds.length];
+    const rare = kinds.filter((k) => MONSTERS[k]?.rarity != null);
+    const common = kinds.filter((k) => !rare.includes(k));
+    const shown = [];
+    if (common.length) shown.push(common[cellHash(t.q, t.r, 1) % common.length]);
+    if (rare.length) shown.push(rare[cellHash(t.q, t.r, 2) % rare.length]);
     // Дичь — тоже запас территории (GDD §3.6.1): плашка под монстром, как у ресурсов, и тот же
     // уровень, что в строке «Запасы территории» (нет записи — полный запас).
     const territory = t.territoryId != null ? territories[t.territoryId] : null;
     const reserve = territory ? reserveLevelOf(GAME.resource, territory, fx) : null;
-    place(t, ['backRight', 'right', 'backLeft'], {
-      type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster, ...(reserve ? { reserve } : {})
-    });
+    // С постройкой — перед ней (сзади её закрывает постройка), иначе — в глубине клетки.
+    const built = t.objects.some((o) => o.type === 'building');
+    const slots = built ? ['frontRight', 'frontLeft', 'right', 'left', 'front'] : ['backRight', 'right', 'backLeft', 'left', 'frontRight'];
+    for (const kind of shown) {
+      place(t, slots, {
+        type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster,
+        ...(rare.includes(kind) ? { rare: true } : {}), ...(reserve ? { reserve } : {})
+      });
+    }
   }
 
   // Декор ландшафта: не в каждой клетке (DECOR.chance), слот и небольшой сдвиг — по координатам
@@ -409,7 +421,7 @@ function sceneSignature(scene) {
   const round = (n) => Math.round(n);
   return JSON.stringify({
     t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0,
-      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '', o.reserve || '']),
+      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),

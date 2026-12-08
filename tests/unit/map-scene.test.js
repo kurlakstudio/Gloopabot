@@ -174,14 +174,18 @@ describe('mapScene', () => {
     expect(none.tiles.flatMap((t) => t.objects).some((o) => o.type === 'boss')).toBe(false);
   });
 
-  test('монстр охоты — по ландшафту, детерминированно; на клетке с постройкой его нет', () => {
+  test('монстры охоты — по ландшафту, детерминированно; редкий (монетный голем) — всегда, и на клетке с постройкой', () => {
     const a = scene({ cells: world(() => 'hill') });
     const b = scene({ cells: world(() => 'hill') });
-    const kinds = (s) => s.tiles.map((t) => t.objects.find((o) => o.type === 'monster')?.asset);
+    const kinds = (s) => s.tiles.map((t) => t.objects.filter((o) => o.type === 'monster').map((o) => o.asset));
     expect(kinds(a)).toEqual(kinds(b));
-    expect(kinds(a).every((k) => ['monsters/stone_crab', 'monsters/coin_golem'].includes(k))).toBe(true);
+    // На холме вне стартовой зоны: каменный краб и монетный голем — оба на клетке, голем помечен редким.
+    const t = tileAt(a, 1, 0);
+    const mobs = t.objects.filter((o) => o.type === 'monster');
+    expect(mobs.map((o) => o.asset).sort()).toEqual(['monsters/coin_golem', 'monsters/stone_crab']);
+    expect(mobs.find((o) => o.asset === 'monsters/coin_golem').rare).toBe(true);
     const built = scene({ cells: world(() => 'hill'), buildings: [{ q: 0, r: 1, kind: 'smithy', status: 'active' }] });
-    expect(objectsAt(built, 0, 1).some((o) => o.type === 'monster')).toBe(false);
+    expect(objectsAt(built, 0, 1).filter((o) => o.type === 'monster').map((o) => o.asset)).toContain('monsters/coin_golem');
     // Река — непроходима, охоты нет.
     const water = scene({ cells: world(() => 'river') });
     expect(water.tiles.flatMap((t) => t.objects).some((o) => o.type === 'monster')).toBe(false);
