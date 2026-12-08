@@ -6,7 +6,7 @@
 const { createRng } = require('./rng');
 const {
   SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
-  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RAID_BOSS_OF, RAID
+  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RAID_BOSS_OF, RAID, GAME, SCARCITY
 } = require('../constants/world');
 const { GATHERABLES } = require('../constants/gathering');
 
@@ -122,7 +122,7 @@ function seasonalYield(quantity, multiplier, random) {
 
 /** Максимальный запас ресурса на территории по числу клеток каждого ландшафта. */
 function reserveMax(resource, terrainCounts) {
-  const g = GATHERABLES[resource];
+  const g = resource === GAME.resource ? GAME : GATHERABLES[resource];
   if (!g) return 0;
   const cells = g.terrains.reduce((n, t) => n + (terrainCounts[t] || 0), 0);
   return cells * (RESERVE_PER_CELL[resource] || 0);
@@ -135,6 +135,13 @@ function reserveLevel(amount, max) {
   if (share > 0.6) return 'plenty';
   if (share > 0.25) return 'medium';
   return 'low';
+}
+
+/** Дефицит: множитель времени и прибавка к шансу провала по уровню запаса (нет запаса — без штрафа). */
+function scarcity(reserve) {
+  if (!reserve || !reserve.max) return { level: 'plenty', ...SCARCITY.plenty };
+  const level = reserveLevel(reserve.amount, reserve.max);
+  return { level, ...(SCARCITY[level] || SCARCITY.plenty) };
 }
 
 /** Рейд-босс ресурса и его здоровье (в стартовой зоне — слабый). */
@@ -165,5 +172,5 @@ function localHm(date) {
 
 module.exports = {
   localHm, seasonAt, nextSeasonStart, weatherAt, weatherDay, forecast, effectsAt, seasonalTerrain, seasonalYield,
-  reserveMax, reserveLevel, raidBossFor, raidRewards, DAY, HOUR
+  reserveMax, reserveLevel, scarcity, raidBossFor, raidRewards, DAY, HOUR
 };

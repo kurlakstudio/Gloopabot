@@ -100,3 +100,25 @@ describe('поселение: цена плотности за сутки (сл�
     expect(nextProblems({ filth: 100, disease: 98, crime: 0 }, { buildings: 20, residents: 20, size: 0 }).disease).toBe(100);
   });
 });
+
+describe('дефицит и дичь (GDD §3.6.1)', () => {
+  test('уровень запаса — время и прибавка к провалу', () => {
+    expect(w.scarcity(null)).toMatchObject({ time: 1, fail: 0 });
+    expect(w.scarcity({ amount: 70, max: 100 })).toMatchObject({ level: 'plenty', time: 1, fail: 0 });
+    expect(w.scarcity({ amount: 40, max: 100 })).toMatchObject({ level: 'medium', time: 1.25, fail: 0.1 });
+    expect(w.scarcity({ amount: 10, max: 100 })).toMatchObject({ level: 'low', time: 1.6, fail: 0.25 });
+  });
+
+  test('дичь — запас по клеткам угодий; вожак стаи', () => {
+    expect(w.reserveMax('game', { meadow: 3, grove: 2, field: 1 })).toBe(4 * 8);
+    expect(w.raidBossFor('game', false).key).toBe('pack_leader');
+  });
+
+  test('провал сбора чаще при дефиците, но не реже 5 % успеха', () => {
+    const gathering = require('../../src/sim/gathering');
+    const at = (x) => ({ next: () => x });
+    expect(gathering.rollGather(at(0.6), 0).success).toBe(true);        // 70 % успеха
+    expect(gathering.rollGather(at(0.6), 0, 0.25).success).toBe(false); // 45 %
+    expect(gathering.rollGather(at(0.04), 0, 0.9).success).toBe(true);  // пол 5 %
+  });
+});

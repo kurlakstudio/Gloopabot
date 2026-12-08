@@ -54,11 +54,11 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     }
   }
 
-  // Добыть ресурс: из раздела «Дела» (a:g — перерисовываем раздел) или «Ещё раз» из уведомления
-  // (a:ga — уведомление оставляем, раздел «Дела» присылаем новым сообщением).
+  // Добыть ресурс: из раздела «Дела» (a:g) или «Ещё раз» из уведомления (a:ga). В обоих случаях
+  // нажатое сообщение сразу превращается в «Дела» с новым занятием — обратная связь на месте.
   bot.callbackQuery(/^a:(g|ga):([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.startGather(slime.id, ctx.match[2]), 'action.started');
-    if (ok) await showSection(ctx, 'work', { edit: ctx.match[1] === 'g' });
+    if (ok) await showSection(ctx, 'work', { edit: true });
   }));
 
   bot.callbackQuery('a:sleep', (ctx) => withSlime(ctx, async (slime) => {

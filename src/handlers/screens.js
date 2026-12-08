@@ -4,6 +4,7 @@
 // 🎒 Вещи, 🧠 АФК. Каждый — текст + своё инлайн-подменю. Чистая сборка: данные из репозиториев.
 
 const { RUINS } = require('../constants/ruins');
+const { GAME } = require('../constants/world');
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
@@ -262,6 +263,12 @@ async function natureLines(db, ctx, cell) {
     const r = known[res] || { amount: max, max };
     const level = fx.inSeason(res) ? worldSim.reserveLevel(r.amount, r.max) : 'out_of_season';
     parts.push(ctx.t('world.reserve_item', { resource: ctx.t(`item.${res}`), level: ctx.t(`world.level_${level}`) }));
+  }
+  // Дичь — тоже запас (GDD §3.6.1).
+  const gameMax = worldSim.reserveMax(GAME.resource, counts);
+  if (gameMax) {
+    const g = known[GAME.resource] || { amount: gameMax, max: gameMax };
+    parts.push(ctx.t('world.reserve_item', { resource: ctx.t('item.game'), level: ctx.t(`world.level_${worldSim.reserveLevel(g.amount, g.max)}`) }));
   }
   const lines = parts.length ? [ctx.t('world.reserves', { list: parts.join(', ') })] : [];
   const bosses = await reserves.listAliveBosses(db, cell.territory_id);

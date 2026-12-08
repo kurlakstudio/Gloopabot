@@ -10,7 +10,7 @@ const reserves = require('../repositories/reserves');
 const worldSim = require('../sim/world');
 const gathering = require('../sim/gathering');
 const worldFeed = require('./worldFeedService');
-const { RAID } = require('../constants/world');
+const { RAID, GAME } = require('../constants/world');
 
 /** Названия территории клетки для ленты и сообщений. */
 function territoryNames(cell) {
@@ -70,13 +70,15 @@ async function defeatBoss(db, boss, now) {
   const territory = { ru: rows[0]?.name_ru, en: rows[0]?.name_en };
 
   const pool = Math.ceil(max * RAID.rewardShare);
+  // Награда — сам ресурс; за дичь — мясо (дичь — не предмет).
+  const rewardItem = boss.resource === GAME.resource ? GAME.rewardItem : boss.resource;
   const got = new Map();
   for (const reward of worldSim.raidRewards(await reserves.listDamage(db, boss.id), pool)) {
     const inv = await items.listInventory(db, reward.slimeId);
     let q = reward.quantity;
     const limits = await items.inventoryLimits(db, reward.slimeId);
-    while (q > 0 && gathering.inventoryFits(inv, boss.resource, q, limits)) q -= 1;
-    if (q > 0) await items.addToInventory(db, reward.slimeId, { typeKey: boss.resource, quantity: q });
+    while (q > 0 && gathering.inventoryFits(inv, rewardItem, q, limits)) q -= 1;
+    if (q > 0) await items.addToInventory(db, reward.slimeId, { typeKey: rewardItem, quantity: q });
     got.set(Number(reward.slimeId), q);
     const slime = await players.getSlime(db, reward.slimeId);
     const owner = await players.getSlimeOwner(db, reward.slimeId);
@@ -87,7 +89,7 @@ async function defeatBoss(db, boss, now) {
       chatId: owner.user_id,
       payload: {
         key: 'raid.victory', params: { name: slime.name, quantity: q }, localized: { territory },
-        keys: { boss: `monster.${boss.boss_key}`, resource: `item.${boss.resource}` }
+        keys: { boss: `monster.${boss.boss_key}`, resource: `item.${rewardItem}` }
       }
     });
   }

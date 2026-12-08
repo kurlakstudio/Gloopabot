@@ -227,9 +227,8 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       return fail(ctx, err);
     }
     await ctx.answerCallbackQuery(ctx.t('action.started'));
-    // Со стройплощадки — на месте; «Ещё раз» из уведомления — новым сообщением.
-    const fromSite = ctx.callbackQuery?.message?.reply_markup?.inline_keyboard?.flat().some((x) => x.callback_data === 'l:open');
-    return showSection(ctx, 'work', { edit: Boolean(fromSite) });
+    // И со стройплощадки, и из уведомления «Ещё раз» — нажатое сообщение становится «Делами».
+    return showSection(ctx, 'work', { edit: true });
   }));
 
   bot.callbackQuery(/^l:x:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {

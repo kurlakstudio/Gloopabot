@@ -13,6 +13,7 @@ const worldSim = require('../sim/world');
 const worldService = require('./worldService');
 const landService = require('./landService');
 const land = require('../repositories/land');
+const reserves = require('../repositories/reserves');
 const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
@@ -104,8 +105,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const minutes = gathering.gatherMinutes({
         resource, staminaEnough, hasTool: equipment.hasToolFor(equipped, skill), foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
       }) * equipment.gatherSpeedMultiplier(equipped, skill) * worldSim.effectsAt(now).gatherMultiplier;
+      // Дефицит (GDD §3.6.1): мало запаса — искать дольше и чаще провал.
+      const scarce = worldSim.scarcity(cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, resource) : null);
       if (access.toll) await landService.payToll(db, slime, access.toll); // пошлина — за каждую добычу
-      return schedule(db, slime, { type: 'gather', resource, staminaEnough }, minutes);
+      return schedule(db, slime, { type: 'gather', resource, staminaEnough, scarceFail: scarce.fail }, minutes * scarce.time);
     });
   }
 
@@ -462,7 +465,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (act.type === 'gather') {
       const g = GATHERABLES[act.resource];
       const skill = await items.getSkill(db, slime.id, g.skill);
-      const roll = gathering.rollGather(rng, skill.practice);
+      const roll = gathering.rollGather(rng, skill.practice, act.scarceFail || 0);
       const fx = worldSim.effectsAt(now);
       const wanted = roll.success ? worldSim.seasonalYield(roll.quantity, fx.yieldMultiplier(act.resource), rng.next) : 0;
       let quantity = wanted;

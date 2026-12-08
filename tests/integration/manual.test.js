@@ -97,6 +97,18 @@ describeDb('ручное управление (PostgreSQL)', () => {
     expect((await players.getSlime(database, slime.id)).afk).toBe(true);
   });
 
+  test('«Ещё раз» из уведомления: нажатое сообщение сразу становится «Делами» с новым занятием', async () => {
+    const bot = setup();
+    const { slime, userId } = await newSlime();
+    const ctx = createCtx(userId);
+    await bot.sendCallback(ctx, 'a:ga:berries');
+    expect(ctx.out.answers.at(-1)).toBe('Принимаюсь!');
+    expect(ctx.out.replies).toHaveLength(0); // не новым сообщением
+    expect(ctx.out.edits.at(-1).text).toContain('Собирает: Ягоды');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('s:stop:work');
+    expect((await players.getSlime(database, slime.id)).activity.type).toBe('gather');
+  });
+
   test('выбросить: выбор стопки, 1 шт или всё; надетое не выбросить', async () => {
     const bot = setup();
     const { slime, userId } = await newSlime();

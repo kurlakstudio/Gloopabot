@@ -7,6 +7,7 @@
 // Поражение — занятие `dead` и событие `slime.revive` через 30 игровых минут.
 
 const { RUINS } = require('../constants/ruins');
+const { GAME } = require('../constants/world');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
@@ -77,6 +78,12 @@ function createCombatService({ database, clock, rng = null }) {
       const cell = await world.getCellInfo(db, slime.q, slime.r);
       const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
       if (!pool.length) throw new CombatError('no_monsters');
+      // Дичь — запас территории (GDD §3.6.1): истощена — охоты нет до победы над вожаком стаи;
+      // мало дичи — чаще не найти зверя.
+      const game = cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, GAME.resource) : null;
+      if (game && game.amount <= 0) throw new CombatError('depleted');
+      const scarce = worldSim.scarcity(game);
+      if (scarce.fail && rngFor().next() < scarce.fail * 2) throw new CombatError('no_game_found');
       if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
 
       const monster = combat.pickMonster(rngFor(), pool);
@@ -184,7 +191,8 @@ function createCombatService({ database, clock, rng = null }) {
         } else {
           const got = boss ? await worldService.defeatBoss(db, boss, now) : new Map();
           const mine = got.get(Number(slime.id)) || 0;
-          loot = mine ? [{ typeKey: (boss || await reserves.getBoss(db, act.raid_boss_id)).resource, quantity: mine }] : [];
+          const res = (boss || await reserves.getBoss(db, act.raid_boss_id)).resource;
+          loot = mine ? [{ typeKey: res === GAME.resource ? GAME.rewardItem : res, quantity: mine }] : [];
         }
         await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
         return { outcome: boss ? 'win' : 'raid_over', round, loot, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
@@ -205,6 +213,13 @@ function createCombatService({ database, clock, rng = null }) {
           inv.push({ type_key: l.typeKey, quantity: q });
           taken.push({ typeKey: l.typeKey, quantity: q });
         }
+      }
+      // Победа забирает единицу дичи; кончилась — вожак стаи (GDD §3.6.1).
+      const huntCell = await world.getCellInfo(db, slime.q, slime.r);
+      const gameLeft = await worldService.takeFromReserve(db, huntCell, GAME.resource, 1, now);
+      if (gameLeft.depleted) {
+        const o = await players.getSlimeOwner(db, slime.id);
+        await events.enqueueMessage(db, { chatId: o.user_id, payload: { key: 'hunt.depleted', params: { name: slime.name } } });
       }
       const hunt = await addPractice(db, slime, 'hunting', true, now, !act.afk);
       if (hunt.justMastered) mastered.push('hunting');

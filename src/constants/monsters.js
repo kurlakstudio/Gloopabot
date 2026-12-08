@@ -51,7 +51,8 @@ function raidMonsters() {
     clay_golem:  { damage: 7, armor: 4, habit: 'block' },
     old_oak:     { damage: 8, armor: 3, habit: 'block' },
     river_pike:  { damage: 9, armor: 1, habit: 'ranged' },
-    ore_golem:   { damage: 10, armor: 5, habit: 'block' }
+    ore_golem:   { damage: 10, armor: 5, habit: 'block' },
+    pack_leader: { damage: 9, armor: 2, habit: 'melee' }   // вожак стаи — истощённая дичь
   };
   const out = {};
   for (const [key, m] of Object.entries(base)) {

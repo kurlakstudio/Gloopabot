@@ -59,11 +59,27 @@ const WEATHER_EFFECTS = Object.freeze({
 // истощается за 3–4 дня (решение 6).
 const RESERVE_PER_CELL = Object.freeze({
   berries: 60, herbs: 50, wild_grain: 60, flax: 50, mushrooms: 50, reed: 50, clay: 40,
-  wood: 40, fish: 40, stone: 40, tin_ore: 15, copper_ore: 15
+  wood: 40, fish: 40, stone: 40, tin_ore: 15, copper_ore: 15,
+  game: 8   // дичь: побед на охоте на клетку угодий (GDD §3.6.1)
+});
+
+// Дичь (монстры охоты) — запас территории по клеткам, где водятся монстры.
+const GAME = Object.freeze({
+  resource: 'game',
+  terrains: ['meadow', 'field', 'marsh', 'floodplain', 'hill', 'foothill', 'coast'],
+  rewardItem: 'meat'   // награда за вожака стаи — мясо
+});
+
+// Дефицит (GDD §3.6.1): чем меньше запас, тем дольше искать и чаще провал. По уровню запаса.
+const SCARCITY = Object.freeze({
+  plenty: { time: 1, fail: 0 },
+  medium: { time: 1.25, fail: 0.1 },
+  low: { time: 1.6, fail: 0.25 }
 });
 
 /** Рейд-босс истощённого ресурса. hp — общее здоровье; damage/armor/habit — как у монстров. */
 const RAID_BOSS_OF = Object.freeze({
+  game: 'pack_leader',
   berries: 'thorn_giant', herbs: 'thorn_giant', wild_grain: 'thorn_giant', flax: 'thorn_giant',
   mushrooms: 'thorn_giant', reed: 'thorn_giant',
   clay: 'clay_golem', stone: 'clay_golem',
@@ -73,7 +89,7 @@ const RAID_BOSS_OF = Object.freeze({
 });
 
 const RAID = Object.freeze({
-  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000 },
+  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000, pack_leader: 500 },
   starterScale: 0.25,   // стартовая зона: слабые боссы — обучение (решение 3)
   rewardShare: 0.1      // награда — 10 % восстановленного запаса, по доле урона
 });
@@ -81,5 +97,5 @@ const RAID = Object.freeze({
 module.exports = {
   SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
   WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS,
-  RESERVE_PER_CELL, RAID_BOSS_OF, RAID
+  RESERVE_PER_CELL, RAID_BOSS_OF, RAID, GAME, SCARCITY
 };

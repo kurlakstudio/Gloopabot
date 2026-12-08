@@ -28,8 +28,9 @@ function gatherMinutes({ resource, staminaEnough, hasTool = false, foodMultiplie
 }
 
 /** Бросок исхода добычи. */
-function rollGather(rng, practice) {
-  const success = rng.next() < successChance(practice);
+/** fail — прибавка к шансу провала от дефицита (GDD §3.6.1). */
+function rollGather(rng, practice, fail = 0) {
+  const success = rng.next() < Math.max(0.05, successChance(practice) - fail);
   if (!success) return { success: false, quantity: 0 };
   const bonus = rng.next() < practice * GATHER_RULES.bonusYieldPerPractice ? 1 : 0;
   return { success: true, quantity: 1 + bonus };

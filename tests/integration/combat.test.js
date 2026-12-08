@@ -123,6 +123,56 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(result.loot.length).toBeGreaterThan(0);
   });
 
+  async function winHunt(slime) {
+    await combat.startHunt(slime.id);
+    let result;
+    for (let i = 0; i < COMBAT.maxRounds; i++) {
+      const s = await players.getSlime(database, slime.id);
+      const habit = require('../../src/constants/monsters').MONSTERS[s.activity.monster].habit;
+      const counter = Object.keys(COMBAT.beats).find((a) => COMBAT.beats[a] === habit);
+      result = await combat.act(slime.id, counter);
+      if (result.outcome !== 'continue') break;
+    }
+    return result;
+  }
+
+  test('дичь — запас: победа забирает единицу, выбили — вожак стаи и охоты нет; мало дичи — зверя не найти', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    const slime = await slimeAt(meadow);
+    // Последний зверь (запас 1 из 1 — ещё «много»): победа выбивает дичь.
+    await reserves.lockReserve(database, cell.territory_id, 'game');
+    await database.query("UPDATE territory_reserves SET amount = 1, max = 1 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    expect((await winHunt(slime)).outcome).toBe('win');
+    const bosses = await reserves.listAliveBosses(database, cell.territory_id);
+    expect(bosses.find((b) => b.resource === 'game')).toMatchObject({ boss_key: 'pack_leader_young' });
+    await expect(combat.startHunt(slime.id)).rejects.toMatchObject({ code: 'depleted' });
+    const keys = (await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k);
+    expect(keys).toContain('hunt.depleted');
+
+    // Мало дичи (1 из 100, rng = 0) — зверя не нашли.
+    await database.query("UPDATE raid_bosses SET defeated_at = now() WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    await database.query("UPDATE territory_reserves SET amount = 1, max = 100 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    await expect(combat.startHunt(slime.id)).rejects.toMatchObject({ code: 'no_game_found' });
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+  });
+
+  test('дефицит при сборе: мало ягод — дольше искать', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    const a = await slimeAt(meadow);
+    await activity.startGather(a.id, 'berries');
+    const plenty = (await players.getSlime(database, a.id)).activity;
+    await activity.stop(a.id);
+    await database.query("UPDATE territory_reserves SET amount = 5 WHERE territory_id = $1 AND resource = 'berries'", [cell.territory_id]);
+    await activity.startGather(a.id, 'berries');
+    const low = (await players.getSlime(database, a.id)).activity;
+    expect(low.minutes).toBeCloseTo(plenty.minutes * 1.6);
+    expect(low.scarceFail).toBe(0.25);
+    await activity.stop(a.id);
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'berries'", [cell.territory_id]);
+  });
+
   test('таймаут хода: worker сам защищается и присылает сообщение боя', async () => {
     const slime = await slimeAt(meadow);
     await combat.startHunt(slime.id);
