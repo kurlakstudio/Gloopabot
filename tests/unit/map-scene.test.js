@@ -380,14 +380,17 @@ describe('mapScene', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
-  test('запас дичи территории — уровень под монстром охоты; нет записи game — плашки нет', () => {
+  test('дичь — запас территории: плашка под каждым монстром охоты; нет записи — полный запас, выбита — истощено', () => {
     const base = { center: { q: 0, r: 0 }, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW, cells: world(() => 'meadow') };
     const monsters = (s) => s.tiles.flatMap((t) => t.objects.filter((o) => o.type === 'monster'));
-    const low = buildMapScene({ ...base, territories: { 1: { counts: { meadow: 30 }, reserves: [{ resource: 'game', amount: 5, max: 100 }], bosses: [] } } });
-    expect(monsters(low).length).toBeGreaterThan(0);
+    const at = (reserves) => buildMapScene({ ...base, territories: { 1: { counts: { meadow: 30 }, reserves, bosses: [] } } });
+    const full = at([]);
+    expect(monsters(full).length).toBeGreaterThan(0);
+    expect(monsters(full).every((o) => o.reserve === 'plenty')).toBe(true);
+    const low = at([{ resource: 'game', amount: 5, max: 100 }]);
     expect(monsters(low).every((o) => o.reserve === 'low')).toBe(true);
-    const none = buildMapScene({ ...base, territories: { 1: { counts: { meadow: 30 }, reserves: [], bosses: [] } } });
-    expect(monsters(none).every((o) => o.reserve === undefined)).toBe(true);
-    expect(sceneSignature(low)).not.toBe(sceneSignature(none));
+    const gone = at([{ resource: 'game', amount: 0, max: 100 }]);
+    expect(monsters(gone).every((o) => o.reserve === 'depleted')).toBe(true);
+    expect(sceneSignature(low)).not.toBe(sceneSignature(full));
   });
 });

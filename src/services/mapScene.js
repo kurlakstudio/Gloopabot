@@ -10,6 +10,7 @@ const combatSim = require('../sim/combat');
 const { TERRAINS } = require('../constants/terrain');
 const { GATHERABLES } = require('../constants/gathering');
 const { RUINS } = require('../constants/ruins');
+const { GAME } = require('../constants/world');
 const { translate } = require('../locales');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND
@@ -253,9 +254,10 @@ function buildMapScene(input) {
     });
     if (!kinds.length) continue;
     const kind = kinds[cellHash(t.q, t.r, 1) % kinds.length];
-    // Запас дичи территории (territory_reserves, resource 'game') — плашка под монстром, как у ресурсов.
-    const game = (territories[t.territoryId]?.reserves || []).find((x) => x.resource === 'game');
-    const reserve = game && game.max > 0 ? worldSim.reserveLevel(game.amount, game.max) : null;
+    // Дичь — тоже запас территории (GDD §3.6.1): плашка под монстром, как у ресурсов, и тот же
+    // уровень, что в строке «Запасы территории» (нет записи — полный запас).
+    const territory = t.territoryId != null ? territories[t.territoryId] : null;
+    const reserve = territory ? reserveLevelOf(GAME.resource, territory, fx) : null;
     place(t, ['backRight', 'right', 'backLeft'], {
       type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster, ...(reserve ? { reserve } : {})
     });
