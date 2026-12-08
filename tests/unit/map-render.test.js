@@ -239,6 +239,14 @@ describe('ассеты карты', () => {
     expect(missing).toEqual([]);
   });
 
+  test('у каждого монстра из MONSTERS есть PNG monsters/<key>.png (вожак стаи, боссы, страж руин)', () => {
+    const { MONSTERS } = require('../../src/constants/monsters');
+    const { MAP_RENDER } = require('../../src/constants/map-render');
+    const missing = [...Object.keys(MONSTERS), 'pack_leader', 'pack_leader_young']
+      .filter((key) => !fs.existsSync(path.join(MAP_RENDER.assetsDir, 'monsters', `${key}.png`)));
+    expect(missing).toEqual([]);
+  });
+
   test('у каждой постройки (кроме улучшений ратуши) есть своя стройка buildings/site/<key>.png', () => {
     const { BUILDINGS } = require('../../src/constants/buildings');
     const { MAP_RENDER } = require('../../src/constants/map-render');

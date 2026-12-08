@@ -175,7 +175,8 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 
 ### Монстры охоты (6)
 На клетке, где идёт охота (`combat.monstersAt`), рисуется одна маленькая фигурка; если видов
-несколько, вид выбирается по координатам клетки. Под фигуркой код рисует красное кольцо.
+несколько, вид выбирается по координатам клетки. Под фигуркой код рисует красное кольцо, а если у
+территории есть запас дичи (`territory_reserves`, `game`), — ту же плашку запаса, что у ресурсов.
 
 | key | Монстр | Где | Сюжет (en) |
 |---|---|---|---|
@@ -204,6 +205,8 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `river_pike_young` | Щурёнок | — | a small cheeky pike fish jumping out of a little splash |
 | `ore_golem` | Рудный голем | олово, медь | a massive golem of dark rock with glowing copper and tin ore veins |
 | `ore_golem_young` | Рудный голёмчик | — | a small squat rock golem with a few shiny ore crystals on its back |
+| `pack_leader` | Вожак стаи | дичь | a pack leader raid boss: a huge grizzled alpha wolf with a thick grey-brown mane, an old scar over one eye, glowing amber eyes, standing proud and bracing to charge |
+| `pack_leader_young` | Молодой вожак | — | a young pack leader mini-boss: a scrappy young wolf with a small fluffy grey mane, cocky stance, bright amber eyes, smaller and less scarred |
 
 ### Страж руин (1)
 | key | Монстр | Где | Сюжет (en) |

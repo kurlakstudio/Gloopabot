@@ -253,7 +253,12 @@ function buildMapScene(input) {
     });
     if (!kinds.length) continue;
     const kind = kinds[cellHash(t.q, t.r, 1) % kinds.length];
-    place(t, ['backRight', 'right', 'backLeft'], { type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster });
+    // Запас дичи территории (territory_reserves, resource 'game') — плашка под монстром, как у ресурсов.
+    const game = (territories[t.territoryId]?.reserves || []).find((x) => x.resource === 'game');
+    const reserve = game && game.max > 0 ? worldSim.reserveLevel(game.amount, game.max) : null;
+    place(t, ['backRight', 'right', 'backLeft'], {
+      type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster, ...(reserve ? { reserve } : {})
+    });
   }
 
   // Декор ландшафта: не в каждой клетке (DECOR.chance), слот и небольшой сдвиг — по координатам
@@ -401,7 +406,7 @@ function sceneSignature(scene) {
   const round = (n) => Math.round(n);
   return JSON.stringify({
     t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0,
-      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '']),
+      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.hp ?? '', o.reserve || '']),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),

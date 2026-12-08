@@ -659,6 +659,8 @@ function drawObject(ctx, o) {
     }
   }
   if (o.type === 'boss' && o.maxHp > 0) drawHpBar(ctx, o.x, o.y - h - 8, Math.max(60, h * 0.8), o.hp / o.maxHp);
+  // Запас дичи — та же плашка, что у ресурсов, под кольцом монстра.
+  if (o.type === 'monster' && o.reserve) drawReserveBar(ctx, o.x, o.y + h * 0.13 + 8, o.reserve);
 }
 
 function drawHpBar(ctx, x, y, w, share) {
