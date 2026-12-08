@@ -61,7 +61,8 @@ function vertex(tile, i) {
 /** Ключ PNG постройки по статусу; null — не рисуется. */
 function buildingAssets(b) {
   if (b.upgrade_of) return null;
-  if (b.status === 'site') return { asset: 'buildings/_site', overlay: null };
+  // Стройка — недострой своего здания (buildings/site/<kind>); нет картинки — общие леса _site.
+  if (b.status === 'site') return { asset: `buildings/site/${b.kind}`, fallback: 'buildings/_site', overlay: null };
   if (b.status === 'abandoned') return { asset: 'buildings/_ruins', overlay: null };
   if (b.status !== 'active' && b.status !== 'neglected') return null;
   const kind = b.kind === 'town_hall' ? TOWN_HALL_BY_LEVEL[Number(b.state?.level) || 1] || 'town_hall' : b.kind;
@@ -175,7 +176,7 @@ function buildMapScene(input) {
     const t = tileAt.get(hex.key(b.q, b.r));
     const a = buildingAssets(b);
     if (!t || !a) continue;
-    place(t, ['center'], { type: 'building', asset: a.asset, overlay: a.overlay, size: OBJECT_SIZE.building });
+    place(t, ['center'], { type: 'building', asset: a.asset, fallbackAsset: a.fallback || null, overlay: a.overlay, size: OBJECT_SIZE.building });
   }
 
   // Рейд-боссы и стражи руин живут на территории; рисуются на одной видимой клетке.

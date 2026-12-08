@@ -130,7 +130,7 @@ describe('mapScene', () => {
   });
 
   test('постройки по статусу: стройка, запустение, руины; разрушенные и улучшения не рисуются', () => {
-    expect(buildingAssets({ kind: 'smithy', status: 'site' })).toEqual({ asset: 'buildings/_site', overlay: null });
+    expect(buildingAssets({ kind: 'smithy', status: 'site' })).toEqual({ asset: 'buildings/site/smithy', fallback: 'buildings/_site', overlay: null });
     expect(buildingAssets({ kind: 'smithy', status: 'neglected' })).toEqual({ asset: 'buildings/smithy', overlay: 'buildings/_neglected' });
     expect(buildingAssets({ kind: 'smithy', status: 'abandoned' }).asset).toBe('buildings/_ruins');
     expect(buildingAssets({ kind: 'smithy', status: 'ruined' })).toBeNull();

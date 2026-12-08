@@ -316,7 +316,7 @@ function drawHouseMarks(ctx, layout, marks, kit) {
   const r = Math.max(13, s * 1.45);
   // Значок: светлый кружок с цветной обводкой, внутри — картинка (или цветной кружок без PNG),
   // сверху на ножке над клеткой, как булавка: клетку видно, значок не теряется на ландшафте.
-  const badge = (c, key, ring, dashed) => {
+  const badge = (c, key, ring, dashed, fallback = null) => {
     const cx = c.x;
     const cy = c.y - r - 4;
     ctx.save();
@@ -342,7 +342,7 @@ function drawHouseMarks(ctx, layout, marks, kit) {
     if (dashed) ctx.setLineDash([4, 3]);
     ctx.stroke();
     ctx.setLineDash([]);
-    const img = kit.loadAsset ? kit.loadAsset(key) : null;
+    const img = kit.loadAsset ? (kit.loadAsset(key) || (fallback && kit.loadAsset(fallback))) : null;
     if (img) {
       const h = r * 1.75;
       const w = Math.min(r * 1.75, (img.width / img.height) * h);
@@ -360,7 +360,7 @@ function drawHouseMarks(ctx, layout, marks, kit) {
   };
   for (const b of marks.buildings || []) {
     const c = at.get(hex.key(b.q, b.r));
-    if (c) badge(c, b.asset, b.site ? '#e67e22' : '#8e5b34', b.site);
+    if (c) badge(c, b.asset, b.site ? '#e67e22' : '#8e5b34', b.site, b.fallback);
   }
   for (const m of marks.slimes || []) {
     const c = at.get(hex.key(m.q, m.r));

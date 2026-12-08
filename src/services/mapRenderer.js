@@ -539,7 +539,7 @@ function drawFallback(ctx, o) {
     ctx.lineTo(x, y - h - size * 0.35);
     ctx.lineTo(x + w / 2 + 6, y - h);
     ctx.closePath();
-    ctx.fillStyle = o.asset.endsWith('_ruins') ? '#7d7670' : o.asset.endsWith('_site') ? '#c9a46a' : FALLBACK_COLORS.building;
+    ctx.fillStyle = o.asset.endsWith('_ruins') ? '#7d7670' : (o.asset.endsWith('_site') || o.asset.includes('/site/')) ? '#c9a46a' : FALLBACK_COLORS.building;
     ctx.fill();
     return;
   }
@@ -596,8 +596,11 @@ function drawObject(ctx, o) {
   // Молодой босс без своего PNG — взрослый спрайт (или заглушка) в масштабе 0.7.
   let img = o.type === 'decor' ? seasonal(o.asset) : loadAsset(o.asset);
   let h = o.size;
-  if (!img && o.young) {
-    img = o.fallbackAsset ? loadAsset(o.fallbackAsset) : null;
+  // Нет своей картинки — запасная: молодой босс — взрослый спрайт ×0.7, стройка — общие леса _site.
+  if (!img && o.fallbackAsset) {
+    img = loadAsset(o.fallbackAsset);
+    if (o.young) h = o.size * 0.7;
+  } else if (!img && o.young) {
     h = o.size * 0.7;
   }
   if (o.type !== 'decor') drawShadow(ctx, o.x, o.y, h * 0.7);

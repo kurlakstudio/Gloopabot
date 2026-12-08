@@ -238,6 +238,25 @@ describe('ассеты карты', () => {
       .filter((key) => !fs.existsSync(path.join(MAP_RENDER.assetsDir, 'buildings', `${key}.png`)));
     expect(missing).toEqual([]);
   });
+
+  test('у каждой постройки (кроме улучшений ратуши) есть своя стройка buildings/site/<key>.png', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { MAP_RENDER } = require('../../src/constants/map-render');
+    const missing = Object.keys(BUILDINGS).filter((key) => !BUILDINGS[key].upgradeOf)
+      .filter((key) => !fs.existsSync(path.join(MAP_RENDER.assetsDir, 'buildings', 'site', `${key}.png`)));
+    expect(missing).toEqual([]);
+  });
+
+  testCanvas('стройка без своей картинки рисуется общими лесами _site', () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const s = sampleScene();
+    const t = s.tiles.find((x) => x.objects.some((o) => o.type === 'building')) || s.tiles[0];
+    s.rows.forEach((row) => row.objects.forEach((o) => {
+      if (o.type === 'building') { o.asset = 'buildings/site/__none__'; o.fallbackAsset = 'buildings/_site'; }
+    }));
+    expect(isJpeg(renderer.renderMapScene(s))).toBe(true);
+    expect(t).toBeTruthy();
+  });
 });
 
 describe('mapAtmosphere.recolorPixels', () => {
@@ -369,7 +388,7 @@ describe('карта биома', () => {
     expect(marks.slimes).toEqual([{ q: 3, r: 1 }]);
     expect(marks.buildings).toEqual([
       { q: 1, r: 1, asset: 'buildings/manor', site: false },
-      { q: 2, r: 2, asset: 'buildings/_site', site: true },
+      { q: 2, r: 2, asset: 'buildings/site/tavern', fallback: 'buildings/_site', site: true },
       { q: 4, r: 0, asset: 'buildings/town_hall_town', site: false }
     ]);
     expect(marks.counts).toEqual({ slimes: 1, buildings: 2, sites: 1 });

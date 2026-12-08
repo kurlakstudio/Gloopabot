@@ -226,11 +226,35 @@ left-to-right. 512×128 PNG, no text.»
 ### Состояния построек (`buildings.status`)
 | Файл | Когда | Сюжет (en) |
 |---|---|---|
-| `_site.png` | `site` (стройка) | a construction site: wooden scaffolding, a half-built timber frame, a pile of planks and stones |
+| `_site.png` | `site` (стройка) — запасной, если нет `site/<key>.png` | a construction site: wooden scaffolding, a half-built timber frame, a pile of planks and stones |
 | `_neglected.png` (наложение) | `neglected` (запустение) | overlay only: creeping vines, cobwebs and a few loose boards, transparent everywhere else, same 512×512 framing as buildings |
 | `_ruins.png` | `abandoned` (данж) | crumbling overgrown stone ruins of a building, broken walls, moss and ivy |
 
 `ruined` и `cancelled` не рисуются.
+
+### Стройки — `buildings/site/<key>.png` (14)
+
+У каждой постройки свой недострой: узнаваемый каркас здания, леса и кучи материалов из его
+стоимости. Улучшения ратуши (`town_hall_town/city/capital`) строятся на клетке готовой ратуши —
+отдельной картинки нет. Нет файла — рисуются общие леса `_site.png`. Промпт: СТИЛЬ + «Buildings
+belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
+
+| key | Сюжет (en) |
+|---|---|
+| `manor` | a fortified manor house under construction: half-built stone and timber walls with a small round tower frame, wooden scaffolding, piles of logs, stone blocks and clay bricks |
+| `house_home` | a round thatched cottage under construction: round stone base and timber frame, half-laid thatch roof, small scaffolding, piles of logs, stones and reed bundles |
+| `storage` | a timber barn-warehouse under construction: timber frame with half-boarded walls and an open roof frame, scaffolding, a few crates, piles of logs and stone blocks |
+| `mint` | a small stone mint workshop under construction: half-built stone walls and an unfinished chimney, a big round coin emblem leaning against the wall, piles of stones, clay bricks and copper ore chunks |
+| `tavern` | a two-storey timber tavern under construction: timber frame with a half-built upper floor and no roof yet, a hanging mug sign leaning against it, scaffolding, piles of logs, stones and reed bundles |
+| `smithy` | an open-front stone smithy under construction: half-built stone walls and an unfinished chimney, an anvil already in place, piles of stone blocks, logs and copper ore chunks |
+| `tannery` | a timber tannery shed under construction: bare timber frame without roof, empty wooden drying frames, a wooden vat, piles of logs, stones and folded animal hides |
+| `weaving` | a small weaving workshop cottage under construction: timber frame with half-built walls, an unfinished wooden loom inside, piles of logs, reed bundles and flax bundles |
+| `farm` | a small farmhouse under construction: timber frame with half-built walls, freshly dug crop rows not yet planted, a few fence posts, piles of logs, stones and clay |
+| `market` | a cluster of market stalls under construction: three bare wooden stall frames without canvas, rolled colourful canvas lying on the ground, piles of logs, stones and empty clay pots |
+| `quest_board` | a wooden notice board under construction: two wooden posts with a half-built shingled little roof, the blank board leaning against a post, a small pile of planks and a few stones |
+| `library` | a small stone library under construction: half-built stone walls with empty arched window frames, a dome frame of bare wooden ribs, scaffolding, piles of logs, stone blocks and rolls of linen cloth |
+| `town_hall` | a modest timber village hall under construction: timber frame with an unfinished bell turret without the bell, scaffolding, piles of logs, stone blocks and a small open chest of copper coins |
+| `hut` | a small grass hut under construction: a dome frame of bent sticks with only a few bundles of dry grass tied on, loose piles of cut grass and green herbs nearby, an empty woven basket |
 
 ## 8. Слаймы — `slimes/<key>.png`
 

@@ -57,7 +57,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const buildings = [];
     for (const b of await land.listHouseBuildings(db, slime.house_id)) {
       const a = buildingAssets(b);
-      if (a) buildings.push({ q: b.q, r: b.r, asset: a.asset, site: b.status === 'site' });
+      if (a) buildings.push({ q: b.q, r: b.r, asset: a.asset, ...(a.fallback ? { fallback: a.fallback } : {}), site: b.status === 'site' });
     }
     return {
       slimes: mates,
