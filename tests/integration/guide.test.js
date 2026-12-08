@@ -42,7 +42,7 @@ describe('справочник', () => {
     await bot.sendCallback(ctx, 'g:s:skills');
     expect(ctx.out.edits.at(-1).text).toContain(MILESTONES.join(' · '));
     await bot.sendCallback(ctx, 'g:s:work');
-    expect(ctx.out.edits.at(-1).text).toContain('⚪ очень плохое — 89 %');
+    expect(ctx.out.edits.at(-1).text).toContain('⚪ очень плохое — 90 %');
     await bot.sendCallback(ctx, 'g:o');
     expect(ctx.out.edits.at(-1).text).toContain('по разделам');
   });

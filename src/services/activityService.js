@@ -491,7 +491,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           const tax = await realmService.taxOn(db, t, slime.house_id, quantity, rng.next);
           if (tax) taxed = { liegeId: tax.liegeId, territoryId: t.id, n: tax.tax };
         }
-        // Качество — по единице (GDD §3.13.3): в Междуречье 89 % ⚪, 10 % 🟢, 1 % 🔵. Налог — с худших.
+        // Качество — по единице (GDD §3.13.3): в Междуречье 90 % ⚪, 9 % 🟢, 1 % 🔵. Налог — с худших.
         let parts = gathering.rollNaturalQuality(rng, quantity);
         if (taxed) {
           const split = gathering.splitParts(parts, taxed.n);
