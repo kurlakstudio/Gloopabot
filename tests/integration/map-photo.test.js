@@ -266,4 +266,19 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(captionOf()).toMatch(new RegExp(`Маршрут до «${far.name_ru}» — шагов: \\d+`));
     await movement.stop(me.id);
   });
+
+  test('карта биома: постройки, стройки и слаймы рода — в подписи и на картинке', async () => {
+    const me = await slimeOf(3001);
+    const { rows } = await database.query(
+      "SELECT status, count(*)::int AS n FROM buildings WHERE house_id = $1 AND upgrade_of IS NULL GROUP BY status", [me.house_id]
+    );
+    const n = (st) => rows.filter((x) => st.includes(x.status)).reduce((sum, x) => sum + x.n, 0);
+    const ctx = createCtx(3001);
+    ctx.under({ photo: [{ file_id: 'map' }] });
+    await bot.sendCallback(ctx, 'bm:o');
+    const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
+    const caption = e[0] === 'editMedia' ? e[2].caption : e[1];
+    expect(n(['site'])).toBeGreaterThan(0);   // стройки рода из теста выше
+    expect(caption).toContain(`Род на карте: постройки — ${n(['active', 'neglected'])}, стройки — ${n(['site'])}, слаймы — 0`);
+  });
 });

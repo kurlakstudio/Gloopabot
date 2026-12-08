@@ -305,10 +305,74 @@ function drawRoute(ctx, layout, center, route) {
 }
 
 /**
+ * Род на карте: постройки (своими картинками), стройки (леса и оранжевое кольцо) и другие слаймы
+ * рода (синие). marks — { buildings: [{q, r, asset, site}], slimes: [{q, r}] }; рисуется под меткой
+ * своего слайма. Нет PNG — кружки цвета.
+ */
+function drawHouseMarks(ctx, layout, marks, kit) {
+  if (!marks) return;
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const s = layout.size;
+  const r = Math.max(13, s * 1.45);
+  // Значок: светлый кружок с цветной обводкой, внутри — картинка (или цветной кружок без PNG),
+  // сверху на ножке над клеткой, как булавка: клетку видно, значок не теряется на ландшафте.
+  const badge = (c, key, ring, dashed) => {
+    const cx = c.x;
+    const cy = c.y - r - 4;
+    ctx.save();
+    ctx.strokeStyle = ring;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y);
+    ctx.lineTo(cx, cy + r);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = ring;
+    ctx.fill();
+    ctx.shadowColor = 'rgba(40, 25, 10, 0.4)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(250, 244, 226, 0.97)';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 2.5;
+    if (dashed) ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const img = kit.loadAsset ? kit.loadAsset(key) : null;
+    if (img) {
+      const h = r * 1.75;
+      const w = Math.min(r * 1.75, (img.width / img.height) * h);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 1.5, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(img, cx - w / 2, cy - h / 2 - r * 0.05, w, h);
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = ring;
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+  for (const b of marks.buildings || []) {
+    const c = at.get(hex.key(b.q, b.r));
+    if (c) badge(c, b.asset, b.site ? '#e67e22' : '#8e5b34', b.site);
+  }
+  for (const m of marks.slimes || []) {
+    const c = at.get(hex.key(m.q, m.r));
+    if (c) badge(c, 'slimes/house', '#3f7fd6', false);
+  }
+}
+
+/**
  * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
  * подпись. route — оставшиеся клетки пути (необязательно).
  */
-function drawMarker(ctx, layout, center, text, kit, route = null) {
+function drawMarker(ctx, layout, center, text, kit, route = null, marks = null) {
   const { font, INK } = kit;
   const s = layout.size;
   const p = cellPoint(layout, center.q, center.r);
@@ -339,6 +403,7 @@ function drawMarker(ctx, layout, center, text, kit, route = null) {
   }
   ctx.stroke();
   ctx.restore();
+  drawHouseMarks(ctx, layout, marks, kit);
   drawRoute(ctx, layout, center, route);
   // Пульс и булавка.
   for (const [r, a] of [[s * 3.2, 0.25], [s * 2.2, 0.45]]) {
@@ -372,9 +437,19 @@ function drawMarker(ctx, layout, center, text, kit, route = null) {
   if (!text) return;
   ctx.font = `bold 18px ${font}`;
   const w = ctx.measureText(text).width + 20;
-  const right = p.x + h * 0.6 + w < layout.width - 20;
-  const lx = right ? p.x + h * 0.55 : p.x - h * 0.55 - w;
-  const ly = p.y - h * 0.78 - 14;
+  // Справа от булавки, если влезает и не закрывает значок рода (слайма, постройки) — иначе слева.
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const badgeR = Math.max(13, s * 1.45);
+  const badges = [...(marks?.buildings || []), ...(marks?.slimes || [])]
+    .map((m) => at.get(hex.key(m.q, m.r))).filter(Boolean).map((c) => ({ x: c.x, y: c.y - badgeR - 4 }));
+  const ly0 = p.y - h * 0.78 - 14;
+  const covers = (lx) => badges.some((b) => b.x + badgeR > lx && b.x - badgeR < lx + w && b.y + badgeR > ly0 && b.y - badgeR < ly0 + 28);
+  const rightX = p.x + h * 0.55;
+  const leftX = p.x - h * 0.55 - w;
+  const fitsRight = p.x + h * 0.6 + w < layout.width - 20;
+  const right = fitsRight && (!covers(rightX) || covers(leftX) || leftX < 20);
+  const lx = right ? rightX : leftX;
+  const ly = ly0;
   ctx.fillStyle = 'rgba(247, 239, 216, 0.96)';
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(lx, ly, w, 28, 8);
@@ -389,4 +464,4 @@ function drawMarker(ctx, layout, center, text, kit, route = null) {
   ctx.fillText(text, lx + 10, ly + 15);
 }
 
-module.exports = { BIOME_MAP, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, remainingRoute };
+module.exports = { BIOME_MAP, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute };

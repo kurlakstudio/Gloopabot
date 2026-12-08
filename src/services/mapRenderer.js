@@ -740,7 +740,7 @@ function drawFrame(ctx, scene) {
 
 /** Общее для других картинок карты (карта биома): canvas, шрифт, бумага, чернила. */
 function drawingKit() {
-  return { canvasLib, font: FONT_FAMILY, seededRandom, PARCHMENT, INK, TERRAIN_COLORS };
+  return { canvasLib, font: FONT_FAMILY, seededRandom, PARCHMENT, INK, TERRAIN_COLORS, loadAsset };
 }
 
 module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit };

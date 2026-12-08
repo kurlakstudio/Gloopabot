@@ -72,6 +72,17 @@ async function listBuildings(db, territoryId) {
   return rows;
 }
 
+/** Постройки и стройки рода по всему миру (карта биома): без разрушенных, отменённых и улучшений. */
+async function listHouseBuildings(db, houseId) {
+  const { rows } = await db.query(
+    `SELECT id, q, r, kind, status, state, upgrade_of FROM buildings
+      WHERE house_id = $1 AND status IN ('site', 'active', 'neglected') AND upgrade_of IS NULL
+      ORDER BY id`,
+    [houseId]
+  );
+  return rows;
+}
+
 async function setUsed(db, id, used) {
   await db.query('UPDATE buildings SET used = $2 WHERE id = $1', [id, JSON.stringify(used)]);
 }
@@ -144,5 +155,5 @@ async function listContributions(db, buildingId) {
 
 module.exports = {
   getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
-  listBuildings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions
+  listBuildings, listHouseBuildings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions
 };

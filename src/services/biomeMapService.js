@@ -2,11 +2,14 @@
 
 // Фото карты биома (GDD §15.5) для экрана «🌍 Карта биома»: клетки биома читаются раз в 10 минут,
 // основа картинки рисуется раз на язык и набор клеток, на запрос — только метка слайма. Готовое
-// фото запоминается как Telegram file_id под подписью «язык | клетки | клетка слайма | маршрут».
+// фото запоминается как Telegram file_id под подписью «язык | клетки | клетка слайма | маршрут | род».
 
 const crypto = require('crypto');
 const { InputFile } = require('grammy');
 const world = require('../repositories/world');
+const players = require('../repositories/players');
+const land = require('../repositories/land');
+const { buildingAssets } = require('./mapScene');
 const biomeMap = require('./biomeMap');
 const defaultRenderer = require('./mapRenderer');
 const { translate } = require('../locales');
@@ -42,6 +45,27 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     return entry;
   }
 
+  /**
+   * Род на карте: другие слаймы рода и постройки рода со стройками.
+   * @returns {{ slimes: {q,r}[], buildings: {q,r,asset,site}[], counts: {slimes, buildings, sites} }}
+   */
+  async function houseMarks(db, slime) {
+    if (!slime.house_id) return { slimes: [], buildings: [], counts: { slimes: 0, buildings: 0, sites: 0 } };
+    const mates = (await players.listSlimesOfHouse(db, slime.house_id))
+      .filter((s) => s.id !== slime.id && s.state !== 'dead')
+      .map((s) => ({ q: s.q, r: s.r }));
+    const buildings = [];
+    for (const b of await land.listHouseBuildings(db, slime.house_id)) {
+      const a = buildingAssets(b);
+      if (a) buildings.push({ q: b.q, r: b.r, asset: a.asset, site: b.status === 'site' });
+    }
+    return {
+      slimes: mates,
+      buildings,
+      counts: { slimes: mates.length, buildings: buildings.filter((b) => !b.site).length, sites: buildings.filter((b) => b.site).length }
+    };
+  }
+
   /** Название биома по языку (для подписи, в том числе без картинки). */
   async function biomeName(db, lang) {
     const { rows } = await loadCells(db);
@@ -60,7 +84,10 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     if (!data.rows.length) return null;
     const route = biomeMap.remainingRoute(slime.activity);
     const routeKey = route.map((c) => `${c.q},${c.r}`).join(';');
-    const signature = crypto.createHash('sha1').update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}`).digest('hex');
+    const marks = await houseMarks(db, slime);
+    const marksKey = JSON.stringify([marks.slimes, marks.buildings]);
+    const signature = crypto.createHash('sha1')
+      .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}`).digest('hex');
     const hit = fresh ? null : photos.get(signature);
     if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { media: hit.fileId, signature, cached: true };
     const { layout, base } = layoutFor(lang, data);
@@ -68,7 +95,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks);
     const buffer = cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality });
     return { media: new InputFile(buffer, 'biome.jpg'), signature, cached: false };
   }
@@ -86,7 +113,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     photos.delete(signature);
   }
 
-  return { get, remember, forget, biomeName, cacheSize: () => photos.size };
+  return { get, remember, forget, biomeName, houseMarks, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

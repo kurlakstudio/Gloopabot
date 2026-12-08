@@ -359,7 +359,8 @@
     "btn_biome": "🌍 Biome map",
     "biome_title": "🌍 <b>{{biome}}</b> — biome map",
     "biome_where": "📍 {{name}}: {{region}} › {{district}} › {{territory}}",
-    "biome_hint": "<i>The red outline is the area shown on the Map screen.</i>",
+    "biome_hint": "<i>The red outline is the area shown on the Map screen; blue slimes are your house, an orange ring is a construction site.</i>",
+    "biome_house": "🏠 Your house on the map: buildings — {{buildings}}, sites — {{sites}}, slimes — {{slimes}}",
     "biome_marker": "You are here",
     "biome_route": "🧭 Route to «{{target}}» — steps: {{steps}} (dashed on the map)"
   },

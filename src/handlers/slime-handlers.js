@@ -225,6 +225,14 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return [ctx.t('map.biome_route', { target: escapeHtml(name), steps: remainingSteps(act) })];
   }
 
+  /** Строка «род на карте» для подписи карты биома; у рода ничего нет — []. */
+  async function houseLine(ctx, slime) {
+    if (!biomePhoto) return [];
+    const { counts } = await biomePhoto.houseMarks(database, slime);
+    if (!counts.slimes && !counts.buildings && !counts.sites) return [];
+    return [ctx.t('map.biome_house', counts)];
+  }
+
   // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
   bot.callbackQuery('bm:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -243,6 +251,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
         territory: pick(cell?.territory_ru, cell?.territory_en)
       }),
       ...(await routeLine(ctx, slime)),
+      ...(await houseLine(ctx, slime)),
       '',
       ctx.t('map.biome_hint')
     ].join('\n');

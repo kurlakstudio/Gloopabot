@@ -354,6 +354,47 @@ describe('карта биома', () => {
     jest.restoreAllMocks();
   });
 
+  test('род на карте: другие живые слаймы рода и постройки рода (стройки отдельно), себя нет', async () => {
+    const players = require('../../src/repositories/players');
+    const land = require('../../src/repositories/land');
+    jest.spyOn(players, 'listSlimesOfHouse').mockResolvedValue([
+      { id: 1, q: 0, r: 0, state: 'idle' }, { id: 2, q: 3, r: 1, state: 'idle' }, { id: 3, q: 5, r: 0, state: 'dead' }
+    ]);
+    jest.spyOn(land, 'listHouseBuildings').mockResolvedValue([
+      { q: 1, r: 1, kind: 'manor', status: 'active' }, { q: 2, r: 2, kind: 'tavern', status: 'site' },
+      { q: 4, r: 0, kind: 'town_hall', status: 'active', state: { level: 2 } }
+    ]);
+    const { createBiomeMapService } = require('../../src/services/biomeMapService');
+    const marks = await createBiomeMapService().houseMarks(null, { id: 1, house_id: 7 });
+    expect(marks.slimes).toEqual([{ q: 3, r: 1 }]);
+    expect(marks.buildings).toEqual([
+      { q: 1, r: 1, asset: 'buildings/manor', site: false },
+      { q: 2, r: 2, asset: 'buildings/_site', site: true },
+      { q: 4, r: 0, asset: 'buildings/town_hall_town', site: false }
+    ]);
+    expect(marks.counts).toEqual({ slimes: 1, buildings: 2, sites: 1 });
+    expect((await createBiomeMapService().houseMarks(null, { id: 1, house_id: null })).counts).toEqual({ slimes: 0, buildings: 0, sites: 0 });
+    jest.restoreAllMocks();
+  });
+
+  testCanvas('значки рода рисуются; появилась стройка — другая картинка', async () => {
+    const world = require('../../src/repositories/world');
+    const players = require('../../src/repositories/players');
+    const land = require('../../src/repositories/land');
+    jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
+    jest.spyOn(players, 'listSlimesOfHouse').mockResolvedValue([{ id: 1, q: 0, r: 0 }, { id: 2, q: 3, r: 1 }]);
+    const sites = jest.spyOn(land, 'listHouseBuildings').mockResolvedValue([]);
+    const { createBiomeMapService } = require('../../src/services/biomeMapService');
+    const svc = createBiomeMapService();
+    const me = { id: 1, house_id: 7, q: 0, r: 0 };
+    const a = await svc.get(null, me, 'ru');
+    sites.mockResolvedValue([{ q: -3, r: 2, kind: 'farm', status: 'site' }]);
+    const b = await svc.get(null, me, 'ru');
+    expect(b.signature).not.toBe(a.signature);
+    expect(b.media.fileData.equals(a.media.fileData)).toBe(false);
+    jest.restoreAllMocks();
+  });
+
   test('canvas нет — сервис отдаёт null (экран текстом)', async () => {
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService({ renderer: { isAvailable: () => false, drawingKit: () => null } });
