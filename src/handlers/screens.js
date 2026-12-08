@@ -343,6 +343,7 @@ async function itemsSection(db, ctx, slime) {
   // Склад рода на этой территории (слой 7b).
   if (await houseService.storageHere(db, slime)) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
   kb.text(ctx.t('action.btn_gear'), 'a:gear').text(ctx.t('slime.btn_refresh'), 'm:items');
+  if (inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
   return { text: lines.join('\n'), keyboard: kb };
 }
 

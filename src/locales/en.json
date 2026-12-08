@@ -62,7 +62,8 @@
     "error_not_found": "Slime not found.",
     "arrived": "🟢 {{name}} reached “{{territory}}” · {{terrain}} ({{q}}, {{r}}).\n<i>“We're here! I have no feet, but they're tired anyway.”</i>",
     "error_exhausted": "The slime is worn out — sleep first.",
-    "error_dead": "The slime has fallen and awaits revival."
+    "error_dead": "The slime has fallen and awaits revival.",
+    "error_flooded": "🌊 Can't get there: the spring flood — floodplains are under water until summer. Find a way around or wait."
   },
   "terrain": {
     "field": "Field",
@@ -187,7 +188,13 @@
     "eat": "🍽 Eat: {{item}}",
     "eaten": "Yum!",
     "gear_item": "• {{item}} — {{quality}}, durability {{dur}}/{{durMax}}{{maker}}",
-    "equip": "🛡 Equip: {{item}}"
+    "equip": "🛡 Equip: {{item}}",
+    "btn_drop": "🗑 Drop",
+    "drop_title": "🗑 <b>What to drop?</b> The item is gone for good.",
+    "drop_confirm": "🗑 Drop {{item}} (×{{n}} in the bag)? This cannot be undone.",
+    "drop_one": "🗑 1 pc",
+    "drop_all": "🗑 All (×{{n}})",
+    "dropped": "Dropped: {{item}} ×{{n}}"
   },
   "cook": {
     "title": "🍳 <b>Crafting</b>",
@@ -506,7 +513,8 @@
     "stock_title": "📦 <b>Storage condition</b> — «{{name}}»",
     "stock_hint": "All house storages count. «≥» — there is cargo (no empty caravans); «&lt;» — gather while stock is low.",
     "stock_empty": "Storages and bag are empty — put something into storage to pick it.",
-    "stock_pick_n": "📦 {{item}}: when should the scenario run?"
+    "stock_pick_n": "📦 {{item}}: when should the scenario run?",
+    "manual_takeover": "🧠 {{name}}: AFK is off — you are in control now. Turn it back on in 🧠 AFK."
   },
   "journal": {
     "gather_success": [
@@ -956,7 +964,8 @@
     "error_not_here": "Stand on the building’s cell.",
     "error_no_access": "Not your house’s building.",
     "error_capacity": "No places left (capacity {{max}}).",
-    "error_no_coins": "Not enough coins: {{amount}} × {{coin}}."
+    "error_no_coins": "Not enough coins: {{amount}} × {{coin}}.",
+    "error_equipped": "Unequip the item first."
   },
   "upkeep": {
     "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: house storage lacked the upkeep. Durability {{durability}}/{{max}}.",

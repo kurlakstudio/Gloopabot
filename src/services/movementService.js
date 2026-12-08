@@ -19,7 +19,7 @@ const STEP_EVENT = 'slime.step';
 class MovementError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // no_path | busy_other | not_found | already_moving | exhausted | dead
+    this.code = code; // no_path | flooded | busy_other | not_found | already_moving | exhausted | dead
   }
 }
 
@@ -54,9 +54,14 @@ function createMovementService({ database, clock }) {
 
       // Сезон: затопленные поймы непроходимы, шаг быстрее или медленнее (GDD §3.11).
       const fx = worldSim.effectsAt(clock.now());
-      const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded, { q: slime.q, r: slime.r });
+      const baseTerrain = await world.loadTerrainMap(db);
+      const terrainAt = worldSim.seasonalTerrain(baseTerrain, fx.flooded, { q: slime.q, r: slime.r });
       const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier);
-      if (!plan) throw new MovementError('no_path');
+      if (!plan) {
+        // Без разлива путь есть — объяснить игроку, что мешает сезон, а не карта.
+        const dry = fx.flooded.length && planMove({ q: slime.q, r: slime.r }, target, baseTerrain, fx.stepMultiplier);
+        throw new MovementError(dry ? 'flooded' : 'no_path');
+      }
 
       await events.cancelEvent(db, slime.activity_event_id);
       const dueAt = new Date(clock.now().getTime() + plan.firstStepMs);

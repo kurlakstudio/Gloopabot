@@ -5,6 +5,7 @@
 
 const { InlineKeyboard } = require('grammy');
 const knowledgeService = require('../services/knowledgeService');
+const houseService = require('../services/houseService');
 const items = require('../repositories/items');
 const crafting = require('../sim/crafting');
 const skillsSim = require('../sim/skills');
@@ -70,6 +71,41 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     await ctx.answerCallbackQuery();
     await showSection(ctx, 'items', { edit: true });
   });
+
+  // Выбросить из сумки (GDD §3.13.2): выбор стопки → «1 шт» или «всё» — безвозвратно.
+  bot.callbackQuery('a:dr', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const inv = (await items.listInventory(database, slime.id)).filter((i) => !i.equipped_slot);
+    const kb = new InlineKeyboard();
+    inv.forEach((it, i) => {
+      kb.text(`${ctx.t(`item.${it.type_key}`)} ×${it.quantity}`, `a:dr:${it.id}`);
+      if (i % 2 === 1) kb.row();
+    });
+    kb.row().text(ctx.t('common.back'), 'm:items');
+    await edit(ctx, ctx.t(inv.length ? 'inventory.drop_title' : 'inventory.empty'), kb);
+  }));
+
+  bot.callbackQuery(/^a:dr:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const it = (await items.listInventory(database, slime.id)).find((i) => String(i.id) === ctx.match[1]);
+    if (!it) return showSection(ctx, 'items', { edit: true });
+    const item = ctx.t(`item.${it.type_key}`);
+    const kb = new InlineKeyboard().text(ctx.t('inventory.drop_one'), `a:drq:${it.id}:1`);
+    if (Number(it.quantity) > 1) kb.text(ctx.t('inventory.drop_all', { n: it.quantity }), `a:drq:${it.id}:all`);
+    kb.row().text(ctx.t('common.back'), 'a:dr');
+    return edit(ctx, ctx.t('inventory.drop_confirm', { item, n: it.quantity }), kb);
+  }));
+
+  bot.callbackQuery(/^a:drq:(\d+):(1|all)$/, (ctx) => withSlime(ctx, async (slime) => {
+    try {
+      const res = await database.transaction((db) => houseService.dropItem(db, slime, ctx.match[1], ctx.match[2] === 'all' ? null : 1));
+      await ctx.answerCallbackQuery(ctx.t('inventory.dropped', { item: ctx.t(`item.${res.typeKey}`), n: res.quantity }));
+    } catch (err) {
+      if (!(err instanceof houseService.HouseError)) throw err;
+      await ctx.answerCallbackQuery({ text: ctx.t(`house.error_${err.code}`), show_alert: true });
+    }
+    return showSection(ctx, 'items', { edit: true });
+  }));
 
   bot.callbackQuery(/^a:eat:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.eat(slime.id, ctx.match[1]), 'inventory.eaten');

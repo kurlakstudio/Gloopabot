@@ -72,6 +72,23 @@ async function putToStorage(db, slime, itemId, quantity) {
   return { typeKey: item.type_key, quantity: q };
 }
 
+/**
+ * Выбросить из сумки (GDD §3.13.2): стопку или её часть, безвозвратно; надетое — нельзя.
+ * @returns {{ typeKey, quantity }}
+ */
+async function dropItem(db, slime, itemId, quantity) {
+  const { rows: [item] } = await db.query(
+    "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 FOR UPDATE", [itemId, slime.id]
+  );
+  if (!item) throw new HouseError('no_item');
+  if (item.equipped_slot) throw new HouseError('equipped');
+  const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
+  if (q >= Number(item.quantity)) await db.query('DELETE FROM items WHERE id = $1', [item.id]);
+  else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [item.id, q]);
+  await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'item.dropped', params: { item: item.type_key, quantity: q } });
+  return { typeKey: item.type_key, quantity: q };
+}
+
 /** Взять со склада в сумку. */
 async function takeFromStorage(db, slime, itemId, quantity) {
   const st = await storageHere(db, slime);
@@ -296,7 +313,7 @@ async function handleUpkeepEvent(db, event, now) {
 }
 
 module.exports = {
-  storageSlots,
+  storageSlots, dropItem,
   HouseError, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT

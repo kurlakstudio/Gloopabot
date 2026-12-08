@@ -145,7 +145,7 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     const flood = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.terrain = 'floodplain'
       ORDER BY abs(c.q - $1) + abs(c.r - $2) LIMIT 1`, [meadow.q, meadow.r])).rows[0];
     clock.set(SPRING);
-    await expect(movement.startMove(slime.id, flood)).rejects.toMatchObject({ code: 'no_path' });
+    await expect(movement.startMove(slime.id, flood)).rejects.toMatchObject({ code: 'flooded' });
     clock.set(NEUTRAL_TIME);
     await expect(movement.startMove(slime.id, flood)).resolves.toBeTruthy();
   });

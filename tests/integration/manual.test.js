@@ -1,0 +1,127 @@
+// Ручное управление (GDD §3.4, §3.13.2): ручное действие выключает АФК; выбросить из сумки.
+// Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createCombatService } = require('../../src/services/combatService');
+const { createAfkService } = require('../../src/services/afkService');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
+const { manualTakeover, isManualAction } = require('../../src/handlers/manual-takeover');
+const { ensurePlayer } = require('../../src/services/playerService');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+
+describe('ручные действия: какие кнопки выключают АФК', () => {
+  test('шаг, путь, сбор, охота — да; экраны и настройки — нет', () => {
+    for (const d of ['s:mv:se', 's:goto:start', 'a:g:berries', 'a:hunt', 'r:5', 'st:w:1:guard', 'wr:s']) expect(isManualAction(d)).toBe(true);
+    for (const d of ['m:map', 'm:afk', 'k:s:abc', 'a:inv', 'a:dr', 'a:drq:1:all', 'h:bd:3']) expect(isManualAction(d)).toBe(false);
+  });
+});
+
+describeDb('ручное управление (PostgreSQL)', () => {
+  let clock;
+  let afk;
+  let meadow;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    process.env.INSPIRATION_MODE = 'test';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    meadow = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+  });
+
+  afterAll(async () => {
+    delete process.env.INSPIRATION_MODE;
+    await database.close();
+  });
+
+  let nextUser = 15000;
+  async function newSlime() {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, meadow.q, meadow.r]);
+    await items.saveSkill(database, slime.id, 'foraging', { practice: 5, manual_successes: 5, mastered_at: new Date() }, new Date());
+    return { slime: await players.getSlime(database, slime.id), userId: nextUser };
+  }
+
+  function setup() {
+    clock = createFakeClock(NEUTRAL_TIME);
+    const movement = createMovementService({ database, clock });
+    const activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
+    const combat = createCombatService({ database, clock });
+    afk = createAfkService({ database, clock, movement, activity, combat });
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    return bot;
+  }
+
+  test('ручной шаг в АФК: АФК выключается, игроку — сообщение; без АФК — тихо', async () => {
+    setup();
+    const { slime, userId } = await newSlime();
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать');
+    await afk.toggleScenario(slime.id, id);
+    await afk.setAfk(slime.id, true);
+    const mw = manualTakeover({ database, afk });
+    const ctx = { ...createCtx(userId), callbackQuery: { data: 's:mv:se' } };
+    let passed = false;
+    await mw(ctx, async () => { passed = true; });
+    expect(passed).toBe(true);
+    expect((await players.getSlime(database, slime.id)).afk).toBe(false);
+    expect(ctx.out.replies[0].text).toContain('АФК выключен');
+
+    const ctx2 = { ...createCtx(userId), callbackQuery: { data: 's:mv:se' } };
+    await mw(ctx2, async () => {});
+    expect(ctx2.out.replies).toHaveLength(0);
+    // Экран — не ручное действие: АФК не трогаем.
+    await afk.setAfk(slime.id, true);
+    await mw({ ...createCtx(userId), callbackQuery: { data: 'm:map' } }, async () => {});
+    expect((await players.getSlime(database, slime.id)).afk).toBe(true);
+  });
+
+  test('выбросить: выбор стопки, 1 шт или всё; надетое не выбросить', async () => {
+    const bot = setup();
+    const { slime, userId } = await newSlime();
+    await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 5 });
+    const ctx = createCtx(userId);
+    await bot.sendCallback(ctx, 'm:items');
+    expect(buttons(ctx.out.edits.at(-1)?.extra || ctx.out.replies.at(-1).extra)).toContain('a:dr');
+    await bot.sendCallback(ctx, 'a:dr');
+    const berries = (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'berries');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`a:dr:${berries.id}`);
+    await bot.sendCallback(ctx, `a:dr:${berries.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual(expect.arrayContaining([`a:drq:${berries.id}:1`, `a:drq:${berries.id}:all`]));
+    await bot.sendCallback(ctx, `a:drq:${berries.id}:1`);
+    expect((await items.countByType(database, slime.id)).berries).toBe(4);
+    await bot.sendCallback(ctx, `a:drq:${berries.id}:all`);
+    expect((await items.countByType(database, slime.id)).berries || 0).toBe(0);
+    const { rows } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'item.dropped'", [slime.id]);
+    expect(rows.map((r) => r.params.quantity)).toEqual([1, 4]);
+
+    const { rows: [sword] } = await database.query(
+      "INSERT INTO items (type_key, quantity, durability, container_type, container_id, equipped_slot) VALUES ('bronze_sword', 1, 120, 'slime', $1, 'weapon') RETURNING id",
+      [slime.id]
+    );
+    await bot.sendCallback(ctx, `a:drq:${sword.id}:all`);
+    expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true, text: 'Сначала сними предмет.' });
+    expect((await database.query('SELECT 1 FROM items WHERE id = $1', [sword.id])).rows).toHaveLength(1);
+  });
+});
