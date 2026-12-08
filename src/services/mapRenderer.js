@@ -412,12 +412,15 @@ function drawTile(ctx, t) {
  * Нет PNG — мягкий затенённый бугор кодом.
  */
 function drawMound(ctx, t) {
-  const w = S * SQRT3 * t.mound.width;
-  const bottom = t.y + S * SQ * 0.72;
+  // С постройкой — фон за ней: крупнее постройки (склоны выходят по обе стороны), чуть сзади;
+  // постройка стоит у подножия на земле.
+  const w = S * SQRT3 * t.mound.width * (t.mound.behind ? 1.35 : 1);
+  const bottom = t.y + S * SQ * (t.mound.behind ? 0.12 : 0.72);
+  const cx = t.x;
   const img = seasonal(t.mound.asset);
   if (img) {
     const h = (img.height / img.width) * w;
-    ctx.drawImage(img, t.x - w / 2, bottom - h, w, h);
+    ctx.drawImage(img, cx - w / 2, bottom - h, w, h);
     return;
   }
   const g = ctx.createRadialGradient(t.x - w * 0.12, t.y - t.mound.height * 0.6, 2, t.x, t.y, w * 0.5);

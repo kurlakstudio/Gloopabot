@@ -350,8 +350,11 @@ function buildMapScene(input) {
   for (const t of tiles) {
     const m = MOUND[t.terrain];
     if (!m) continue;
-    t.mound = { ...m, asset: `hills/${t.terrain}_${(cellHash(t.q, t.r, 60) % m.variants) + 1}` };
-    for (const o of t.objects) o.y -= moundLift(m, o.x - t.x, o.y - t.y);
+    // С постройкой холм — фон за ней (постройка стоит у подножия на земле): на вершине она висела
+    // над холмом, а склон торчал перед ней. Без постройки объекты поднимаются на склон.
+    const behind = t.objects.some((o) => o.type === 'building');
+    t.mound = { ...m, asset: `hills/${t.terrain}_${(cellHash(t.q, t.r, 60) % m.variants) + 1}`, behind };
+    if (!behind) for (const o of t.objects) o.y -= moundLift(m, o.x - t.x, o.y - t.y);
   }
 
   // Порядок: ряды сзади вперёд; внутри ряда — плитки слева направо, затем объекты по y.
