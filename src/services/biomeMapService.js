@@ -2,7 +2,7 @@
 
 // Фото карты биома (GDD §15.5) для экрана «🌍 Карта биома»: клетки биома читаются раз в 10 минут,
 // основа картинки рисуется раз на язык и набор клеток, на запрос — только метка слайма. Готовое
-// фото запоминается как Telegram file_id под подписью «язык | клетки | клетка слайма».
+// фото запоминается как Telegram file_id под подписью «язык | клетки | клетка слайма | маршрут».
 
 const crypto = require('crypto');
 const { InputFile } = require('grammy');
@@ -58,7 +58,9 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     if (!renderer.isAvailable()) return null;
     const data = await loadCells(db);
     if (!data.rows.length) return null;
-    const signature = crypto.createHash('sha1').update(`${lang}|${data.version}|${slime.q},${slime.r}`).digest('hex');
+    const route = biomeMap.remainingRoute(slime.activity);
+    const routeKey = route.map((c) => `${c.q},${c.r}`).join(';');
+    const signature = crypto.createHash('sha1').update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}`).digest('hex');
     const hit = fresh ? null : photos.get(signature);
     if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { media: hit.fileId, signature, cached: true };
     const { layout, base } = layoutFor(lang, data);
@@ -66,7 +68,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route);
     const buffer = cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality });
     return { media: new InputFile(buffer, 'biome.jpg'), signature, cached: false };
   }

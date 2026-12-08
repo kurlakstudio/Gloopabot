@@ -12,6 +12,7 @@ const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
 const { ACTIVE_INDICATOR, SECTIONS } = require('../constants/menu');
 const hex = require('../sim/hex');
+const { remainingSteps } = require('../sim/movement');
 const { escapeHtml } = require('../utils/html');
 const { SLIME_NAME } = require('../constants/sim');
 const { fitCaption } = require('../utils/caption');
@@ -211,6 +212,16 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     await showSection(ctx, section, { edit: true });
   });
 
+  /** Строка маршрута «Идти к…» для подписи карты биома: цель и оставшиеся шаги; не идёт — []. */
+  async function routeLine(ctx, slime) {
+    const act = slime.activity;
+    if (act?.type !== 'move' || !act.target || act.dir) return [];
+    const target = await world.getCellInfo(database, act.target.q, act.target.r);
+    const name = (ctx.lang === 'en' ? (target?.territory_en || target?.territory_ru) : (target?.territory_ru || target?.territory_en))
+      || `${act.target.q}, ${act.target.r}`;
+    return [ctx.t('map.biome_route', { target: escapeHtml(name), steps: remainingSteps(act) })];
+  }
+
   // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
   bot.callbackQuery('bm:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -228,6 +239,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
         district: pick(cell?.district_ru, cell?.district_en),
         territory: pick(cell?.territory_ru, cell?.territory_en)
       }),
+      ...(await routeLine(ctx, slime)),
       '',
       ctx.t('map.biome_hint')
     ].join('\n');

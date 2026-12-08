@@ -354,7 +354,8 @@
     "biome_title": "🌍 <b>{{biome}}</b> — карта биома",
     "biome_where": "📍 {{name}}: {{region}} › {{district}} › {{territory}}",
     "biome_hint": "<i>Красная рамка — окрестность с экрана «Карта».</i>",
-    "biome_marker": "Вы здесь"
+    "biome_marker": "Вы здесь",
+    "biome_route": "🧭 Маршрут до «{{target}}» — шагов: {{steps}} (пунктир на карте)"
   },
   "work": {
     "title": "🔨 <b>Дела</b> · {{terrain}}",

@@ -354,7 +354,8 @@
     "biome_title": "🌍 <b>{{biome}}</b> — biome map",
     "biome_where": "📍 {{name}}: {{region}} › {{district}} › {{territory}}",
     "biome_hint": "<i>The red outline is the area shown on the Map screen.</i>",
-    "biome_marker": "You are here"
+    "biome_marker": "You are here",
+    "biome_route": "🧭 Route to «{{target}}» — steps: {{steps}} (dashed on the map)"
   },
   "work": {
     "title": "🔨 <b>Work</b> · {{terrain}}",

@@ -91,6 +91,12 @@ function buildBiomeLayout(cells, lang = 'ru') {
   };
 }
 
+/** Оставшиеся клетки пути «Идти к…» (activity.path со следующего шага); не идёт — []. */
+function remainingRoute(activity) {
+  if (activity?.type !== 'move' || !Array.isArray(activity.path)) return [];
+  return activity.path.slice(activity.step || 0).map((c) => ({ q: c.q, r: c.r }));
+}
+
 /** Точка клетки на карте биома; null — клетки нет. */
 function cellPoint(layout, q, r) {
   const t = layout.cells.find((c) => c.q === q && c.r === r);
@@ -230,8 +236,79 @@ function drawBase(layout, kit) {
   return cv;
 }
 
-/** Метка слайма: рамка окрестности (что видно на экране «Карта»), булавка и подпись. */
-function drawMarker(ctx, layout, center, text, kit) {
+/**
+ * Маршрут «Идти к…»: пунктир от слайма по оставшимся клеткам пути, стрелки по ходу и флажок цели.
+ * route — оставшиеся клетки (activity.path.slice(activity.step)); пусто — ничего не рисуется.
+ */
+function drawRoute(ctx, layout, center, route) {
+  if (!route || !route.length) return;
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const pts = [center, ...route].map((c) => at.get(hex.key(c.q, c.r))).filter(Boolean);
+  if (pts.length < 2) return;
+  const s = layout.size;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const line = () => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  };
+  ctx.strokeStyle = 'rgba(255, 250, 235, 0.9)';
+  ctx.lineWidth = 8;
+  line();
+  ctx.strokeStyle = '#c0392b';
+  ctx.lineWidth = 3.5;
+  ctx.setLineDash([9, 6]);
+  line();
+  ctx.setLineDash([]);
+  // Стрелки по ходу — на каждом третьем отрезке.
+  ctx.fillStyle = '#c0392b';
+  for (let i = 1; i < pts.length; i += 3) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const k = Math.max(6, s * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(mx + Math.cos(ang) * k, my + Math.sin(ang) * k);
+    ctx.lineTo(mx + Math.cos(ang + 2.5) * k, my + Math.sin(ang + 2.5) * k);
+    ctx.lineTo(mx + Math.cos(ang - 2.5) * k, my + Math.sin(ang - 2.5) * k);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Флажок цели.
+  const g = pts[pts.length - 1];
+  const pole = Math.max(22, s * 2.2);
+  ctx.beginPath();
+  ctx.arc(g.x, g.y, Math.max(5, s * 0.5), 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(192, 57, 43, 0.35)';
+  ctx.fill();
+  ctx.strokeStyle = '#3d2b18';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(g.x, g.y);
+  ctx.lineTo(g.x, g.y - pole);
+  ctx.stroke();
+  ctx.fillStyle = '#2e7dd1';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(g.x, g.y - pole);
+  ctx.lineTo(g.x + pole * 0.65, g.y - pole * 0.8);
+  ctx.lineTo(g.x, g.y - pole * 0.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
+ * подпись. route — оставшиеся клетки пути (необязательно).
+ */
+function drawMarker(ctx, layout, center, text, kit, route = null) {
   const { font, INK } = kit;
   const s = layout.size;
   const p = cellPoint(layout, center.q, center.r);
@@ -262,6 +339,7 @@ function drawMarker(ctx, layout, center, text, kit) {
   }
   ctx.stroke();
   ctx.restore();
+  drawRoute(ctx, layout, center, route);
   // Пульс и булавка.
   for (const [r, a] of [[s * 3.2, 0.25], [s * 2.2, 0.45]]) {
     ctx.beginPath();
@@ -311,4 +389,4 @@ function drawMarker(ctx, layout, center, text, kit) {
   ctx.fillText(text, lx + 10, ly + 15);
 }
 
-module.exports = { BIOME_MAP, buildBiomeLayout, cellPoint, drawBase, drawMarker };
+module.exports = { BIOME_MAP, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, remainingRoute };

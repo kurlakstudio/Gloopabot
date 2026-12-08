@@ -320,6 +320,30 @@ describe('карта биома', () => {
     jest.restoreAllMocks();
   });
 
+  test('маршрут «Идти к…»: оставшиеся клетки пути со следующего шага; не идёт — пусто', () => {
+    const act = { type: 'move', path: [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }], step: 1, target: { q: 3, r: 0 } };
+    expect(biomeMap.remainingRoute(act)).toEqual([{ q: 2, r: 0 }, { q: 3, r: 0 }]);
+    expect(biomeMap.remainingRoute({ type: 'gather' })).toEqual([]);
+    expect(biomeMap.remainingRoute(null)).toEqual([]);
+  });
+
+  testCanvas('маршрут рисуется, у идущего слайма — другая картинка (кеш не путает)', async () => {
+    const world = require('../../src/repositories/world');
+    jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
+    const { createBiomeMapService } = require('../../src/services/biomeMapService');
+    const svc = createBiomeMapService();
+    const still = { id: 1, q: -4, r: 0 };
+    const walking = { ...still, activity: { type: 'move', path: [{ q: -3, r: 0 }, { q: -2, r: 0 }, { q: 3, r: 0 }], step: 0, target: { q: 3, r: 0 } } };
+    const a = await svc.get(null, still, 'ru');
+    svc.remember(a.signature, { photo: [{ file_id: 'still' }] });
+    const b = await svc.get(null, walking, 'ru');
+    expect(b.cached).toBe(false);
+    expect(b.signature).not.toBe(a.signature);
+    expect(isJpeg(b.media.fileData)).toBe(true);
+    expect(b.media.fileData.equals(a.media.fileData)).toBe(false);
+    jest.restoreAllMocks();
+  });
+
   test('canvas нет — сервис отдаёт null (экран текстом)', async () => {
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService({ renderer: { isAvailable: () => false, drawingKit: () => null } });

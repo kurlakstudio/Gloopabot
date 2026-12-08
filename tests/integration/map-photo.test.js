@@ -81,6 +81,7 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
   let bot;
   let renderer;
   let mapPhoto;
+  let movement;
 
   beforeAll(async () => {
     process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
@@ -93,6 +94,7 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     world.resetTerrainCache();
     bot = createFakeBot();
     const clock = createFakeClock();
+    movement = createMovementService({ database, clock });
     // Настоящий рендер, если canvas есть; иначе — заглушка-JPEG (проверяем поток сообщений).
     const real = require('../../src/services/mapRenderer');
     renderer = {
@@ -103,7 +105,7 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     mapPhoto = createMapPhotoService({ renderer });
     registerSlimeHandlers(bot, {
       database,
-      movement: createMovementService({ database, clock }),
+      movement,
       activity: createActivityService({ database, clock }),
       mapPhoto,
       biomePhoto: createBiomeMapService()
@@ -242,5 +244,26 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     ctx.out.log.length = 0;
     await bot.sendCallback(ctx, 'm:map');
     expect(ctx.out.log.some((e) => e[0] === 'editMedia')).toBe(true);
+  });
+
+  test('карта биома: идёт «Идти к…» — в подписи маршрут до цели, без пути — строки нет', async () => {
+    const me = await slimeOf(3002);
+    const ctx = createCtx(3002);
+    ctx.under({ photo: [{ file_id: 'map' }] });
+    await bot.sendCallback(ctx, 'bm:o');
+    const captionOf = () => {
+      const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
+      return e[0] === 'editMedia' ? e[2].caption : e[1];
+    };
+    expect(captionOf()).not.toContain('Маршрут');
+
+    const cell = await world.getCellInfo(database, me.q, me.r);
+    const far = (await world.listTerritoriesOfDistrict(database, cell.district_id)).find((t) => t.id !== cell.territory_id);
+    const target = await world.getTerritoryCenterCell(database, far.id);
+    await movement.startMove(me.id, target);
+    ctx.out.log.length = 0;
+    await bot.sendCallback(ctx, 'bm:o');
+    expect(captionOf()).toMatch(new RegExp(`Маршрут до «${far.name_ru}» — шагов: \\d+`));
+    await movement.stop(me.id);
   });
 });
