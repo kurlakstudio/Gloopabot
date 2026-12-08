@@ -66,7 +66,8 @@ describe('сборка сводки (§3–§4)', () => {
     expect(text).toContain('Утренняя сводка рода');
     expect(text).toContain('с 21:00');
     expect(text).toContain('Ягоды ×3');
-    expect(text).toContain('Лепёшка ×1');
+    expect(text).toContain('🍳 Лепёшка ×1'); // еда — «приготовлено», не «смастерено»
+    expect(text).not.toContain('смастерил');
     expect(text).toContain('побед: 1');
     expect(text).toContain('гибелей: 1');
     expect(text).toContain('📈 Собирательство 42 → 51');

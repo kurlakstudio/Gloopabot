@@ -322,7 +322,7 @@
     "presets_title": "Pick a preset — you can edit it after:",
     "preset_forage_eat": "🧺 Gather and eat",
     "preset_hunt_cook": "🏹 Hunt and cook",
-    "preset_craft_all": "🔨 Craft while materials last",
+    "preset_craft_all": "🍳 Cook while there are materials",
     "scenario_title": "✏️ <b>{{name}}</b> {{mark}}",
     "steps_title": "<b>Steps</b> ({{n}}/{{max}}):",
     "steps_empty": "No steps — add the first one.",
@@ -406,7 +406,13 @@
     "seasons_title": "🗓 <b>Seasons of “{{name}}”</b>\nOutside the checked seasons the scenario does not start.",
     "tactic_block": "always block",
     "fail_land_closed": "🚪 {{name}}: in “{{scenario}}” the land is closed to outsiders.",
-    "fail_toll_unpaid": "🪙 {{name}}: in “{{scenario}}” there is nothing to pay the land toll with."
+    "fail_toll_unpaid": "🪙 {{name}}: in “{{scenario}}” there is nothing to pay the land toll with.",
+    "step_cook": "🍳 Cook: {{item}} — {{until}}",
+    "type_cook": "🍳 Cook",
+    "wizard_cook": "What to cook?",
+    "mastered_list": "✅ Already mastered: {{list}}",
+    "mastered_none": "Nothing mastered yet. Master a skill by hand (5 successful tasks) — then AFK can do it.",
+    "legend": "✅ — mastered, AFK can do it · 🔒 — master it by hand first"
   },
   "journal": {
     "gather_success": [
@@ -488,6 +494,16 @@
       "{{name}} passed the “{{skill}}” exam. It was also the examiner.",
       "Mastered: “{{skill}}”. {{name}} demands a medal.",
       "{{name}}: “{{skill}}”? Pff, easy. (It wasn't.)"
+    ],
+    "cook": [
+      "{{name}} cooked {{item}}. Smells… edible!",
+      "{{name}} worked some campfire magic — out came {{item}}. Smoky, tasty.",
+      "{{item}} by chef {{name}}. Served hot, eaten fast.",
+      "{{name}} cooked {{item}} and almost didn't eat it on the way.",
+      "The smell of {{item}} spread three cells away. {{name}} is proud.",
+      "{{name}} cooked {{item}} with love. And a little berry juice.",
+      "{{item}} is ready! {{name}} licked its whole body.",
+      "Chef slime {{name}}: {{item}}. A Michelin star is surely coming."
     ]
   },
   "digest": {
@@ -505,7 +521,8 @@
     "skill_growth": "📈 {{skill}} {{from}} → {{to}}",
     "nothing": "Nothing new yet — the slimes are resting.",
     "btn_open": "🟢 Open",
-    "btn_settings": "⚙️ Settings"
+    "btn_settings": "⚙️ Settings",
+    "cooked": "🍳 {{list}}"
   },
   "notify": {
     "btn_digest": "📜 Digest",

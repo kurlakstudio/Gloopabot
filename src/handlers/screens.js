@@ -83,7 +83,7 @@ async function activityLine(db, ctx, slime, cell) {
   if (act?.type === 'gather') return ctx.t('slime.gathering', { resource: ctx.t(`item.${act.resource}`), left: remainingText(act) });
   if (act?.type === 'craft') {
     const cooking = RECIPES[act.recipe]?.skill === 'cooking';
-    return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${act.recipe}`), left: remainingText(act) });
+    return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
   if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), left: remainingText(act) });

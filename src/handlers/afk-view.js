@@ -5,6 +5,7 @@ const inspirationSim = require('../sim/inspiration');
 // Тексты раздела 🧠 АФК: описание шагов, сценариев, вдохновения (техдизайн слоя 3, §10).
 
 const behaviorSim = require('../sim/behavior');
+const { RECIPES } = require('../constants/recipes');
 const { escapeHtml } = require('../utils/html');
 
 /** Шаг сценария одной строкой. */
@@ -22,7 +23,9 @@ function stepText(t, step, targetsNames = {}) {
   }
   if (step.type === 'craft') {
     const until = step.until.kind === 'materials' ? t('afk.until_materials') : t('afk.until_times', { n: step.until.n });
-    return t('afk.step_craft', { item: t(`item.${step.recipe}`), until });
+    const r = RECIPES[step.recipe];
+    // Еду готовят, остальное мастерят (кулинария — тоже ремесло, но слово другое).
+    return t(r?.skill === 'cooking' ? 'afk.step_cook' : 'afk.step_craft', { item: t(`item.${r?.output || step.recipe}`), until });
   }
   if (step.type === 'hunt') {
     const until = step.until.kind === 'wins' ? t('afk.until_wins', { n: step.until.n }) : t('afk.until_hp', { n: step.until.pct });

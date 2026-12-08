@@ -5,6 +5,7 @@
 
 const { DIGEST_HOURS, DIGEST, HIGHLIGHT_WEIGHT, DEFAULT_SETTINGS, DEFAULT_TZ_BY_LANG } = require('../constants/digest');
 const { escapeHtml } = require('../utils/html');
+const { RECIPES } = require('../constants/recipes');
 
 const MINUTE = 60 * 1000;
 
@@ -79,6 +80,12 @@ const TEMPLATE_KEY = {
   'skill.mastered': 'mastered'
 };
 
+/** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */
+function templateKey(e) {
+  if (e.type === 'craft.done' && RECIPES[e.params?.recipe]?.skill === 'cooking') return 'cook';
+  return TEMPLATE_KEY[e.type];
+}
+
 function fill(template, params) {
   return String(template).replace(/\{\{(\w+)\}\}/g, (whole, name) => (params[name] === undefined ? whole : String(params[name])));
 }
@@ -88,7 +95,7 @@ function entryParams(t, entry, slimeName) {
   const p = entry.params || {};
   return {
     name: escapeHtml(slimeName),
-    item: p.resource ? t(`item.${p.resource}`) : p.recipe ? t(`item.${p.recipe}`) : '',
+    item: p.resource ? t(`item.${p.resource}`) : p.recipe ? t(`item.${RECIPES[p.recipe]?.output || p.recipe}`) : '',
     quantity: p.quantity ?? 1,
     monster: p.monster ? t(`monster.${p.monster}`) : '',
     skill: p.skill ? t(`skill.${p.skill}`) : ''
@@ -130,10 +137,16 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const lines = [t('digest.slime', { name: escapeHtml(slime.name) })];
     const gathered = {};
     const crafted = {};
+    const cooked = {};
     const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0 };
     for (const e of mine) {
       if (e.type === 'gather.success') gathered[e.params.resource] = (gathered[e.params.resource] || 0) + (e.params.quantity || 1);
-      if (e.type === 'craft.done') crafted[e.params.recipe] = (crafted[e.params.recipe] || 0) + 1;
+      if (e.type === 'craft.done') {
+        const r = RECIPES[e.params.recipe];
+        const bucket = r?.skill === 'cooking' ? cooked : crafted;
+        const out = r?.output || e.params.recipe;
+        bucket[out] = (bucket[out] || 0) + (r?.quantity || 1);
+      }
       if (e.type === 'fight.win') count.win++;
       if (e.type === 'fight.fled') count.fled++;
       if (e.type === 'death') count.death++;
@@ -143,6 +156,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const totals = [];
     const list = (o) => Object.entries(o).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
     if (Object.keys(gathered).length) totals.push(t('digest.gathered', { list: list(gathered) }));
+    if (Object.keys(cooked).length) totals.push(t('digest.cooked', { list: list(cooked) }));
     if (Object.keys(crafted).length) totals.push(t('digest.crafted', { list: list(crafted) }));
     if (count.win) totals.push(t('digest.wins', { n: count.win }));
     if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
@@ -154,12 +168,12 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     // Самые «интересные» события — сначала по одному каждого вида, по важности.
     const seen = new Set();
     const candidates = mine
-      .filter((e) => TEMPLATE_KEY[e.type])
+      .filter((e) => templateKey(e))
       .sort((a, b) => (HIGHLIGHT_WEIGHT[b.type] || 0) - (HIGHLIGHT_WEIGHT[a.type] || 0) || random() - 0.5)
       .filter((e) => (seen.has(e.type) ? false : seen.add(e.type)))
       .slice(0, DIGEST.highlights);
     for (const e of candidates) {
-      const key = TEMPLATE_KEY[e.type];
+      const key = templateKey(e);
       const pool = variants(key);
       if (!Array.isArray(pool) || !pool.length) continue;
       recent[key] = recent[key] || [];

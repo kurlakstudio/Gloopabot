@@ -32,6 +32,19 @@ async function scheduleThink(db, slimeId, dueAt) {
   await events.scheduleEvent(db, { type: THINK_EVENT, dueAt, payload: { slimeId } });
 }
 
+/** Подпись заметки АФК — чтобы не слать одну и ту же подряд. */
+function noteSig(note) {
+  return JSON.stringify([note.key, note.params || {}]);
+}
+
+/** Состояние сценария с последней отправленной заметкой (без неё — как было). */
+function withNote(state, lastNote) {
+  const rest = { ...(state || {}) };
+  delete rest.last_note;
+  if (lastNote) rest.last_note = lastNote;
+  return Object.keys(rest).length ? rest : null;
+}
+
 /** Активно ли вдохновение слайма (техдизайн слоя 5). */
 const inspirationActive = (slime, now) => inspirationSim.isActive(slime, now);
 
@@ -121,8 +134,17 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       now
     });
 
-    await players.setAfkState(database, slime.id, decision.state);
-    if (decision.note) await notifyOwner(database, slime, decision.note);
+    // Одинаковая заметка подряд не повторяется: слайм в простое перепроверяет сценарии каждые
+    // 15 игровых минут, и без этого «инвентарь полон» приходил бы каждый раз (баг 2026-12-08).
+    // Снова сообщать можно, когда слайм занялся делом или причина сменилась.
+    const prevNote = slime.afk_state?.last_note || null;
+    let lastNote = decision.action.type === 'wait' ? prevNote : null;
+    if (decision.note) {
+      const sig = noteSig(decision.note);
+      if (sig !== prevNote) await notifyOwner(database, slime, decision.note);
+      lastNote = sig;
+    }
+    await players.setAfkState(database, slime.id, withNote(decision.state, lastNote));
 
     const a = decision.action;
     try {
@@ -141,8 +163,9 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       // Занятие не началось (занят, нет пути, полный инвентарь…): сценарий сбрасываем,
       // причину — игроку, подумать снова позже. Мир не зацикливается.
       if (!err.code) throw err;
-      await players.setAfkState(database, slime.id, null);
-      await notifyOwner(database, slime, { key: 'afk.fail_start', params: { reason: err.code } });
+      const note = { key: 'afk.fail_start', params: { reason: err.code } };
+      if (noteSig(note) !== prevNote) await notifyOwner(database, slime, note);
+      await players.setAfkState(database, slime.id, withNote(null, noteSig(note)));
       await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes)));
       return `failed:${err.code}`;
     }

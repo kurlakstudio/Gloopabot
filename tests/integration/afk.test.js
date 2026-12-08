@@ -125,6 +125,29 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     expect(Number(after.fatigue)).toBeLessThan(AFK.sleepAtFatigue);
   });
 
+  test('полный инвентарь: «сценарий остановлен» приходит один раз, а не на каждой перепроверке (баг 2026-12-08)', async () => {
+    await database.query('DELETE FROM raid_damage; DELETE FROM raid_bosses; DELETE FROM territory_reserves'); // ягоды не истощены
+    const slime = await slimeAt(meadow, ['foraging']);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await afk.toggleScenario(slime.id, id);
+    // Все ячейки сумки заняты разными вещами — ягодам места нет.
+    const fillers = ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'tin_ore', 'copper_ore'];
+    for (const typeKey of fillers) await items.addToInventory(database, slime.id, { typeKey, quantity: 1 });
+    await afk.setAfk(slime.id, true);
+
+    const notes = async () => (await database.query(
+      `SELECT o.payload->>'key' AS key FROM outbox o JOIN houses h ON h.user_id = o.chat_id
+        WHERE h.id = $1 AND o.payload->>'key' LIKE 'afk.%'`, [slime.house_id]
+    )).rows.map((r) => r.key);
+    await run(2 * 60, 5); // восемь перепроверок по 15 минут
+    expect(await notes()).toEqual(['afk.fail_inventory_full']);
+
+    // Освободил место — слайм снова собирает (память о заметке не мешает работе).
+    await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'stone'", [slime.id]);
+    await run(30, 5);
+    expect((await items.countByType(database, slime.id)).berries).toBeGreaterThan(0);
+  });
+
   test('сценарий не может продолжаться — сообщение с причиной', async () => {
     const slime = await slimeAt(meadow, ['foraging']);
     await afk.addPreset(slime.id, 'forage_eat', 'Грибы');

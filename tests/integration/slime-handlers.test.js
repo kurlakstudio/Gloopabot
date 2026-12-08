@@ -357,4 +357,39 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'k:off');
     delete process.env.INSPIRATION_MODE;
   });
+
+  test('🧠 «➕»: видно, что уже освоено; еду готовят, а не мастерят', async () => {
+    const ctx = createCtx(2004);
+    await bot.sendCommand(ctx, 'start');
+    const slimeId = (await players.getUser(database, 2004)).selected_slime_id;
+    await items.saveSkill(database, slimeId, 'cooking', { practice: 5, manual_successes: 5, mastered_at: new Date() }, new Date());
+
+    // Заготовки: «Готовить» доступна (кулинария освоена), «Собирать» — нет.
+    await bot.sendCallback(ctx, 'k:add');
+    let screen = ctx.out.edits.pop();
+    expect(screen.text).toContain('Уже освоено: Кулинария');
+    const labels = screen.extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    expect(labels).toContain('✅ 🍳 Готовить, пока есть материалы');
+    expect(labels).toContain('🔒 🧺 Собирать и есть');
+
+    await bot.sendCallback(ctx, 'k:p:craft_all');
+    screen = ctx.out.edits.pop();
+    expect(screen.text).toContain('🍳 Готовить: Лепёшка');
+    expect(screen.text).not.toContain('Мастерить');
+    const sid = buttons(screen.extra).find((b) => b.startsWith('k:en:')).slice(5);
+
+    // Мастер шага: виды с освоенным — ✅; в «Готовить» — только еда, освоенное — сверху.
+    await bot.sendCallback(ctx, `k:as:${sid}`);
+    const types = ctx.out.edits.pop().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    expect(types).toEqual(expect.arrayContaining(['✅ 🍳 Готовить', '🔒 🔨 Мастерить', '🔒 🧺 Добывать']));
+    await bot.sendCallback(ctx, `k:at:${sid}:cook`);
+    const cook = ctx.out.edits.pop().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    expect(cook[0]).toBe('✅ Печёные грибы');
+    expect(cook).toContain('✅ Жареное мясо');
+    expect(cook.join()).not.toContain('Дубина');
+    await bot.sendCallback(ctx, `k:at:${sid}:craft`);
+    const craft = ctx.out.edits.pop().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    expect(craft).toContain('🔒 Дубина');
+    expect(craft).toContain('🔒 Оловянная монета ×10');
+  });
 });

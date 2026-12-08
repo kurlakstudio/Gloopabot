@@ -58,13 +58,30 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
   }));
 
   // ── Заготовки ───────────────────────────────────────────────────────────────
-  bot.callbackQuery('k:add', async (ctx) => {
+  /** Освоенные навыки слайма. */
+  async function masteredOf(slimeId) {
+    return new Set((await items.listSkills(database, slimeId)).filter((s) => s.mastered_at).map((s) => s.skill));
+  }
+
+  const mark = (ok) => (ok ? '✅' : '🔒');
+
+  /** «✅ Уже освоено: Собирательство, Кулинария» — чтобы сразу видеть, что можно доверить АФК. */
+  function masteredLine(ctx, mastered) {
+    if (!mastered.size) return ctx.t('afk.mastered_none');
+    return ctx.t('afk.mastered_list', { list: [...mastered].map((s) => ctx.t(`skill.${s}`)).join(', ') });
+  }
+
+  bot.callbackQuery('k:add', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
+    const mastered = await masteredOf(slime.id);
     const kb = new InlineKeyboard();
-    for (const key of Object.keys(PRESETS)) kb.text(ctx.t(`afk.preset_${key}`), `k:p:${key}`).row();
+    for (const [key, preset] of Object.entries(PRESETS)) {
+      const ok = !behaviorSim.missingMastery({ steps: preset.steps }, mastered).length;
+      kb.text(`${mark(ok)} ${ctx.t(`afk.preset_${key}`)}`, `k:p:${key}`).row();
+    }
     kb.text(ctx.t('common.back'), 'm:afk');
-    await edit(ctx, ctx.t('afk.presets_title'), kb);
-  });
+    await edit(ctx, [ctx.t('afk.presets_title'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
+  }));
 
   bot.callbackQuery(/^k:p:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     let id;
@@ -196,20 +213,42 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
   }));
 
   // ── Мастер шага ─────────────────────────────────────────────────────────────
-  bot.callbackQuery(/^k:as:(\w+)$/, async (ctx) => {
+  // Навыки, нужные шагам каждого вида: есть хоть один освоенный — вид отмечен ✅.
+  const isCook = (rec) => RECIPES[rec].skill === 'cooking';
+  const typeSkills = {
+    gather: [...new Set(Object.values(GATHERABLES).map((g) => g.skill))],
+    cook: ['cooking'],
+    craft: [...new Set(Object.values(RECIPES).filter((r) => r.skill !== 'cooking').map((r) => r.skill))],
+    hunt: ['hunting']
+  };
+
+  bot.callbackQuery(/^k:as:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const id = ctx.match[1];
+    const mastered = await masteredOf(slime.id);
+    const t = (type) => `${mark(typeSkills[type].some((s) => mastered.has(s)))} ${ctx.t(`afk.type_${type}`)}`;
     const kb = new InlineKeyboard()
-      .text(ctx.t('afk.type_go'), `k:at:${id}:go`).text(ctx.t('afk.type_gather'), `k:at:${id}:gather`).row()
-      .text(ctx.t('afk.type_craft'), `k:at:${id}:craft`).text(ctx.t('afk.type_hunt'), `k:at:${id}:hunt`).row()
-      .text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
+      .text(ctx.t('afk.type_go'), `k:at:${id}:go`).text(t('gather'), `k:at:${id}:gather`).row()
+      .text(t('cook'), `k:at:${id}:cook`).text(t('craft'), `k:at:${id}:craft`).row()
+      .text(t('hunt'), `k:at:${id}:hunt`).text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
       .text(ctx.t('common.back'), `k:s:${id}`);
-    await edit(ctx, ctx.t('afk.wizard_type'), kb);
-  });
+    await edit(ctx, [ctx.t('afk.wizard_type'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
+  }));
 
-  bot.callbackQuery(/^k:at:(\w+):(go|gather|craft|hunt)$/, (ctx) => withSlime(ctx, async (slime) => {
+  /** Кнопки выбора по 2 в ряд: сначала освоенное. */
+  function choiceButtons(kb, list) {
+    const sorted = [...list].sort((a, b) => Number(b.ok) - Number(a.ok));
+    sorted.forEach((c, i) => {
+      kb.text(`${mark(c.ok)} ${c.label}`, c.data);
+      if (i % 2 === 1) kb.row();
+    });
+    kb.row();
+  }
+
+  bot.callbackQuery(/^k:at:(\w+):(go|gather|cook|craft|hunt)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const [, id, type] = ctx.match;
+    const mastered = await masteredOf(slime.id);
     const kb = new InlineKeyboard();
     let title;
     if (type === 'go') {
@@ -221,27 +260,26 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       }
     } else if (type === 'gather') {
       title = ctx.t('afk.wizard_gather');
-      Object.keys(GATHERABLES).forEach((res, i) => {
-        kb.text(ctx.t(`item.${res}`), `k:ar:${id}:${res}`);
-        if (i % 2 === 1) kb.row();
-      });
-      kb.row();
-    } else if (type === 'craft') {
-      title = ctx.t('afk.wizard_craft');
-      Object.keys(RECIPES).forEach((rec, i) => {
-        kb.text(ctx.t(`item.${rec}`), `k:ac:${id}:${rec}`);
-        if (i % 2 === 1) kb.row();
-      });
-      kb.row();
+      choiceButtons(kb, Object.keys(GATHERABLES).map((res) => ({
+        ok: mastered.has(GATHERABLES[res].skill), label: ctx.t(`item.${res}`), data: `k:ar:${id}:${res}`
+      })));
+    } else if (type === 'cook' || type === 'craft') {
+      title = ctx.t(type === 'cook' ? 'afk.wizard_cook' : 'afk.wizard_craft');
+      choiceButtons(kb, Object.keys(RECIPES).filter((rec) => isCook(rec) === (type === 'cook')).map((rec) => ({
+        ok: mastered.has(RECIPES[rec].skill),
+        label: ctx.t(`item.${RECIPES[rec].output}`) + (RECIPES[rec].quantity ? ` ×${RECIPES[rec].quantity}` : ''),
+        data: `k:ac:${id}:${rec}`
+      })));
     } else {
-      title = ctx.t('afk.wizard_hunt');
+      title = ctx.t('afk.wizard_hunt') + (mastered.has('hunting') ? '' : `\n${ctx.t('afk.legend')}`);
       for (const n of STEP_CHOICES.huntWins) kb.text(ctx.t('afk.until_wins', { n }), `k:ah:${id}:w${n}`);
       kb.row();
       for (const n of STEP_CHOICES.huntHpAbove) kb.text(ctx.t('afk.until_hp', { n }), `k:ah:${id}:h${n}`);
       kb.row();
     }
     kb.text(ctx.t('common.back'), `k:as:${id}`);
-    await edit(ctx, title, kb);
+    const legend = ['gather', 'cook', 'craft'].includes(type) ? `\n${ctx.t('afk.legend')}` : '';
+    await edit(ctx, title + legend, kb);
   }));
 
   async function addStep(ctx, slimeId, id, step) {
@@ -280,8 +318,8 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     const kb = new InlineKeyboard();
     for (const n of STEP_CHOICES.craftTimes) kb.text(ctx.t('afk.until_times', { n }), `k:av:${id}:${rec}:t${n}`);
     kb.row().text(ctx.t('afk.until_materials'), `k:av:${id}:${rec}:m`).row()
-      .text(ctx.t('common.back'), `k:at:${id}:craft`);
-    await edit(ctx, ctx.t('afk.wizard_until', { item: ctx.t(`item.${rec}`) }), kb);
+      .text(ctx.t('common.back'), `k:at:${id}:${RECIPES[rec].skill === 'cooking' ? 'cook' : 'craft'}`);
+    await edit(ctx, ctx.t('afk.wizard_until', { item: ctx.t(`item.${RECIPES[rec].output}`) }), kb);
   });
 
   bot.callbackQuery(/^k:av:(\w+):([a-z_]+):(m|t\d+)$/, (ctx) => withSlime(ctx, (slime) => {
