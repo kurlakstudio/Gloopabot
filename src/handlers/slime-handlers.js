@@ -26,7 +26,7 @@ function notModified(err) {
  * mapPhoto (необязателен) — сервис фото окрестности (mapPhotoService): с ним раздел «Карта» —
  * картинка с подписью; без него или при сбое рендера — текст, как раньше.
  */
-function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = null }) {
+function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = null, biomePhoto = null }) {
   const awaitingRename = new Map(); // userId → { slimeId, until }
 
   async function currentSlime(db, userId) {
@@ -44,7 +44,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     if (!s) return ctx.reply(ctx.t('start.need_start'));
     const { text, keyboard } = await SECTION_BUILDERS[section](database, ctx, s);
     if (section === 'map' && mapPhoto) {
-      const sent = await showMapPhoto(ctx, s, { text, keyboard, edit });
+      const sent = await showPhotoScreen(ctx, mapPhoto, s, { text, keyboard, edit });
       if (sent !== null) return sent;
     }
     const current = edit ? ctx.callbackQuery?.message : null;
@@ -73,10 +73,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   }
 
   /**
-   * Карта картинкой (GDD §15.5). @returns сообщение, undefined (не изменилось) или null — картинки
-   * не будет, показать текстом.
+   * Экран картинкой (карта, карта биома; GDD §15.5). service — { get, remember, forget }.
+   * @returns сообщение, undefined (не изменилось) или null — картинки не будет, показать текстом.
    */
-  async function showMapPhoto(ctx, slime, { text, keyboard, edit }) {
+  async function showPhotoScreen(ctx, service, slime, { text, keyboard, edit }) {
     const caption = fitCaption(text);
     const current = edit ? ctx.callbackQuery?.message : null;
     const send = async (media) => {
@@ -88,7 +88,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     };
     let photo;
     try {
-      photo = await mapPhoto.get(database, slime, ctx.lang);
+      photo = await service.get(database, slime, ctx.lang);
       if (!photo) return null;
       let msg;
       try {
@@ -97,12 +97,12 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
         if (notModified(err)) return undefined;
         if (!photo.cached) throw err;
         // Протухший file_id — рисуем заново.
-        mapPhoto.forget(photo.signature);
-        photo = await mapPhoto.get(database, slime, ctx.lang, { fresh: true });
+        service.forget(photo.signature);
+        photo = await service.get(database, slime, ctx.lang, { fresh: true });
         if (!photo) return null;
         msg = await send(photo.media);
       }
-      mapPhoto.remember(photo.signature, msg);
+      service.remember(photo.signature, msg);
       return msg;
     } catch (err) {
       if (notModified(err)) return undefined;
@@ -208,6 +208,44 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     else if (slime?.activity && activity) await activity.stop(slime.id);
     await ctx.answerCallbackQuery(ctx.t('move.stopped'));
     await showSection(ctx, section, { edit: true });
+  });
+
+  // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
+  bot.callbackQuery('bm:o', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.reply(ctx.t('start.need_start'));
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    const lang = ctx.lang;
+    const pick = (ru, en) => escapeHtml((lang === 'en' ? (en || ru) : (ru || en)) || '—');
+    const biome = biomePhoto ? await biomePhoto.biomeName(database, lang) : '';
+    const text = [
+      ctx.t('map.biome_title', { biome: escapeHtml(biome || '—') }),
+      ctx.t('map.biome_where', {
+        name: escapeHtml(slime.name),
+        region: pick(cell?.region_ru, cell?.region_en),
+        district: pick(cell?.district_ru, cell?.district_en),
+        territory: pick(cell?.territory_ru, cell?.territory_en)
+      }),
+      '',
+      ctx.t('map.biome_hint')
+    ].join('\n');
+    const keyboard = new InlineKeyboard().text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), 'bm:o');
+    if (biomePhoto) {
+      const sent = await showPhotoScreen(ctx, biomePhoto, slime, { text, keyboard, edit: true });
+      if (sent !== null) return sent;
+    }
+    // Без картинки — текстом (с фото на текст сообщение заменяется).
+    if (ctx.callbackQuery?.message?.photo) {
+      await deleteCurrent(ctx);
+      return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    }
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (notModified(err)) return undefined;
+      throw err;
+    }
   });
 
   bot.callbackQuery('s:goto', async (ctx) => {

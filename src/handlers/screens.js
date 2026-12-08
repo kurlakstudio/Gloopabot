@@ -218,7 +218,7 @@ async function mapSection(db, ctx, slime) {
   if (moving) kb.text(ctx.t('slime.btn_stop'), 's:stop:map').row();
   kb
     .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
-    .text(ctx.t('land.btn_open'), 'l:open').row()
+    .text(ctx.t('map.btn_biome'), 'bm:o').text(ctx.t('land.btn_open'), 'l:open').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
 }

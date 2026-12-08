@@ -338,7 +338,12 @@
   "map": {
     "title": "🗺 <b>{{name}}</b> — где мы",
     "climate_season": "{{season}}, день {{day}}",
-    "climate_weather": "{{weather}} до {{until}}"
+    "climate_weather": "{{weather}} до {{until}}",
+    "btn_biome": "🌍 Карта биома",
+    "biome_title": "🌍 <b>{{biome}}</b> — карта биома",
+    "biome_where": "📍 {{name}}: {{region}} › {{district}} › {{territory}}",
+    "biome_hint": "<i>Красная рамка — окрестность с экрана «Карта».</i>",
+    "biome_marker": "Вы здесь"
   },
   "work": {
     "title": "🔨 <b>Дела</b> · {{terrain}}",

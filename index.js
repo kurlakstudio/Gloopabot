@@ -38,6 +38,7 @@ const { registerPartyHandlers } = require('./src/handlers/party-handlers');
 const { systemClock } = require('./src/sim/clock');
 const { photoMessageMiddleware } = require('./src/middlewares/photoMessage');
 const { createMapPhotoService } = require('./src/services/mapPhotoService');
+const { createBiomeMapService } = require('./src/services/biomeMapService');
 
 if (!process.env.BOT_TOKEN) {
   console.error('[BOOT] BOT_TOKEN не задан — см. .env.example');
@@ -62,7 +63,7 @@ const combat = createCombatService({ database, clock: systemClock });
 const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
 // Ручное действие выключает АФК — до обработчиков кнопок.
 bot.use(manualTakeover({ database, afk }));
-const screen = registerSlimeHandlers(bot, { database, movement, activity, mapPhoto: createMapPhotoService() });
+const screen = registerSlimeHandlers(bot, { database, movement, activity, mapPhoto: createMapPhotoService(), biomePhoto: createBiomeMapService() });
 registerLifeHandlers(bot, { database, activity, combat, ...screen });
 registerAfkHandlers(bot, { database, afk, ...screen });
 const digest = createDigestService({ database, clock: systemClock });

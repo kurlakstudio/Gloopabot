@@ -70,7 +70,26 @@ async function getStarterTerritory(db) {
   return rows[0].territory_id;
 }
 
+/**
+ * Все клетки биома для карты биома (GDD §15.5): ландшафт, территория, район, регион и названия.
+ * Биом один (Междуречье, ≈1 300 клеток) — читаются целиком.
+ */
+async function listBiomeCells(db) {
+  const { rows } = await db.query(
+    `SELECT c.q, c.r, c.terrain, c.territory_id, t.district_id, d.region_id,
+            g.key AS region_key, g.name_ru AS region_ru, g.name_en AS region_en,
+            b.name_ru AS biome_ru, b.name_en AS biome_en
+       FROM cells c
+       LEFT JOIN territories t ON t.id = c.territory_id
+       LEFT JOIN districts d ON d.id = t.district_id
+       LEFT JOIN regions g ON g.id = d.region_id
+       LEFT JOIN biomes b ON b.id = g.biome_id
+      ORDER BY c.r, c.q`
+  );
+  return rows;
+}
+
 module.exports = {
   loadTerrainMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
-  getTerritoryCenterCell, getSpawnCell, getStarterTerritory
+  getTerritoryCenterCell, getSpawnCell, getStarterTerritory, listBiomeCells
 };

@@ -1,0 +1,314 @@
+'use strict';
+
+// Карта биома (GDD §15.5): весь биом одной картинкой, без деталей окрестности — ландшафт цветом,
+// границы регионов и районов, названия регионов и метка «вы здесь» с рамкой окрестности (радиус,
+// который показывает экран «Карта»). Раскладка — чистая (buildBiomeLayout); основа картинки
+// рисуется один раз на язык и набор клеток, на запрос дорисовывается только метка.
+
+const hex = require('../sim/hex');
+const { MAP_RENDER } = require('../constants/map-render');
+
+const SQRT3 = Math.sqrt(3);
+const VERTEX_ANGLES = [-90, -30, 30, 90, 150, 210];
+// Три направления «вперёд» — каждое общее ребро учитывается один раз.
+const FORWARD = { e: [1, 2], se: [2, 3], sw: [3, 4] };
+
+const BIOME_MAP = Object.freeze({
+  width: 900,
+  pad: 34,          // поля листа
+  titleH: 86,       // место под плашку с названием биома
+  jpegQuality: 0.9
+});
+
+function vertexAt(x, y, s, i) {
+  const a = (VERTEX_ANGLES[i] * Math.PI) / 180;
+  return [x + s * Math.cos(a), y + s * Math.sin(a)];
+}
+
+/**
+ * @param {object[]} cells listBiomeCells: q, r, terrain, district_id, region_id, region_ru/en, biome_ru/en
+ * @param {string} lang
+ */
+function buildBiomeLayout(cells, lang = 'ru') {
+  const name = (ru, en) => (lang === 'en' ? (en || ru) : (ru || en)) || '';
+  const unit = cells.map((c) => ({ c, ux: SQRT3 * (c.q + c.r / 2), uy: 1.5 * c.r }));
+  const minX = Math.min(...unit.map((u) => u.ux));
+  const maxX = Math.max(...unit.map((u) => u.ux));
+  const minY = Math.min(...unit.map((u) => u.uy));
+  const maxY = Math.max(...unit.map((u) => u.uy));
+  const { width: W, pad, titleH } = BIOME_MAP;
+  const size = (W - 2 * pad) / (maxX - minX + SQRT3);
+  const height = Math.round(titleH + (maxY - minY + 2) * size + pad);
+  const ox = pad + (SQRT3 / 2) * size - minX * size;
+  const oy = titleH + size - minY * size;
+
+  const out = unit.map(({ c, ux, uy }) => ({
+    q: c.q, r: c.r, terrain: c.terrain, regionId: c.region_id ?? null, districtId: c.district_id ?? null,
+    x: ox + ux * size, y: oy + uy * size
+  }));
+  const at = new Map(out.map((t) => [hex.key(t.q, t.r), t]));
+
+  // Рёбра: граница региона, граница района, край мира.
+  const regionEdges = [];
+  const districtEdges = [];
+  const coastEdges = [];
+  for (const t of out) {
+    for (const dir of hex.DIRECTION_KEYS) {
+      const n = hex.neighbor(t.q, t.r, dir);
+      const o = at.get(hex.key(n.q, n.r));
+      const idx = { ne: [0, 1], e: [1, 2], se: [2, 3], sw: [3, 4], w: [4, 5], nw: [5, 0] }[dir];
+      const edge = () => {
+        const a = vertexAt(t.x, t.y, size, idx[0]);
+        const b = vertexAt(t.x, t.y, size, idx[1]);
+        return { x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
+      };
+      if (!o) { coastEdges.push(edge()); continue; }
+      if (!FORWARD[dir]) continue;
+      if (t.regionId == null || o.regionId == null) continue;
+      if (t.regionId !== o.regionId) regionEdges.push(edge());
+      else if (t.districtId != null && o.districtId != null && t.districtId !== o.districtId) districtEdges.push(edge());
+    }
+  }
+
+  // Подписи регионов — в «центре масс» их клеток, на ближайшей к нему клетке региона.
+  const byRegion = new Map();
+  for (const c of cells) {
+    if (c.region_id == null) continue;
+    if (!byRegion.has(c.region_id)) byRegion.set(c.region_id, { text: name(c.region_ru, c.region_en), list: [] });
+    byRegion.get(c.region_id).list.push(at.get(hex.key(c.q, c.r)));
+  }
+  const labels = [...byRegion.entries()].map(([regionId, { text, list }]) => {
+    const mx = list.reduce((s, t) => s + t.x, 0) / list.length;
+    const my = list.reduce((s, t) => s + t.y, 0) / list.length;
+    const best = list.reduce((b, t) => (Math.hypot(t.x - mx, t.y - my) < Math.hypot(b.x - mx, b.y - my) ? t : b));
+    return { regionId, text, x: best.x, y: best.y };
+  }).sort((a, b) => a.regionId - b.regionId);
+
+  const b = cells.find((c) => c.biome_ru || c.biome_en);
+  return {
+    width: W, height, size, cells: out, regionEdges, districtEdges, coastEdges, labels,
+    title: b ? name(b.biome_ru, b.biome_en) : ''
+  };
+}
+
+/** Точка клетки на карте биома; null — клетки нет. */
+function cellPoint(layout, q, r) {
+  const t = layout.cells.find((c) => c.q === q && c.r === r);
+  return t ? { x: t.x, y: t.y } : null;
+}
+
+// ── Рендер ──────────────────────────────────────────────────────────────────
+
+function hexPath(ctx, x, y, s) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const [px, py] = vertexAt(x, y, s, i);
+    if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function strokeEdges(ctx, edges) {
+  ctx.beginPath();
+  for (const e of edges) {
+    ctx.moveTo(e.x1, e.y1);
+    ctx.lineTo(e.x2, e.y2);
+  }
+  ctx.stroke();
+}
+
+/** Смешать цвет #rrggbb с бумагой: карта — не фото, цвета приглушённые. */
+function muted(hexColor, paper, k) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const a = p(hexColor);
+  const b = p(paper);
+  return `rgb(${a.map((v, i) => Math.round(v * (1 - k) + b[i] * k)).join(', ')})`;
+}
+
+/** Основа: бумага, клетки, значки гор и рощ, границы, названия регионов, плашка, рамка. */
+function drawBase(layout, kit) {
+  const { canvasLib, font, seededRandom, PARCHMENT, INK, TERRAIN_COLORS } = kit;
+  const { width: W, height: H, size: s } = layout;
+  const cv = canvasLib.createCanvas(W, H);
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = PARCHMENT;
+  ctx.fillRect(0, 0, W, H);
+  const rand = seededRandom(0xB10E);
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = `rgba(110, 78, 42, ${0.03 + rand() * 0.07})`;
+    ctx.fillRect(rand() * W, rand() * H, 1 + rand() * 1.4, 1 + rand() * 1.4);
+  }
+
+  for (const t of layout.cells) {
+    hexPath(ctx, t.x, t.y, s + 0.5);
+    ctx.fillStyle = muted(TERRAIN_COLORS[t.terrain] || '#999999', PARCHMENT, 0.3);
+    ctx.fill();
+  }
+  // Значки рельефа: горы — пики, роща — кроны, холмы — дуги.
+  for (const t of layout.cells) {
+    if (t.terrain === 'mountain') {
+      ctx.fillStyle = 'rgba(90, 80, 70, 0.75)';
+      ctx.beginPath();
+      ctx.moveTo(t.x - s * 0.55, t.y + s * 0.35);
+      ctx.lineTo(t.x, t.y - s * 0.55);
+      ctx.lineTo(t.x + s * 0.55, t.y + s * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(t.x - s * 0.18, t.y - s * 0.24);
+      ctx.lineTo(t.x, t.y - s * 0.55);
+      ctx.lineTo(t.x + s * 0.18, t.y - s * 0.24);
+      ctx.closePath();
+      ctx.fill();
+    } else if (t.terrain === 'grove') {
+      ctx.fillStyle = 'rgba(40, 95, 50, 0.6)';
+      for (const [dx, dy] of [[-0.3, 0.1], [0.25, -0.15], [0.15, 0.3]]) {
+        ctx.beginPath();
+        ctx.arc(t.x + dx * s, t.y + dy * s, s * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (t.terrain === 'hill' || t.terrain === 'foothill') {
+      ctx.strokeStyle = 'rgba(110, 85, 55, 0.6)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y + s * 0.25, s * 0.4, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    }
+  }
+
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = `rgba(${INK}, 0.35)`;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  strokeEdges(ctx, layout.districtEdges);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+  ctx.lineWidth = 2.4;
+  strokeEdges(ctx, layout.regionEdges);
+  ctx.strokeStyle = `rgba(${INK}, 0.6)`;
+  ctx.lineWidth = 1.6;
+  strokeEdges(ctx, layout.coastEdges);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `italic bold 22px ${font}`;
+  for (const l of layout.labels) {
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(247, 239, 216, 0.92)';
+    ctx.strokeText(l.text, l.x, l.y);
+    ctx.fillStyle = '#3d2b18';
+    ctx.fillText(l.text, l.x, l.y);
+  }
+
+  if (layout.title) {
+    ctx.font = `bold 30px ${font}`;
+    const w = ctx.measureText(layout.title).width + 70;
+    const y = BIOME_MAP.titleH / 2 + 4;
+    ctx.fillStyle = 'rgba(247, 239, 216, 0.96)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(W / 2 - w / 2, y - 26, w, 52, 12);
+    else ctx.rect(W / 2 - w / 2, y - 26, w, 52);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#3d2b18';
+    ctx.fillText(layout.title, W / 2, y + 1);
+  }
+
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+  v.addColorStop(0, 'rgba(90, 60, 30, 0)');
+  v.addColorStop(1, 'rgba(90, 60, 30, 0.35)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(8, 8, W - 16, H - 16);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+  return cv;
+}
+
+/** Метка слайма: рамка окрестности (что видно на экране «Карта»), булавка и подпись. */
+function drawMarker(ctx, layout, center, text, kit) {
+  const { font, INK } = kit;
+  const s = layout.size;
+  const p = cellPoint(layout, center.q, center.r);
+  if (!p) return;
+  // Окрестность радиуса экрана «Карта» — светлая подсветка с обводкой.
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 252, 235, 0.45)';
+  const near = layout.cells.filter((c) => hex.distance(center, c) <= MAP_RENDER.radius);
+  for (const c of near) {
+    hexPath(ctx, c.x, c.y, s);
+    ctx.fill();
+  }
+  // Красная рамка по внешнему краю окрестности.
+  const IDX = { ne: [0, 1], e: [1, 2], se: [2, 3], sw: [3, 4], w: [4, 5], nw: [5, 0] };
+  ctx.strokeStyle = 'rgba(200, 45, 35, 0.95)';
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const c of near) {
+    for (const dir of hex.DIRECTION_KEYS) {
+      const n = hex.neighbor(c.q, c.r, dir);
+      if (hex.distance(center, n) <= MAP_RENDER.radius) continue;
+      const a = vertexAt(c.x, c.y, s, IDX[dir][0]);
+      const b = vertexAt(c.x, c.y, s, IDX[dir][1]);
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+  // Пульс и булавка.
+  for (const [r, a] of [[s * 3.2, 0.25], [s * 2.2, 0.45]]) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(214, 48, 36, ${a})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  const h = Math.max(26, s * 2.4);
+  ctx.save();
+  ctx.shadowColor = 'rgba(40, 20, 10, 0.45)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = '#d6302a';
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+  ctx.bezierCurveTo(p.x - h * 0.15, p.y - h * 0.35, p.x - h * 0.42, p.y - h * 0.55, p.x - h * 0.42, p.y - h * 0.78);
+  ctx.arc(p.x, p.y - h * 0.78, h * 0.42, Math.PI, 0);
+  ctx.bezierCurveTo(p.x + h * 0.42, p.y - h * 0.55, p.x + h * 0.15, p.y - h * 0.35, p.x, p.y);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(p.x, p.y - h * 0.78, h * 0.16, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  // Подпись «Вы здесь» — справа от булавки, у правого края — слева.
+  if (!text) return;
+  ctx.font = `bold 18px ${font}`;
+  const w = ctx.measureText(text).width + 20;
+  const right = p.x + h * 0.6 + w < layout.width - 20;
+  const lx = right ? p.x + h * 0.55 : p.x - h * 0.55 - w;
+  const ly = p.y - h * 0.78 - 14;
+  ctx.fillStyle = 'rgba(247, 239, 216, 0.96)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(lx, ly, w, 28, 8);
+  else ctx.rect(lx, ly, w, 28);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#b3261e';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, lx + 10, ly + 15);
+}
+
+module.exports = { BIOME_MAP, buildBiomeLayout, cellPoint, drawBase, drawMarker };

@@ -10,6 +10,7 @@ const { createMovementService } = require('../../src/services/movementService');
 const { createActivityService } = require('../../src/services/activityService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { createMapPhotoService } = require('../../src/services/mapPhotoService');
+const { createBiomeMapService } = require('../../src/services/biomeMapService');
 const neighbourhood = require('../../src/repositories/neighbourhood');
 const hex = require('../../src/sim/hex');
 const land = require('../../src/repositories/land');
@@ -104,7 +105,8 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
       database,
       movement: createMovementService({ database, clock }),
       activity: createActivityService({ database, clock }),
-      mapPhoto
+      mapPhoto,
+      biomePhoto: createBiomeMapService()
     });
     await bot.sendCommand(createCtx(3001), 'start');
     await bot.sendCommand(createCtx(3002), 'start');
@@ -211,5 +213,34 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     const ctx = createCtx(3001).under({ text: 'старый экран' });
     await plain.sendCallback(ctx, 'm:map');
     expect(ctx.out.log.map((e) => e[0])).toEqual(['editText']);
+  });
+
+  test('карта биома: кнопка на экране «Карта», фото всего биома с меткой, «Назад» — на карту', async () => {
+    const ctx = createCtx(3001);
+    await bot.sendHears(ctx, '🗺');
+    const map = ctx.out.log.find((e) => e[0] === 'photo');
+    expect(map[2].reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toContain('bm:o');
+
+    ctx.out.log.length = 0;
+    ctx.under({ photo: [{ file_id: 'map' }] });
+    await bot.sendCallback(ctx, 'bm:o');
+    const shown = ctx.out.log.find((e) => e[0] === 'editMedia' || e[0] === 'reply');
+    const caption = shown[0] === 'editMedia' ? shown[2].caption : shown[1];
+    expect(caption).toContain('Междуречье');
+    expect(caption).toContain('карта биома');
+    expect(caption).toContain('Срединные поля');   // регион спавна
+    if (hasCanvas) {
+      expect(shown[0]).toBe('editMedia');
+      expect(shown[2].reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['m:map', 'bm:o']);
+      // Та же клетка — file_id из кеша, без нового файла.
+      ctx.out.log.length = 0;
+      await bot.sendCallback(ctx, 'bm:o');
+      expect(typeof ctx.out.log.find((e) => e[0] === 'editMedia')[1]).toBe('string');
+    }
+
+    // «Назад» под картой биома — снова окрестность (фото заменяется фото).
+    ctx.out.log.length = 0;
+    await bot.sendCallback(ctx, 'm:map');
+    expect(ctx.out.log.some((e) => e[0] === 'editMedia')).toBe(true);
   });
 });

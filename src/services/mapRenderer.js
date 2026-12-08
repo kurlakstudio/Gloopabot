@@ -722,4 +722,9 @@ function drawFrame(ctx, scene) {
   ctx.strokeRect(14, 14, scene.width - 28, scene.height - 28);
 }
 
-module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache };
+/** Общее для других картинок карты (карта биома): canvas, шрифт, бумага, чернила. */
+function drawingKit() {
+  return { canvasLib, font: FONT_FAMILY, seededRandom, PARCHMENT, INK, TERRAIN_COLORS };
+}
+
+module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit };

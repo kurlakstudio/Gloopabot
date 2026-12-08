@@ -225,3 +225,72 @@ describe('mapAtmosphere.recolorPixels', () => {
     expect([...recolorPixels(px(60, 170, 60), null)]).toEqual([60, 170, 60, 255]);
   });
 });
+
+describe('карта биома', () => {
+  const biomeMap = require('../../src/services/biomeMap');
+  const hex = require('../../src/sim/hex');
+
+  /** Мини-биом: 2 региона (q < 0 и q ≥ 0), в каждом — 2 района (по r), море по краю r = 4. */
+  function biomeCells() {
+    const cells = [];
+    for (let q = -6; q <= 6; q++) {
+      for (let r = -4; r <= 4; r++) {
+        const sea = r === 4;
+        const region = q < 0 ? 1 : 2;
+        cells.push({
+          q, r, terrain: sea ? 'sea' : (q === 0 ? 'mountain' : 'meadow'),
+          district_id: sea ? null : region * 10 + (r < 0 ? 1 : 2), region_id: sea ? null : region,
+          region_ru: sea ? null : `Регион ${region}`, region_en: sea ? null : `Region ${region}`,
+          biome_ru: 'Междуречье', biome_en: 'Interfluve'
+        });
+      }
+    }
+    return cells;
+  }
+
+  test('раскладка: весь биом в ширину листа, границы регионов и районов, край мира, подписи', () => {
+    const cells = biomeCells();
+    const L = biomeMap.buildBiomeLayout(cells, 'ru');
+    expect(L.cells).toHaveLength(cells.length);
+    expect(L.title).toBe('Междуречье');
+    const half = (L.size * Math.sqrt(3)) / 2;   // полуширина гекса с острой вершиной
+    expect(Math.min(...L.cells.map((c) => c.x)) - half).toBeCloseTo(biomeMap.BIOME_MAP.pad, 5);
+    expect(Math.max(...L.cells.map((c) => c.x)) + half).toBeCloseTo(L.width - biomeMap.BIOME_MAP.pad, 5);
+    expect(Math.max(...L.cells.map((c) => c.y))).toBeLessThan(L.height);
+    expect(L.regionEdges.length).toBeGreaterThan(0);     // q = -1 | 0
+    expect(L.districtEdges.length).toBeGreaterThan(0);   // r = -1 | 0
+    expect(L.coastEdges.length).toBeGreaterThan(0);      // край мира
+    expect(L.labels.map((l) => l.text).sort()).toEqual(['Регион 1', 'Регион 2']);
+    expect(biomeMap.buildBiomeLayout(cells, 'en').labels.map((l) => l.text).sort()).toEqual(['Region 1', 'Region 2']);
+    // Подпись региона стоит на клетке своего региона.
+    for (const l of L.labels) {
+      const c = L.cells.find((t) => t.x === l.x && t.y === l.y);
+      expect(c.regionId).toBe(l.regionId);
+    }
+    expect(biomeMap.cellPoint(L, 0, 0)).toEqual(expect.objectContaining({ x: expect.any(Number) }));
+    expect(biomeMap.cellPoint(L, 99, 99)).toBeNull();
+    expect(hex.distance({ q: 0, r: 0 }, { q: 2, r: 0 })).toBe(2);
+  });
+
+  testCanvas('основа и метка рисуются; сервис кеширует file_id и знает название биома', async () => {
+    const world = require('../../src/repositories/world');
+    jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
+    const { createBiomeMapService } = require('../../src/services/biomeMapService');
+    const svc = createBiomeMapService();
+    const slime = { id: 1, q: 1, r: 1 };
+    const first = await svc.get(null, slime, 'ru');
+    expect(first.cached).toBe(false);
+    expect(isJpeg(first.media.fileData)).toBe(true);
+    svc.remember(first.signature, { photo: [{ file_id: 's' }, { file_id: 'big' }] });
+    expect(await svc.get(null, slime, 'ru')).toMatchObject({ media: 'big', cached: true });
+    expect((await svc.get(null, { ...slime, q: 2 }, 'ru')).cached).toBe(false);   // слайм ушёл — новая метка
+    expect(await svc.biomeName(null, 'en')).toBe('Interfluve');
+    jest.restoreAllMocks();
+  });
+
+  test('canvas нет — сервис отдаёт null (экран текстом)', async () => {
+    const { createBiomeMapService } = require('../../src/services/biomeMapService');
+    const svc = createBiomeMapService({ renderer: { isAvailable: () => false, drawingKit: () => null } });
+    expect(await svc.get(null, { q: 0, r: 0 }, 'ru')).toBeNull();
+  });
+});

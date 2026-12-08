@@ -338,7 +338,12 @@
   "map": {
     "title": "🗺 <b>{{name}}</b> — where we are",
     "climate_season": "{{season}}, day {{day}}",
-    "climate_weather": "{{weather}} until {{until}}"
+    "climate_weather": "{{weather}} until {{until}}",
+    "btn_biome": "🌍 Biome map",
+    "biome_title": "🌍 <b>{{biome}}</b> — biome map",
+    "biome_where": "📍 {{name}}: {{region}} › {{district}} › {{territory}}",
+    "biome_hint": "<i>The red outline is the area shown on the Map screen.</i>",
+    "biome_marker": "You are here"
   },
   "work": {
     "title": "🔨 <b>Work</b> · {{terrain}}",
