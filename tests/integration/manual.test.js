@@ -167,6 +167,19 @@ describeDb('ручное управление (PostgreSQL)', () => {
     expect(ctx.out.edits.at(-1).text).toContain('род «Каменные Сердца»');
   });
 
+  test('экран слайма: что даёт съеденная еда и сколько ещё действует', async () => {
+    const bot = setup();
+    const { slime, userId } = await newSlime();
+    const ctx = createCtx(userId);
+    await bot.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.edits.at(-1).text).toContain('Сытость: пусто');
+    await database.query('UPDATE slimes SET food_slots = $2 WHERE id = $1', [slime.id, JSON.stringify([{ food: 'berries', eaten_at: new Date().toISOString() }])]);
+    await bot.sendCallback(ctx, 'm:slime');
+    const text = ctx.out.edits.at(-1).text;
+    expect(text).toContain('занятия быстрее на 5 %');
+    expect(text).toContain('🫐 Ягоды: +5 ❤️ +10 ⚡ к максимуму · сила 100 %');
+  });
+
   test('выбросить: выбор стопки, 1 шт или всё; надетое не выбросить', async () => {
     const bot = setup();
     const { slime, userId } = await newSlime();

@@ -10,7 +10,7 @@ const FATIGUE = Object.freeze({
 
 const FOOD = Object.freeze({
   slots: 3,
-  durationMinutes: 60,              // GDD §3.5.2
+  durationMinutes: 60,              // GDD §3.5.2; реальные минуты — без ускорения SIM_TIME_SCALE
   fullStrengthShare: 0.5,           // первые 30 мин — полная сила, затем линейно к нулю
   canEatBelowStrength: 0.5,         // доесть можно, когда бонус < 50 %
   speedBonusPerSlot: 0.05           // каждый занятый слот −5 % длительности занятий

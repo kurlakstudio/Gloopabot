@@ -10,7 +10,9 @@ const { minutesBetween } = require('./time');
 
 /** Сила еды в момент now: 1 → 0 (полная первые 30 мин, затем линейно). 0 — истекла. */
 function foodStrength(slot, now) {
-  const age = minutesBetween(slot.eaten_at, now);
+  // Еда — в реальных минутах, без ускорения SIM_TIME_SCALE: на тесте с ускорением она иначе
+  // кончалась за минуту (на проде ускорения нет — то же самое).
+  const age = (new Date(now).getTime() - new Date(slot.eaten_at).getTime()) / 60000;
   if (age >= FOOD.durationMinutes) return 0;
   const full = FOOD.durationMinutes * FOOD.fullStrengthShare;
   if (age <= full) return 1;

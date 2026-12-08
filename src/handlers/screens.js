@@ -145,6 +145,23 @@ function addCommonRows(kb, ctx, slime, section) {
 }
 
 // ── 🟢 Слайм ──────────────────────────────────────────────────────────────────
+/**
+ * Что даёт съеденная еда (GDD §3.5.2): по слоту — прибавка к максимуму здоровья и выносливости
+ * (с учётом угасания) и сколько ещё действует; итог — занятия быстрее на 5 % за слот.
+ */
+function foodLines(ctx, slime, now = new Date()) {
+  const active = needs.activeSlots(slime.food_slots, now);
+  if (!active.length) return [ctx.t('slime.food_none')];
+  const parts = active.map((s) => {
+    const k = needs.foodStrength(s, now);
+    const f = FOODS[s.food];
+    const bonus = [f.hp ? `+${Math.round(f.hp * k)} ❤️` : '', f.stamina ? `+${Math.round(f.stamina * k)} ⚡` : ''].filter(Boolean).join(' ');
+    const left = untilText(new Date(new Date(s.eaten_at).getTime() + FOOD.durationMinutes * 60000), now); // реальное время
+    return ctx.t('slime.food_slot', { item: ctx.t(`item.${s.food}`), bonus, pct: Math.round(k * 100), left });
+  });
+  return [ctx.t('slime.food_title', { speed: Math.round(FOOD.speedBonusPerSlot * active.length * 100) }), ...parts];
+}
+
 /** « · род «Имя»» — если у рода есть имя. */
 async function houseSuffix(db, ctx, slime) {
   const { rows: [h] } = await db.query('SELECT name FROM houses WHERE id = $1', [slime.house_id]);
@@ -156,6 +173,7 @@ async function slimeSection(db, ctx, slime) {
   const lines = [
     ctx.t('slime.title', { name: escapeHtml(slime.name) }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
+    ...foodLines(ctx, slime),
     inspirationText(ctx.t, slime),
     await shelterLine(db, ctx, slime),
     ...(await outlawLine(db, ctx, slime)),
@@ -388,7 +406,8 @@ async function itemsSection(db, ctx, slime) {
     if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: stackName(ctx, it) }), `a:eat:${it.id}`).row();
   }
   // Склад рода на этой территории (слой 7b).
-  if (await houseService.storageHere(db, slime)) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
+  const st = await houseService.storageHere(db, slime);
+  if (st) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : 'house.btn_storage'), 'h:st').row();
   kb.text(ctx.t('action.btn_gear'), 'a:gear').text(ctx.t('slime.btn_refresh'), 'm:items');
   if (inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
   return { text: lines.join('\n'), keyboard: kb };

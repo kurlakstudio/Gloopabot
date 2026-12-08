@@ -174,5 +174,20 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(out.text).toContain('Шалаш');
     expect(out.text).toContain('Содержание: не нужно');
     expect(buttons(out.extra)).toEqual(expect.arrayContaining([`h:sh:${hut.id}`, 'h:st']));
+    // Склад шалаша так и называется — не «Склад рода».
+    await bot.sendCallback(a, 'h:st');
+    expect(a.out.edits.at(-1).text).toContain('Склад шалаша');
+    expect(a.out.edits.at(-1).text).not.toContain('Склад рода');
+    // «Положить всё, кроме еды»: еда остаётся в сумке, остальное — на склад.
+    await database.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [hut.id]);
+    await items.addToInventory(database, A.slime.id, { typeKey: 'wood', quantity: 3 });
+    await items.addToInventory(database, A.slime.id, { typeKey: 'berries', quantity: 2 });
+    await bot.sendCallback(a, 'h:pt');
+    expect(buttons(a.out.edits.at(-1).extra)).toEqual(expect.arrayContaining(['h:pa:all', 'h:pa:nofood']));
+    await bot.sendCallback(a, 'h:pa:nofood');
+    const bag = await items.countByType(database, A.slime.id);
+    expect(bag.berries).toBe(2);
+    expect(bag.wood || 0).toBe(0);
+    expect(a.out.edits.at(-1).text).toContain('Древесина');
   });
 });

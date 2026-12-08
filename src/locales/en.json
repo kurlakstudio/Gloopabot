@@ -69,7 +69,10 @@
     "wp_name_prompt": "What should the waypoint be called? Send a name (up to {{max}} characters).",
     "wp_renamed": "📍 The waypoint is now called <b>{{name}}</b>.",
     "wp_error_bad_name": "A waypoint name is 1 to {{max}} characters. Try again.",
-    "of_house": " · house «{{house}}»"
+    "of_house": " · house «{{house}}»",
+    "food_none": "🍽 Fed: nothing — eat something in «🎒 Items» to be stronger and faster.",
+    "food_title": "🍽 Fed: tasks {{speed}}% faster",
+    "food_slot": "   {{item}}: {{bonus}} to max · strength {{pct}}% · {{left}} left"
   },
   "move": {
     "started": "Let's go!",
@@ -1064,7 +1067,13 @@
     "error_capacity": "No places left (capacity {{max}}).",
     "error_no_coins": "Not enough coins: {{amount}} × {{coin}}.",
     "error_equipped": "Unequip the item first.",
-    "upkeep_none": "Upkeep: none"
+    "upkeep_none": "Upkeep: none",
+    "btn_hut_storage": "🛖 Hut stash",
+    "hut_storage_title": "🛖 <b>Hut stash</b> — {{n}} of {{max}} slots",
+    "btn_put_all": "📦 Put everything",
+    "btn_put_all_but_food": "📦 All but food",
+    "put_all_done": "Stacks put away: {{n}}",
+    "put_all_partial": "Stacks put away: {{n}}. No free slots left for the rest."
   },
   "upkeep": {
     "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: house storage lacked the upkeep. Durability {{durability}}/{{max}}.",

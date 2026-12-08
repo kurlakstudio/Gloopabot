@@ -5,7 +5,7 @@
 // Callback-данные: h:bd:<id> — экран постройки; h:sh:<id> — дом рода убежищем; h:rent:<id> —
 //   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
 //   h:st — склад рода; h:pt — что положить; h:p:<itemId>:<1|all> — положить;
-//   h:tk:<itemId>:<1|all> — взять; h:f:<id>:<sow|water|harvest> — ферма;
+//   h:tk:<itemId>:<1|all> — взять; h:pa:<all|nofood> — положить всё (или всё, кроме еды); h:f:<id>:<sow|water|harvest> — ферма;
 //   st:w:<id>:<role> — городское дело; st:up:<id> — улучшить ратушу;
 //   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
@@ -18,6 +18,7 @@ const { ActivityError } = require('../services/activityService');
 const { leftText } = require('./afk-view');
 const { BUILDINGS, TAVERN, LAND } = require('../constants/buildings');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
+const { FOODS } = require('../constants/items');
 const knowledgeService = require('../services/knowledgeService');
 const settlementService = require('../services/settlementService');
 const { UPGRADE_KIND } = require('../constants/settlement');
@@ -94,7 +95,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       }
     }
     if (b.kind === 'storage' && mine) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
-    if (b.kind === 'hut' && mine && here && active) kb.text(ctx.t('house.btn_storage'), 'h:st').row(); // склад шалаша — на клетке
+    if (b.kind === 'hut' && mine && here && active) kb.text(ctx.t('house.btn_hut_storage'), 'h:st').row(); // склад шалаша — на клетке
     if (['storage', 'hut'].includes(b.kind) && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
@@ -235,7 +236,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
     const content = await houseService.listStorage(database, st.id);
     const types = new Set(content.map((i) => i.type_key)).size;
-    const lines = [ctx.t('house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
+    const lines = [ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
     const kb = new InlineKeyboard();
     if (!content.length) lines.push(ctx.t('house.storage_empty'));
     for (const it of content) {
@@ -258,6 +259,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     await ctx.answerCallbackQuery();
     const inv = await items.listInventory(database, slime.id);
     const kb = new InlineKeyboard();
+    // Всё разом: со всей едой или оставив еду в сумке (ест слайм из сумки).
+    if (inv.length) kb.text(ctx.t('house.btn_put_all'), 'h:pa:all').text(ctx.t('house.btn_put_all_but_food'), 'h:pa:nofood').row();
     for (const it of inv) {
       const name = stackName(ctx, it);
       kb.text(`${name} ×1`, `h:p:${it.id}:1`);
@@ -266,6 +269,27 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }
     kb.text(ctx.t('common.back'), 'h:st');
     return edit(ctx, ctx.t(inv.length ? 'house.put_title' : 'house.put_empty'), kb);
+  }));
+
+  bot.callbackQuery(/^h:pa:(all|nofood)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let moved = 0;
+    let full = false;
+    const ok = await attempt(ctx, () => database.transaction(async (db) => {
+      for (const it of await items.listInventory(db, slime.id)) {
+        if (ctx.match[1] === 'nofood' && FOODS[it.type_key]) continue;
+        try {
+          await houseService.putToStorage(db, slime, it.id, it.quantity);
+          moved++;
+        } catch (err) {
+          if (!(err instanceof houseService.HouseError)) throw err;
+          if (err.code === 'full') { full = true; continue; } // новому виду места нет — остальное кладём
+          throw err;
+        }
+      }
+    }), full ? 'house.put_all_partial' : 'house.put_all_done', () => ({ n: moved }));
+    if (!ok) return undefined;
+    if (full) await ctx.reply(ctx.t('house.put_all_partial', { n: moved }));
+    return showStorage(ctx, slime);
   }));
 
   bot.callbackQuery(/^h:(p|tk):(\d+):(1|all)$/, (ctx) => withSlime(ctx, async (slime) => {

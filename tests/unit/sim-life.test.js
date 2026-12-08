@@ -151,3 +151,18 @@ describe('рост практики не уменьшает набранное (
   });
 });
 
+describe('еда — в реальном времени, без ускорения (тест на SIM_TIME_SCALE=60)', () => {
+  test('съедено 2 минуты назад — бонус в полную силу, а не истёк', () => {
+    const prev = process.env.SIM_TIME_SCALE;
+    process.env.SIM_TIME_SCALE = '60';
+    jest.isolateModules(() => {
+      const fast = require('../../src/sim/needs');
+      const now = new Date('2026-12-08T12:00:00Z');
+      const slot = { food: 'berries', eaten_at: new Date(now.getTime() - 2 * 60000).toISOString() };
+      expect(fast.foodStrength(slot, now)).toBe(1);
+      expect(fast.foodStrength({ ...slot, eaten_at: new Date(now.getTime() - 61 * 60000).toISOString() }, now)).toBe(0);
+    });
+    if (prev === undefined) delete process.env.SIM_TIME_SCALE; else process.env.SIM_TIME_SCALE = prev;
+  });
+});
+
