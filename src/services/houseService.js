@@ -74,7 +74,7 @@ async function takeFromStorage(db, slime, itemId, quantity) {
   const item = rows[0];
   if (!item) throw new HouseError('no_item');
   const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
-  if (gathering.inventoryFits(await items.listInventory(db, slime.id), item.type_key, q)) throw new HouseError('no_room');
+  if (gathering.inventoryFits(await items.listInventory(db, slime.id), item.type_key, q, await items.inventoryLimits(db, slime.id))) throw new HouseError('no_room');
   // Часть стопки отделяется «в пути» и сразу ложится в сумку (сливаясь с такой же стопкой).
   const movedId = await trades.moveItem(db, item, q, 'transit', st.id);
   const moved = (await db.query('SELECT * FROM items WHERE id = $1', [movedId])).rows[0];

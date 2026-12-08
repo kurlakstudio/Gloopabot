@@ -7,7 +7,8 @@ const AFK = Object.freeze({
   idleRecheckMinutes: 15,  // делать нечего — подумать снова через 15 игровых минут
   restMinutes: 15,         // мало здоровья и нечего есть — отдыхать порциями по 15 минут
   roundMinutes: 1,         // бой в АФК: один раунд — одна игровая минута
-  maxThinkLoops: 20        // защита от зацикливания внутри одного решения
+  maxThinkLoops: 20,       // защита от зацикливания внутри одного решения
+  shelterMaxCells: 6       // в АФК идти спать в убежище, если оно не дальше 6 клеток (слой 7c)
 });
 
 // Лимиты сложности поведения (GDD §3.5.5, техдизайн слоя 3, §9).
@@ -32,7 +33,8 @@ const STEP_CHOICES = Object.freeze({
   gatherTimes: [5, 10, 20],
   craftTimes: [1, 3, 5],
   huntWins: [1, 3, 5],
-  huntHpAbove: [50]
+  huntHpAbove: [50],
+  sellQty: [5, 10, 20]
 });
 
 const TACTICS = Object.freeze(['counter', 'melee', 'ranged', 'block']);

@@ -188,10 +188,11 @@ function createCombatService({ database, clock, rng = null }) {
     if (monsterHp <= 0) {
       const loot = combat.rollLoot(r, act.monster);
       const inv = await items.listInventory(db, slime.id);
+      const limits = await items.inventoryLimits(db, slime.id);
       const taken = [];
       for (const l of loot) {
         let q = l.quantity;
-        while (q > 0 && gathering.inventoryFits(inv, l.typeKey, q)) q -= 1;
+        while (q > 0 && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1;
         if (q > 0) {
           await items.addToInventory(db, slime.id, { typeKey: l.typeKey, quantity: q });
           inv.push({ type_key: l.typeKey, quantity: q });

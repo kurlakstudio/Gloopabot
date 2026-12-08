@@ -161,6 +161,9 @@ async function mapSection(db, ctx, slime) {
   for (const boss of nature.bosses) kb.text(ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
   if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('trade.btn_list'), 't:list').row();
+  // Рынок на этой клетке (слой 7c).
+  const here = await land.buildingAt(db, slime.q, slime.r);
+  if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();
   // Роза из 6 гексовых направлений вокруг «Стоп» (GDD §15.5).
   kb.text(ARROWS.nw, 's:mv:nw').text(ARROWS.ne, 's:mv:ne').row()
     .text(ARROWS.w, 's:mv:w')
@@ -276,8 +279,9 @@ function repairLabel(ctx, it, plan) {
 async function itemsSection(db, ctx, slime) {
   const inv = await items.listInventory(db, slime.id);
   const load = gathering.inventoryLoad(inv);
+  const limits = await items.inventoryLimits(db, slime.id); // «Странствие» — грузоподъёмность
   const lines = [ctx.t('inventory.title', {
-    weight: fmt1(load.weight), weightMax: INVENTORY.baseWeightKg, slots: load.slots, slotsMax: INVENTORY.baseSlots
+    weight: fmt1(load.weight), weightMax: limits.baseWeightKg, slots: load.slots, slotsMax: limits.baseSlots
   })];
   const kb = new InlineKeyboard();
   if (!inv.length) lines.push(ctx.t('inventory.empty'));

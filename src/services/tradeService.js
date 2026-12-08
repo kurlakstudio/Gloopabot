@@ -128,10 +128,10 @@ function createTradeService({ database, clock }) {
   }
 
   /** Вещи помещаются в инвентарь получателя? */
-  function fits(inventory, incoming) {
+  function fits(inventory, incoming, limits) {
     const inv = inventory.map((i) => ({ type_key: i.type_key, quantity: i.quantity }));
     for (const it of incoming.filter((i) => !i.type_key.startsWith('inspiration_'))) {
-      if (gathering.inventoryFits(inv, it.type_key, it.quantity)) return false;
+      if (gathering.inventoryFits(inv, it.type_key, it.quantity, limits)) return false;
       inv.push({ type_key: it.type_key, quantity: it.quantity });
     }
     return true;
@@ -156,7 +156,8 @@ function createTradeService({ database, clock }) {
       if (!trade.remote && (a.state === 'dead' || b.state === 'dead')) throw new TradeError('dead');
       const fromA = await repo.listSide(db, trade.id, 'a');
       const fromB = await repo.listSide(db, trade.id, 'b');
-      if (!fits(await items.listInventory(db, b.id), fromA) || !fits(await items.listInventory(db, a.id), fromB)) {
+      if (!fits(await items.listInventory(db, b.id), fromA, await items.inventoryLimits(db, b.id))
+        || !fits(await items.listInventory(db, a.id), fromB, await items.inventoryLimits(db, a.id))) {
         await repo.setOk(db, trade.id, { a: false, b: false });
         throw new TradeError('no_room');
       }

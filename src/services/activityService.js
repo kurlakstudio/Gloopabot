@@ -85,7 +85,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const access = await landService.gatherAccess(db, cell, slime);
       if (access.blocker) throw new ActivityError(access.blocker, access.toll ? { coin: access.toll.coin, amount: access.toll.amount } : {});
       const inv = await items.listInventory(db, slime.id);
-      if (gathering.inventoryFits(inv, resource, 1)) throw new ActivityError('inventory_full');
+      if (gathering.inventoryFits(inv, resource, 1, await items.inventoryLimits(db, slime.id))) throw new ActivityError('inventory_full');
       const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
       const equipped = await items.listEquipped(db, slime.id);
       const skill = GATHERABLES[resource].skill;
@@ -199,7 +199,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       } else if (op === 'harvest') {
         const total = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1));
         if (total - field.harvested <= 0) throw new ActivityError('field_empty');
-        if (gathering.inventoryFits(await items.listInventory(db, slime.id), def.seed, 1)) throw new ActivityError('inventory_full');
+        if (gathering.inventoryFits(await items.listInventory(db, slime.id), def.seed, 1, await items.inventoryLimits(db, slime.id))) throw new ActivityError('inventory_full');
       }
       if (here.toll) await landService.payToll(db, slime, here.toll);
       const minutes = FARMING.minutes * needs.durationMultiplier(slime.food_slots, now);
@@ -310,7 +310,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       let exhausted = null;
       if (roll.success) {
         const inv = await items.listInventory(db, slime.id);
-        while (quantity > 0 && gathering.inventoryFits(inv, act.resource, quantity)) quantity -= 1;
+        const limits = await items.inventoryLimits(db, slime.id);
+        while (quantity > 0 && gathering.inventoryFits(inv, act.resource, quantity, limits)) quantity -= 1;
         full = quantity < wanted;
         // Запас территории: забрать добытое; кончился — истощение и рейд-босс (слой 6).
         const cell = await world.getCellInfo(db, slime.q, slime.r);
@@ -410,7 +411,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           const total = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1));
           const inv = await items.listInventory(db, slime.id);
           quantity = total - field.harvested;
-          while (quantity > 0 && gathering.inventoryFits(inv, def.seed, quantity)) quantity -= 1;
+          const limits = await items.inventoryLimits(db, slime.id);
+          while (quantity > 0 && gathering.inventoryFits(inv, def.seed, quantity, limits)) quantity -= 1;
           if (quantity > 0) await items.addToInventory(db, slime.id, { typeKey: def.seed, quantity });
           next.harvested += quantity;
         }

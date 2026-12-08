@@ -19,8 +19,19 @@ const BUILDINGS = Object.freeze({
                 workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 } },
   weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving' },
   farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
-                farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } }
-  // 7c: market
+                farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } },
+  market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true }
+});
+
+// Рынок (GDD §6.1; техдизайн слоя 7, §7). Сбор за выставление сгорает; комиссия — владельцу.
+const MARKET = Object.freeze({
+  lotDays: 3,
+  lotsPerHouse: 10,
+  listingFee: 0.02,
+  commissionDefault: 5,
+  commissions: [0, 2, 5, 10],
+  prices: [1, 2, 3, 5, 10, 20],
+  coins: ['coin_tin', 'coin_copper', 'coin_bronze']
 });
 
 // Отдых после сна в убежище (GDD §3.5.1): +20 % к приросту практики на 4 часа.
@@ -48,4 +59,4 @@ const LAND = Object.freeze({
 // 20 практики «Строительства».
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20 });
 
-module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING };
+module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET };

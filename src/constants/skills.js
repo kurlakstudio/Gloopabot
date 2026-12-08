@@ -16,6 +16,8 @@ const SKILLS = Object.freeze({
   minting:     { branch: 'work' },
   weaving:     { branch: 'work' },
   farming:     { branch: 'work' },
+  travel:      { branch: 'work' },
+  trading:     { branch: 'social' },
   hunting:     { branch: 'pve' },
   melee:       { branch: 'combat_core' },
   ranged:      { branch: 'combat_core' },

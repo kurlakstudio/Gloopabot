@@ -27,4 +27,7 @@ const RECIPES = Object.freeze({
 
 const INVENTORY = Object.freeze({ baseSlots: 12, baseWeightKg: 30 });
 
-module.exports = { RECIPES, INVENTORY };
+// Грузоподъёмность растёт со «Странствием» (GDD §3.13.2; слой 7c): +1 кг за 20 практики, до +30.
+const CARRY = Object.freeze({ kgPerPractice: 1 / 20, maxBonusKg: 30 });
+
+module.exports = { RECIPES, INVENTORY, CARRY };

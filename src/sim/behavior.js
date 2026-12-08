@@ -8,6 +8,7 @@ const needs = require('./needs');
 const gathering = require('./gathering');
 const crafting = require('./crafting');
 const combatSim = require('./combat');
+const hex = require('./hex');
 const worldSim = require('./world');
 const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
@@ -32,6 +33,8 @@ function stepSkill(step) {
   if (step.type === 'gather') return GATHERABLES[step.resource]?.skill || null;
   if (step.type === 'craft') return RECIPES[step.recipe]?.skill || null;
   if (step.type === 'hunt') return 'hunting';
+  if (step.type === 'sell') return 'trading';
+  if (step.type === 'build') return 'construction';
   return null;
 }
 
@@ -127,7 +130,7 @@ function evalStep(step, i, state, w) {
     // Не сезон или запас территории истощён (слой 6): сценарий дальше не идёт.
     const blocked = w.blocked?.[step.resource];
     if (blocked) return { fail: blocked };
-    if (gathering.inventoryFits(w.inventory, step.resource, 1)) {
+    if (gathering.inventoryFits(w.inventory, step.resource, 1, w.limits)) {
       return w.reactions.inventoryFull.action === 'stop' ? { fail: 'inventory_full' } : { done: true };
     }
     if (g.heavy && toolBroken(w.equipped, g.skill) && w.reactions.toolBroken.action === 'skip') return { done: true };
@@ -149,6 +152,45 @@ function evalStep(step, i, state, w) {
     return { action: { type: 'hunt', tactic: step.tactic || 'counter' } };
   }
 
+  // ── Логистика (слой 7c): склад, рынок, стройка. Мгновенные действия — один раз за проход шага.
+  if (step.type === 'store') {
+    if (!w.here?.storage) return { fail: 'no_storage' };
+    if (started >= 1) return { done: true };
+    const any = w.inventory.some((i) => (step.resource === 'all' ? !FOODS[i.type_key] : i.type_key === step.resource));
+    return any ? { action: { type: 'store', resource: step.resource } } : { done: true };
+  }
+
+  if (step.type === 'fetch') {
+    if (!w.here?.storage) return { fail: 'no_storage' };
+    if (started >= 1 || countOf(w.inventory, step.resource) >= step.n) return { done: true };
+    if (!(w.here.storage.counts[step.resource] > 0)) return { done: true };
+    return { action: { type: 'fetch', resource: step.resource, n: step.n } };
+  }
+
+  if (step.type === 'sell') {
+    if (!w.here?.market) return { fail: 'no_market' };
+    if (started >= 1 || !countOf(w.inventory, step.resource)) return { done: true };
+    return { action: { type: 'sell', resource: step.resource, n: step.n, coin: step.coin, price: step.price } };
+  }
+
+  if (step.type === 'collect') {
+    if (!w.here?.market) return { fail: 'no_market' };
+    if (started >= 1 || !w.here.market.money) return { done: true };
+    return { action: { type: 'collect' } };
+  }
+
+  if (step.type === 'deliver') {
+    if (!w.here?.site) return { fail: 'no_site' };
+    if (started >= 1) return { done: true };
+    return { action: { type: 'deliver', buildingId: w.here.site.id } };
+  }
+
+  if (step.type === 'build') {
+    if (!w.here?.site) return { done: true }; // достроено — шаг выполнен
+    if (!w.here.site.hasStock) return { done: true };
+    return { action: { type: 'build', buildingId: w.here.site.id } };
+  }
+
   if (step.type === 'eat') {
     if (started >= 1) return { done: true };
     const food = bestFood(w.inventory, w.foodSlots, w.now);
@@ -163,7 +205,9 @@ function evalStep(step, i, state, w) {
  * @param {object} w мир слайма: behavior, afkState, hpPct, fatigue, foodSlots, q, r, cell,
  *   inventory [{id,type_key,quantity}], counts {type_key: n}, equipped, mastered Set,
  *   targets {'<scenarioId>:<stepIndex>': {q,r}} — клетки шагов «Идти», now,
- *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть
+ *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть,
+ *   limits — лимиты сумки, shelter {q,r}|null — убежище,
+ *   here { storage: {counts}|null, market: {money}|null, site: {id, hasStock}|null } — что на клетке
  * @returns {{ action: object, state: object|null, note: {key, params}|null }}
  */
 function decide(w) {
@@ -181,8 +225,16 @@ function decide(w) {
     return { action: { type: 'wait', minutes: AFK.restMinutes }, state: null, note };
   }
 
-  // 2. Сон: в АФК — заранее, на пороге sleepAtFatigue.
-  if (Number(w.fatigue) >= AFK.sleepAtFatigue) return { action: { type: 'sleep' }, state, note };
+  // 2. Сон: в АФК — заранее, на пороге sleepAtFatigue. Убежище недалеко — сначала дойти до него
+  // (сон там даёт отдых, слой 7c); без сил идти (усталость 100) — спать где стоит.
+  if (Number(w.fatigue) >= AFK.sleepAtFatigue) {
+    const home = w.shelter;
+    const away = home && (home.q !== w.q || home.r !== w.r);
+    if (away && !needs.isExhausted(w.fatigue) && hex.distance({ q: w.q, r: w.r }, home) <= AFK.shelterMaxCells) {
+      return { action: { type: 'move', to: { q: home.q, r: home.r }, toShelter: true }, state, note };
+    }
+    return { action: { type: 'sleep' }, state, note };
+  }
 
   // 3. Еда: пустой слот и есть что съесть.
   if (needs.activeSlots(w.foodSlots, w.now).length < 3) {

@@ -13,7 +13,10 @@ function stepText(t, step, targetsNames = {}) {
   if (step.type === 'go') {
     const where = step.target.kind === 'starter' ? t('afk.target_starter')
       : step.target.kind === 'origin' ? t('afk.target_origin')
-        : `«${escapeHtml(targetsNames[step.target.id] || '?')}»`;
+        : step.target.kind === 'shelter' ? t('afk.target_shelter')
+          : step.target.kind === 'storage' ? t('afk.target_storage')
+            : step.target.kind === 'building' ? t('afk.target_building', { name: escapeHtml(targetsNames[`b${step.target.id}`] || '?') })
+              : `«${escapeHtml(targetsNames[step.target.id] || '?')}»`;
     return t('afk.step_go', { where });
   }
   if (step.type === 'gather') {
@@ -32,6 +35,12 @@ function stepText(t, step, targetsNames = {}) {
     return t('afk.step_hunt', { until, tactic: t(`afk.tactic_${step.tactic || 'counter'}`) });
   }
   if (step.type === 'eat') return t('afk.step_eat');
+  if (step.type === 'store') return t('afk.step_store', { what: step.resource === 'all' ? t('afk.all_but_food') : t(`item.${step.resource}`) });
+  if (step.type === 'fetch') return t('afk.step_fetch', { item: t(`item.${step.resource}`), n: step.n });
+  if (step.type === 'sell') return t('afk.step_sell', { item: t(`item.${step.resource}`), n: step.n, price: step.price, coin: t(`item.${step.coin}`) });
+  if (step.type === 'collect') return t('afk.step_collect');
+  if (step.type === 'deliver') return t('afk.step_deliver');
+  if (step.type === 'build') return t('afk.step_build');
   return '?';
 }
 

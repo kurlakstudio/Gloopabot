@@ -74,7 +74,8 @@ async function defeatBoss(db, boss, now) {
   for (const reward of worldSim.raidRewards(await reserves.listDamage(db, boss.id), pool)) {
     const inv = await items.listInventory(db, reward.slimeId);
     let q = reward.quantity;
-    while (q > 0 && gathering.inventoryFits(inv, boss.resource, q)) q -= 1;
+    const limits = await items.inventoryLimits(db, reward.slimeId);
+    while (q > 0 && gathering.inventoryFits(inv, boss.resource, q, limits)) q -= 1;
     if (q > 0) await items.addToInventory(db, reward.slimeId, { typeKey: boss.resource, quantity: q });
     got.set(Number(reward.slimeId), q);
     const slime = await players.getSlime(db, reward.slimeId);

@@ -19,6 +19,11 @@ const { PRESETS, STEP_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
+const { MARKET } = require('../constants/buildings');
+const { ITEM_TYPES } = require('../constants/items');
+
+// Что возят и продают сценарии (слой 7c): ресурсы, еда и монеты — без снаряжения.
+const TRADE_GOODS = Object.keys(ITEM_TYPES).filter((k) => ITEM_TYPES[k].kind !== 'gear');
 
 function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) {
   async function edit(ctx, text, kb) {
@@ -99,7 +104,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     const skills = await items.listSkills(database, slime.id);
     const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
     const limits = behaviorSim.behaviorLimits(skills);
-    const names = await territoryNames(sc);
+    const names = await territoryNames(sc, ctx);
     const stopHp = (sc.refine?.stop_if || []).find((c) => c.field === 'hp_pct')?.n || 0;
 
     const lines = [
@@ -165,9 +170,13 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     }
   }));
 
-  async function territoryNames(sc) {
+  async function territoryNames(sc, ctx0) {
     const names = {};
     for (const step of sc.steps) {
+      if (step.type === 'go' && step.target.kind === 'building') {
+        const { rows } = await database.query('SELECT kind, q, r FROM buildings WHERE id = $1', [step.target.id]);
+        names[`b${step.target.id}`] = rows[0] ? `${ctx0.t(`building.${rows[0].kind}`)} (${rows[0].q}, ${rows[0].r})` : '?';
+      }
       if (step.type === 'go' && step.target.kind === 'territory') {
         const { rows } = await database.query('SELECT name_ru, name_en FROM territories WHERE id = $1', [step.target.id]);
         names[step.target.id] = rows[0]?.name_ru;
@@ -219,7 +228,9 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     gather: [...new Set(Object.values(GATHERABLES).map((g) => g.skill))],
     cook: ['cooking'],
     craft: [...new Set(Object.values(RECIPES).filter((r) => r.skill !== 'cooking').map((r) => r.skill))],
-    hunt: ['hunting']
+    hunt: ['hunting'],
+    market: ['trading'],
+    site: ['construction']
   };
 
   bot.callbackQuery(/^k:as:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
@@ -231,6 +242,8 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(ctx.t('afk.type_go'), `k:at:${id}:go`).text(t('gather'), `k:at:${id}:gather`).row()
       .text(t('cook'), `k:at:${id}:cook`).text(t('craft'), `k:at:${id}:craft`).row()
       .text(t('hunt'), `k:at:${id}:hunt`).text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
+      .text(ctx.t('afk.type_storage'), `k:at:${id}:storage`).text(t('market'), `k:at:${id}:market`).row()
+      .text(t('site'), `k:at:${id}:site`).row()
       .text(ctx.t('common.back'), `k:s:${id}`);
     await edit(ctx, [ctx.t('afk.wizard_type'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
   }));
@@ -245,7 +258,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     kb.row();
   }
 
-  bot.callbackQuery(/^k:at:(\w+):(go|gather|cook|craft|hunt)$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^k:at:(\w+):(go|gather|cook|craft|hunt|storage|market|site)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const [, id, type] = ctx.match;
     const mastered = await masteredOf(slime.id);
@@ -253,8 +266,17 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     let title;
     if (type === 'go') {
       title = ctx.t('afk.wizard_go');
-      kb.text(ctx.t('afk.target_starter'), `k:ag:${id}:start`).row().text(ctx.t('afk.target_origin'), `k:ag:${id}:origin`).row();
+      kb.text(ctx.t('afk.target_starter'), `k:ag:${id}:start`).row().text(ctx.t('afk.target_origin'), `k:ag:${id}:origin`).row()
+        .text(ctx.t('afk.target_shelter'), `k:ag:${id}:shelter`).text(ctx.t('afk.target_storage'), `k:ag:${id}:storage`).row();
       const cell = await world.getCellInfo(database, slime.q, slime.r);
+      // Постройки района: свои и рынки (слой 7c).
+      const { rows: bs } = await database.query(
+        `SELECT b.id, b.kind, b.q, b.r FROM buildings b JOIN territories t ON t.id = b.territory_id
+          WHERE t.district_id = $1 AND (b.house_id = $2 OR b.kind = 'market') AND b.status IN ('site', 'active')
+          ORDER BY b.kind, b.id LIMIT 8`,
+        [cell.district_id, slime.house_id]
+      );
+      for (const b of bs) kb.text(ctx.t('afk.target_building', { name: `${ctx.t(`building.${b.kind}`)} (${b.q}, ${b.r})` }), `k:ag:${id}:b${b.id}`).row();
       for (const tr of await world.listTerritoriesOfDistrict(database, cell.district_id)) {
         kb.text(ctx.lang === 'en' ? tr.name_en : tr.name_ru, `k:ag:${id}:t${tr.id}`).row();
       }
@@ -270,6 +292,18 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
         label: ctx.t(`item.${RECIPES[rec].output}`) + (RECIPES[rec].quantity ? ` ×${RECIPES[rec].quantity}` : ''),
         data: `k:ac:${id}:${rec}`
       })));
+    } else if (type === 'storage') {
+      title = ctx.t('afk.wizard_storage');
+      kb.text(ctx.t('afk.btn_store_all'), `k:lst:${id}:all`).row();
+      choiceButtons(kb, TRADE_GOODS.map((res) => ({ ok: true, label: ctx.t('afk.btn_fetch', { item: ctx.t(`item.${res}`) }), data: `k:lfr:${id}:${res}` })));
+    } else if (type === 'market') {
+      title = ctx.t('afk.wizard_market') + (mastered.has('trading') ? '' : `\n${ctx.t('afk.legend')}`);
+      kb.text(ctx.t('afk.btn_collect'), `k:lco:${id}`).row();
+      choiceButtons(kb, TRADE_GOODS.map((res) => ({ ok: mastered.has('trading'), label: ctx.t(`item.${res}`), data: `k:lsr:${id}:${res}` })));
+    } else if (type === 'site') {
+      title = ctx.t('afk.wizard_site');
+      kb.text(ctx.t('afk.btn_deliver'), `k:ldl:${id}`).row()
+        .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_build')}`, `k:lbd:${id}`).row();
     } else {
       title = ctx.t('afk.wizard_hunt') + (mastered.has('hunting') ? '' : `\n${ctx.t('afk.legend')}`);
       for (const n of STEP_CHOICES.huntWins) kb.text(ctx.t('afk.until_wins', { n }), `k:ah:${id}:w${n}`);
@@ -286,11 +320,63 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (await attempt(ctx, () => afk.addStep(slimeId, id, step), 'afk.step_added')) await showScenario(ctx, slimeId, id);
   }
 
+  // ── Логистика (слой 7c) ─────────────────────────────────────────────────────
+  bot.callbackQuery(/^k:lst:(\w+):all$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'store', resource: 'all' })));
+  bot.callbackQuery(/^k:lco:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'collect' })));
+  bot.callbackQuery(/^k:ldl:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'deliver' })));
+  bot.callbackQuery(/^k:lbd:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'build' })));
+
+  bot.callbackQuery(/^k:lfr:(\w+):([a-z_]+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, res] = ctx.match;
+    const kb = new InlineKeyboard();
+    for (const n of STEP_CHOICES.gatherCount) kb.text(ctx.t('afk.until_count', { n }), `k:lf:${id}:${res}:${n}`);
+    kb.row().text(ctx.t('common.back'), `k:at:${id}:storage`);
+    await edit(ctx, ctx.t('afk.wizard_fetch', { item: ctx.t(`item.${res}`) }), kb);
+  });
+  bot.callbackQuery(/^k:lf:(\w+):([a-z_]+):(\d+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], {
+    type: 'fetch', resource: ctx.match[2], n: Number(ctx.match[3])
+  })));
+
+  // Выставить на рынок: товар → сколько → металл → цена.
+  bot.callbackQuery(/^k:lsr:(\w+):([a-z_]+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, res] = ctx.match;
+    const kb = new InlineKeyboard();
+    for (const n of STEP_CHOICES.sellQty) kb.text(`×${n}`, `k:lsq:${id}:${res}:${n}`);
+    kb.row().text(ctx.t('common.back'), `k:at:${id}:market`);
+    await edit(ctx, ctx.t('afk.wizard_sell_qty', { item: ctx.t(`item.${res}`) }), kb);
+  });
+  bot.callbackQuery(/^k:lsq:(\w+):([a-z_]+):(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, res, n] = ctx.match;
+    const kb = new InlineKeyboard();
+    MARKET.coins.forEach((c, i) => kb.text(ctx.t(`item.${c}`), `k:lsc:${id}:${res}:${n}:${i}`).row());
+    kb.text(ctx.t('common.back'), `k:lsr:${id}:${res}`);
+    await edit(ctx, ctx.t('market.sell_coin'), kb);
+  });
+  bot.callbackQuery(/^k:lsc:(\w+):([a-z_]+):(\d+):(\d)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, res, n, c] = ctx.match;
+    const kb = new InlineKeyboard();
+    MARKET.prices.forEach((pr, i) => {
+      kb.text(`${pr}`, `k:lsp:${id}:${res}:${n}:${c}:${pr}`);
+      if (i % 3 === 2) kb.row();
+    });
+    kb.row().text(ctx.t('common.back'), `k:lsq:${id}:${res}:${n}`);
+    await edit(ctx, ctx.t('market.sell_price', { coin: ctx.t(`item.${MARKET.coins[Number(c)]}`) }), kb);
+  });
+  bot.callbackQuery(/^k:lsp:(\w+):([a-z_]+):(\d+):(\d):(\d+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], {
+    type: 'sell', resource: ctx.match[2], n: Number(ctx.match[3]), coin: MARKET.coins[Number(ctx.match[4])], price: Number(ctx.match[5])
+  })));
+
   bot.callbackQuery(/^k:ae:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'eat' })));
 
-  bot.callbackQuery(/^k:ag:(\w+):(start|origin|t\d+)$/, (ctx) => withSlime(ctx, (slime) => {
+  bot.callbackQuery(/^k:ag:(\w+):(start|origin|shelter|storage|t\d+|b\d+)$/, (ctx) => withSlime(ctx, (slime) => {
     const v = ctx.match[2];
-    const target = v === 'start' ? { kind: 'starter' } : v === 'origin' ? { kind: 'origin' } : { kind: 'territory', id: Number(v.slice(1)) };
+    const target = v === 'start' ? { kind: 'starter' } : v === 'origin' ? { kind: 'origin' }
+      : v === 'shelter' ? { kind: 'shelter' } : v === 'storage' ? { kind: 'storage' }
+        : v.startsWith('b') ? { kind: 'building', id: Number(v.slice(1)) } : { kind: 'territory', id: Number(v.slice(1)) };
     return addStep(ctx, slime.id, ctx.match[1], { type: 'go', target });
   }));
 

@@ -174,6 +174,14 @@ async function saveSkill(db, slimeId, skill, { practice, manual_successes, maste
   );
 }
 
+/** Лимиты сумки слайма: грузоподъёмность растёт со «Странствием» (слой 7c). */
+async function inventoryLimits(db, slimeId) {
+  const { INVENTORY, CARRY } = require('../constants/recipes');
+  const { rows } = await db.query("SELECT practice FROM slime_skills WHERE slime_id = $1 AND skill = 'travel'", [slimeId]);
+  const bonus = Math.min(CARRY.maxBonusKg, Math.floor(Number(rows[0]?.practice || 0) * CARRY.kgPerPractice));
+  return { baseSlots: INVENTORY.baseSlots, baseWeightKg: INVENTORY.baseWeightKg + bonus };
+}
+
 async function listSkills(db, slimeId) {
   const { rows } = await db.query('SELECT * FROM slime_skills WHERE slime_id = $1 ORDER BY skill', [slimeId]);
   return rows.map((r) => ({ ...r, practice: Number(r.practice) }));
@@ -182,5 +190,5 @@ async function listSkills(db, slimeId) {
 module.exports = {
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
   addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
-  getSkill, saveSkill, listSkills
+  getSkill, saveSkill, listSkills, inventoryLimits
 };

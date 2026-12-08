@@ -10,6 +10,7 @@ const events = require('../repositories/events');
 const needs = require('../sim/needs');
 const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
+const { practice } = require('./practice');
 const { scheduleThink } = require('./afkService');
 
 const STEP_EVENT = 'slime.step';
@@ -88,6 +89,8 @@ function createMovementService({ database, clock }) {
     await players.updateSlimeNeeds(db, slime.id, {
       fatigue: needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain) * fx.fatigueMultiplier)
     });
+    // «Странствие» растёт от шагов и увеличивает грузоподъёмность (слой 7c).
+    await practice(db, slime, 'travel', { manual: !slime.afk, now: clock.now() });
 
     if (result.arrived) {
       await players.updateSlimeState(db, slime.id, {

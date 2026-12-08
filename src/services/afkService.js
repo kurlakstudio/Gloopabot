@@ -13,6 +13,11 @@ const inspirationSim = require('../sim/inspiration');
 const gathering = require('../sim/gathering');
 const worldService = require('./worldService');
 const landService = require('./landService');
+const houseService = require('./houseService');
+const marketService = require('./marketService');
+const land = require('../repositories/land');
+const hex = require('../sim/hex');
+const { FOODS } = require('../constants/items');
 const { SEASONS } = require('../constants/world');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
@@ -61,13 +66,84 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         const key = `${sc.id}:${i}`;
         if (step.target.kind === 'starter') targets[key] = await world.getSpawnCell(db);
         else if (step.target.kind === 'territory') targets[key] = await world.getTerritoryCenterCell(db, step.target.id);
-        else if (step.target.kind === 'origin') {
+        else if (step.target.kind === 'shelter') targets[key] = await shelterCell(db, slime);
+        else if (step.target.kind === 'storage') targets[key] = await nearestStorage(db, slime);
+        else if (step.target.kind === 'building') {
+          const { rows } = await db.query("SELECT q, r FROM buildings WHERE id = $1 AND status NOT IN ('ruined', 'cancelled')", [step.target.id]);
+          targets[key] = rows[0] || null;
+        } else if (step.target.kind === 'origin') {
           // «Туда, где сценарий начался»: точка старта текущего прохода, иначе — текущая клетка.
           targets[key] = (afkState?.scenario_id === sc.id && afkState.origin) || { q: slime.q, r: slime.r };
         }
       }
     }
     return targets;
+  }
+
+  /** Клетка действующего (и оплаченного) убежища слайма. */
+  async function shelterCell(db, slime) {
+    const s = await houseService.shelterOf(db, slime.id);
+    if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= clock.now())) return null;
+    return { q: s.q, r: s.r };
+  }
+
+  /** Ближайший свой склад рода. */
+  async function nearestStorage(db, slime) {
+    const { rows } = await db.query("SELECT q, r FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'", [slime.house_id]);
+    rows.sort((a, b) => hex.distance(a, slime) - hex.distance(b, slime));
+    return rows[0] || null;
+  }
+
+  /** Что на клетке слайма для логистики: свой склад на территории, рынок, стройка. */
+  async function hereInfo(db, slime) {
+    const out = { storage: null, market: null, site: null };
+    const st = await houseService.storageHere(db, slime);
+    if (st) {
+      const counts = {};
+      for (const i of await houseService.listStorage(db, st.id)) counts[i.type_key] = (counts[i.type_key] || 0) + i.quantity;
+      out.storage = { id: st.id, counts };
+    }
+    const b = await land.buildingAt(db, slime.q, slime.r);
+    if (b?.status === 'site') {
+      out.site = { id: Number(b.id), hasStock: Object.values(await land.siteStock(db, b.id)).some((n) => n > 0) };
+    }
+    if (b?.status === 'active' && b.kind === 'market') {
+      out.market = { id: Number(b.id), money: (await marketService.account(db, b.id, slime.house_id)).length > 0 };
+    }
+    return out;
+  }
+
+  /** Мгновенные шаги логистики (слой 7c) — в своей транзакции. */
+  async function logistics(slime, a, now) {
+    return database.transaction(async (db) => {
+      const s = await players.getSlime(db, slime.id, { forUpdate: true });
+      if (a.type === 'store') {
+        for (const it of await items.listInventory(db, s.id)) {
+          if (a.resource === 'all' ? FOODS[it.type_key] : it.type_key !== a.resource) continue;
+          await houseService.putToStorage(db, s, it.id, it.quantity);
+        }
+      } else if (a.type === 'fetch') {
+        const st = await houseService.storageHere(db, s);
+        let need = a.n - ((await items.countByType(db, s.id))[a.resource] || 0);
+        for (const it of (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource)) {
+          if (need <= 0) break;
+          const q = Math.min(need, it.quantity);
+          await houseService.takeFromStorage(db, s, it.id, q);
+          need -= q;
+        }
+      } else if (a.type === 'sell') {
+        const it = (await items.listInventory(db, s.id)).find((i) => i.type_key === a.resource);
+        if (it) await marketService.listLot(db, s, { itemId: it.id, quantity: a.n, coin: a.coin, price: a.price, afk: true, now });
+      } else if (a.type === 'collect') {
+        await marketService.collect(db, s);
+      } else if (a.type === 'deliver') {
+        try {
+          await landService.deliver(db, s, a.buildingId);
+        } catch (err) {
+          if (err.code !== 'nothing_needed') throw err; // снести нечего — шаг просто выполнен
+        }
+      }
+    });
   }
 
   /** Ресурсы клетки, которых сейчас не добыть: не сезон или запас истощён (слой 6). */
@@ -131,6 +207,9 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       mastered: masteredSet(skills),
       targets: await resolveTargets(database, behavior, slime.afk_state, slime),
       blocked: await blockedResources(cell, now, slime),
+      limits: await items.inventoryLimits(database, slime.id),
+      here: await hereInfo(database, slime),
+      shelter: await shelterCell(database, slime),
       now
     });
 
@@ -151,7 +230,20 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       if (a.type === 'sleep') await activity.startSleep(slime.id);
       else if (a.type === 'gather') await activity.startGather(slime.id, a.resource);
       else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe);
-      else if (a.type === 'move') await movement.startMove(slime.id, a.to);
+      else if (a.type === 'move' && a.toShelter) {
+        // Не дошёл до убежища (нет пути) — спать где стоит, а не стоять без сна.
+        try {
+          await movement.startMove(slime.id, a.to);
+        } catch (err) {
+          if (!err.code) throw err;
+          await activity.startSleep(slime.id);
+        }
+      } else if (a.type === 'move') await movement.startMove(slime.id, a.to);
+      else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
+      else if (['store', 'fetch', 'sell', 'collect', 'deliver'].includes(a.type)) {
+        await logistics(slime, a, now);
+        await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
+      }
       else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic });
       else if (a.type === 'eat') {
         await activity.eat(slime.id, a.itemId);
