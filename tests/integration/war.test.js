@@ -247,10 +247,10 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     const guard = await newHouse(cells[0]);
     const b = await built('quest_board', cells[1], giver.houseId);
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [giver.slime.id, cells[1].q, cells[1].r]);
-    await items.addToInventory(database, giver.slime.id, { typeKey: 'coin_tin', quantity: 10 });
+    await items.addToInventory(database, giver.slime.id, { typeKey: 'coin_copper', quantity: 10 });
     const g = await reload(giver.slime);
     const { quest } = await tx((db) => questService.post(db, g, {
-      template: 'escort', params: { territory: target, n: 1 }, rewardCoin: 'coin_tin', rewardAmount: 5, days: 3, repeats: 1, now: clock.now()
+      template: 'escort', params: { territory: target, n: 1 }, rewardCoin: 'coin_copper', rewardAmount: 5, days: 3, repeats: 1, now: clock.now()
     }));
     expect(quest.params).toMatchObject({ slimeId: giver.slime.id, territory: target });
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [guard.slime.id, cells[1].q, cells[1].r]);
@@ -262,7 +262,7 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     await tx((db) => party.respond(db, guard.houseId, inv.id, true));
     expect(cells.some((c) => c.q === cells[1].q && c.territory_id === target)).toBe(true);
     await tx((db) => questService.handIn(db, gs, quest.id, clock.now()));
-    expect((await items.countByType(database, gs.id)).coin_tin).toBe(5);
+    expect((await items.countByType(database, gs.id)).coin_copper).toBe(5);
     expect(b.id).toBeTruthy();
   });
 

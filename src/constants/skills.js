@@ -28,6 +28,7 @@ const SKILLS = Object.freeze({
   siege:       { branch: 'pvp' },
   guarding:    { branch: 'pvp' },
   hunting:     { branch: 'pve' },
+  stealth:     { branch: 'pve' },   // скрытность: прокрасться мимо босса на охоте
   melee:       { branch: 'combat_core' },
   ranged:      { branch: 'combat_core' },
   block:     { branch: 'combat_core' }

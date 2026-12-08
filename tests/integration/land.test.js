@@ -142,13 +142,13 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     await land.setAccess(database, t.id, { access: 'closed' });
     await expect(activity.startGather(stranger.id, 'berries')).rejects.toMatchObject({ code: 'land_closed' });
 
-    await land.setAccess(database, t.id, { access: 'toll', tollCoin: 'coin_tin', tollAmount: 2 });
+    await land.setAccess(database, t.id, { access: 'toll', tollCoin: 'coin_copper', tollAmount: 2 });
     await expect(activity.startGather(stranger.id, 'berries')).rejects.toMatchObject({ code: 'toll_unpaid' });
-    await give(stranger, 'coin_tin', 3);
+    await give(stranger, 'coin_copper', 3);
     await activity.startGather(stranger.id, 'berries');
-    expect((await items.countByType(database, stranger.id)).coin_tin).toBe(1);
+    expect((await items.countByType(database, stranger.id)).coin_copper).toBe(1);
     const stock = await inspirationRepo.listStock(database, t.owner_house_id);
-    expect(stock).toEqual([{ type_key: 'coin_tin', quantity: 2 }]);
+    expect(stock).toEqual([{ type_key: 'coin_copper', quantity: 2 }]);
     // Владелец видит пошлины на экране земли.
     const owner = (await database.query('SELECT user_id FROM houses WHERE id = $1', [t.owner_house_id])).rows[0].user_id;
     const bot = createFakeBot();
@@ -156,7 +156,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     registerLandHandlers(bot, { database, activity, ...screen });
     const ctx = createCtx(Number(owner));
     await bot.sendCallback(ctx, 'l:open');
-    expect(ctx.out.edits[0].text).toContain('Пошлины в запасе рода: 🪙 Оловянная монета ×2');
+    expect(ctx.out.edits[0].text).toContain('Пошлины в запасе рода: 🪙 Медная монета ×2');
     await land.setAccess(database, t.id, { access: 'open' });
   });
 

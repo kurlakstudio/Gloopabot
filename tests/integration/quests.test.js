@@ -88,7 +88,7 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
   const give = (s, typeKey, quantity, extra = {}) => items.addToInventory(database, s.id, { typeKey, quantity, ...extra });
   const count = async (s, typeKey) => (await items.countByType(database, s.id))[typeKey] || 0;
   const tx = (fn) => database.transaction(fn);
-  const post = (s, o) => tx((db) => questService.post(db, s, { days: 3, repeats: 1, rewardCoin: 'coin_tin', now: clock.now(), ...o }));
+  const post = (s, o) => tx((db) => questService.post(db, s, { days: 3, repeats: 1, rewardCoin: 'coin_copper', now: clock.now(), ...o }));
 
   test('объявление: сбор — владельцу доски, награда — в эскроу; неверные условия и нехватка монет', async () => {
     owner = await slimeAt(cell);
@@ -101,12 +101,10 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
 
     await expect(post(giver, { template: 'deliver', params: { item: 'nothing', n: 5 }, rewardAmount: 10 })).rejects.toMatchObject({ code: 'bad_params' });
     await expect(post(giver, { template: 'deliver', params: { item: 'wood', n: 5 }, rewardAmount: 10 })).rejects.toMatchObject({ code: 'no_coins' });
-    await give(giver, 'coin_tin', 50);
-    await give(giver, 'coin_copper', 10);
+    await give(giver, 'coin_copper', 50);
     const { fee } = await post(giver, { template: 'deliver', params: { item: 'wood', n: 5 }, rewardAmount: 10 });
     expect(fee).toBe(2);
-    expect(await count(giver, 'coin_tin')).toBe(40);
-    expect(await count(giver, 'coin_copper')).toBe(8);
+    expect(await count(giver, 'coin_copper')).toBe(38); // 10 в эскроу + 2 сбора
     expect(await inspirationRepo.listStock(database, owner.house_id)).toEqual([{ type_key: 'coin_copper', quantity: 2 }]);
   });
 
@@ -118,7 +116,7 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
     await give(taker, 'wood', 7);
     expect(await tx((db) => questService.handIn(db, taker, q.id, clock.now()))).toMatchObject({ reward: 10, left: 0 });
     expect(await count(taker, 'wood')).toBe(2);
-    expect(await count(taker, 'coin_tin')).toBe(10);
+    expect(await count(taker, 'coin_copper')).toBe(10);
     expect((await questService.getQuest(database, q.id)).status).toBe('done');
     expect(await questService.isMastered(database, taker.id, q.id)).toBe(true);
     expect((await items.getSkill(database, taker.id, 'questing')).practice).toBeGreaterThan(0);
@@ -166,7 +164,7 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
     await scheduler.runOnce();
     while (await scheduler.runOnce()) { /* все сроки */ }
     expect((await questService.getQuest(database, r.id)).status).toBe('expired');
-    const coins = (await questService.boxOf(database, giver.house_id, board.id)).filter((i) => i.type_key === 'coin_tin')
+    const coins = (await questService.boxOf(database, giver.house_id, board.id)).filter((i) => i.type_key === 'coin_copper')
       .reduce((s, i) => s + i.quantity, 0);
     expect(coins).toBe(4 + 2 * 2); // снятый + два невыполненных повтора
   });
@@ -194,7 +192,7 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
     const screen = registerSlimeHandlers(bot, { database, movement, activity });
     registerQuestHandlers(bot, { database, ...screen });
     registerAfkHandlers(bot, { database, afk, ...screen });
-    await give(giver, 'coin_tin', 20);
+    await give(giver, 'coin_copper', 20);
     await give(giver, 'coin_copper', 5);
     const g = createCtx(giver.userId);
     await bot.sendCallback(g, 'm:map');

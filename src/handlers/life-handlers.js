@@ -239,19 +239,16 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     return renderFight(ctx.t, { ...result, name: slime.name });
   }
 
+  // Охота (GDD §3.6.1): начинается поиск зверя; что нашёл — придёт сообщением.
   bot.callbackQuery('a:hunt', (ctx) => withSlime(ctx, async (slime) => {
-    let started;
     try {
-      started = await combat.startHunt(slime.id);
+      await combat.startHunt(slime.id);
     } catch (err) {
       if (!(err instanceof CombatError)) throw err;
       return ctx.answerCallbackQuery({ text: ctx.t(`fight.error_${err.code}`), show_alert: true });
     }
-    await ctx.answerCallbackQuery(ctx.t('fight.started'));
-    const view = fightView(ctx, slime, {
-      outcome: 'start', activity: started.activity, monster: started.activity.monster, hp: started.hp, hpMax: started.hpMax
-    });
-    return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+    await ctx.answerCallbackQuery(ctx.t('hunt.searching'));
+    return showSection(ctx, 'work', { edit: true });
   }));
 
   // Рейд-босс территории (GDD §3.6.1): бой вручную, здоровье босса общее.

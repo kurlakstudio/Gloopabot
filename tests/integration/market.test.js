@@ -117,49 +117,49 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
 
     const seller = await slimeAt(cells[1]);
     await give(seller, 'wild_grain', 20);
-    await expect(tx((db) => marketService.listLot(db, seller, { itemId: 0, quantity: 1, coin: 'coin_tin', price: 5, now: clock.now() })))
+    await expect(tx((db) => marketService.listLot(db, seller, { itemId: 0, quantity: 1, coin: 'coin_copper', price: 5, now: clock.now() })))
       .rejects.toMatchObject({ code: 'no_item' });
     const grain = await stack(seller, 'wild_grain');
-    await expect(tx((db) => marketService.listLot(db, seller, { itemId: grain.id, quantity: 10, coin: 'coin_tin', price: 5, now: clock.now() })))
+    await expect(tx((db) => marketService.listLot(db, seller, { itemId: grain.id, quantity: 10, coin: 'coin_copper', price: 5, now: clock.now() })))
       .rejects.toMatchObject({ code: 'no_coins', details: { amount: 1 } });
-    await give(seller, 'coin_tin', 3);
-    const { fee } = await tx((db) => marketService.listLot(db, seller, { itemId: grain.id, quantity: 10, coin: 'coin_tin', price: 5, now: clock.now() }));
+    await give(seller, 'coin_copper', 3);
+    const { fee } = await tx((db) => marketService.listLot(db, seller, { itemId: grain.id, quantity: 10, coin: 'coin_copper', price: 5, now: clock.now() }));
     expect(fee).toBe(1); // 2 % от 50 = 1
-    expect(await count(seller, 'coin_tin')).toBe(2);
+    expect(await count(seller, 'coin_copper')).toBe(2);
     expect(await count(seller, 'wild_grain')).toBe(10);
 
     const buyer = await slimeAt(cells[1]);
-    await give(buyer, 'coin_tin', 30);
+    await give(buyer, 'coin_copper', 30);
     const [lot] = await marketService.openLots(database, market.id, clock.now());
     await expect(tx((db) => marketService.buy(db, seller, lot.id, 1, clock.now()))).rejects.toMatchObject({ code: 'own_lot' });
     const res = await tx((db) => marketService.buy(db, buyer, lot.id, 4, clock.now()));
     expect(res).toEqual({ quantity: 4, total: 20, fee: 1 }); // комиссия 5 %
     expect(await count(buyer, 'wild_grain')).toBe(4);
-    expect(await count(buyer, 'coin_tin')).toBe(10);
-    expect(await marketService.account(database, market.id, seller.house_id)).toEqual([{ coin: 'coin_tin', amount: 19 }]);
+    expect(await count(buyer, 'coin_copper')).toBe(10);
+    expect(await marketService.account(database, market.id, seller.house_id)).toEqual([{ coin: 'coin_copper', amount: 19 }]);
     const store = await houseService.listStorage(database, storage.id);
-    expect(store.find((i) => i.type_key === 'coin_tin').quantity).toBe(1); // комиссия — владельцу рынка
+    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(1); // комиссия — владельцу рынка
     expect((await items.getSkill(database, buyer.id, 'trading')).manual_successes).toBe(1);
     expect((await items.getSkill(database, seller.id, 'trading')).manual_successes).toBe(1);
 
     await tx((db) => marketService.collect(db, seller));
-    expect(await count(seller, 'coin_tin')).toBe(21);
+    expect(await count(seller, 'coin_copper')).toBe(21);
     await expect(tx((db) => marketService.collect(db, seller))).rejects.toMatchObject({ code: 'empty' });
   });
 
   test('срок лота: после 3 дней не купить, продавец забирает товар; лимит 10 лотов', async () => {
     const seller = await slimeAt(cells[1]);
-    await give(seller, 'coin_tin', 50);
+    await give(seller, 'coin_copper', 50);
     await give(seller, 'berries', 30);
     const berries = await stack(seller, 'berries');
     for (let i = 0; i < 10; i++) {
-      await tx((db) => marketService.listLot(db, seller, { itemId: berries.id, quantity: 1, coin: 'coin_tin', price: 1, now: clock.now() }));
+      await tx((db) => marketService.listLot(db, seller, { itemId: berries.id, quantity: 1, coin: 'coin_copper', price: 1, now: clock.now() }));
     }
-    await expect(tx((db) => marketService.listLot(db, seller, { itemId: berries.id, quantity: 1, coin: 'coin_tin', price: 1, now: clock.now() })))
+    await expect(tx((db) => marketService.listLot(db, seller, { itemId: berries.id, quantity: 1, coin: 'coin_copper', price: 1, now: clock.now() })))
       .rejects.toMatchObject({ code: 'limit' });
     const [lot] = await marketService.houseLots(database, market.id, seller.house_id);
     const buyer = await slimeAt(cells[1]);
-    await give(buyer, 'coin_tin', 5);
+    await give(buyer, 'coin_copper', 5);
     clock.advance(3 * DAY + MIN);
     await expect(tx((db) => marketService.buy(db, buyer, lot.id, 1, clock.now()))).rejects.toMatchObject({ code: 'expired' });
     expect(await marketService.openLots(database, market.id, clock.now())).toHaveLength(0);
@@ -185,16 +185,16 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     const caravan = await reload(s);
     await items.saveSkill(database, caravan.id, 'trading', { practice: 5, manual_successes: 5, mastered_at: clock.now() }, clock.now());
     await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('flax', 15, 'storage', $1)", [storage.id]);
-    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('coin_tin', 10, 'storage', $1)", [storage.id]);
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('coin_copper', 10, 'storage', $1)", [storage.id]);
     const id = await afk.addPreset(caravan.id, 'forage_eat', 'Караван');
     const b = await players.getSlime(database, caravan.id);
     b.behavior.scenarios[0] = {
       ...b.behavior.scenarios[0], enabled: true, refine: { repeat: false, start_if: [], stop_if: [] },
       steps: [
         { type: 'fetch', resource: 'flax', n: 10 },
-        { type: 'fetch', resource: 'coin_tin', n: 5 },
+        { type: 'fetch', resource: 'coin_copper', n: 5 },
         { type: 'go', target: { kind: 'building', id: Number(market.id) } },
-        { type: 'sell', resource: 'flax', n: 10, coin: 'coin_tin', price: 2 },
+        { type: 'sell', resource: 'flax', n: 10, coin: 'coin_copper', price: 2 },
         { type: 'collect' },
         { type: 'go', target: { kind: 'storage' } },
         { type: 'store', resource: 'all' }
@@ -279,9 +279,9 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     const reed = await stack(s, 'reed');
     await bot.sendCallback(ctx, `mk:si:${reed.id}`);
     await bot.sendCallback(ctx, `mk:sq:${reed.id}:5`);
-    await bot.sendCallback(ctx, `mk:sc:${reed.id}:5:1`);
-    expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain(`mk:sp:${reed.id}:5:1:10`);
-    await bot.sendCallback(ctx, `mk:sp:${reed.id}:5:1:10`);
+    await bot.sendCallback(ctx, `mk:sc:${reed.id}:5:0`);
+    expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain(`mk:sp:${reed.id}:5:0:10`);
+    await bot.sendCallback(ctx, `mk:sp:${reed.id}:5:0:10`);
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('🎋 Тростник 🔵 ×5'); // эмодзи предмета и кружок качества
     expect(await count(s, 'coin_copper')).toBe(4); // сбор: 2 % от 50 = 1
 

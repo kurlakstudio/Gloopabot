@@ -103,7 +103,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     const kb = new InlineKeyboard();
     const lines = [ctx.t('land.new_title')];
     for (const [kind, def] of Object.entries(BUILDINGS)) {
-      if (def.claims || def.upgradeOf) continue;
+      if (def.claims || def.upgradeOf || def.disabled) continue;
       const cost = Object.entries(def.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
       lines.push(ctx.t('land.new_line', { kind: ctx.t(`building.${kind}`), desc: ctx.t(`building.desc_${kind}`), cost, min: def.builder }));
       kb.text(ctx.t(`building.${kind}`), `l:new:${kind}`);

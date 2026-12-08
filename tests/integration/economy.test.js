@@ -107,14 +107,14 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
     const a = await slimeAt(meadow);
     const b = await slimeAt(meadow);
     await items.addToInventory(database, a.id, { typeKey: 'berries', quantity: 5 });
-    await items.addToInventory(database, b.id, { typeKey: 'coin_tin', quantity: 12 });
+    await items.addToInventory(database, b.id, { typeKey: 'coin_copper', quantity: 12 });
     const t = await trade.open(a.id, b.id);
     await expect(trade.open(b.id, a.id)).rejects.toMatchObject({ code: 'busy' });
 
     const berries = (await items.listInventory(database, a.id)).find((i) => i.type_key === 'berries');
     await trade.put(a.userId, t.id, berries.id, 3);
     expect(await count(a.id, 'berries')).toBe(2); // 3 ягоды у системы
-    const coins = (await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_tin');
+    const coins = (await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_copper');
     await trade.put(b.userId, t.id, coins.id, Infinity);
 
     await trade.confirm(a.userId, t.id);
@@ -122,14 +122,14 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
     const v = await trade.view(b.userId, t.id);
     await trade.takeBack(b.userId, t.id, v.mine[0].id);
     expect((await trade.view(a.userId, t.id)).myOk).toBe(false);
-    const coins2 = (await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_tin');
+    const coins2 = (await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_copper');
     await trade.put(b.userId, t.id, coins2.id, 10);
 
     await trade.confirm(a.userId, t.id);
     expect((await trade.confirm(b.userId, t.id)).done).toBe(true);
-    expect(await count(a.id, 'coin_tin')).toBe(10);
+    expect(await count(a.id, 'coin_copper')).toBe(10);
     expect(await count(b.id, 'berries')).toBe(3);
-    expect(await count(b.id, 'coin_tin')).toBe(2);
+    expect(await count(b.id, 'coin_copper')).toBe(2);
     const { rows } = await database.query("SELECT type FROM journal_entries WHERE type = 'trade.done'");
     expect(rows).toHaveLength(2);
   });

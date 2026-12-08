@@ -72,7 +72,8 @@
     "of_house": " · house «{{house}}»",
     "food_none": "🍽 Fed: nothing — eat something in «🎒 Items» to be stronger and faster.",
     "food_title": "🍽 Fed: tasks {{speed}}% faster",
-    "food_slot": "   {{item}}: {{bonus}} to max · strength {{pct}}% · {{left}} left"
+    "food_slot": "   {{item}}: {{bonus}} to max · strength {{pct}}% · {{left}} left",
+    "hunt_search": "🔍 Looking for game, {{left}} left"
   },
   "move": {
     "started": "Let's go!",
@@ -192,7 +193,8 @@
     "siege": "Siege",
     "guarding": "Guarding",
     "sweeping": "Sweeping",
-    "healing": "Healing"
+    "healing": "Healing",
+    "stealth": "Stealth"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -206,6 +208,8 @@
     "empty": "Empty.",
     "item": "• {{item}} ×{{quantity}} {{quality}}{{maker}}",
     "maker": " · made by {{maker}}",
+    "cant_eat_same": "🍽 Still in effect — can’t eat: {{items}}. You can once its strength drops below {{pct}}%.",
+    "cant_eat_full": "🍽 Full: all {{slots}} food slots are taken — new food once one of them weakens.",
     "eat": "🍽 Eat: {{item}}",
     "eaten": "Yum!",
     "gear_item": "• {{item}} {{quality}}, durability {{dur}}/{{durMax}}{{maker}}",
@@ -391,7 +395,10 @@
   },
   "work": {
     "title": "🔨 <b>Work</b> · {{terrain}}",
-    "nothing_here": "Nothing to gather or hunt here — sleep, craft, or move on (🗺)."
+    "nothing_here": "Nothing to gather or hunt here — sleep, craft, or move on (🗺).",
+    "gear": "🛡 Equipped: {{list}}",
+    "gear_none": "🛡 Equipped: nothing — gear in «🎒 Items» → «Gear»",
+    "rested": "✨ Rested: +{{pct}}% skill practice growth · {{left}} left\n   (slept in a shelter — everything the slime does trains skills faster)"
   },
   "afk": {
     "title": "🧠 <b>AFK: {{name}}</b>",
@@ -581,7 +588,8 @@
     "btn_until_full": "🎒 Until the bag is full",
     "until_help": "🎒 «up to N» — gather until the bag holds N. 🔁 «N times» — that many attempts. «Until the bag is full» — as much as fits.",
     "until_fits": "Right now the bag fits {{n}} in total.",
-    "until_full": "until the bag is full"
+    "until_full": "until the bag is full",
+    "fail_game_depleted": "🪫 {{name}}: in “{{scenario}}” game is wiped out — the pack leader woke up. Hunting stops until it is defeated — or lead the scenario to another territory."
   },
   "journal": {
     "gather_success": [
@@ -699,7 +707,8 @@
     "depleted": "🪫 depleted «{{resource}}» — the raid boss «{{boss}}» woke up",
     "raid_win": "👑 raid: «{{boss}}» defeated, reward — {{item}} ×{{n}}",
     "ruins_win": "🏚 ruins: the guardian is defeated, loot taken",
-    "of_house": " «{{house}}»"
+    "of_house": " «{{house}}»",
+    "hunt_miss": "🔍 no game found ×{{n}}"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -845,7 +854,8 @@
     "boss_line": "👹 <b>{{boss}}</b> guards {{resource}} · ❤️ {{hp}}/{{max}}",
     "started": "Into battle with the raid boss!",
     "over": "🏁 {{monster}} has already fallen — {{name}} missed the final blow.",
-    "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}."
+    "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}.",
+    "victory_stored": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}} — ×{{bag}} into the bag, ×{{stored}} did not fit and went to the house storage."
   },
   "repair": {
     "btn": "🔧 Repair: {{item}} ({{material}} ×{{n}})",
@@ -1518,7 +1528,16 @@
     "victory": "🏚 {{name}}: the ruin guardian in «{{territory}}» is defeated! Loot: {{loot}}. The land is free."
   },
   "hunt": {
-    "depleted": "🪫 {{name}}: the game in this territory is hunted out — the pack leader has woken. See 🗺."
+    "depleted": "🪫 {{name}}: the game in this territory is hunted out — the pack leader has woken. See 🗺.",
+    "searching": "🔍 Looking for game… I’ll message you what it finds.",
+    "found": "🐾 {{name}} tracked down a beast: {{monster}} — fight!",
+    "found_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🐾 Tracked down a beast: {{monster}} — fight!",
+    "found_boss": "⚠️ {{name}} ran into a boss while hunting: {{monster}}! The fight is shared by all hunters of the territory.",
+    "miss": "🔍 {{name}} looked for game and found none: {{reason}}.",
+    "miss_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🔍 Found no game: {{reason}}.",
+    "reason_no_game_found": "game is scarce here — try again or hunt in another territory",
+    "reason_depleted": "game here is wiped out — the pack leader woke up (see 🗺)",
+    "btn_again": "🏹 Search again"
   },
   "a11y": {
     "title": "👁 <b>Around you</b>",

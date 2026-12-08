@@ -7,12 +7,13 @@
 // shelter — убежище (вместимость; rent — комнаты чужим за плату); storage — склад рода (ячейки);
 // station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
 // ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
-// upgradeOf/level — стройка улучшения постройки до уровня.
+// upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
 const BUILDINGS = Object.freeze({
   manor:      { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true },
   house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true },
   storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true },
-  mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 50, upkeep: { coin_copper: 10 }, durability: 400, station: 'mint', ownerOnly: true },
+  // Монетный двор пока выключен (disabled): чеканки нет, монеты — только медные из лута (GDD §4.1).
+  mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 50, upkeep: { coin_copper: 10 }, durability: 400, station: 'mint', ownerOnly: true, disabled: true },
   tavern:     { cost: { wood: 50, stone: 30, reed: 20 }, builder: 30, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4, rent: true } },
   smithy:     { cost: { stone: 40, wood: 20, copper_ore: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300,
                 workshop: { skill: 'smithing', speed: 0.75, quality: 1, repairDiscount: 0.25 } },
@@ -31,8 +32,8 @@ const BUILDINGS = Object.freeze({
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true },
   // Улучшения ратуши — стройки на её клетке (не закладываются из меню построек).
   town_hall_town:    { cost: { wood: 80, stone: 120, coin_copper: 50 }, builder: 60, upgradeOf: 'town_hall', level: 2 },
-  town_hall_city:    { cost: { wood: 120, stone: 200, coin_bronze: 30 }, builder: 80, upgradeOf: 'town_hall', level: 3 },
-  town_hall_capital: { cost: { wood: 200, stone: 300, coin_bronze: 80 }, builder: 100, upgradeOf: 'town_hall', level: 4 }
+  town_hall_city:    { cost: { wood: 120, stone: 200, coin_copper: 100 }, builder: 80, upgradeOf: 'town_hall', level: 3 },
+  town_hall_capital: { cost: { wood: 200, stone: 300, coin_copper: 200 }, builder: 100, upgradeOf: 'town_hall', level: 4 }
 });
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).
@@ -56,7 +57,7 @@ const MARKET = Object.freeze({
   commissionDefault: 5,
   commissions: [0, 2, 5, 10],
   prices: [1, 2, 3, 5, 10, 20],
-  coins: ['coin_tin', 'coin_copper', 'coin_bronze']
+  coins: ['coin_copper']   // пока только медь (GDD §4.1)
 });
 
 // Отдых после сна в убежище (GDD §3.5.1): +20 % к приросту практики на 4 часа.
@@ -77,7 +78,7 @@ const LAND = Object.freeze({
   unclaimAfterDays: 3,       // земля без вдохновения рода — ничья через 3 дня
   checkHours: 6,             // как часто worker проверяет землю
   accessModes: ['open', 'toll', 'closed'],
-  tollCoins: ['coin_tin', 'coin_copper', 'coin_bronze'],
+  tollCoins: ['coin_copper'],
   tollAmounts: [1, 2, 5, 10]
 });
 

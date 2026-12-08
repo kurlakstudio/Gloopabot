@@ -24,7 +24,7 @@ const GEAR = Object.freeze({
                   repair: { material: 'coin_copper', full: 20, skill: 'smithing' } },
   copper_axe:   { slot: 'tool',   durability: 150, tool: { skill: 'woodcutting' }, gatherSpeed: { woodcutting: 0.75 },
                   repair: { material: 'coin_copper', full: 20, skill: 'smithing' } },
-  bronze_sword: { slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_bronze', full: 15, skill: 'smithing' } },
+  bronze_sword: { slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } },
   linen_shirt:  { slot: 'clothing', durability: 80, gatherSpeed: { foraging: 0.9 }, repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } }
 });
 

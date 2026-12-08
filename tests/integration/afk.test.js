@@ -50,11 +50,11 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await database.close();
   });
 
-  beforeEach(() => {
-    clock = createFakeClock('2026-12-08T12:00:00Z');
+  /** Сервисы и планировщик; combatRng — свой бросок для боя и поиска зверя (по умолчанию случайный). */
+  function setup(combatRng = null) {
     const movement = createMovementService({ database, clock });
     const activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
-    const combat = createCombatService({ database, clock });
+    const combat = createCombatService({ database, clock, rng: combatRng });
     afk = createAfkService({ database, clock, movement, activity, combat });
     scheduler = createScheduler({
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
@@ -64,9 +64,15 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
         [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
         [combat.TURN_EVENT]: combat.handleTurnEvent,
         [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+        [combat.SEARCH_EVENT]: combat.handleSearchEvent,
         [afk.THINK_EVENT]: afk.handleThinkEvent
       }
     });
+  }
+
+  beforeEach(() => {
+    clock = createFakeClock('2026-12-08T12:00:00Z');
+    setup();
   });
 
   let nextUser = 7000;
@@ -274,6 +280,11 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await afk.toggleScenario(slime.id, id);
     await afk.setAfk(slime.id, true);
     await run(1);
+    // Сначала — поиск зверя (GDD §3.6.1), потом бой.
+    const searching = await players.getSlime(database, slime.id);
+    expect(searching.activity?.type).toBe('hunt_search');
+    const left = Math.ceil(searching.activity.minutes) + 1;
+    for (let i = 0; i < left && (await players.getSlime(database, slime.id)).activity?.type !== 'fight'; i++) await run(1);
     const fighting = await players.getSlime(database, slime.id);
     expect(fighting.activity?.type).toBe('fight');
     expect(fighting.activity.afk).toBe(true);
@@ -285,6 +296,37 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await run(60);
     const { rows } = await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type IN ('fight.win', 'death')", [slime.id]);
     expect(rows[0].n).toBeGreaterThanOrEqual(1);
+  });
+
+  test('охота в АФК при дефиците дичи: не нашёл — ищет снова, без сообщений и без счёта «побед»; дичь выбита — одна заметка за круги', async () => {
+    setup({ next: () => 0 }); // rng = 0: при дефиците зверя не находят, босса нет
+    const reserves = require('../../src/repositories/reserves');
+    // Слаймы прошлых тестов ещё охотятся тут же в АФК — их победы съели бы последнюю дичь.
+    await database.query('UPDATE slimes SET afk = false, activity = NULL, activity_event_id = NULL');
+    const slime = await slimeAt(meadow, ['hunting', 'cooking']);
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    await reserves.lockReserve(database, cell.territory_id, 'game');
+    await database.query("UPDATE territory_reserves SET amount = 1, max = 100 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    const id = await afk.addPreset(slime.id, 'hunt_cook', 'Охота');
+    await afk.toggleScenario(slime.id, id);
+    await database.query('DELETE FROM outbox');
+    await afk.setAfk(slime.id, true);
+    await run(120);
+    const { rows: [m] } = await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type = 'hunt.miss'", [slime.id]);
+    expect(m.n).toBeGreaterThanOrEqual(10); // ~5 мин на поиск — искал снова и снова
+    const st = await players.getSlime(database, slime.id);
+    expect(st.afk_state).toMatchObject({ step: 0 }); // промахи не засчитаны как победы — шаг охоты не кончился
+    expect(st.afk_state.started).toBeLessThanOrEqual(1);
+    const keys = async () => (await database.query(`SELECT o.payload->>'key' AS k FROM outbox o JOIN houses h ON h.user_id = o.chat_id
+      JOIN slimes s ON s.house_id = h.id WHERE s.id = $1`, [slime.id])).rows.map((r) => r.k);
+    expect((await keys()).filter((k) => k.startsWith('hunt.') || k.startsWith('afk.fail'))).toEqual([]);
+
+    // Дичь выбита: охота встаёт с одной заметкой, сколько бы кругов ни прошло (перепроверка — 15 мин).
+    await database.query("UPDATE territory_reserves SET amount = 0 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    await run(180, 5);
+    expect((await keys()).filter((k) => k === 'afk.fail_game_depleted')).toHaveLength(1);
+    await afk.setAfk(slime.id, false);
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
   });
 
   test('выключение АФК: слайм перестаёт брать новые дела', async () => {

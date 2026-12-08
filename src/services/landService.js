@@ -33,7 +33,7 @@ function names(t) {
 
 /** Заложить постройку на клетке слайма. На ничьей земле — только усадьба. */
 async function startSite(db, slime, kind) {
-  if (!BUILDINGS[kind] || BUILDINGS[kind].upgradeOf) throw new LandError('unknown');
+  if (!BUILDINGS[kind] || BUILDINGS[kind].upgradeOf || BUILDINGS[kind].disabled) throw new LandError('unknown');
   if (slime.state === 'dead') throw new LandError('dead');
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   // Стартовая зона — без построек, кроме шалаша (GDD §3.9.4).

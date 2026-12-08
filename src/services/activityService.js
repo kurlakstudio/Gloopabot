@@ -406,7 +406,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     {
       await events.cancelEvent(db, slime.activity_event_id);
       if (slime.activity.type === 'craft') {
-        for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe].inputs)) {
+        for (const [typeKey, n] of Object.entries(RECIPES[slime.activity.recipe]?.inputs || {})) {
           await items.addToInventory(db, slime.id, { typeKey, quantity: n });
         }
       }
@@ -522,6 +522,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
     if (act.type === 'craft') {
       const recipe = RECIPES[act.recipe];
+      if (!recipe) return 'done'; // рецепт убран из игры (чеканка, GDD §4.1) — занятие просто кончается
       const skill = await items.getSkill(db, slime.id, recipe.skill);
       const quality = Math.min(5, crafting.rollQuality(rng, skill.practice) + (act.qualityBonus || 0));
       const rarity = crafting.rollRarity(rng);
@@ -766,6 +767,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         // Шалаш — отдых меньше (+10 %), дом и таверна — +20 %; в поселении — сильнее.
         const base = (b && BUILDINGS[b.kind]?.shelter?.restBonus) ?? REST.bonus;
         const bonus = b ? await settlementService.restBonus(db, b, base) : REST.bonus;
+        // Отдых — в реальных часах, как еда (без ускорения SIM_TIME_SCALE).
         if (bonus !== null) rested = { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000), rest_bonus: bonus };
       }
       await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now, ...rested });

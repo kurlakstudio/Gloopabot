@@ -2,6 +2,8 @@
 
 // Охота и бой с монстрами, гибель и воскрешение (GDD §3.3, §3.12; техдизайн слоя 2, §8–§9).
 //
+// Охота начинается с поиска зверя — занятия `hunt_search` (событие `slime.hunt_search`, GDD §3.6.1);
+// в конце поиска — встреча с боссом, бой со зверем или «зверя не нашли».
 // Бой — занятие `fight`, раунды идут по кнопкам игрока. У каждого раунда есть таймаут
 // (событие `slime.fight_turn`, 30 реальных секунд): игрок не выбрал — за него «Защита».
 // Поражение — занятие `dead` и событие `slime.revive` через 30 игровых минут.
@@ -23,7 +25,7 @@ const worldService = require('./worldService');
 const houseService = require('./houseService');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
-const { MONSTERS, COMBAT, DEATH } = require('../constants/monsters');
+const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
 const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
@@ -33,11 +35,12 @@ const { ITEM_TYPES } = require('../constants/items');
 
 const TURN_EVENT = 'slime.fight_turn';
 const REVIVE_EVENT = 'slime.revive';
+const SEARCH_EVENT = 'slime.hunt_search';
 
 class CombatError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // not_found | dead | busy | exhausted | no_monsters | not_fighting | no_boss | not_here
+    this.code = code; // not_found | dead | busy | exhausted | no_monsters | not_fighting | no_boss | not_here | not_searching
   }
 }
 
@@ -64,7 +67,8 @@ function createCombatService({ database, clock, rng = null }) {
   }
 
   /**
-   * Начать охоту: встреча с монстром ландшафта текущей клетки.
+   * Начать охоту — поиск зверя (GDD §3.6.1): занятие на HUNT_SEARCH.minutes игровых минут,
+   * при дефиците дичи дольше. Исход — в конце поиска (resolveSearch).
    * @param {{afk?:boolean, tactic?:string}} opts afk — бой ведёт тактика, раунд в игровую минуту
    */
   async function startHunt(slimeId, { afk = false, tactic = 'block' } = {}) {
@@ -78,25 +82,133 @@ function createCombatService({ database, clock, rng = null }) {
       const cell = await world.getCellInfo(db, slime.q, slime.r);
       const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
       if (!pool.length) throw new CombatError('no_monsters');
-      // Дичь — запас территории (GDD §3.6.1): истощена — охоты нет до победы над вожаком стаи;
-      // мало дичи — чаще не найти зверя.
       const game = cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, GAME.resource) : null;
-      if (game && game.amount <= 0) throw new CombatError('depleted');
-      const scarce = worldSim.scarcity(game);
-      if (scarce.fail && rngFor().next() < scarce.fail * 2) throw new CombatError('no_game_found');
+      const minutes = HUNT_SEARCH.minutes * worldSim.scarcity(game).time
+        * needs.durationMultiplier(slime.food_slots, now) * worldSim.effectsAt(now).gatherMultiplier;
       if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
-
-      const monster = combat.pickMonster(rngFor(), pool);
-      const v = vitals(slime, now);
-      await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
-      const eventId = await scheduleTurn(db, slime.id, afk);
-      const activity = {
-        type: 'fight', monster, monster_hp: MONSTERS[monster].hp, round: 1, last: null, afk, tactic,
-        started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(afk)).toISOString()
-      };
+      const dueAt = new Date(now.getTime() + minutesToMs(minutes));
+      const eventId = await events.scheduleEvent(db, { type: SEARCH_EVENT, dueAt, payload: { slimeId: slime.id } });
+      const activity = { type: 'hunt_search', afk, tactic, minutes, started_at: now.toISOString() };
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
-      return { activity, hp: v.hp, hpMax: v.max.hp };
+      return { activity, minutes };
     });
+  }
+
+  /** Начать бой (в транзакции): с монстром или с боссом территории. */
+  async function beginFight(db, slime, { monster, monsterHp, monsterMax = null, bossId = null, afk, tactic, now }) {
+    const v = vitals(slime, now);
+    await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
+    const eventId = await scheduleTurn(db, slime.id, afk);
+    const activity = {
+      type: 'fight', monster, monster_hp: monsterHp, ...(bossId ? { monster_max: monsterMax, raid_boss_id: Number(bossId) } : {}),
+      round: 1, last: null, afk, tactic, started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(afk)).toISOString()
+    };
+    await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
+    return { activity, hp: v.hp, hpMax: v.max.hp };
+  }
+
+  /**
+   * Конец поиска зверя (в транзакции, слайм заблокирован, занятие — hunt_search). Усталость за
+   * поиск — как у работы. Порядок: живой босс → встреча (или прокрался — «Скрытность»);
+   * дичь выбита / дефицит → «не нашли»; иначе — бой со зверем.
+   * @returns {{activity, hp, hpMax, bossMet?, sneaked?}|{noGame:'depleted'|'no_game_found', sneaked?}}
+   */
+  async function resolveSearch(db, slime, now) {
+    const { afk, tactic, minutes } = slime.activity;
+    const fatigue = needs.fatigueAfter(slime.fatigue, 'work', minutes * worldSim.effectsAt(now).fatigueMultiplier);
+    await players.updateSlimeNeeds(db, slime.id, { fatigue });
+    slime = { ...slime, fatigue };
+    const cell = await world.getCellInfo(db, slime.q, slime.r);
+
+    // Босс на территории (рейд-босс, страж руин): шанс наткнуться на него; прокрался — растёт
+    // «Скрытность». В АФК — только если слайм уже бился с боссом (освоенный рейд, GDD §3.6.1).
+    const bosses = cell.territory_id ? await reserves.listAliveBosses(db, cell.territory_id) : [];
+    let sneaked = null;
+    if (bosses.length) {
+      const boss = bosses[0];
+      const stealth = await items.getSkill(db, slime.id, BOSS_ENCOUNTER.skill);
+      const chance = Math.max(BOSS_ENCOUNTER.minChance, BOSS_ENCOUNTER.chance - stealth.practice * BOSS_ENCOUNTER.perPractice);
+      const veteran = !afk || (await db.query('SELECT 1 FROM raid_damage WHERE slime_id = $1 LIMIT 1', [slime.id])).rows.length > 0;
+      if (rngFor().next() < chance && veteran) {
+        const started = await beginFight(db, slime, {
+          monster: boss.boss_key, monsterHp: boss.hp, monsterMax: boss.max_hp, bossId: boss.id, afk, tactic, now
+        });
+        await journal(db, slime, 'hunt.boss_met', { monster: boss.boss_key });
+        return { ...started, bossMet: true };
+      }
+      await addPractice(db, slime, BOSS_ENCOUNTER.skill, true, now, !afk);
+      sneaked = boss.boss_key;
+    }
+
+    // Дичь — запас территории: выбита — зверя нет; мало — чаще не найти (GDD §3.6.1).
+    const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
+    const game = cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, GAME.resource) : null;
+    const scarce = worldSim.scarcity(game);
+    const noGame = game && game.amount <= 0 ? 'depleted'
+      : !pool.length || (scarce.fail && rngFor().next() < scarce.fail * 2) ? 'no_game_found' : null;
+    if (noGame) {
+      await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+      await journal(db, slime, 'hunt.miss', { reason: noGame, ...(sneaked ? { sneaked } : {}) });
+      return { noGame, ...(sneaked ? { sneaked } : {}) };
+    }
+    const monster = combat.pickMonster(rngFor(), pool);
+    const started = await beginFight(db, slime, { monster, monsterHp: MONSTERS[monster].hp, afk, tactic, now });
+    return { ...started, ...(sneaked ? { sneaked } : {}) };
+  }
+
+  /** Закончить поиск сейчас (тесты; то же, что событие, без сообщений). */
+  async function finishSearch(slimeId) {
+    return database.transaction(async (db) => {
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (slime?.activity?.type !== 'hunt_search') throw new CombatError('not_searching');
+      await events.cancelEvent(db, slime.activity_event_id);
+      return resolveSearch(db, slime, clock.now());
+    });
+  }
+
+  /**
+   * Событие «поиск окончен» (worker). Вручную — одно сообщение: нашёл (бой с кнопками ходов,
+   * 30 с на ход — с этого сообщения), наткнулся на босса или не нашёл (кнопка «Искать снова»).
+   * В АФК сообщений нет: не нашёл — обычный круг (думать снова), в счёт «побед» шага не идёт.
+   */
+  async function handleSearchEvent(db, event) {
+    const now = clock.now();
+    const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
+    if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.activity?.type !== 'hunt_search') return 'cancelled';
+    const afk = slime.activity.afk;
+    const r = await resolveSearch(db, slime, now);
+    if (afk) {
+      if (r.noGame) {
+        const st = slime.afk_state;
+        if (st?.started > 0) await players.setAfkState(db, slime.id, { ...st, started: st.started - 1 });
+        if (slime.afk) await scheduleThink(db, slime.id, now);
+      }
+      return 'done';
+    }
+    const owner = await players.getSlimeOwner(db, slime.id);
+    const sneakKeys = r.sneaked ? { boss: `monster.${r.sneaked}` } : {};
+    if (r.noGame) {
+      await events.enqueueMessage(db, {
+        chatId: owner.user_id,
+        payload: {
+          key: r.sneaked ? 'hunt.miss_sneaked' : 'hunt.miss', params: { name: slime.name },
+          keys: { reason: `hunt.reason_${r.noGame}`, ...sneakKeys },
+          buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
+        }
+      });
+      return 'done';
+    }
+    const monster = r.activity.monster;
+    await events.enqueueMessage(db, {
+      chatId: owner.user_id,
+      kind: 'fight',
+      payload: {
+        key: r.bossMet ? 'hunt.found_boss' : r.sneaked ? 'hunt.found_sneaked' : 'hunt.found',
+        params: { name: slime.name }, keys: { monster: `monster.${monster}`, ...sneakKeys },
+        fight: { outcome: 'start', activity: r.activity, monster, hp: r.hp, hpMax: r.hpMax }
+      }
+    });
+    return 'done';
   }
 
   /**
@@ -370,7 +482,7 @@ function createCombatService({ database, clock, rng = null }) {
     return 'done';
   }
 
-  return { startHunt, startRaid, act, die, handleTurnEvent, handleReviveEvent, TURN_EVENT, REVIVE_EVENT };
+  return { startHunt, finishSearch, startRaid, act, die, handleTurnEvent, handleReviveEvent, handleSearchEvent, TURN_EVENT, REVIVE_EVENT, SEARCH_EVENT };
 }
 
-module.exports = { createCombatService, CombatError, TURN_EVENT, REVIVE_EVENT };
+module.exports = { createCombatService, CombatError, TURN_EVENT, REVIVE_EVENT, SEARCH_EVENT };

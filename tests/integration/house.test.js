@@ -104,7 +104,9 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     B.storage = await built('storage', cells[1], owner.house_id);
     B.house_home = await built('house_home', cells[2], owner.house_id);
     owner = await moveTo(owner, cells[3]);
-    const site = await database.transaction((db) => landService.startSite(db, owner, 'mint'));
+    // Монетный двор пока не закладывается (чеканки нет, GDD §4.1).
+    await expect(database.transaction((db) => landService.startSite(db, owner, 'mint'))).rejects.toMatchObject({ code: 'unknown' });
+    const site = await database.transaction((db) => landService.startSite(db, owner, 'weaving'));
     expect(site.status).toBe('site');
     owner = await moveTo(owner, cells[4]);
     await expect(database.transaction((db) => landService.startSite(db, owner, 'tavern'))).rejects.toMatchObject({ code: 'limit' });
@@ -122,29 +124,25 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await database.transaction((db) => houseService.takeFromStorage(db, owner, stored.id, 5));
     expect(await count(owner, 'wood')).toBe(15);
 
-    await database.transaction((db) => houseService.income(db, owner.house_id, cells[1].territory_id, 'coin_tin', 3));
+    await database.transaction((db) => houseService.income(db, owner.house_id, cells[1].territory_id, 'coin_copper', 3));
     const content = await houseService.listStorage(database, B.storage.id);
-    expect(content.find((i) => i.type_key === 'coin_tin').quantity).toBe(3);
+    expect(content.find((i) => i.type_key === 'coin_copper').quantity).toBe(3);
     expect(content.find((i) => i.type_key === 'wood').quantity).toBe(15);
   });
 
-  test('монетный двор: чеканка только на нём и только своим; кузница ускоряет и удешевляет починку', async () => {
+  test('станция: ткань только в ткацкой; кузница ускоряет и удешевляет починку', async () => {
     await database.query("DELETE FROM buildings WHERE kind = 'house_home'");
-    B.mint = await built('mint', cells[2], owner.house_id);
+    B.weaving = await built('weaving', cells[2], owner.house_id);
     owner = await moveTo(owner, cells[3]);
-    await give(owner, 'tin_ore', 10);
-    await expect(activity.startCraft(owner.id, 'mint_tin')).rejects.toMatchObject({ code: 'need_station' });
+    await give(owner, 'flax', 4);
+    await expect(activity.startCraft(owner.id, 'linen_cloth')).rejects.toMatchObject({ code: 'need_station' });
     owner = await moveTo(owner, cells[2]);
-    await activity.startCraft(owner.id, 'mint_tin');
+    await activity.startCraft(owner.id, 'linen_cloth');
     await finishActivity();
-    expect(await count(owner, 'coin_tin')).toBe(10);
+    expect(await count(owner, 'linen_cloth')).toBe(1);
 
-    const stranger = await slimeAt(cells[2]);
-    await give(stranger, 'tin_ore', 5);
-    await expect(activity.startCraft(stranger.id, 'mint_tin')).rejects.toMatchObject({ code: 'need_station' });
-
-    // Кузница вместо монетного двора на той же клетке.
-    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [B.mint.id]);
+    // Кузница вместо ткацкой на той же клетке.
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [B.weaving.id]);
     B.smithy = await built('smithy', cells[2], owner.house_id);
     await give(owner, 'copper_ore', 4);
     await give(owner, 'wood', 1);
@@ -184,7 +182,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(until.getTime()).toBe(clock.now().getTime() + 24 * HOUR);
     expect(await count(guest, 'coin_copper')).toBe(3);
     const store = await houseService.listStorage(database, B.storage.id);
-    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(2);
+    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(3 + 2); // 3 пошлины ранее + 2 за комнату
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(true);
     clock.advance(25 * HOUR);
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(false);
@@ -258,7 +256,8 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'l:open');
     expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain('l:nk');
     await bot.sendCallback(ctx, 'l:nk');
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Монетный двор');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ткацкая');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Монетный двор');
     await bot.sendCallback(ctx, 'l:new:farm');
     expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('farm');
   });

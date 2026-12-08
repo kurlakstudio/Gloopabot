@@ -141,6 +141,23 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     await expect(activity.startGather(a.id, 'berries')).resolves.toBeTruthy();
   });
 
+  test('рейд: награда, не влезшая в полную сумку, не пропадает — на склад рода (или в запас рода)', async () => {
+    const c = await slimeAt(meadow);
+    await items.addToInventory(database, c.id, { typeKey: 'stone', quantity: 10 }); // 30 кг — сумка полна
+    const boss = await reserves.spawnBoss(database, { territoryId, resource: 'berries', bossKey: 'thorn_giant', hp: 10, at: clock.now() });
+    await database.query('INSERT INTO raid_damage (boss_id, slime_id, damage) VALUES ($1, $2, 10)', [boss.id, c.id]);
+    await database.query('DELETE FROM outbox');
+    const got = await database.transaction((db) => worldService.defeatBoss(db, boss, clock.now()));
+    expect(got.get(c.id)).toBe(0);
+    const owner = await players.getSlimeOwner(database, c.id);
+    const { rows: [stock] } = await database.query(
+      "SELECT quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1 AND type_key = 'berries'", [owner.house_id]
+    );
+    expect(stock.quantity).toBeGreaterThan(0);
+    const { rows: [msg] } = await database.query('SELECT payload FROM outbox ORDER BY id LIMIT 1');
+    expect(msg.payload).toMatchObject({ key: 'raid.victory_stored', params: { bag: 0, stored: stock.quantity, quantity: stock.quantity } });
+  });
+
   test('зимой трав нет; весной поймы непроходимы, осенью — проходимы', async () => {
     const slime = await slimeAt(meadow);
     clock.set(WINTER);
@@ -200,7 +217,13 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     expect(map.text).toContain('Запасы территории');
     expect(map.text).toContain('Ягоды — истощено');
     expect(map.text).toContain('Молодой чертополох');
-    expect(buttons(map.extra)).toEqual(expect.arrayContaining([`r:${boss.id}`, 'w:fc']));
+    expect(buttons(map.extra)).toContain('w:fc');
+    expect(buttons(map.extra)).not.toContain(`r:${boss.id}`); // бой с боссом — в «Делах», не на карте
+    await bot.sendCallback(ctx, 'm:work');
+    const work = ctx.out.edits.at(-1);
+    expect(work.text).toContain('Молодой чертополох');
+    expect(buttons(work.extra)).toContain(`r:${boss.id}`);
+    ctx.out.edits.splice(1);
 
     await bot.sendCallback(ctx, 'w:fc');
     expect(ctx.out.edits[1].text).toContain('Прогноз');

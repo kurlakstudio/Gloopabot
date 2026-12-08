@@ -54,6 +54,7 @@ async function main() {
       [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
       [combat.TURN_EVENT]: combat.handleTurnEvent,
       [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+      [combat.SEARCH_EVENT]: combat.handleSearchEvent,
       [afk.THINK_EVENT]: afk.handleThinkEvent,
       [digest.DIGEST_EVENT]: digest.handleDigestEvent,
       [inspiration.END_EVENT]: inspiration.handleEndEvent,

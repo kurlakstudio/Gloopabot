@@ -22,7 +22,8 @@ const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const { FOODS, ITEM_TYPES } = require('../constants/items');
 const { GATHERABLES } = require('../constants/gathering');
-const { SEASONS } = require('../constants/world');
+const { SEASONS, GAME } = require('../constants/world');
+const reserves = require('../repositories/reserves');
 const { minutesToMs } = require('../sim/time');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
 
@@ -196,6 +197,9 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       const reason = await worldService.gatherBlocker(database, cell, resource, now);
       if (reason) out[resource] = reason;
     }
+    // Дичь выбита — охоты нет до победы над вожаком (иначе АФК искал бы по кругу впустую).
+    const game = cell.territory_id ? (await reserves.listReserves(database, cell.territory_id)).find((x) => x.resource === GAME.resource) : null;
+    if (game && game.amount <= 0) out[GAME.resource] = 'depleted';
     return out;
   }
 
@@ -335,7 +339,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
         await logistics(slime, a, now);
         await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
       }
-      else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic });
+      else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic }); // поиск зверя
       else if (a.type === 'eat') {
         await activity.eat(slime.id, a.itemId);
         await scheduleThink(database, slime.id, now); // еда мгновенна — сразу думать дальше

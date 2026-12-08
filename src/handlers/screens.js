@@ -20,6 +20,7 @@ const { isPassable } = require('../sim/terrain');
 const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
 const { FOOD } = require('../constants/needs');
+const { REST } = require('../constants/buildings');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
 const { FOODS } = require('../constants/items');
@@ -127,6 +128,7 @@ async function activityLine(db, ctx, slime, cell) {
   if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), left: remainingText(act) });
   if (act?.type === 'build') return ctx.t('slime.building', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'repair') return ctx.t('slime.repairing', { item: ctx.t(`item.${act.typeKey}`), left: remainingText(act) });
+  if (act?.type === 'hunt_search') return ctx.t('slime.hunt_search', { left: remainingText(act) });
   if (act?.type === 'fight') return ctx.t('slime.fighting', { monster: ctx.t(`monster.${act.monster}`) });
   if (act?.type === 'dead') return ctx.t('slime.dead', { left: untilText(act.revive_at) });
   if (needs.isExhausted(slime.fatigue)) return ctx.t('slime.exhausted');
@@ -160,6 +162,16 @@ function foodLines(ctx, slime, now = new Date()) {
     return ctx.t('slime.food_slot', { item: ctx.t(`item.${s.food}`), bonus, pct: Math.round(k * 100), left });
   });
   return [ctx.t('slime.food_title', { speed: Math.round(FOOD.speedBonusPerSlot * active.length * 100) }), ...parts];
+}
+
+/** Надетое одной строкой с прочностью: «🛡 Надето: 🏏 Дубина 36/40, ⛏️ Медная кирка 90/100». */
+async function gearLine(db, ctx, slime) {
+  const worn = await items.listEquipped(db, slime.id);
+  if (!worn.length) return ctx.t('work.gear_none');
+  const list = worn.map((it) => (it.durability == null
+    ? ctx.t(`item.${it.type_key}`)
+    : `${ctx.t(`item.${it.type_key}`)} ${Math.round(Number(it.durability))}/${equipment.maxDurability(it)}`)).join(', ');
+  return ctx.t('work.gear', { list });
 }
 
 /** « · род «Имя»» — если у рода есть имя. */
@@ -225,9 +237,6 @@ async function mapSection(db, ctx, slime) {
   const moving = slime.activity?.type === 'move';
   const kb = new InlineKeyboard();
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
-  for (const boss of nature.bosses) {
-    kb.text(boss.resource === RUINS.resource ? ctx.t('ruins.btn_fight') : ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
-  }
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
   if (nearby.some((x) => x.house_id !== slime.house_id)) {
     kb.text(ctx.t('trade.btn_list'), 't:list');
@@ -262,6 +271,16 @@ async function mapSection(db, ctx, slime) {
 async function outlawLine(db, ctx, slime) {
   const { rows } = await db.query('SELECT until FROM outlaws WHERE slime_id = $1 AND until > now()', [slime.id]);
   return rows[0] ? [ctx.t('pvp.outlaw_line', { left: leftText(ctx.t, rows[0].until) })] : [];
+}
+
+/**
+ * Отдых на экране «Дела» (GDD §3.5.1): +N % к приросту практики всех навыков, сколько ещё и
+ * что это значит. Время — реальное (как у еды), без ускорения SIM_TIME_SCALE.
+ */
+function restLines(ctx, slime, now = new Date()) {
+  if (houseService.restMultiplier(slime, now) <= 1) return [];
+  const pct = Math.round(Number(slime.rest_bonus ?? REST.bonus) * 100);
+  return [ctx.t('work.rested', { pct, left: leftText(ctx.t, slime.rested_until, now) })];
 }
 
 /** Убежище и отдых (GDD §3.5.1; слой 7b). */
@@ -343,6 +362,9 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const lines = [
     ctx.t('work.title', { terrain: ctx.t(`terrain.${cell.terrain}`) }),
     statusLine(ctx, slime),
+    ...foodLines(ctx, slime),
+    ...restLines(ctx, slime),
+    await gearLine(db, ctx, slime),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
@@ -357,6 +379,15 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   }
   if (monsters.length && hunting) {
     kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
+  }
+  // Бой с рейд-боссом или стражем руин территории — здесь, в «Делах» (не на карте).
+  if (cell.territory_id) {
+    for (const boss of await reserves.listAliveBosses(db, cell.territory_id)) {
+      lines.push(boss.resource === RUINS.resource
+        ? ctx.t('ruins.boss_line', { hp: boss.hp, max: boss.max_hp })
+        : ctx.t('raid.boss_line', { boss: ctx.t(`monster.${boss.boss_key}`), resource: ctx.t(`item.${boss.resource}`), hp: boss.hp, max: boss.max_hp }));
+      kb.text(boss.resource === RUINS.resource ? ctx.t('ruins.btn_fight') : ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
+    }
   }
   kb.text(ctx.t('action.sleep'), 'a:sleep').text(ctx.t('action.btn_cook'), 'a:cook').row()
     .text(ctx.t('slime.btn_refresh'), 'm:work');
@@ -384,6 +415,10 @@ async function itemsSection(db, ctx, slime) {
   })];
   const kb = new InlineKeyboard();
   if (!inv.length) lines.push(ctx.t('inventory.empty'));
+  // Еда: «Съесть» — только если сытость позволяет, одна кнопка на вид еды (GDD §3.5.2).
+  const now = new Date(); // еда — в реальном времени
+  const eatOffered = new Set();
+  const cantEat = { same_food: new Set(), slots_full: new Set() };
   for (const it of inv) {
     const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
     if (GEAR[it.type_key]) {
@@ -403,8 +438,18 @@ async function itemsSection(db, ctx, slime) {
     lines.push(ctx.t('inventory.item', {
       item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: qualityMark(ctx, it.quality), maker
     }));
-    if (FOODS[it.type_key]) kb.text(ctx.t('inventory.eat', { item: stackName(ctx, it) }), `a:eat:${it.id}`).row();
+    if (FOODS[it.type_key] && !eatOffered.has(it.type_key)) {
+      const refusal = needs.eatRefusal(slime.food_slots, it.type_key, now);
+      if (!refusal) {
+        eatOffered.add(it.type_key);
+        kb.text(ctx.t('inventory.eat', { item: stackName(ctx, it) }), `a:eat:${it.id}`).row();
+      } else if (cantEat[refusal]) cantEat[refusal].add(ctx.t(`item.${it.type_key}`));
+    }
   }
+  if (cantEat.same_food.size) {
+    lines.push('', ctx.t('inventory.cant_eat_same', { items: [...cantEat.same_food].join(', '), pct: Math.round(FOOD.canEatBelowStrength * 100) }));
+  }
+  if (cantEat.slots_full.size) lines.push('', ctx.t('inventory.cant_eat_full', { slots: FOOD.slots }));
   // Склад рода на этой территории (слой 7b).
   const st = await houseService.storageHere(db, slime);
   if (st) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : 'house.btn_storage'), 'h:st').row();

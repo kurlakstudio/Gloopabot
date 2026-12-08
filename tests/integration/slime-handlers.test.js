@@ -80,6 +80,7 @@ function buttons(extra) {
 describeDb('слой 1: экраны бота (PostgreSQL)', () => {
   let bot;
 
+  let combat;
   beforeAll(async () => {
     process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
     await database.init(TEST_DB);
@@ -93,7 +94,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const clock = createFakeClock();
     const movement = createMovementService({ database, clock });
     const activity = createActivityService({ database, clock });
-    const combat = createCombatService({ database, clock });
+    combat = createCombatService({ database, clock });
     const screen = registerSlimeHandlers(bot, { database, movement, activity });
     registerLifeHandlers(bot, { database, activity, combat, ...screen });
     const afk = createAfkService({ database, clock, movement, activity, combat });
@@ -242,6 +243,25 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, eat);
     expect(ctx.out.answers.pop()).toBe('Ням!');
     expect(ctx.out.edits[2].text).toContain('Ягоды ×2');
+    // Ягоды ещё действуют — «Съесть» их больше не предлагает, а говорит, почему. Еда идёт в
+    // реальном времени, а часы теста — фальшивые: ставим «съедено сейчас».
+    await database.query(`UPDATE slimes SET food_slots = jsonb_build_array(jsonb_build_object('food', 'berries', 'eaten_at', $2::text))
+      WHERE id = $1`, [user.selected_slime_id, new Date().toISOString()]);
+    await bot.sendCallback(ctx, 'a:inv');
+    const after = ctx.out.edits.at(-1);
+    const eatIds = buttons(after.extra).filter((b) => b.startsWith('a:eat:'));
+    expect(eatIds).not.toContain(eat);
+    expect(after.text).toContain('Ещё действует — не съесть: 🫐');
+    expect(after.text).toContain('ниже 50 %');
+
+    // Две стопки одной еды (разное качество) — одна кнопка.
+    await items.addToInventory(database, user.selected_slime_id, { typeKey: 'fried_meat', quantity: 1, quality: 1 });
+    await items.addToInventory(database, user.selected_slime_id, { typeKey: 'fried_meat', quantity: 1, quality: 3 });
+    await bot.sendCallback(ctx, 'a:inv');
+    const inv2 = ctx.out.edits.at(-1);
+    const mush = inv2.extra.reply_markup.inline_keyboard.flat().filter((b) => /^a:eat:/.test(b.callback_data) && b.text.includes('Жареное мясо'));
+    expect(mush).toHaveLength(1);
+    await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'fried_meat'", [user.selected_slime_id]);
   });
 
   test('путь в другую территорию показывает её имя; путь внутри своей — клетку', async () => {
@@ -266,7 +286,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await movement.stop(slime.id);
   });
 
-  test('на лугу в «Действиях» есть охота; бой открывается сообщением с ходами', async () => {
+  test('на лугу в «Делах» есть охота: начинается поиск зверя (видно на «Делах», есть «Стоп»), нашёл — бой с ходами', async () => {
     const ctx = createCtx(2001);
     const user = await players.getUser(database, 2001);
     const { rows: [m] } = await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
@@ -276,11 +296,34 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'a:menu');
     expect(buttons(ctx.out.edits.pop().extra)).toContain('a:hunt');
     await bot.sendCallback(ctx, 'a:hunt');
-    const fight = ctx.out.replies.pop();
+    expect(ctx.out.answers.pop()).toContain('Ищет зверя');
+    const work = ctx.out.edits.pop();
+    expect(work.text).toContain('🔍 Ищет зверя, ещё');
+    expect(buttons(work.extra).some((b) => b.startsWith('s:stop'))).toBe(true);
+    expect(ctx.out.replies.some((r) => r.text?.includes('раунд 1'))).toBe(false); // боя ещё нет
+
+    // Поиск окончен (как событие worker) — бой; кнопка «к бою» на «Делах» открывает ходы.
+    const r = await combat.finishSearch(user.selected_slime_id); // дичи вдоволь, босса нет — зверь найден
+    expect(r.activity).toMatchObject({ type: 'fight' });
+    await bot.sendCallback(ctx, 'f:view');
+    const fight = ctx.out.replies.pop() || ctx.out.edits.pop();
     expect(fight.text).toContain('раунд 1');
     expect(buttons(fight.extra)).toEqual(['f:melee', 'f:ranged', 'f:block', 'f:flee']);
     await bot.sendCallback(ctx, 'f:flee');
     expect(ctx.out.edits.length).toBeGreaterThan(0);
+  });
+
+  test('сообщение «не нашёл зверя»: причина, «Скрытность» и кнопка «Искать снова»', () => {
+    const { renderMessage, renderButtons } = require('../../src/worker/sender');
+    const payload = {
+      key: 'hunt.miss_sneaked', params: { name: 'Воин' },
+      keys: { reason: 'hunt.reason_depleted', boss: 'monster.pack_leader' }, buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
+    };
+    const text = renderMessage(payload, 'ru');
+    expect(text).toContain('Воин прокрался мимо');
+    expect(text).toContain('«Скрытность» растёт');
+    expect(text).toContain('Зверя не нашёл: дичь на этой территории выбита');
+    expect(renderButtons(payload, 'ru').inline_keyboard.flat()).toEqual([expect.objectContaining({ text: '🏹 Искать снова', callback_data: 'a:hunt' })]);
   });
 
   test('«Снаряжение»: надетое по наборам, снять; из инвентаря — надеть', async () => {
@@ -437,6 +480,6 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `k:at:${sid}:craft`);
     const craft = ctx.out.edits.pop().extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
     expect(craft).toContain('🔒 🏏 Дубина');
-    expect(craft).toContain('🔒 🪙 Оловянная монета ×10');
+    expect(craft.join()).not.toContain('монета'); // чеканки пока нет (GDD §4.1)
   });
 });

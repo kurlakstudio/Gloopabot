@@ -74,21 +74,26 @@ async function defeatBoss(db, boss, now) {
   const rewardItem = boss.resource === GAME.resource ? GAME.rewardItem : boss.resource;
   const got = new Map();
   for (const reward of worldSim.raidRewards(await reserves.listDamage(db, boss.id), pool)) {
+    // В сумку — сколько влезет; остальное не пропадает — на склад рода (иначе в запас рода).
     const inv = await items.listInventory(db, reward.slimeId);
     let q = reward.quantity;
     const limits = await items.inventoryLimits(db, reward.slimeId);
     while (q > 0 && gathering.inventoryFits(inv, rewardItem, q, limits)) q -= 1;
     if (q > 0) await items.addToInventory(db, reward.slimeId, { typeKey: rewardItem, quantity: q });
-    got.set(Number(reward.slimeId), q);
+    const stored = reward.quantity - q;
     const slime = await players.getSlime(db, reward.slimeId);
     const owner = await players.getSlimeOwner(db, reward.slimeId);
+    if (stored > 0) await require('./houseService').income(db, owner.house_id, boss.territory_id, rewardItem, stored);
+    got.set(Number(reward.slimeId), q);
     await events.addJournalEntry(db, {
-      houseId: owner.house_id, slimeId: reward.slimeId, type: 'raid.win', params: { monster: boss.boss_key, resource: boss.resource, quantity: q }
+      houseId: owner.house_id, slimeId: reward.slimeId, type: 'raid.win',
+      params: { monster: boss.boss_key, resource: boss.resource, quantity: reward.quantity, stored }
     });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       payload: {
-        key: 'raid.victory', params: { name: slime.name, quantity: q }, localized: { territory },
+        key: stored > 0 ? 'raid.victory_stored' : 'raid.victory',
+        params: { name: slime.name, quantity: reward.quantity, bag: q, stored }, localized: { territory },
         keys: { boss: `monster.${boss.boss_key}`, resource: `item.${rewardItem}` }
       }
     });

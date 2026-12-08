@@ -32,7 +32,7 @@ describe('монетный голем (GDD §4.1)', () => {
     expect(combat.monstersAt({ terrain: 'hill', isStarterZone: false, regionKey: 'north' })).toContain('coin_golem');
     expect(combat.monstersAt({ terrain: 'hill', isStarterZone: true, regionKey: 'mid' })).not.toContain('coin_golem');
     const loot = combat.rollLoot({ next: () => 0.99 }, 'coin_golem');
-    expect(loot.map((l) => l.typeKey)).toEqual(['coin_tin', 'coin_copper', 'coin_bronze']);
+    expect(loot.map((l) => l.typeKey)).toEqual(['coin_copper']); // пока только медь (GDD §4.1)
     expect(loot[0].quantity).toBe(8);
   });
 });

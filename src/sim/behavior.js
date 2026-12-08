@@ -17,6 +17,7 @@ const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
 const { MILESTONES } = require('../constants/skills');
+const { GAME } = require('../constants/world');
 
 const GATHER_SKILLS = new Set(Object.values(GATHERABLES).map((g) => g.skill));
 const CRAFT_SKILLS = new Set(Object.values(RECIPES).map((r) => r.skill));
@@ -167,6 +168,7 @@ function evalStep(step, i, state, w) {
   }
 
   if (step.type === 'craft') {
+    if (!RECIPES[step.recipe]) return { done: true }; // рецепт убран из игры (чеканка, GDD §4.1)
     if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
     if (crafting.missingInputs(step.recipe, w.counts).length) return { done: true };
     return { action: { type: 'craft', recipe: step.recipe } };
@@ -177,6 +179,7 @@ function evalStep(step, i, state, w) {
     if (step.until?.kind === 'hp_above' && w.hpPct <= step.until.pct) return { done: true };
     const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key, now: w.now });
     if (!monsters.length) return { fail: 'no_monsters' };
+    if (w.blocked?.[GAME.resource] === 'depleted') return { fail: 'game_depleted' };
     if (freeSlots(w.inventory) === 0 && w.reactions.inventoryFull.action === 'stop') return { fail: 'inventory_full' };
     return { action: { type: 'hunt', tactic: step.tactic || 'counter' } };
   }

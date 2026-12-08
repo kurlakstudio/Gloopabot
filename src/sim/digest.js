@@ -138,7 +138,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const gathered = {};
     const crafted = {};
     const cooked = {};
-    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0 };
+    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0, miss: 0 };
     // Стройка: заложено, сдано на стройки, действия строителя, достроено.
     const laid = {};
     const delivered = {};
@@ -153,6 +153,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       }
       if (e.type === 'fight.win') count.win++;
       if (e.type === 'fight.fled') count.fled++;
+      if (e.type === 'hunt.miss') count.miss++;
       if (e.type === 'death') count.death++;
       if (e.type === 'move.arrived') count.walk++;
       if (e.type === 'sleep.done') count.sleep++;
@@ -170,6 +171,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (Object.keys(crafted).length) totals.push(t('digest.crafted', { list: list(crafted) }));
     if (count.win) totals.push(t('digest.wins', { n: count.win }));
     if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
+    if (count.miss) totals.push(t('digest.hunt_miss', { n: count.miss }));
     if (count.death) totals.push(t('digest.deaths', { n: count.death }));
     if (count.walk) totals.push(t('digest.walks', { n: count.walk }));
     if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));

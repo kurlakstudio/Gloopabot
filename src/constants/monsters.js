@@ -34,7 +34,7 @@ const MONSTERS = Object.freeze({
   coin_golem: {
     hp: 60, damage: 7, armor: 4, habit: 'block', rarity: 0.15,
     where: { terrains: ['hill', 'foothill'], outsideStarter: true },
-    loot: [{ item: 'coin_tin', min: 3, max: 8 }, { item: 'coin_copper', min: 1, max: 4 }, { item: 'coin_bronze', min: 0, max: 2 }]
+    loot: [{ item: 'coin_copper', min: 3, max: 8 }]
   },
   ...raidMonsters(),
   // Страж руин (слой 9d-2): живёт в данже на месте заброшенных построек; здоровье — общее.
@@ -88,4 +88,12 @@ const DEATH = Object.freeze({
 
 const HEALTH = Object.freeze({ regenPerMinute: 0.5, sleepRegenMultiplier: 2 });
 
-module.exports = { MONSTERS, COMBAT, DEATH, HEALTH };
+// Встреча с боссом на охоте (GDD §3.6.1): на территории с живым рейд-боссом или стражем руин охота
+// может вывести прямо на него. Шанс 25 %, «Скрытность» снижает его до 5 % (−0,02 % за единицу
+// практики); прокрался мимо — «Скрытность» растёт.
+const BOSS_ENCOUNTER = Object.freeze({ chance: 0.25, minChance: 0.05, perPractice: 0.0002, skill: 'stealth' });
+
+// Поиск зверя (GDD §3.6.1): охота начинается с занятия; при дефиците дичи — дольше (×SCARCITY.time).
+const HUNT_SEARCH = Object.freeze({ minutes: 3 });
+
+module.exports = { MONSTERS, COMBAT, DEATH, HEALTH, BOSS_ENCOUNTER, HUNT_SEARCH };

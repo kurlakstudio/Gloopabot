@@ -113,11 +113,11 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     const b = await slimeAt(cell, { afk: true });
     await strong(a);
     await give(b, 'wood', 10);
-    await give(b, 'coin_tin', 20);
+    await give(b, 'coin_copper', 20);
     await pvp.attack(a.id, b.id);
     const f = await fightToEnd(a);
     expect(f.outcome).toBe('a_won');
-    expect(await count(a, 'coin_tin')).toBe(6);
+    expect(await count(a, 'coin_copper')).toBe(6);
     expect(await count(a, 'wood')).toBe(3);
     const loser = await players.getSlime(database, b.id);
     expect(loser.state).toBe('dead');
@@ -177,12 +177,12 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     const villain = await slimeAt(cell, { afk: true });
     await database.query('INSERT INTO outlaws (slime_id, until) VALUES ($1, $2)', [villain.id, new Date(clock.now().getTime() + 60 * MIN)]);
     const giver = await slimeAt(cell);
-    await give(giver, 'coin_tin', 30);
+    await give(giver, 'coin_copper', 30);
     await give(giver, 'coin_copper', 5);
     const targets = await questService.bountyTargets(database, giver.house_id, clock.now());
     expect(targets.map((t) => t.id)).toContain(villain.id);
     const { quest } = await database.transaction((db) => questService.post(db, giver, {
-      template: 'bounty', params: { target: villain.id, n: 1 }, rewardCoin: 'coin_tin', rewardAmount: 20, days: 3, repeats: 1, now: clock.now()
+      template: 'bounty', params: { target: villain.id, n: 1 }, rewardCoin: 'coin_copper', rewardAmount: 20, days: 3, repeats: 1, now: clock.now()
     }));
     expect(quest.params.name).toBe(villain.name);
     const hunter = await slimeAt(cell);
@@ -192,7 +192,7 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await pvp.attack(hunter.id, villain.id);
     await fightToEnd(hunter);
     await database.transaction((db) => questService.handIn(db, hunter, quest.id, clock.now()));
-    expect(await count(hunter, 'coin_tin')).toBe(20);
+    expect(await count(hunter, 'coin_copper')).toBe(20);
   });
 
   test('разбой: 30 минут, 10 % склада, тревога владельцу и повод для войны', async () => {
@@ -200,7 +200,7 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     const spot = (await database.query('SELECT q, r FROM cells WHERE territory_id = $1 AND NOT (q = $2 AND r = $3) LIMIT 1', [cell.territory_id, cell.q, cell.r])).rows[0];
     const st = await land.createBuilding(database, { territoryId: cell.territory_id, q: spot.q, r: spot.r, kind: 'storage', houseId: owner.house_id });
     await land.setStatus(database, st.id, 'active', { durability: BUILDINGS.storage.durability });
-    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('wood', 20, 'storage', $1), ('coin_tin', 15, 'storage', $1)", [st.id]);
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('wood', 20, 'storage', $1), ('coin_copper', 15, 'storage', $1)", [st.id]);
     const thief = await slimeAt(spot);
     await expect(activity.startBanditry(owner.id, st.id)).rejects.toMatchObject({ code: 'not_here' });
     await activity.startBanditry(thief.id, st.id);
@@ -210,7 +210,7 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     clock.advance(31 * MIN);
     await scheduler.runOnce();
     expect(await count(thief, 'wood')).toBe(2);
-    expect(await count(thief, 'coin_tin')).toBe(2);
+    expect(await count(thief, 'coin_copper')).toBe(2);
     const left = (await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY type_key", [st.id])).rows;
     expect(left.map((r) => Number(r.quantity))).toEqual([13, 18]);
   });

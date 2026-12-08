@@ -61,10 +61,14 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
         ...BACKGROUND_NOOP, // сводки, вдохновение, сезоны — в своих тестах
         [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
         [combat.TURN_EVENT]: combat.handleTurnEvent,
-        [combat.REVIVE_EVENT]: combat.handleReviveEvent
+        [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+        [combat.SEARCH_EVENT]: combat.handleSearchEvent
       }
     });
   });
+
+  /** Охота целиком: поиск зверя и сразу его исход (без ожидания события). */
+  const hunt = async (svc, slimeId, opts) => { await svc.startHunt(slimeId, opts); return svc.finishSearch(slimeId); };
 
   let nextUser = 5000;
   async function slimeAt(cell) {
@@ -102,7 +106,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
 
   test('охота на лугу стартовой зоны: бой по раундам до победы, добыча и практика', async () => {
     const slime = await slimeAt(meadow);
-    const started = await combat.startHunt(slime.id);
+    const started = await hunt(combat, slime.id);
     expect(started.activity.type).toBe('fight');
     // «Стоп» бой не прерывает.
     expect(await activity.stop(slime.id)).toBe(false);
@@ -124,7 +128,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
   });
 
   async function winHunt(slime) {
-    await combat.startHunt(slime.id);
+    await hunt(combat, slime.id);
     let result;
     for (let i = 0; i < COMBAT.maxRounds; i++) {
       const s = await players.getSlime(database, slime.id);
@@ -146,15 +150,68 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect((await winHunt(slime)).outcome).toBe('win');
     const bosses = await reserves.listAliveBosses(database, cell.territory_id);
     expect(bosses.find((b) => b.resource === 'game')).toMatchObject({ boss_key: 'pack_leader_young' });
-    await expect(combat.startHunt(slime.id)).rejects.toMatchObject({ code: 'depleted' });
+    // Дичи нет, но вожак жив — охота может наткнуться на него (rng = 0).
+    const met = await hunt(combat, slime.id);
+    expect(met).toMatchObject({ bossMet: true, activity: { monster: 'pack_leader_young' } });
+    const ev = (await players.getSlime(database, slime.id)).activity_event_id;
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [slime.id]);
+    await database.query('DELETE FROM scheduled_events WHERE id = $1', [ev]);
+    // АФК без опыта рейдов обходит вожака, а зверя нет: отказ «выбита», «Скрытность» засчитана.
+    expect(await hunt(combat, slime.id, { afk: true })).toEqual({ noGame: 'depleted', sneaked: 'pack_leader_young' });
     const keys = (await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k);
     expect(keys).toContain('hunt.depleted');
 
     // Мало дичи (1 из 100, rng = 0) — зверя не нашли.
     await database.query("UPDATE raid_bosses SET defeated_at = now() WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
     await database.query("UPDATE territory_reserves SET amount = 1, max = 100 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
-    await expect(combat.startHunt(slime.id)).rejects.toMatchObject({ code: 'no_game_found' });
+    expect(await hunt(combat, slime.id)).toEqual({ noGame: 'no_game_found' });
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+  });
+
+  test('охота при живом боссе: шанс наткнуться на него; прокрался — растёт «Скрытность»; в АФК без опыта рейдов — обходит', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    const boss = await reserves.spawnBoss(database, { territoryId: cell.territory_id, resource: 'herbs', bossKey: 'thorn_giant_young', hp: 100, at: clock.now() });
+    // rng = 0 — «наткнулся»: бой с боссом.
+    const a = await slimeAt(meadow);
+    const met = await hunt(combat, a.id);
+    expect(met.bossMet).toBe(true);
+    expect(met.activity).toMatchObject({ monster: 'thorn_giant_young', raid_boss_id: Number(boss.id) });
+    // rng = 0.99 — прокрался мимо: обычная охота, «Скрытность» растёт.
+    const lucky = createCombatService({ database, clock, rng: { next: () => 0.99 } });
+    const b = await slimeAt(meadow);
+    const sneak = await hunt(lucky, b.id);
+    expect(sneak.sneaked).toBe('thorn_giant_young');
+    expect(sneak.activity.raid_boss_id).toBeUndefined();
+    expect((await items.getSkill(database, b.id, 'stealth')).practice).toBeGreaterThan(0);
+    // АФК без опыта рейдов — даже при «наткнулся» обходит босса.
+    const c = await slimeAt(meadow);
+    const afkHunt = await hunt(combat, c.id, { afk: true, tactic: 'block' });
+    expect(afkHunt.bossMet).toBeUndefined();
+    expect(afkHunt.sneaked).toBe('thorn_giant_young');
+    await database.query('UPDATE raid_bosses SET defeated_at = now() WHERE id = $1', [boss.id]);
+  });
+
+  test('дичь выбита, жив вожак стаи: охота может наткнуться на него; прокрался — «Скрытность» растёт, хоть зверя и нет', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const { GAME } = require('../../src/constants/world');
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    await database.transaction((db) => reserves.lockReserve(db, cell.territory_id, GAME.resource));
+    await database.query('UPDATE territory_reserves SET amount = 0 WHERE territory_id = $1 AND resource = $2', [cell.territory_id, GAME.resource]);
+    const boss = await reserves.spawnBoss(database, { territoryId: cell.territory_id, resource: GAME.resource, bossKey: 'pack_leader', hp: 500, at: clock.now() });
+    // rng = 0 — наткнулся на вожака, хотя дичи нет.
+    const a = await slimeAt(meadow);
+    const met = await hunt(combat, a.id);
+    expect(met).toMatchObject({ bossMet: true, activity: { monster: 'pack_leader', raid_boss_id: Number(boss.id) } });
+    // rng = 0.99 — прокрался: зверя нет, но практика «Скрытности» сохранена (без отката).
+    const lucky = createCombatService({ database, clock, rng: { next: () => 0.99 } });
+    const b = await slimeAt(meadow);
+    const res = await hunt(lucky, b.id);
+    expect(res).toEqual({ noGame: 'depleted', sneaked: 'pack_leader' });
+    expect((await items.getSkill(database, b.id, 'stealth')).practice).toBeGreaterThan(0);
+    expect((await players.getSlime(database, b.id)).activity).toBeNull();
+    await database.query('UPDATE raid_bosses SET defeated_at = now() WHERE id = $1', [boss.id]);
+    await database.query('DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = $2', [cell.territory_id, GAME.resource]);
   });
 
   test('дефицит при сборе: мало ягод — дольше искать', async () => {
@@ -173,9 +230,60 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'berries'", [cell.territory_id]);
   });
 
+  test('поиск зверя: занятие 3 мин (дефицит ×1.6), «Стоп» прерывает; нашёл — бой одним сообщением, не нашёл — одно сообщение с «Искать снова»', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const worldSim = require('../../src/sim/world');
+    const { minutesToMs } = require('../../src/sim/time');
+    const { HUNT_SEARCH } = require('../../src/constants/monsters');
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    await reserves.lockReserve(database, cell.territory_id, 'game');
+    await database.query("UPDATE territory_reserves SET amount = max WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    const base = HUNT_SEARCH.minutes * worldSim.effectsAt(clock.now()).gatherMultiplier;
+
+    const slime = await slimeAt(meadow);
+    const first = await combat.startHunt(slime.id);
+    expect(first.minutes).toBeCloseTo(base);
+    expect((await players.getSlime(database, slime.id)).activity).toMatchObject({ type: 'hunt_search' });
+    expect(await activity.stop(slime.id)).toBe(true); // «Стоп» прерывает поиск
+    expect((await players.getSlime(database, slime.id)).activity).toBeNull();
+
+    // Нашёл: бой и одно сообщение «к бою!» с кнопками ходов; усталость за поиск — как у работы.
+    await database.query('DELETE FROM outbox');
+    const { minutes } = await combat.startHunt(slime.id);
+    clock.advance(minutesToMs(minutes) + 1);
+    await scheduler.runOnce();
+    const fighting = await players.getSlime(database, slime.id);
+    expect(fighting.activity).toMatchObject({ type: 'fight', round: 1 });
+    expect(Number(fighting.fatigue)).toBeGreaterThan(0);
+    const found = (await database.query('SELECT kind, payload FROM outbox')).rows;
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: 'fight', payload: { key: 'hunt.found', fight: { outcome: 'start' } } });
+
+    // Мало дичи (1 из 100, rng = 0): поиск дольше ×1.6 и без зверя — одно сообщение с кнопкой.
+    await database.query("UPDATE territory_reserves SET amount = 1, max = 100 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    const b = await slimeAt(meadow);
+    await database.query('DELETE FROM outbox');
+    const scarce = await combat.startHunt(b.id);
+    expect(scarce.minutes).toBeCloseTo(base * 1.6);
+    clock.advance(minutesToMs(scarce.minutes) + 1);
+    await scheduler.runOnce();
+    expect((await players.getSlime(database, b.id)).activity).toBeNull();
+    const miss = (await database.query('SELECT payload FROM outbox')).rows;
+    expect(miss).toHaveLength(1);
+    expect(miss[0].payload).toMatchObject({
+      key: 'hunt.miss', keys: { reason: 'hunt.reason_no_game_found' }, buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
+    });
+    const { rows: j } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'hunt.miss'", [b.id]);
+    expect(j).toHaveLength(1);
+    const { translate } = require('../../src/locales');
+    expect(translate('ru', 'hunt.miss', { name: 'T', reason: translate('ru', 'hunt.reason_no_game_found') })).toContain('искал зверя — не нашёл: дичи здесь мало');
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [slime.id]);
+  });
+
   test('таймаут хода: worker сам защищается и присылает сообщение боя', async () => {
     const slime = await slimeAt(meadow);
-    await combat.startHunt(slime.id);
+    await hunt(combat, slime.id);
     clock.advance((COMBAT.manualTurnSeconds + 1) * 1000);
     await scheduler.runOnce();
     const s = await players.getSlime(database, slime.id);
@@ -192,7 +300,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
   test('гибель: штраф ресурсов, состояние dead, воскрешение в центре стартовой зоны', async () => {
     const slime = await slimeAt(meadow);
     await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 10 });
-    await combat.startHunt(slime.id);
+    await hunt(combat, slime.id);
     await players.updateSlimeNeeds(database, slime.id, { hp: 1, hp_at: clock.now() });
     // Бьём проигрывающим повадке действием, чтобы гарантированно получить урон.
     const s = await players.getSlime(database, slime.id);
