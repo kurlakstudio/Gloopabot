@@ -459,8 +459,12 @@ function createCombatService({ database, clock, rng = null }) {
       const v = vitals(slime, now);
       const reactions = behaviorSim.normalizeBehavior(slime.behavior).reactions;
       const flee = reactions.hpLow.threshold > 0 && (v.hp / v.max.hp) * 100 < reactions.hpLow.threshold;
-      const action = flee ? 'flee' : behaviorSim.tacticAction(slime.activity.tactic, MONSTERS[monster].habit, COMBAT.beats);
+      // Трусливый охотник (GDD §3.5.7): первый раунд — плевок, дальше — бежать, пока не выйдет.
+      const coward = slime.activity.tactic === 'coward';
+      const action = flee || (coward && slime.activity.round > 1) ? 'flee'
+        : coward ? 'ranged' : behaviorSim.tacticAction(slime.activity.tactic, MONSTERS[monster].habit, COMBAT.beats);
       const result = await playRound(db, slime, action);
+      if (coward && result.outcome === 'fled') await journal(db, slime, 'autoplay.fled', { monster });
       if (result.outcome === 'dead') {
         const owner = await players.getSlimeOwner(db, slime.id);
         await events.enqueueMessage(db, {

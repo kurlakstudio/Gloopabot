@@ -29,6 +29,11 @@ function activeSlots(slots, now) {
   return (slots || []).filter((s) => (s.poison ? poisonActive(s, now) : foodStrength(s, now) > 0));
 }
 
+/** Отравился ли этой едой (слот отравления ещё держится). Сам слайм (АФК, самоиграйка) её не ест. */
+function poisonedBy(slots, foodKey, now) {
+  return activeSlots(slots, now).some((s) => s.poison && s.food === foodKey);
+}
+
 /** Действующие отравления: [{ poison, food, eaten_at, …эффект из FOOD_POISON.kinds }]. */
 function activePoisons(slots, now) {
   return activeSlots(slots, now).filter((s) => s.poison).map((s) => ({ ...POISON_BY_KEY[s.poison], ...s }));
@@ -157,6 +162,7 @@ function sleepMinutes(fatigue) {
 }
 
 module.exports = {
+  poisonedBy,
   foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
   currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
 };

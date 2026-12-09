@@ -142,11 +142,6 @@ async function setAutoplay(db, slimeId, since, state = null) {
     [slimeId, since, since && state ? JSON.stringify(state) : null]);
 }
 
-/** Сменить характер (GDD §3.5.7): раз в сутки — проверяет вызывающий по temperament_changed_at. */
-async function setTemperament(db, slimeId, temperament) {
-  await db.query('UPDATE slimes SET temperament = $2, temperament_changed_at = now() WHERE id = $1', [slimeId, temperament]);
-}
-
 /** Ручное действие с слаймом: простой — заново, самоиграйка — выкл. */
 async function touchBusy(db, slimeId) {
   await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL WHERE id = $1', [slimeId]);
@@ -181,5 +176,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy, setTemperament
+  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy
 };

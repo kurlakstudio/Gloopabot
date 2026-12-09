@@ -574,4 +574,40 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect((await players.getUser(database, 2001)).selected_slime_id).toBe(a.id);
     await database.query('DELETE FROM slimes WHERE id = $1', [b.id]);
   });
+
+  test('🎭 Характер — в справочнике: на экране слайма только строка, кнопки нет; старая кнопка ведёт в справочник', async () => {
+    const ctx = createCtx(2001);
+    await bot.sendCallback(ctx, 's:open');
+    const screen = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
+    expect(screen.text).toMatch(/🎭 Характер: /);
+    expect(buttons(screen.extra)).not.toContain('s:tm');
+    await bot.sendCallback(ctx, 's:tm');
+    const shown = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
+    expect(shown.text).toContain('не меняется');
+    expect(shown.text).toContain('Менестрель');
+    expect(buttons(shown.extra)).toContain('g:o');
+  });
+
+  test('миграция 0040: случайный характер из списка кода (на тот день — восемь; Трусливый охотник — позже)', () => {
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../../sql/migrations/0040_random_temperaments.sql'), 'utf8');
+    const keys = sql.match(/ARRAY\[([^\]]+)\]/)[1].match(/'([a-z]+)'/g).map((x) => x.slice(1, -1));
+    expect(require('../../src/constants/autoplay').TEMPERAMENT_KEYS).toEqual(expect.arrayContaining(keys));
+    expect(sql).toContain(`random() * ${keys.length}`);
+  });
+
+  test('🐌 Перегруз виден в 🟢 Слайме и 🔨 Делах (GDD §3.13.2); без перегруза — нет строки', async () => {
+    const { rows: [slime] } = await database.query(
+      'SELECT s.id FROM slimes s JOIN users u ON u.selected_slime_id = s.id WHERE u.user_id = 2001');
+    const shown = async (data) => {
+      const ctx = createCtx(2001);
+      await bot.sendCallback(ctx, data);
+      return (ctx.out.edits.at(-1) || ctx.out.replies.at(-1)).text;
+    };
+    await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, state = 'alive' WHERE id = $1", [slime.id]);
+    expect(await shown('m:slime')).not.toContain('Перегруз');
+    await items.addToInventory(database, slime.id, { typeKey: 'stone', quantity: 20 }); // 60 кг
+    expect(await shown('m:slime')).toContain('🐌 <b>Перегруз</b>');
+    expect(await shown('m:work')).toContain('🐌 <b>Перегруз</b>');
+    await database.query("DELETE FROM items WHERE container_id = $1 AND type_key = 'stone'", [slime.id]);
+  });
 });

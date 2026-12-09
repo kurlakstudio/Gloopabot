@@ -421,7 +421,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       fatigue: Number(slime.fatigue), hpPct: (hp / max.hp) * 100, foodSlots: slime.food_slots, inventory, counts,
       gatherHere, gatherAll, steps, shelter, here: { q: slime.q, r: slime.r },
       reactions: behaviorSim.normalizeBehavior(slime.behavior).reactions,
-      now, nextWanderAt: state.next_wander_at || null, rng: { next: random }, lastNap: Boolean(state.last_nap),
+      now, nextWanderAt: state.next_wander_at || null, rng: { next: random }, lastNap: Boolean(state.last_nap), braveAt: state.brave_at || null,
       loadRatio: gathering.inventoryLoad(inventory).weight / limits.baseWeightKg,
       monstersHere: combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
     };
@@ -431,6 +431,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const nextState = { ...state, origin };
     if (decision.nextWanderAt) nextState.next_wander_at = decision.nextWanderAt;
     if (decision.lastNap !== undefined) nextState.last_nap = decision.lastNap;
+    if (decision.braveAt) nextState.brave_at = decision.braveAt;
     await players.setAutoplay(database, slime.id, slime.autoplay_since, nextState);
     const a = decision.action;
     const journal = (type, params = {}) => events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type, params });
@@ -450,7 +451,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         }
       } else if (a.type === 'gather') await activity.startGather(slime.id, a.resource, { overfill: Boolean(a.overfill) });
       else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe, { tinker: Boolean(a.tinker) });
-      else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: 'counter' });
+      else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic || 'counter' });
       else if (a.type === 'stump') {
         await combat.startDirectFight(slime.id, 'stump', { afk: true, tactic: 'counter' });
         await journal('autoplay.stump', {});
@@ -500,7 +501,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
 
   /**
    * Менестрель: можно ли петь (не чаще раза в 3 ч) и кому — ближайший чужой слайм в радиусе,
-   * чей род не запретил певцов и не слышал серенаду последние сутки.
+   * чей род не слышал серенаду последние сутки.
    */
   async function minstrelWorld(slime, now) {
     const m = TEMPERAMENTS.minstrel;
@@ -511,7 +512,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     if (!canSing) return { canSing: false, audience: null };
     const { rows } = await database.query(
       `SELECT s.id, s.q, s.r FROM slimes s JOIN houses h ON h.id = s.house_id
-        WHERE s.house_id <> $1 AND s.state <> 'dead' AND NOT h.no_singers
+        WHERE s.house_id <> $1 AND s.state <> 'dead'
           AND abs(s.q - $2) + abs(s.r - $3) <= $4 * 2
           AND NOT EXISTS (SELECT 1 FROM journal_entries j WHERE j.type = 'autoplay.sang'
                            AND (j.params->>'to_house')::int = s.house_id AND j.created_at > $5)`,
@@ -521,7 +522,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     return { canSing, audience: near ? { q: near.q, r: near.r, slimeId: Number(near.id), here: near.q === slime.q && near.r === slime.r } : null };
   }
 
-  /** Спеть: чужому слайму — сообщение его игроку (с кнопкой «не пускать певцов»); иначе — пню. */
+  /** Спеть: чужому слайму — сообщение его игроку ; иначе — пню. */
   async function sing(slime, toSlimeId, now) {
     return database.transaction(async (db) => {
       const target = toSlimeId ? await players.getSlime(db, toSlimeId) : null;
@@ -538,8 +539,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         chatId: owner.user_id,
         payload: {
           key: 'autoplay.serenade', slimeId: target.id,
-          params: { singer: `${slime.emoji ? `${slime.emoji} ` : ''}${slime.name}`, house: h?.name || slime.name, name: target.name },
-          buttons: [{ key: 'autoplay.btn_no_singers', data: 'ap:ns' }]
+          params: { singer: `${slime.emoji ? `${slime.emoji} ` : ''}${slime.name}`, house: h?.name || slime.name, name: target.name }
         }
       });
     });
@@ -569,7 +569,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   }
 
   // Провалы самоиграйки по яркости — для «🗞 Весточки от слайма» (GDD §3.5.7).
-  const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
+  const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.fled', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
     'autoplay.sang', 'autoplay.lost', 'autoplay.souvenir', 'autoplay.invent', 'autoplay.sang_stump', 'autoplay.wander'];
 
   /**

@@ -114,7 +114,7 @@ function bestFood(inventory, foodSlots, now, reactions = DEFAULT_REACTIONS, { al
   const minQ = BAD_FOOD.minQuality[reactions?.badFood?.action] || 1;
   const worth = (i) => { const b = needs.foodBonus(i.type_key, i.quality); return b.hp + b.stamina; };
   return inventory
-    .filter((i) => FOODS[i.type_key] && (allowJunk || !FOODS[i.type_key].junk) && (i.quality ?? 3) >= minQ && !needs.eatRefusal(foodSlots, i.type_key, now))
+    .filter((i) => FOODS[i.type_key] && (allowJunk || !FOODS[i.type_key].junk) && (i.quality ?? 3) >= minQ && !needs.eatRefusal(foodSlots, i.type_key, now) && !needs.poisonedBy(foodSlots, i.type_key, now))
     .sort((a, b) => worth(b) - worth(a) || (b.quality ?? 3) - (a.quality ?? 3))[0] || null;
 }
 

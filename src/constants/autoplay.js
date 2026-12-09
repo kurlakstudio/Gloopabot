@@ -20,12 +20,12 @@ const TEMPERAMENTS = Object.freeze({
   brawler: { icon: '⚔️', stumpChance: 0.25 },                               // Задира: дерётся с пнём
   tourist: { icon: '🧭', radius: 10, lostChance: 0.25, lostFatigue: 5, souvenirChance: 0.2 },
   inventor: { icon: '🧪', boomChance: 0.7, boomFatigue: 10 },               // Изобретатель: «бабах»
-  minstrel: { icon: '🎵', seekRadius: 5, singerHours: 3, targetHours: 24 }  // Менестрель: серенады
+  minstrel: { icon: '🎵', seekRadius: 5, singerHours: 3, targetHours: 24 }, // Менестрель: серенады
+  coward: { icon: '🐰', courageMinutes: 60 }                                // Трусливый охотник: плевок — и бежать
 });
 const TEMPERAMENT_KEYS = Object.freeze(Object.keys(TEMPERAMENTS));
-const TEMPERAMENT_CHANGE_HOURS = 24;
 
 // Хлам (GDD §3.5.7): улов Рыбака, сувениры Туриста. Водоросли и банку Обжора съест — и отравится.
 const JUNK = Object.freeze({ fisher: ['boot', 'seaweed', 'rusty_can'], tourist: ['souvenir_pebble', 'souvenir_postcard'] });
 
-module.exports = { AUTOPLAY, TEMPERAMENTS, TEMPERAMENT_KEYS, TEMPERAMENT_CHANGE_HOURS, JUNK };
+module.exports = { AUTOPLAY, TEMPERAMENTS, TEMPERAMENT_KEYS, JUNK };

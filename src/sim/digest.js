@@ -111,7 +111,8 @@ const TEMPLATE_KEY = {
   'autoplay.lost': 'autoplay_lost',
   'autoplay.souvenir': 'autoplay_souvenir',
   'autoplay.sang': 'autoplay_sang',
-  'autoplay.sang_stump': 'autoplay_sang_stump'
+  'autoplay.sang_stump': 'autoplay_sang_stump',
+  'autoplay.fled': 'autoplay_fled'
 };
 
 /** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */

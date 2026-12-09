@@ -620,13 +620,8 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (await attempt(ctx, () => fn(slime.id))) await showReactions(ctx, slime.id);
   }));
 
-  // Серенады Менестреля (GDD §3.5.7): «не пускать певцов» — для всего рода адресата.
-  bot.callbackQuery('ap:ns', async (ctx) => {
-    const house = await players.getHouseByUser(database, ctx.from.id);
-    if (!house) return ctx.answerCallbackQuery();
-    await database.query('UPDATE houses SET no_singers = true WHERE id = $1', [house.id]);
-    return ctx.answerCallbackQuery({ text: ctx.t('autoplay.no_singers_on'), show_alert: true });
-  });
+  // Кнопка «не пускать певцов» из старых серенад — запрета больше нет (GDD §3.5.7), просто закрыть.
+  bot.callbackQuery(/^ap:ns/, (ctx) => ctx.answerCallbackQuery());
 }
 
 module.exports = { registerAfkHandlers };

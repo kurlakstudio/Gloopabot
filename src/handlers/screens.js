@@ -237,12 +237,19 @@ async function houseSuffix(db, ctx, slime) {
   return h?.name ? ctx.t('slime.of_house', { house: escapeHtml(h.name) }) : '';
 }
 
+/** Перегруз (GDD §3.13.2): строка «🐌 Перегруз …» или ничего — для Слайма, Дел, Карты и Вещей. */
+async function overloadLines(db, ctx, slime) {
+  const load = await items.overloadOf(db, slime.id);
+  return load.over ? [ctx.t('inventory.overload', { weight: fmt1(load.weight), max: load.max, n: OVERLOAD.stepMultiplier })] : [];
+}
+
 async function slimeSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const lines = [
     ctx.t('slime.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
     ...foodLines(ctx, slime),
+    ...(await overloadLines(db, ctx, slime)),
     inspirationText(ctx.t, slime),
     await shelterLine(db, ctx, slime),
     ...(await outlawLine(db, ctx, slime)),
@@ -254,7 +261,6 @@ async function slimeSection(db, ctx, slime) {
   await slimeSwitcher(db, kb, ctx, slime, 'slime');
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
-    .text(ctx.t('temperament.btn_open'), 's:tm').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
     .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
     .text(ctx.t('realm.btn_open'), 'rl:o').text(ctx.t('auction.btn_open'), 'au:o').row()
@@ -429,6 +435,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     statusLine(ctx, slime),
     ...foodLines(ctx, slime),
     ...restLines(ctx, slime),
+    ...(await overloadLines(db, ctx, slime)),
     await gearLine(db, ctx, slime),
     '',
     await activityLine(db, ctx, slime, cell)

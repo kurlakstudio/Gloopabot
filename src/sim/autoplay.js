@@ -41,7 +41,7 @@ function usefulIngredient(res, w) {
  * в сумке — одна порция на блюдо, дальше ищет, чем забить другой слот.
  */
 function wanted(food, w) {
-  return !needs.eatRefusal(w.foodSlots, food, w.now) && !(w.counts[food] > 0);
+  return !needs.eatRefusal(w.foodSlots, food, w.now) && !needs.poisonedBy(w.foodSlots, food, w.now) && !(w.counts[food] > 0);
 }
 
 /** Активен ли у слайма самостоятельный режим: АФК или самоиграйка. */
@@ -147,7 +147,7 @@ function decideBrawler(w) {
   return { action: { type: w.monstersHere ? 'hunt' : 'stump' } };
 }
 
-/** «Турист»: бродит раз в 30 мин (радиус шире); заблудиться и сувенир — в сервисе. */
+/** «Турист-философ»: бродит и рассуждает о тайнах Вселенной раз в 30 мин (радиус шире); заблудиться и сувенир — в сервисе. */
 function decideTourist(w) {
   const b = basics(w);
   if (b.action) return b;
@@ -181,9 +181,29 @@ function decideMinstrel(w) {
   return wanderOrWait(w);
 }
 
+/**
+ * «Трусливый охотник»: есть звери и набрался духу — нападает (плевок, затем бегство — в бою);
+ * после — 60 мин собирается с духом (ест, бродит). Зверей нет — идёт искать.
+ */
+function decideCoward(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  const now = new Date(w.now);
+  const brave = !w.braveAt || now >= new Date(w.braveAt);
+  if (!brave) return wanderOrWait(w);
+  if (w.monstersHere) {
+    return { action: { type: 'hunt', tactic: 'coward' }, braveAt: new Date(now.getTime() + TEMPERAMENTS.coward.courageMinutes * MINUTE) };
+  }
+  const to = step(w);
+  if (to) return { action: { type: 'move', to }, wander: true };
+  return wanderOrWait(w);
+}
+
 const DECIDERS = Object.freeze({
   glutton: decideGlutton, sleepy: decideSleepy, hamster: decideHamster, fisher: decideFisher,
-  brawler: decideBrawler, tourist: decideTourist, inventor: decideInventor, minstrel: decideMinstrel
+  brawler: decideBrawler, tourist: decideTourist, inventor: decideInventor, minstrel: decideMinstrel, coward: decideCoward
 });
 
 /** Решение самоиграйки по характеру слайма (неизвестный — как «Обжора»). */

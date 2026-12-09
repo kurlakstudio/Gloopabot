@@ -607,7 +607,8 @@
     "reaction_food_eat": "🍽 Food — eat everything, even ⚪ (poisoning risk)",
     "reaction_food_no_poor": "🍽 Food — skip ⚪ very poor",
     "reaction_food_no_bad": "🍽 Food — skip ⚪ and 🟢, only 🔵 and better",
-    "btn_reaction_food": "🍽 Stale food: change"
+    "btn_reaction_food": "🍽 Stale food: change",
+    "tactic_coward": "spit and run"
   },
   "journal": {
     "gather_success": [
@@ -969,16 +970,16 @@
       "{{name}}’s bag gave in: {{item}} stayed on the road."
     ],
     "autoplay_lost": [
-      "{{name}} got lost among three pine trees. There were two.",
-      "{{name}} went north and arrived south. Blisters everywhere.",
-      "Tourist {{name}} discovered a new route. By accident.",
-      "{{name}} insists it was not lost but “exploring”."
+      "{{name}} wondered whether the Universe is finite and took a wrong turn. The Universe, apparently, is infinite.",
+      "{{name}}: “If I am lost but do not know it — am I lost?” The blisters say yes.",
+      "{{name}} walked towards truth and arrived in a neighbouring bush. The journey matters more.",
+      "{{name}} pondered free will. Its feet decided on their own."
     ],
     "autoplay_souvenir": [
-      "{{name}} brought back {{item}} from its travels. Priceless and useless.",
-      "New in {{name}}’s bag: {{item}}. The collection grows.",
-      "{{name}} could not resist taking {{item}} as a keepsake.",
-      "Tourist {{name}} would have bought a postcard, but found {{item}}."
+      "{{name}} picked up {{item}}: “The whole Universe is reflected in it.” And some mud.",
+      "{{name}} found {{item}} and argued with it about the meaning of being for half an hour. {{item}} gave in.",
+      "{{name}} keeps {{item}} as proof that the world exists.",
+      "{{name}}: “{{item}} is not just a thing. It is a thought that took shape.” Put it in the bag."
     ],
     "autoplay_sang": [
       "{{name}} sang a serenade to {{victim}}. It cried. From emotion, probably.",
@@ -990,6 +991,12 @@
       "{{name}} found nobody and sang to a stump. The stump listened in silence.",
       "{{name}}’s only listener was a stump. No applause.",
       "{{name}} rehearsed in front of a stump. A tough critic."
+    ],
+    "autoplay_fled": [
+      "{{name}} spat at {{monster}} and fled faster than its own spit.",
+      "{{name}} attacked {{monster}}! Exactly once. Then — a strategic retreat.",
+      "{{monster}} never understood what happened: {{name}} spat and vanished into the bushes.",
+      "{{name}} challenged {{monster}} and changed its mind at once. Now gathering courage for an hour."
     ]
   },
   "digest": {
@@ -1024,9 +1031,10 @@
     "autoplay_hamster": "🌀 hauled everything and overstrained itself",
     "autoplay_fisher": "🌀 went fishing — with mixed results",
     "autoplay_brawler": "🌀 looked for fights and found a stump",
-    "autoplay_tourist": "🌀 travelled and collected souvenirs",
+    "autoplay_tourist": "🌀 wandered and pondered the mysteries of the Universe",
     "autoplay_inventor": "🌀 invented — the pot did not survive",
-    "autoplay_minstrel": "🌀 sang serenades to anyone who could not run away"
+    "autoplay_minstrel": "🌀 sang serenades to anyone who could not run away",
+    "autoplay_coward": "🌀 attacked bravely and ran away even more bravely"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -1971,9 +1979,9 @@
     "title_start": "🟢 Getting started",
     "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes (▸ — selected, ⚠️ — in trouble); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there.",
     "title_needs": "😴 Sleep, food, rest",
-    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
+    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
     "title_work": "🧺 Gathering and crafting",
-    "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• The <b>bag</b> is limited by weight and slots. Without house storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
+    "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• The <b>bag</b> is limited by weight and slots. Without house storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
     "title_hunt": "🏹 Hunting and fights",
     "text_hunt": "• A <b>hunt</b> starts with looking for game: {{search}} min, longer when game is scarce. Found nothing — the time and effort are spent (miss chance {{midFail}}% at medium game, {{lowFail}}% at low).\n• Found — a round-based <b>fight</b>. Actions: lunge, spit, block. Lunge beats block, block beats spit, spit beats lunge: the winner deals ×{{win}} damage, the loser ×{{lose}}.\n• Every beast has a <b>habit</b> — a favourite action ({{habit}}% of rounds). Guess it and you win.\n• {{turn}} s per turn; no choice — the slime blocks. Fleeing works {{flee}}% of the time; a fight lasts at most {{rounds}} rounds.\n• A win gives loot and takes one unit of the territory’s game.\n• <b>Death</b>: {{lost}}% of carried resources are lost, gear −{{wear}}% durability; after {{revive}} min the slime revives in the starter zone with {{reviveHp}}% health.",
     "title_bosses": "👹 Bosses and stealth",
@@ -1981,7 +1989,7 @@
     "title_afk": "🧠 AFK and scenarios",
     "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.",
     "title_temperaments": "🎭 Temperaments",
-    "text_temperaments": "If a slime with inspiration has had nothing to do for {{idle}} min and is not in AFK, it lives on its own — by its <b>temperament</b>. A new slime gets a random one; change it on the slime screen (🎭), at most once every {{change}} h.\n\n• <b>🍖 Glutton</b> — gathers food and eats; with no food it eats junk (and gets poisoned).\n• <b>😴 Sleepyhead</b> — naps {{nap}} min even when not tired; outside a shelter {{snore}}% — the snoring wakes a beast of the cell.\n• <b>🐹 Hamster</b> — hauls everything up to ×{{load}} its carrying capacity; each overloaded step has a {{drop}}% chance to drop a stack.\n• <b>🎣 Hapless fisher</b> — heads to the water and fishes: {{junk}}% junk instead of a catch, {{river}}% falling into the river (+{{riverF}} fatigue).\n• <b>⚔️ Brawler</b> — hunts, but {{stump}}% of the time finds a stump instead of a beast, and where there are no beasts it fights a stump right away (it never hits back, up to 10 rounds).\n• <b>🧭 Tourist</b> — roams within {{tRadius}} cells; {{lost}}% to get lost (+{{lostF}} fatigue), {{souvenir}}% to bring a souvenir.\n• <b>🧪 Inventor</b> — cooks by guesswork: {{boom}}% “boom” (materials burnt, +{{boomF}} fatigue), otherwise a dish one grade better.\n• <b>🎵 Minstrel</b> — every {{sing}} h sings a serenade to the nearest slime of another house (within {{seek}} cells); a house hears one at most once every {{target}} h, otherwise — a stump. The “🙉 No singers, please” button bans serenades for your house.\n\n🗞 <b>News from your slime</b> — once a day the bot sends the brightest autoplay failure. Junk (boot, seaweed, can, souvenirs) can be sold or thrown away; eating seaweed or a can is a bad idea.",
+    "text_temperaments": "If a slime with inspiration has had nothing to do for {{idle}} min and is not in AFK, it lives on its own — by its <b>temperament</b>. A slime gets its temperament at random at birth, and it never changes; it is shown on the slime screen (the 🎭 line).\n\n• <b>🍖 Glutton</b> — gathers food and eats; with no food it eats junk (and gets poisoned).\n• <b>😴 Sleepyhead</b> — naps {{nap}} min even when not tired; outside a shelter {{snore}}% — the snoring wakes a beast of the cell.\n• <b>🐹 Hamster</b> — hauls everything up to ×{{load}} its carrying capacity; each overloaded step has a {{drop}}% chance to drop a stack.\n• <b>🎣 Hapless fisher</b> — heads to the water and fishes: {{junk}}% junk instead of a catch, {{river}}% falling into the river (+{{riverF}} fatigue).\n• <b>⚔️ Brawler</b> — hunts, but {{stump}}% of the time finds a stump instead of a beast, and where there are no beasts it fights a stump right away (it never hits back, up to 10 rounds).\n• <b>🧭 Philosopher-tourist</b> — roams, pondering the mysteries of the Universe, within {{tRadius}} cells; {{lost}}% to get lost (+{{lostF}} fatigue), {{souvenir}}% to bring a souvenir.\n• <b>🧪 Inventor</b> — cooks by guesswork: {{boom}}% “boom” (materials burnt, +{{boomF}} fatigue), otherwise a dish one grade better.\n• <b>🐰 Cowardly hunter</b> — looks for beasts; finds one — a single spit and runs at once (fails — tries again). Then it gathers courage for {{courage}} min.\n• <b>🎵 Minstrel</b> — every {{sing}} h sings a serenade to the nearest slime of another house (within {{seek}} cells); a house hears one at most once every {{target}} h, otherwise — a stump.\n\n🗞 <b>News from your slime</b> — once a day the bot sends the brightest autoplay failure. Junk (boot, seaweed, can, souvenirs) can be sold or thrown away; eating seaweed or a can is a bad idea.",
     "title_skills": "🎓 Skills",
     "text_skills": "• Every action grows the <b>practice</b> of its skill; the higher the practice, the slower it grows.\n• <b>Mastery</b>: {{mastery}} successful manual actions. Only mastered skills work in AFK.\n• Practice <b>milestones</b>: {{milestones}}. At a milestone growth stops until the slime reads that milestone’s <b>book</b>.\n• Books are written by slimes with the Literacy perk who reached the milestone themselves; reading happens in a shelter.\n• Rest after sleeping in a shelter speeds up practice (see “Sleep, food, rest”).\n• Skills are in 🟢 Slime → “Skills”.",
     "title_world": "🗺 World and map",
@@ -2023,28 +2031,13 @@
     "hamster": "🐹 Hamster",
     "fisher": "🎣 Hapless angler",
     "brawler": "⚔️ Brawler",
-    "tourist": "🧭 Tourist",
+    "tourist": "🧭 Philosopher-tourist",
     "inventor": "🧪 Inventor",
     "minstrel": "🎵 Minstrel",
-    "title": "🎭 <b>Temperament — {{name}}</b>\nWhat the slime does on its own when you leave it for an hour with AFK off (autoplay).",
-    "hint": "You can change it once a day:",
-    "wait": "You can change the temperament in {{left}}.",
-    "too_soon": "The temperament can be changed once a day.",
-    "changed": "Temperament is now: {{t}}",
-    "btn_open": "🎭 Temperament",
-    "desc_glutton": "fills all food slots, wanders when full. Fail: food poisoning from stale food.",
-    "desc_sleepy": "sleeps anywhere, wanders a bit between naps. Fail: snoring wakes a beast — a groggy fight.",
-    "desc_hamster": "stuffs everything into the bag, even beyond the limit. Fail: overloads and drops things on the way.",
-    "desc_fisher": "goes to the water and fishes. Fail: catches boots and cans, falls into the river.",
-    "desc_brawler": "looks for fights with beasts. Fail: mistakes a stump for an enemy and loses on points.",
-    "desc_tourist": "wanders far and collects souvenirs. Fail: gets lost and gets blisters.",
-    "desc_inventor": "mixes whatever it has in a pot. Fail: “boom!” — materials burn; now and then a better dish.",
-    "desc_minstrel": "seeks other houses’ slimes and sings them serenades — their owners learn about you. Fail: off-key; nobody around — sings to a stump."
+    "coward": "🐰 Cowardly hunter"
   },
   "autoplay": {
     "serenade": "🎵 {{singer}} of house “{{house}}” wandered over to your {{name}} and sang a serenade. Off-key. {{name}} cried — from feelings or from the sound.",
-    "btn_no_singers": "🙉 No singers, please",
-    "no_singers_on": "Singers will no longer visit your house’s slimes.",
     "news_snore": "🗞 News from {{name}}: snored so loudly it woke {{monster}}. A groggy fight followed. Check on it?",
     "news_stump": "🗞 News from {{name}}: has been fighting a stump for half a day. The stump leads on points. Maybe give it a real job?",
     "news_boom": "🗞 News from {{name}}: inventing in a pot. “Boom!” — {{n}} time(s). Eyebrows will grow back.",
@@ -2052,10 +2045,11 @@
     "news_dropped": "🗞 News from {{name}}: carried so much it dropped {{item}} on the way. A hamster is a hamster.",
     "news_junk": "🗞 News from {{name}}: great fishing — caught {{item}}. No fish, but good spirits.",
     "news_sang": "🗞 News from {{name}}: sang a serenade to someone else’s slime {{to}}. It cried. Let’s say — from delight.",
-    "news_lost": "🗞 News from {{name}}: got lost among three pine trees. Blisters, but no surrender.",
-    "news_souvenir": "🗞 News from {{name}}: brought back {{item}} from its travels. Hang it on the wall?",
+    "news_lost": "🗞 News from {{name}}: pondered infinity and got lost. Says it was a thought experiment.",
+    "news_souvenir": "🗞 News from {{name}}: found {{item}} and believes it is the key to the mysteries of the Universe. No point arguing.",
     "news_invent": "🗞 News from {{name}}: the invention worked — the dish came out better than usual. A genius!",
     "news_sang_stump": "🗞 News from {{name}}: found nobody and sang to a stump. The stump was silent. Fame will come.",
-    "news_wander": "🗞 News from {{name}}: nothing to do — wanders back and forth. Misses you."
+    "news_wander": "🗞 News from {{name}}: nothing to do — wanders back and forth. Misses you.",
+    "news_fled": "🗞 News from {{name}}: spat at {{monster}} and ran — {{n}} time(s). Saving up courage, not loot."
   }
 }

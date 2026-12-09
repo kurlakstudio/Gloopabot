@@ -182,7 +182,7 @@ describeDb('самоиграйка: характеры второй волны (
     expect(counts.baked_mushrooms || 0).toBe(0);
   });
 
-  test('🎵 Менестрель: серенада чужому — одно сообщение в сутки на адресата; «не пускать певцов»', async () => {
+  test('🎵 Менестрель: серенада чужому — одно сообщение в сутки на адресата, без кнопки запрета', async () => {
     setup(() => 0, new Date().toISOString());
     const m = await autoSlime(meadow, 'minstrel');
     const other = await autoSlime(meadow, 'glutton');
@@ -192,17 +192,35 @@ describeDb('самоиграйка: характеры второй волны (
     expect(await afk.autoplayThink(m, clock.now())).toBe('autoplay:sing');
     const got = await outboxOf(other.userId);
     expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ key: 'autoplay.serenade', buttons: [{ key: 'autoplay.btn_no_singers', data: expect.stringMatching(/^ap:ns/) }] });
+    expect(got[0]).toMatchObject({ key: 'autoplay.serenade' });
+    expect(got[0].buttons || []).toHaveLength(0);
     // Через 4 ч певец может петь снова, но этот адресат — уже слышал за сутки: поёт пню.
     clock.advance(4 * 60 * 60000);
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [m.id]);
     expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing_stump');
     expect(await outboxOf(other.userId)).toHaveLength(1);
-    // Род адресата запретил певцов — даже через сутки серенады нет.
-    await database.query('UPDATE houses SET no_singers = true WHERE id = $1', [other.house_id]);
+    // Через сутки — снова серенада тому же роду (запрета нет).
     clock.advance(25 * 60 * 60000);
-    expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing_stump');
-    expect(await outboxOf(other.userId)).toHaveLength(1);
+    expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing');
+    expect(await outboxOf(other.userId)).toHaveLength(2);
+  });
+
+  test('🐰 Трусливый охотник: плевок — и бегство со 2-го раунда; час не охотится', async () => {
+    setup(() => 0);
+    const c0 = await autoSlime(meadow, 'coward');
+    await database.query('UPDATE slimes SET hp = 500, hp_at = $2 WHERE id = $1', [c0.id, clock.now()]);
+    const c = await players.getSlime(database, c0.id);
+    expect(await afk.autoplayThink(c, clock.now())).toBe('autoplay:hunt');
+    await run(10);
+    const fights = (await database.query("SELECT type, params FROM journal_entries WHERE slime_id = $1 AND type IN ('autoplay.fled', 'fight.fled', 'fight.won') ORDER BY id", [c.id])).rows;
+    expect(fights.map((f) => f.type)).toEqual(expect.arrayContaining(['fight.fled', 'autoplay.fled']));
+    expect((await journal(c.id, 'autoplay.fled'))[0].params.monster).toBeTruthy();
+    const after = await players.getSlime(database, c.id);
+    expect(after.autoplay_state.brave_at).toBeTruthy();
+    // Через 20 мин (сыт, рядом звери) — в бой не лезет.
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [c.id]);
+    clock.advance(10 * 60000);
+    expect(await afk.autoplayThink(await players.getSlime(database, c.id), clock.now())).not.toBe('autoplay:hunt');
   });
 
   test('🗞 Весточка: о самом ярком провале — одна за сутки, сколько бы кругов ни прошло', async () => {

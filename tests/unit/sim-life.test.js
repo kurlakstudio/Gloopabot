@@ -62,6 +62,17 @@ describe('еда (GDD §3.5.2)', () => {
     expect(needs.eat(slots, 'berries', at(50))).toHaveLength(1);
   });
 
+  test('отравился едой — сам (АФК, самоиграйка) её не ест, пока слот отравления держится; вручную — можно', () => {
+    const { bestFood } = require('../../src/sim/behavior');
+    const slots = [{ food: 'berries', quality: 1, eaten_at: T0.toISOString(), poison: 'diarrhea' }];
+    expect(needs.poisonedBy(slots, 'berries', at(5))).toBe(true);
+    expect(needs.eatRefusal(slots, 'berries', at(5))).toBeNull(); // вручную — как раньше
+    const bag = [{ id: 1, type_key: 'berries', quantity: 1, quality: 1 }, { id: 2, type_key: 'fried_fish', quantity: 1, quality: 3 }];
+    expect(bestFood(bag.slice(0, 1), slots, at(5))).toBeNull(); // не вторая диарея подряд
+    expect(bestFood(bag, slots, at(5)).id).toBe(2); // другую еду — можно
+    expect(needs.poisonedBy(slots, 'berries', at(61))).toBe(false); // слот освободился
+  });
+
   test('три свежих слота — больше не съесть; не еда — отказ', () => {
     let slots = needs.eat([], 'berries', T0);
     slots = needs.eat(slots, 'fried_fish', T0);

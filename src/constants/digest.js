@@ -65,6 +65,7 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'autoplay.on': 9,
   'autoplay.snore': 72,
   'autoplay.stump': 71,
+  'autoplay.fled': 70,
   'autoplay.boom': 69,
   'autoplay.river': 68,
   'autoplay.sang': 67,

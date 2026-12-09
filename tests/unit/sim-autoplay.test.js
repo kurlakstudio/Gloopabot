@@ -105,5 +105,15 @@ describe('характеры второй волны (GDD §3.5.7)', () => {
     expect(decide('glutton', junk).action).toEqual({ type: 'eat', itemId: 9 });
     expect(decide('tourist', junk).action.type).not.toBe('eat');
   });
+
+  test('Трусливый охотник: звери и есть дух — нападает; час после — не лезет; зверей нет — ищет', () => {
+    const atk = decide('coward', { ...full, monstersHere: true });
+    expect(atk.action).toEqual({ type: 'hunt', tactic: 'coward' });
+    expect(new Date(atk.braveAt) - NOW).toBe(60 * 60000);
+    const scared = decide('coward', { ...full, monstersHere: true, braveAt: new Date(NOW.getTime() + 30 * 60000) });
+    expect(scared.action.type).not.toBe('hunt');
+    expect(decide('coward', { ...full, monstersHere: true, braveAt: new Date(NOW.getTime() - 1) }).action.type).toBe('hunt');
+    expect(decide('coward', full)).toMatchObject({ action: { type: 'move' }, wander: true });
+  });
 });
 
