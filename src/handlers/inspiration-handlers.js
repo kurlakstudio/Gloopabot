@@ -8,6 +8,7 @@
 // Команды (только админам, остальным бот молчит — как в Farm-tg):
 //   /refund <charge_id> <user_id>, /give_inspiration <user_id> <type_key> [n].
 
+const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const realm = require('../repositories/realm');
 const land = require('../repositories/land');
@@ -69,7 +70,7 @@ async function slimesScreen(db, ctx, user, house, status) {
     lines.push(ctx.t('slimes.where', {
       region: escapeHtml(pick(ctx.lang, cell?.region_ru, cell?.region_en) || '—'),
       territory: escapeHtml(pick(ctx.lang, cell?.territory_ru, cell?.territory_en) || '—'),
-      terrain: ctx.t(`terrain.${cell?.terrain || 'field'}`), q: s.q, r: s.r
+      terrain: ctx.t(`terrain.${cell?.terrain || 'field'}`), ...coords.params(s)
     }));
     // Постройки на этой клетке и чьи они (кварталы ратуши и шалаш — тоже).
     const here = (await land.buildingsAt(db, s.q, s.r)).filter((b) => b.status !== 'abandoned');

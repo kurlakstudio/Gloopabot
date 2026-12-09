@@ -62,7 +62,7 @@ describe('сообщения outbox', () => {
   test('координаты, ландшафт по ключу локали и кнопка «Открыть экран»', () => {
     const full = {
       ...payload,
-      params: { name: 'Буль', q: 4, r: 0 },
+      params: { name: 'Буль', x: 4, y: 0 }, // координаты для игрока (GDD §15.2) — уже «x, y»
       keys: { terrain: 'terrain.field' },
       buttons: [{ key: 'slime.btn_open', data: 's:open' }]
     };

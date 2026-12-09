@@ -43,6 +43,25 @@ describe('справочник', () => {
     expect(ctx.out.edits.at(-1).text).toContain(MILESTONES.join(' · '));
     await bot.sendCallback(ctx, 'g:s:work');
     expect(ctx.out.edits.at(-1).text).toContain('⚪ очень плохое — 90 %');
+    // Постройки — все, что можно заложить, с ценой и тем, что делают; выключенные — отдельно.
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { translate } = require('../../src/locales');
+    await bot.sendCallback(ctx, 'g:s:buildings');
+    const b = ctx.out.edits.at(-1).text;
+    for (const [kind, def] of Object.entries(BUILDINGS)) {
+      if (def.upgradeOf) continue;
+      expect(b).toContain(translate('ru', `building.${kind}`));
+      if (!def.disabled) expect(b).toContain(translate('ru', `building.desc_${kind}`));
+    }
+    expect(b).toContain('Пока не строятся: Дом рода, Монетный двор');
+    await bot.sendCallback(ctx, 'g:s:economy');
+    expect(ctx.out.edits.at(-1).text).toContain('Чеканки пока нет');
+    // Страна: титулы, вассалы, налог — числа из констант.
+    const { SCIENCE } = require('../../src/constants/science');
+    await bot.sendCallback(ctx, 'g:s:realm');
+    const r = ctx.out.edits.at(-1).text;
+    expect(r).toContain(`до ${SCIENCE.effects.taxMax.base} %`);
+    expect(r).toContain('граф');
     await bot.sendCallback(ctx, 'g:o');
     expect(ctx.out.edits.at(-1).text).toContain('по разделам');
   });

@@ -111,6 +111,36 @@ describeDb('слой 1: перемещение через планировщик
     expect(sent.find((m) => Number(m.chatId) === 1002 && (m.kind === 'text' ? m.text : m.caption).includes('дошёл'))).toMatchObject({ kind: 'text' });
   });
 
+  test('«дошёл» выбранного слайма — сразу экран карты со стрелками; невыбранного — прежнее сообщение', async () => {
+    const slime = await newSlime(1003);
+    const players2 = require('../../src/repositories/players');
+    const target = hex.neighbor(slime.q, slime.r, 'e');
+    await database.query('DELETE FROM outbox');
+    await movement.startMove(slime.id, target);
+    for (let i = 0; i < 3; i++) { clock.advance(HOUR); await scheduler.runOnce(); }
+    const sent = [];
+    const api = {
+      sendMessage: async (chatId, text, extra) => { sent.push({ kind: 'text', chatId, text, extra }); },
+      sendPhoto: async (chatId, media, extra) => { sent.push({ kind: 'photo', chatId, caption: extra.caption, extra }); return { photo: [{ file_id: 'f2' }] }; }
+    };
+    const mapPhoto = { get: async () => ({ media: 'm', signature: 's' }), remember: () => {} };
+    const data = (m) => m.extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+    // Выбранный (единственный) слайм: картинка, подпись — «дошёл» и экран карты, кнопки — стрелки.
+    await createSender({ database, api, mapPhoto, logger: { error: () => {} } }).runOnce();
+    const screen = sent.find((m) => Number(m.chatId) === 1003);
+    expect(screen.kind).toBe('photo');
+    expect(screen.caption).toContain('дошёл');
+    expect(data(screen).some((d) => d.startsWith('s:mv:'))).toBe(true);
+    // Выбран другой слайм — прежнее сообщение с кнопкой «Слайм».
+    await database.query("UPDATE outbox SET status = 'pending', sent_at = NULL WHERE chat_id = 1003");
+    await database.query('UPDATE users SET selected_slime_id = NULL WHERE user_id = 1003');
+    sent.length = 0;
+    await createSender({ database, api, mapPhoto, logger: { error: () => {} } }).runOnce();
+    const plain = sent.find((m) => Number(m.chatId) === 1003);
+    expect(data(plain)).toEqual(['s:open']);
+    expect((await players2.getSlime(database, slime.id)).activity).toBeNull();
+  });
+
   test('повторное нажатие той же стрелки не сбрасывает таймер шага (баг 2026-12-07)', async () => {
     const slime = await newSlime(1005);
     const terrainAt = await world.loadTerrainMap(database);

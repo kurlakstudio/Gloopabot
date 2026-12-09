@@ -3,6 +3,7 @@
 // Занятия слайма подслоя 2a: добыча, готовка, еда, сон (техдизайн слоя 2, §2–§7).
 // Таймерные занятия завершает событие `slime.activity` (обрабатывает worker).
 
+const coords = require('../sim/coords');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
@@ -319,7 +320,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
       await events.enqueueMessage(db, {
         chatId: house.user_id,
-        payload: { key: 'banditry.alarm', params: { name: slime.name, q: b.q, r: b.r }, keys: { kind: `building.${b.kind}` } }
+        payload: { key: 'banditry.alarm', params: { name: slime.name, ...coords.params(b) }, keys: { kind: `building.${b.kind}` } }
       });
       return schedule(db, slime, { type: 'banditry', buildingId: Number(b.id), kind: b.kind }, BANDITRY.minutes);
     });

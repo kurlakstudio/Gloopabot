@@ -4,6 +4,7 @@
 // убежища и отдых, таверна, ферма, недельное содержание и запустение. Функции работают в
 // транзакции вызывающего.
 
+const coords = require('../sim/coords');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
 const land = require('../repositories/land');
@@ -153,7 +154,7 @@ async function expireHuts(db, now) {
     await events.enqueueMessage(db, {
       chatId: house.user_id,
       payload: {
-        key: content.length ? 'house.hut_expired_moved' : 'house.hut_expired', params: { q: b.q, r: b.r, days: LAND.hutDays },
+        key: content.length ? 'house.hut_expired_moved' : 'house.hut_expired', params: { ...coords.params(b), days: LAND.hutDays },
         localized: { territory: { ru: t.name_ru, en: t.name_en } },
         lists: { moved: content.map((it) => ({ typeKey: it.type_key, quantity: Number(it.quantity) })) }
       }

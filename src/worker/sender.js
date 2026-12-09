@@ -3,6 +3,7 @@
 // Отправитель исходящих сообщений из outbox (техдизайн слоя 1, §2).
 // Текст переводится на языке игрока в момент отправки; троттлинг — в api бота.
 
+const { fitCaption } = require('../utils/caption');
 const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
 const players = require('../repositories/players');
@@ -68,6 +69,37 @@ function shouldSkip(msg, now) {
  */
 function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null }) {
   /** Отправить картинкой окрестности слайма; false — картинки нет, слать текстом. */
+  /**
+   * «Дошёл» вручную (GDD §15.5): если дошёл выбранный слайм игрока — сразу экран карты (картинка,
+   * адрес, стрелки направлений), чтобы идти дальше; текст прихода — над экраном.
+   * @returns {boolean} отправлено
+   */
+  async function sendMapScreen(db, msg, text) {
+    if (!msg.payload.mapScreen || Number(msg.selected_slime_id) !== Number(msg.payload.mapOf)) return false;
+    const slime = await players.getSlime(db, msg.payload.mapOf);
+    if (!slime) return false;
+    const lang = normalizeLanguage(msg.language);
+    const ctx = { t: (k, p) => translate(lang, k, p), lang, accessible: Boolean(msg.accessible), from: { id: msg.chat_id } };
+    const { SECTION_BUILDERS } = require('../handlers/screens');
+    const screen = await SECTION_BUILDERS.map(db, ctx, slime);
+    const full = `${text}\n\n${screen.text}`;
+    const extra = { parse_mode: 'HTML', reply_markup: screen.keyboard };
+    if (!msg.accessible && mapPhoto) {
+      try {
+        const photo = await mapPhoto.get(db, slime, lang);
+        if (photo) {
+          const sent = await api.sendPhoto(msg.chat_id, photo.media, { caption: fitCaption(full), ...extra });
+          mapPhoto.remember(photo.signature, sent);
+          return true;
+        }
+      } catch (err) {
+        logger.error(`[SENDER] Карта к сообщению #${msg.id} не прикреплена:`, err.message);
+      }
+    }
+    await api.sendMessage(msg.chat_id, full, extra);
+    return true;
+  }
+
   async function sendWithMap(db, msg, text, extra) {
     if (!msg.payload.mapOf) return false;
     // Режим для незрячих (GDD §8.4): вместо картинки — описание окрестности текстом.
@@ -129,7 +161,7 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
           } else {
             const text = renderMessage(msg.payload, msg.language);
             const extra = { parse_mode: 'HTML', reply_markup: renderButtons(msg.payload, msg.language) };
-            if (!(await sendWithMap(db, msg, text, extra))) await api.sendMessage(msg.chat_id, text, extra);
+            if (!(await sendMapScreen(db, msg, text)) && !(await sendWithMap(db, msg, text, extra))) await api.sendMessage(msg.chat_id, text, extra);
           }
           await events.markOutboxSent(db, msg.id);
         } catch (err) {

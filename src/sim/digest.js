@@ -3,6 +3,7 @@
 // Сводка рода (GDD §8.1; техдизайн слоя 4, §3–§4). Чистые функции: расписание, тихие часы,
 // сборка текста из записей журнала. Без БД и Telegram.
 
+const coords = require('./coords');
 const { DIGEST_HOURS, DIGEST, HIGHLIGHT_WEIGHT, DEFAULT_SETTINGS, DEFAULT_TZ_BY_LANG } = require('../constants/digest');
 const { escapeHtml } = require('../utils/html');
 const { RECIPES } = require('../constants/recipes');
@@ -125,7 +126,7 @@ function entryParams(t, entry, slimeName) {
     victim: p.victim ? escapeHtml(p.victim) : '',
     with: p.with ? escapeHtml(p.with) : '',
     knowledge: p.knowledge ? t(`science.k_${p.knowledge}`) : '',
-    q: p.q ?? '', r: p.r ?? '',
+    ...(p.q != null && p.r != null ? coords.params(p) : { x: '', y: '' }),
     quantity: p.quantity ?? 1,
     monster: p.monster ? t(`monster.${p.monster}`) : p.killer ? escapeHtml(p.killer) : '', // в ПК — имя убийцы
     skill: p.skill ? t(`skill.${p.skill}`) : ''

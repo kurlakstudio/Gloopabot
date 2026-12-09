@@ -5,6 +5,7 @@
 // коротко по направлениям, сезон и погода. Функции принимают t (ключ → строка) и язык, а не ctx:
 // описание нужно и экрану карты, и сообщению «дошёл» из воркера.
 
+const coords = require('../sim/coords');
 const neighbourhood = require('../repositories/neighbourhood');
 const worldRepo = require('../repositories/world');
 const hex = require('../sim/hex');
@@ -113,7 +114,7 @@ async function describeNeighbourhood(db, slime, { t, lang, now = new Date(), esc
   const lines = [t('a11y.title')];
   if (center) {
     lines.push(t('a11y.here', {
-      territory: escape(territoryName(lang, center)), terrain: t(`terrain.${center.terrain}`), q: center.q, r: center.r
+      territory: escape(territoryName(lang, center)), terrain: t(`terrain.${center.terrain}`), ...coords.params(center)
     }));
     if (center.is_starter_zone) lines.push(`🛡 ${t('a11y.safe')}`);
     const res = resourcesText(t, center, data.info, now);

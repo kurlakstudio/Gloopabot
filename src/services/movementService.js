@@ -2,6 +2,7 @@
 
 // Перемещение слаймов: команды игрока и обработка события «шаг» (техдизайн слоя 1, §3).
 
+const coords = require('../sim/coords');
 const hex = require('../sim/hex');
 const { planMove, advanceMove } = require('../sim/movement');
 const world = require('../repositories/world');
@@ -129,11 +130,12 @@ function createMovementService({ database, clock }) {
         chatId: owner.user_id,
         payload: {
           key: 'move.arrived',
-          params: { name: slime.name, q: result.position.q, r: result.position.r },
+          params: { name: slime.name, ...coords.params(result.position) },
           localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } },
           keys: { terrain: `terrain.${cell?.terrain}` },
           buttons: [{ key: 'slime.btn_open', data: 's:open' }],
-          mapOf: Number(slime.id)   // прикрепить карту окрестности (GDD §15.5)
+          mapOf: Number(slime.id),  // прикрепить карту окрестности (GDD §15.5)
+          mapScreen: true           // выбранный слайм — сразу экран карты со стрелками, идти дальше (GDD §15.5)
         }
       });
       return 'done';

@@ -2,6 +2,7 @@
 
 // Главное меню (5 постоянных кнопок, техдизайн слоя 3, §13), старт, перемещение, имя.
 
+const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const { pendingInput } = require('../services/pendingInput');
 const players = require('../repositories/players');
@@ -234,7 +235,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     if (act?.type !== 'move' || !act.target || act.dir) return [];
     const target = await world.getCellInfo(database, act.target.q, act.target.r);
     const name = (ctx.lang === 'en' ? (target?.territory_en || target?.territory_ru) : (target?.territory_ru || target?.territory_en))
-      || `${act.target.q}, ${act.target.r}`;
+      || coords.text(act.target);
     return [ctx.t('map.biome_route', { target: escapeHtml(name), steps: remainingSteps(act) })];
   }
 
@@ -335,8 +336,8 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   // «Идти к…» (GDD §15.5): стартовая зона, свои постройки и стройки, метки слайма, территории района.
   // Метка с именем игрока — «имя (q, r)»; без имени и прочие клетки — «территория · ландшафт (q, r)».
   const placeName = (ctx, c) => (c.name
-    ? `${c.name} (${c.q}, ${c.r})`
-    : `${(ctx.lang === 'en' ? c.name_en : c.name_ru) || '—'} · ${ctx.t(`terrain.${c.terrain || 'field'}`)} (${c.q}, ${c.r})`);
+    ? `${c.name} (${coords.text(c)})`
+    : `${(ctx.lang === 'en' ? c.name_en : c.name_ru) || '—'} · ${ctx.t(`terrain.${c.terrain || 'field'}`)} (${coords.text(c)})`);
 
   bot.callbackQuery('s:goto', async (ctx) => {
     await ctx.answerCallbackQuery();

@@ -15,6 +15,8 @@ const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { INSPIRATION, NEXT_SLIME } = require('../constants/inspiration');
 const { LOOT_SHARE, OUTLAW_DAYS } = require('../sim/pvp');
 const { QUARTERS } = require('../constants/settlement');
+const { SCIENCE } = require('../constants/science');
+const { WAR } = require('../constants/war');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -56,9 +58,40 @@ const SECTIONS = Object.freeze({
     manorBeds: BUILDINGS.manor.shelter.capacity, manorSlots: BUILDINGS.manor.storage.slots,
     hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / ')
   }),
+  // Постройки: список собирается из BUILDINGS — цена, строитель, содержание, ночлег, склад (GDD §3.9).
+  buildings: (t) => ({ list: buildingLines(t), off: offLines(t) }),
+  // Страна и титулы (GDD §3.8.3–3.8.5): числа — из констант налога, войны и науки.
+  realm: () => ({
+    taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
+    holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours
+  }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS })
 });
+
+const listOf = (t, obj) => Object.entries(obj).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+
+/** Все постройки, которые можно заложить, — что делают и чего стоят (числа — из BUILDINGS). */
+function buildingLines(t) {
+  const out = [];
+  for (const [kind, def] of Object.entries(BUILDINGS)) {
+    if (def.disabled || def.upgradeOf) continue;
+    const facts = [t('guide.b_cost', { cost: listOf(t, def.cost), min: def.builder })];
+    if (def.upkeep) facts.push(t('guide.b_upkeep', { list: listOf(t, def.upkeep) }));
+    if (def.shelter) facts.push(t('guide.b_shelter', { n: def.shelter.capacity, rest: pct(def.shelter.restBonus ?? REST.bonus) }));
+    if (def.storage) facts.push(t('guide.b_storage', { n: def.storage.slots }));
+    out.push(`• <b>${t(`building.${kind}`)}</b> — ${t(`building.desc_${kind}`)}\n   ${facts.join(' · ')}`);
+  }
+  const ups = Object.entries(BUILDINGS).filter(([, d]) => d.upgradeOf)
+    .map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
+  out.push(t('guide.b_upgrades', { list: ups.join('; ') }));
+  return out.join('\n');
+}
+
+/** Постройки, которые пока не закладываются. */
+function offLines(t) {
+  return Object.entries(BUILDINGS).filter(([, d]) => d.disabled).map(([kind]) => t(`building.${kind}`)).join(', ');
+}
 
 function listScreen(ctx) {
   const kb = new InlineKeyboard();
@@ -75,7 +108,7 @@ function listScreen(ctx) {
 function sectionScreen(ctx, key) {
   const keys = Object.keys(SECTIONS);
   const i = keys.indexOf(key);
-  const text = `<b>${ctx.t(`guide.title_${key}`)}</b>\n\n${ctx.t(`guide.text_${key}`, SECTIONS[key]())}`;
+  const text = `<b>${ctx.t(`guide.title_${key}`)}</b>\n\n${ctx.t(`guide.text_${key}`, SECTIONS[key](ctx.t))}`;
   const kb = new InlineKeyboard();
   if (i > 0) kb.text(`◀️ ${ctx.t(`guide.title_${keys[i - 1]}`)}`, `g:s:${keys[i - 1]}`);
   if (i < keys.length - 1) kb.text(`${ctx.t(`guide.title_${keys[i + 1]}`)} ▶️`, `g:s:${keys[i + 1]}`);

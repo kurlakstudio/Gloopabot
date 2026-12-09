@@ -3,6 +3,7 @@
 // Экраны пяти разделов главного меню (техдизайн слоя 3, §13): 🟢 Слайм, 🗺 Карта, 🔨 Дела,
 // 🎒 Вещи, 🧠 АФК. Каждый — текст + своё инлайн-подменю. Чистая сборка: данные из репозиториев.
 
+const coords = require('../sim/coords');
 const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { describeNeighbourhood } = require('./map-describe');
@@ -102,7 +103,7 @@ async function movingLine(db, ctx, slime, cell) {
   const targetCell = await world.getCellInfo(db, act.target.q, act.target.r);
   const steps = remainingSteps(act);
   if (targetCell?.territory_id === cell.territory_id) {
-    return ctx.t('slime.moving_cell', { q: act.target.q, r: act.target.r, steps, next });
+    return ctx.t('slime.moving_cell', { ...coords.params(act.target), steps, next });
   }
   return ctx.t('slime.moving', {
     target: escapeHtml(pick(ctx.lang, targetCell?.territory_ru, targetCell?.territory_en)), steps, next
@@ -225,7 +226,7 @@ async function mapSection(db, ctx, slime) {
       district: escapeHtml(pick(lang, cell.district_ru, cell.district_en)),
       territory: escapeHtml(pick(lang, cell.territory_ru, cell.territory_en))
     }),
-    ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), q: slime.q, r: slime.r })
+    ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), ...coords.params(slime) })
   ];
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
   else if (cell.territory_id) lines.push(ownerLine(ctx, cell, await land.ownerInfo(db, cell.territory_id)));
@@ -300,7 +301,7 @@ async function shelterLine(db, ctx, slime) {
     ? ` · ${ctx.t('house.rested', { left: leftText(ctx.t, slime.rested_until, now) })}` : '';
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? ` · ${ctx.t('settlement.sick', { left: leftText(ctx.t, slime.sick_until, now) })}` : '';
   if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return ctx.t('house.no_shelter') + rested + sick;
-  return ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), q: s.q, r: s.r }) + rested + sick;
+  return ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), ...coords.params(s) }) + rested + sick;
 }
 
 /** «🌸 Весна, 2-й день · 🌧 дождь» (GDD §3.11). */

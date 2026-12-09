@@ -7,6 +7,7 @@
 //   k:sd:<id>:<i> — удалить шаг; мастер шага: k:as:<id> → k:at:<id>:<type> → k:a?:<id>:…
 //   k:r | k:rh | k:rt — реакции; k:sea:<id> — сезоны сценария, k:sz:<id>:<season> — вкл/выкл сезон.
 
+const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
@@ -269,12 +270,12 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     for (const step of sc.steps) {
       if (step.type === 'go' && step.target.kind === 'building') {
         const { rows } = await database.query('SELECT kind, q, r FROM buildings WHERE id = $1', [step.target.id]);
-        names[`b${step.target.id}`] = rows[0] ? `${ctx0.t(`building.${rows[0].kind}`)} (${rows[0].q}, ${rows[0].r})` : '?';
+        names[`b${step.target.id}`] = rows[0] ? `${ctx0.t(`building.${rows[0].kind}`)} (${coords.text(rows[0])})` : '?';
       }
       if (step.type === 'go' && step.target.kind === 'territory') {
         const { rows } = await database.query('SELECT name_ru, name_en FROM territories WHERE id = $1', [step.target.id]);
         const c = await world.getTerritoryCenterCell(database, step.target.id);
-        names[step.target.id] = rows[0] ? `${ctx0.lang === 'en' ? rows[0].name_en : rows[0].name_ru}${c ? ` (${c.q}, ${c.r})` : ''}` : null;
+        names[step.target.id] = rows[0] ? `${ctx0.lang === 'en' ? rows[0].name_en : rows[0].name_ru}${c ? ` (${coords.text(c)})` : ''}` : null;
       }
       if (step.type === 'go' && step.target.kind === 'waypoint') {
         const w = (await waypoints.list(database, houseId)).find((x) => Number(x.id) === Number(step.target.id));
@@ -385,7 +386,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
           WHERE t.district_id = $1 AND b.kind = 'market' AND b.status = 'active' AND b.house_id <> $2 ORDER BY b.id LIMIT 6`,
         [cell.district_id, slime.house_id]
       );
-      for (const b of markets) kb.text(ctx.t('afk.target_building', { name: `${ctx.t('building.market')} (${b.q}, ${b.r})` }), `k:ag:${id}:b${b.id}`).row();
+      for (const b of markets) kb.text(ctx.t('afk.target_building', { name: `${ctx.t('building.market')} (${coords.text(b)})` }), `k:ag:${id}:b${b.id}`).row();
     } else if (type === 'gather') {
       title = ctx.t('afk.wizard_gather');
       choiceButtons(kb, Object.keys(GATHERABLES).map((res) => ({
@@ -419,7 +420,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       // Стройки рода по всему миру: выбрал — дальше «сдать / строить», шаг «идти» добавится сам.
       const sites = (await waypoints.houseBuildings(database, slime.house_id)).filter((b) => b.status === 'site');
       title = ctx.t(sites.length ? 'afk.wizard_site_pick' : 'afk.wizard_site_none');
-      for (const b of sites) kb.text(`🏗 ${ctx.t(`building.${b.kind}`)} (${b.q}, ${b.r})`, `k:lsi:${id}:${b.id}`).row();
+      for (const b of sites) kb.text(`🏗 ${ctx.t(`building.${b.kind}`)} (${coords.text(b)})`, `k:lsi:${id}:${b.id}`).row();
       // Без перехода — для сценария, где слайм уже стоит на стройке.
       kb.text(ctx.t('afk.btn_deliver_here'), `k:ldl:${id}`)
         .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_build_here')}`, `k:lbd:${id}`).row();
@@ -458,7 +459,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_site_build')}`, `k:lsa:${id}:${bid}:b`).row()
       .text(`${mark(mastered.has('construction'))} ${ctx.t('afk.btn_site_both')}`, `k:lsa:${id}:${bid}:db`).row()
       .text(ctx.t('common.back'), `k:at:${id}:site`);
-    return edit(ctx, ctx.t('afk.wizard_site_action', { kind: ctx.t(`building.${b.kind}`), q: b.q, r: b.r }), kb);
+    return edit(ctx, ctx.t('afk.wizard_site_action', { kind: ctx.t(`building.${b.kind}`), ...coords.params(b) }), kb);
   }));
   bot.callbackQuery(/^k:lsa:(\w+):(\d+):(d|b|db)$/, (ctx) => withSlime(ctx, (slime) => {
     const [, id, bid, what] = ctx.match;

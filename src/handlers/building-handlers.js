@@ -9,6 +9,7 @@
 //   st:w:<id>:<role> — городское дело; st:up:<id> — улучшить ратушу;
 //   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
+const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark } = require('./item-view');
 const land = require('../repositories/land');
@@ -71,7 +72,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const here = b.q === slime.q && b.r === slime.r;
     const now = new Date();
     const lines = [
-      ctx.t('house.building_title', { kind: ctx.t(`building.${b.kind}`), q: b.q, r: b.r }),
+      ctx.t('house.building_title', { kind: ctx.t(`building.${b.kind}`), ...coords.params(b) }),
       ctx.t(`building.desc_${b.kind}`),
       ctx.t('house.durability', { dur: b.durability ?? def.durability, max: def.durability }),
       def.upkeep

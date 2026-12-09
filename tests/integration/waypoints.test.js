@@ -128,7 +128,7 @@ describeDb('«Идти к…»: постройки и метки (PostgreSQL)', 
     await bot.sendText(ctx, '  Лягушачий <пруд> ');
     expect(ctx.out.replies.at(-1).text).toContain('Лягушачий &lt;пруд&gt;');
     await bot.sendCallback(ctx, 's:goto');
-    expect(kbOf(ctx).find((b) => b.callback_data === `s:goto:m:${mark.id}`).text).toBe(`📍 Лягушачий <пруд> (${cells[3].q}, ${cells[3].r})`);
+    expect(kbOf(ctx).find((b) => b.callback_data === `s:goto:m:${mark.id}`).text).toBe(`📍 Лягушачий <пруд> (${require('../../src/sim/coords').text(cells[3])})`);
     await bot.sendText(ctx, 'ещё имя'); // ожидание снято — текст не меняет метку
     expect((await waypoints.list(database, slime.house_id)).find((w) => w.id === mark.id).name).toBe('Лягушачий <пруд>');
 

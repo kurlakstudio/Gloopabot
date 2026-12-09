@@ -318,7 +318,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const movement = createMovementService({ database, clock: createFakeClock() });
     await movement.startMove(slime.id, rows[0]);
     await bot.sendCommand(ctx, 'slime');
-    expect(ctx.out.replies.pop().text).toContain(`Идёт к клетке (${rows[0].q}, ${rows[0].r})`);
+    expect(ctx.out.replies.pop().text).toContain(`Идёт к клетке (${require('../../src/sim/coords').text(rows[0])})`);
     await movement.stop(slime.id);
   });
 
@@ -495,7 +495,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const mapGo = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
     const shared = mapGo.filter((b) => b.callback_data.startsWith('s:goto:')).map((b) => b.text);
     expect(afkGo.map((b) => b.text)).toEqual(expect.arrayContaining(shared));
-    expect(afkGo.find((b) => b.callback_data === `k:ag:${own}:b${site.id}`).text).toContain(`(${site.q}, ${site.r})`);
+    expect(afkGo.find((b) => b.callback_data === `k:ag:${own}:b${site.id}`).text).toContain(`(${require('../../src/sim/coords').text(site)})`);
     for (const label of shared) expect(label).toMatch(/\(-?\d+, -?\d+\)/);
 
     await bot.sendCallback(ctx, 'k:p:craft_all');

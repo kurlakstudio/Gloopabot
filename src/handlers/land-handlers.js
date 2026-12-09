@@ -7,6 +7,7 @@
 //   l:x:<id> — отменить стройку (свой род); l:acc — доступ; l:am:<mode> — режим;
 //   l:tc — металл пошлины; l:ta — размер пошлины.
 
+const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const { pendingInput } = require('../services/pendingInput');
 const world = require('../repositories/world');
@@ -61,10 +62,10 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       const kind = ctx.t(`building.${b.kind}`);
       if (b.status === 'site') {
         const pct = Math.floor(buildingSim.progress(b.kind, b.used) * 100);
-        lines.push(ctx.t('land.site_line', { kind, pct, q: b.q, r: b.r }));
+        lines.push(ctx.t('land.site_line', { kind, pct, ...coords.params(b) }));
         kb.text(ctx.t('land.btn_site', { kind, pct }), `l:s:${b.id}`).row();
       } else {
-        lines.push(ctx.t(`land.building_${b.status}`, { kind, q: b.q, r: b.r }));
+        lines.push(ctx.t(`land.building_${b.status}`, { kind, ...coords.params(b) }));
         if (['active', 'neglected'].includes(b.status)) kb.text(ctx.t('land.btn_building', { kind }), `h:bd:${b.id}`).row();
       }
     }
@@ -138,7 +139,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     const stock = await land.siteStock(database, b.id);
     const lines = [
       ctx.t('land.site_title', { kind: ctx.t(`building.${b.kind}`), pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100) }),
-      ctx.t('land.site_where', { q: b.q, r: b.r, min: BUILDINGS[b.kind].builder }),
+      ctx.t('land.site_where', { ...coords.params(b), min: BUILDINGS[b.kind].builder }),
       ''
     ];
     for (const [type, n] of Object.entries(BUILDINGS[b.kind].cost)) {
