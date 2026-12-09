@@ -73,7 +73,9 @@
     "food_none": "🍽 Fed: nothing — eat something in «🎒 Items» to be stronger and faster.",
     "food_title": "🍽 Fed: tasks {{speed}}% faster",
     "food_slot": "   {{item}}: {{bonus}} to max · strength {{pct}}% · {{left}} left",
-    "hunt_search": "🔍 Looking for game, {{left}} left"
+    "hunt_search": "🔍 Looking for game, {{left}} left",
+    "poison_slot": "   {{icon}} {{poison}} ({{item}}): slot taken for {{left}} · {{effect}}",
+    "food_title_slow": "🍽 Fed: tasks {{speed}}% slower"
   },
   "move": {
     "started": "Let's go!",
@@ -194,7 +196,8 @@
     "guarding": "Guarding",
     "sweeping": "Sweeping",
     "healing": "Healing",
-    "stealth": "Stealth"
+    "stealth": "Stealth",
+    "health": "Health"
   },
   "skills": {
     "title": "📜 <b>Skills</b>",
@@ -219,7 +222,8 @@
     "drop_confirm": "🗑 Drop {{item}} (×{{n}} in the bag)? This cannot be undone.",
     "drop_one": "🗑 1 pc",
     "drop_all": "🗑 All (×{{n}})",
-    "dropped": "Dropped: {{item}} ×{{n}}"
+    "dropped": "Dropped: {{item}} ×{{n}}",
+    "poisoned": "🤢 {{name}} ate something wrong: {{poison}}! {{effect}}. A food slot is taken for an hour, Health grows."
   },
   "cook": {
     "title": "🍳 <b>Crafting</b>",
@@ -589,7 +593,11 @@
     "until_help": "🎒 «up to N» — gather until the bag holds N. 🔁 «N times» — that many attempts. «Until the bag is full» — as much as fits.",
     "until_fits": "Right now the bag fits {{n}} in total.",
     "until_full": "until the bag is full",
-    "fail_game_depleted": "🪫 {{name}}: in “{{scenario}}” game is wiped out — the pack leader woke up. Hunting stops until it is defeated — or lead the scenario to another territory."
+    "fail_game_depleted": "🪫 {{name}}: in “{{scenario}}” game is wiped out — the pack leader woke up. Hunting stops until it is defeated — or lead the scenario to another territory.",
+    "reaction_food_eat": "🍽 Food — eat everything, even ⚪ (poisoning risk)",
+    "reaction_food_no_poor": "🍽 Food — skip ⚪ very poor",
+    "reaction_food_no_bad": "🍽 Food — skip ⚪ and 🟢, only 🔵 and better",
+    "btn_reaction_food": "🍽 Stale food: change"
   },
   "journal": {
     "gather_success": [
@@ -681,6 +689,219 @@
       "{{name}} cooked {{item}} with love. And a little berry juice.",
       "{{item}} is ready! {{name}} licked its whole body.",
       "Chef slime {{name}}: {{item}}. A Michelin star is surely coming."
+    ],
+    "poison_diarrhea": [
+      "{{name}} ate {{item}} of doubtful freshness and spent the evening studying the local bushes.",
+      "After the {{item}}, {{name}} set a record sprint to the nearest bush. Twice.",
+      "{{name}} now knows every bush around by name. Thanks, {{item}}.",
+      "The {{item}} had character: {{name}} spent half the day running instead of working."
+    ],
+    "poison_vomit": [
+      "{{name}} had {{item}} for dinner. Dinner objected and came back.",
+      "The {{item}} did not settle: {{name}} returned it to nature. With interest.",
+      "{{name}} tried the {{item}} — and the {{item}} tried to leave. Successfully.",
+      "Fishermen say the {{item}} was not fresh. {{name}} confirmed it loudly and clearly."
+    ],
+    "poison_indigestion": [
+      "{{name}} ate {{item}} and is now digesting it, life and everything. Slowly.",
+      "After the {{item}}, {{name}} moves with the grace of a stuffed sack.",
+      "The {{item}} sat like a stone. {{name}} carries it around, unhurried."
+    ],
+    "poison_visions": [
+      "{{name}} tasted {{item}} and argued with a stump about the meaning of life for half an hour. The stump won.",
+      "After the {{item}}, {{name}} saw sounds and heard colours. Got tired of both.",
+      "{{name}} ate {{item}} and befriended a cloud. The cloud left, and so did the energy.",
+      "The mushrooms told {{name}} the secret of the universe. {{name}} forgot it but ran out of steam."
+    ],
+    "poison_sour_belly": [
+      "The {{item}} was sourer than promised. {{name}} winces and slowly recovers.",
+      "{{name}} ate {{item}} and learned that slimes have bellies too. Grumpy ones.",
+      "{{name}}’s belly filed a complaint about the {{item}}. Review will take a while."
+    ],
+    "poison_mold_cough": [
+      "The {{item}} was fluffy. It should not have been. {{name}} coughs green puffs.",
+      "{{name}} ate mouldy {{item}} and now coughs and saves strength.",
+      "The mould on the {{item}} was older than {{name}}. And wiser."
+    ],
+    "move": [
+      "{{name}} reached ({{q}}, {{r}}). Legs are overrated when you are a slime.",
+      "{{name}} arrived, leaving a shiny trail behind.",
+      "{{name}} got to ({{q}}, {{r}}) and pretended it was the plan all along.",
+      "The trip to ({{q}}, {{r}}) went without incident. Almost boring.",
+      "{{name}} has arrived. The local bushes were not impressed.",
+      "{{name}} crawled to the goal — slowly, but with dignity."
+    ],
+    "hunt_miss": [
+      "{{name}} tracked game for half a day and found only their own tracks.",
+      "{{name}} looked for game, but the game looked for {{name}} better — and hid.",
+      "The beast was somewhere nearby. That is all {{name}} can say.",
+      "{{name}} came back from the hunt rich in experience and empty-handed.",
+      "{{name}} sat in ambush for ages. The ambush enjoyed it, the beast too.",
+      "Tracks led {{name}} to more tracks. Those led to evening."
+    ],
+    "boss_met": [
+      "{{name}} went hunting hares and found {{monster}}. Awkward.",
+      "{{name}} tripped over {{monster}}. {{monster}} noticed.",
+      "The hunt went too well: {{name}} met {{monster}}.",
+      "{{name}} wanted dinner, and so did {{monster}}."
+    ],
+    "build_site": [
+      "{{name}} solemnly drove in a peg: a {{kind}} will stand here!",
+      "{{name}} laid a {{kind}} and instantly felt like an architect.",
+      "Where the {{kind}} will be there is only {{name}} and a dream.",
+      "{{name}} started building a {{kind}}. The neighbours are already grumbling."
+    ],
+    "build_delivered": [
+      "{{name}} hauled materials to the {{kind}} site and puffs proudly.",
+      "{{name}} brought to the {{kind}} site all they could carry. Barely dropped anything.",
+      "The {{kind}} site grew — {{name}} works as a porter without days off.",
+      "{{name}} unloaded at the {{kind}} site and counted twice. It added up.",
+      "{{name}} hauled logs and stones for the {{kind}}. Now dreams of a wheelbarrow.",
+      "Cargo delivered ({{kind}}). {{name}} rates themselves five stars."
+    ],
+    "build_step": [
+      "{{name}} hammered at the {{kind}}. It got a little closer.",
+      "The {{kind}} grows: {{name}} laid another row. Crooked, but with soul.",
+      "{{name}} worked on the {{kind}} so hard they forgot why they came.",
+      "A bit more and the {{kind}} will stand. {{name}} believes it most of all.",
+      "{{name}} built the {{kind}} and hit themselves only twice.",
+      "Foreman {{name}} is happy with the work. Worker {{name}}, not so much."
+    ],
+    "build_complete": [
+      "The {{kind}} is done! {{name}} stepped back and shed a tear.",
+      "{{name}} drove in the last nail — the {{kind}} is ready and does not even fall.",
+      "The new {{kind}} stands proud. {{name}} stands next to it, prouder.",
+      "{{name}} finished the {{kind}}. A masterpiece, they say. Solid, the neighbours say."
+    ],
+    "repair": [
+      "{{name}} patched up the {{item}}. Good as new, just with character.",
+      "{{name}} repaired the {{item}} and admired the seams for a long time.",
+      "The {{item}} is back in service: {{name}} did watch others fix things.",
+      "{{name}} fixed the {{item}}. Only two spare parts left over.",
+      "{{name}} gave the {{item}} a second life. A third costs extra.",
+      "After the repair the {{item}} looks better than {{name}}."
+    ],
+    "farm_sow": [
+      "{{name}} sowed grain and sternly told it to grow.",
+      "{{name}} sowed the field. The crows wrote down the address.",
+      "Sowing done: {{name}} tucked every grain in like a baby.",
+      "{{name}} sowed and sat down to wait. Nothing grew. Yet.",
+      "{{name}} buried the grain with hope. Buried the hope too, just in case.",
+      "The field is sown. {{name}} says they can hear it growing."
+    ],
+    "farm_water": [
+      "{{name}} watered the field and themselves.",
+      "{{name}} carried water for the field. The field is happy, the back is not.",
+      "Watering done: sprouts rustle gratefully, {{name}} squelches wetly.",
+      "{{name}} watered so generously that frogs moved in.",
+      "{{name}} watered the field and sang to it. The field endured.",
+      "The crop gets water, {{name}} gets blisters. Fair."
+    ],
+    "farm_harvest": [
+      "{{name}} harvested {{item}} ×{{quantity}}. The crows are in mourning.",
+      "Harvest! {{name}} came back from the fields with {{item}} and an important look.",
+      "{{name}} gathered the crop ({{item}} ×{{quantity}}) and counted every grain.",
+      "The harvest is in. {{name}} believes they grew every ear personally.",
+      "{{name}} harvested {{item}} and is already counting flatbreads.",
+      "The field gave everything it could. So did {{name}}."
+    ],
+    "city_sweeper": [
+      "{{name}} swept the streets. The town shines, so does {{name}}.",
+      "{{name}} swept all the dirt out of town and a couple of shady types.",
+      "After {{name}}’s cleaning the town got cleaner and the broom shorter.",
+      "{{name}} cleaned up after everyone. Nobody noticed, of course.",
+      "{{name}} swept the square and found three coins. Handed them in. Probably.",
+      "The town sparkles. Sweeper {{name}} demands respect."
+    ],
+    "city_healer": [
+      "{{name}} treated the townsfolk. Two recovered, one just got scared.",
+      "{{name}} handed out herbs and advice. The advice ran out first.",
+      "Healer {{name}} diagnosed everyone with “it will pass”. It did.",
+      "{{name}} examined the sick and prescribed sleep and berries.",
+      "{{name}} cured half the town. The other half was pretending.",
+      "Diseases retreated — apparently scared of {{name}} with herbs."
+    ],
+    "city_guard": [
+      "{{name}} stood guard. Thieves went around. All three.",
+      "{{name}} patrolled the streets looking very serious.",
+      "Guard {{name}} caught a suspicious shadow. It was their own.",
+      "{{name}} guarded the town. The town was safe, {{name}} was tense.",
+      "Under {{name}}’s eye even the wind blew by the rules.",
+      "{{name}} finished the shift without letting a single gawker through."
+    ],
+    "research": [
+      "{{name}} pored over scrolls: “{{knowledge}}” got a bit clearer.",
+      "{{name}} read in the library until the glasses fogged up. They have no glasses.",
+      "Science moves on: {{name}} contributed to “{{knowledge}}” and one blot.",
+      "{{name}} studied “{{knowledge}}” and even understood something.",
+      "{{name}} dozed off over a book but kept researching “{{knowledge}}” in a dream.",
+      "The librarian shushed {{name}} three times. Science needs silence."
+    ],
+    "raid_win": [
+      "{{monster}} is defeated! {{name}} modestly accepted everyone’s congratulations.",
+      "Together they beat {{monster}}. {{name}} is sure the final blow was theirs.",
+      "{{name}} fought {{monster}} shoulder to shoulder with others. Slimes have no shoulders, but the spirit was there.",
+      "{{monster}} fell. {{name}} took their share: {{item}}."
+    ],
+    "ruins_win": [
+      "{{name}} cleared the ruins of their guardian. The ruins even got cosier.",
+      "The ruin guardian is beaten — {{name}} now knows every stone there.",
+      "{{name}} defeated the guardian and carried off the loot. The ghosts are offended.",
+      "The ruins are free! {{name}} checked the storerooms first."
+    ],
+    "depleted": [
+      "{{name}} got carried away and took all the {{item}}. {{boss}} woke up.",
+      "The resources ran out, but {{boss}} showed up. {{name}} suspects a connection.",
+      "{{name}} gathered the last {{item}} — and woke {{boss}}. Oops.",
+      "Nature took offence at {{name}} and sent {{boss}}."
+    ],
+    "revive": [
+      "{{name}} came back to life. Says the other side is boring.",
+      "{{name}} revived in the starter zone and pretended nothing happened.",
+      "Alive again! {{name}} already forgot who did it.",
+      "{{name}} revived, shook off and went back — for revenge. Slowly."
+    ],
+    "pvp_kill": [
+      "{{name}} beat {{victim}} in a fair fight. Well, almost fair.",
+      "{{victim}} lost to {{name}}. Now {{victim}} plots revenge.",
+      "{{name}} defeated {{victim}} and took the spoils. War is war.",
+      "The meeting of {{name}} and {{victim}} did not go well for {{victim}}."
+    ],
+    "banditry": [
+      "{{name}} “borrowed” something from the {{kind}}. Without asking.",
+      "{{name}} made mischief at someone’s {{kind}}. The owners will not be pleased.",
+      "Bandit {{name}} carried off everything poorly guarded at the {{kind}}.",
+      "{{name}} audited someone’s {{kind}} in their own favour."
+    ],
+    "siege": [
+      "{{name}} stormed the walls. The walls hold for now, so does {{name}}.",
+      "{{name}} besieged the enemy with the persistence of a woodpecker.",
+      "Another hit at the fortifications — {{name}} does not give up.",
+      "{{name}} knocked on the enemy manor. With a ram."
+    ],
+    "market_sold": [
+      "{{name}} sold {{item}} ×{{quantity}}. A born merchant.",
+      "Someone bought {{item}} from {{name}}. The buyer is happy, {{name}} even more.",
+      "{{name}} sold the {{item}} and now considers themselves a trader.",
+      "The {{item}} left {{name}}’s stall. The money arrived."
+    ],
+    "trade": [
+      "{{name}} haggled with {{with}} and is sure they won.",
+      "The trade with {{with}} is done. Both think they fooled the other.",
+      "{{name}} and {{with}} shook hands. Well, whatever slimes have instead.",
+      "{{name}} traded {{with}} for something useful. Probably."
+    ],
+    "quest_done": [
+      "{{name}} completed an order and proudly got the reward.",
+      "Quest closed: {{name}} did what was asked and a bit more.",
+      "{{name}} finished the errand. The client is happy, {{name}} is richer.",
+      "Another tick on {{name}}’s list. The quest board applauds."
+    ],
+    "dropped": [
+      "{{name}} threw away the {{item}}. No regrets. Almost.",
+      "The {{item}} is no longer with us: {{name}} tidied up the bag.",
+      "{{name}} left the {{item}} on the road. Someone will find it and rejoice.",
+      "{{name}} parted with the {{item}}. The bag sighed with relief."
     ]
   },
   "digest": {
@@ -708,7 +929,8 @@
     "raid_win": "👑 raid: «{{boss}}» defeated, reward — {{item}} ×{{n}}",
     "ruins_win": "🏚 ruins: the guardian is defeated, loot taken",
     "of_house": " «{{house}}»",
-    "hunt_miss": "🔍 no game found ×{{n}}"
+    "hunt_miss": "🔍 no game found ×{{n}}",
+    "poisoned": "🤢 poisonings ×{{n}}"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -814,7 +1036,10 @@
     "house_name_prompt": "What shall we call the house? Send a name ({{min}}–{{max}} characters: letters, digits, space, hyphen). Other players will see it.",
     "house_name_invalid": "That name will not do. It needs {{min}}–{{max}} characters: letters, digits, space, hyphen.",
     "house_name_taken": "The name <b>{{name}}</b> belongs to another house. Pick another.",
-    "house_named": "🏰 Your house is now called <b>{{name}}</b>."
+    "house_named": "🏰 Your house is now called <b>{{name}}</b>.",
+    "btn_emoji": "🎨",
+    "btn_emoji_none": "✖️ No badge",
+    "emoji_title": "🎨 <b>Badge for {{name}}</b>\n\nPick an emoji — it makes your slimes easier to tell apart in the list and on screens."
   },
   "season": {
     "spring": "🌸 Spring",
@@ -1623,9 +1848,9 @@
     "btn_list": "📚 All sections",
     "intro": "📚 <b>Guide</b>\n\nHow the slime world works, section by section. Numbers here always match the game.\nOpen it again from 🟢 Slime or with /help.",
     "title_start": "🟢 Getting started",
-    "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there.",
+    "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there.",
     "title_needs": "😴 Sleep, food, rest",
-    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
+    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
     "title_work": "🧺 Gathering and crafting",
     "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
     "title_hunt": "🏹 Hunting and fights",
@@ -1644,5 +1869,19 @@
     "text_economy": "• For now there is one coin — <b>🪙 copper</b>. Coins drop from the coin golem (hills and foothills outside the starter zone); there are no other sources — no NPC buyers in this world.\n• A <b>market</b> is a player building. A lot stays {{lotDays}} days; the {{fee}}% listing fee burns, the market owner’s commission is their choice (usually {{commission}}%).\n• <b>Quest board</b>: player quests with coin rewards (deliver, gather, craft, hunt…).\n• <b>Toll</b>: a land owner may charge coins for every gathering by strangers.\n• Metal gear is repaired with coins, which are destroyed.\n• Trade between players is in 🗺 Map when slimes are close.",
     "title_conflict": "⚔️ Attacks and war",
     "text_conflict": "• Outside the starter zone you can attack a slime of another house. The winner takes {{loot}}% of the loser’s carried resources and coins.\n• A land owner may forbid attacks there. Attack on such land and you become an <b>outlaw</b> for {{outlaw}} days: everyone sees it, anyone may attack you freely and put a bounty on you. Fighting in a war or attacking an outlaw is not a crime.\n• <b>Banditry</b> — looting storages and damaging buildings on foreign land; each act gives the victim a cause for war.\n• <b>War</b> between houses and countries: seizing territories (destroying manors) and sieging buildings.\n• In AFK the slime answers an attack with its reaction: fight or flee."
+  },
+  "poison": {
+    "diarrhea": "Diarrhea",
+    "vomit": "Vomiting",
+    "indigestion": "Indigestion",
+    "visions": "Mushroom visions",
+    "sour_belly": "Sour belly",
+    "mold_cough": "Mould cough",
+    "effect_diarrhea": "+{{n}} fatigue",
+    "effect_vomit": "−{{n}} ❤️",
+    "effect_indigestion": "tasks take {{n}}% longer",
+    "effect_visions": "stamina at zero",
+    "effect_sour_belly": "health regenerates at half speed",
+    "effect_mold_cough": "max ⚡ −{{n}}"
   }
 }

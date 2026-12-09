@@ -47,6 +47,16 @@ describe('решение АФК: реакции, сон, еда (техдиза�
     expect(behavior.decide(w).action).toEqual({ type: 'eat', itemId: 2 });
   });
 
+  test('реакция «несвежая еда»: не есть ⚪ / ⚪ и 🟢 — такую еду АФК не трогает', () => {
+    const inv = [{ id: 1, type_key: 'fried_fish', quantity: 1, quality: 1 }, { id: 2, type_key: 'berries', quantity: 1, quality: 2 }];
+    const base = { foodSlots: [], inventory: inv };
+    expect(behavior.decide(world(base)).action).toEqual({ type: 'eat', itemId: 1 }); // по умолчанию — ест всё
+    const noPoor = world({ ...base, behavior: { scenarios: [], reactions: { badFood: { action: 'no_poor' } } } });
+    expect(behavior.decide(noPoor).action).toEqual({ type: 'eat', itemId: 2 });
+    const noBad = world({ ...base, behavior: { scenarios: [], reactions: { badFood: { action: 'no_bad' } } } });
+    expect(behavior.decide(noBad).action.type).not.toBe('eat');
+  });
+
   test('качество еды (GDD §3.5.2): лучшее — по бонусу с учётом качества; та же еда — стопка получше', () => {
     // 🟠 ягоды (15 × 1,5 = 22,5) лучше ⚪ рыбы (25 × 0,6 = 15).
     const w = world({

@@ -141,3 +141,31 @@ describe('сборка сводки (§3–§4)', () => {
     expect(used.size).toBe(3);
   });
 });
+
+describe('смешные записи журнала (GDD §8.1.3)', () => {
+  const { FOOD_POISON } = require('../../src/constants/needs');
+  // Пример записи каждого события, у которого есть шутки, — с параметрами, как их пишет игра.
+  const samples = [
+    ...Object.keys(digest.TEMPLATE_KEY).map((type) => ({ type, params: {
+      resource: 'berries', recipe: 'fried_meat', quantity: 2, monster: 'biter_hare', skill: 'foraging', q: 1, r: 2, kind: 'smithy',
+      item: 'club', boss: 'pack_leader', victim: 'Буль', with: 'Буль', knowledge: 'big_storage'
+    } })),
+    ...Object.values(FOOD_POISON.kinds).map((k) => ({ type: 'food.poisoned', params: { food: 'berries', poison: k.key } })),
+    ...['sow', 'water', 'harvest'].map((op) => ({ type: 'farm.done', params: { op, quantity: 3 } })),
+    ...['sweeper', 'healer', 'guard'].map((role) => ({ type: 'settlement.work', params: { role } }))
+  ];
+  test.each(['ru', 'en'])('у каждого события — варианты (%s), все подстановки заполнены, HTML корректен', (lang) => {
+    const t = (k, p) => translate(lang, k, p);
+    for (const e of samples) {
+      const key = digest.templateKey(e);
+      const pool = translate(lang, `journal.${key}`);
+      expect(Array.isArray(pool) && pool.length >= 3).toBe(true);
+      for (const tpl of pool) {
+        const text = digest.fill(tpl, digest.entryParams(t, e, 'Тест'));
+        expect(text).not.toMatch(/\{\{|\}\}/);
+        expect(telegramHtmlError(text)).toBeNull();
+      }
+    }
+  });
+});
+

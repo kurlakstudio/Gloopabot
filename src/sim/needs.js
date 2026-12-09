@@ -3,7 +3,7 @@
 // Еда, выносливость, усталость и сон (GDD §3.5.1–3.5.2; техдизайн слоя 2, §3).
 
 const SICK_REGEN = require('../constants/settlement').SETTLEMENT.sickRegen;
-const { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY } = require('../constants/needs');
+const { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY, FOOD_POISON, POISON_BY_KEY } = require('../constants/needs');
 const { FOODS } = require('../constants/items');
 const { HEALTH } = require('../constants/monsters');
 const { minutesBetween } = require('./time');
@@ -19,9 +19,34 @@ function foodStrength(slot, now) {
   return 1 - (age - full) / (FOOD.durationMinutes - full);
 }
 
-/** Действующие слоты (истёкшие отбрасываются). */
+/** Слот отравления действует slotMinutes (GDD §3.5.2) — без угасания, весь срок. */
+function poisonActive(slot, now) {
+  return (new Date(now).getTime() - new Date(slot.eaten_at).getTime()) / 60000 < FOOD_POISON.slotMinutes;
+}
+
+/** Действующие слоты (истёкшие отбрасываются); отравления — тоже слоты. */
 function activeSlots(slots, now) {
-  return (slots || []).filter((s) => foodStrength(s, now) > 0);
+  return (slots || []).filter((s) => (s.poison ? poisonActive(s, now) : foodStrength(s, now) > 0));
+}
+
+/** Действующие отравления: [{ poison, food, eaten_at, …эффект из FOOD_POISON.kinds }]. */
+function activePoisons(slots, now) {
+  return activeSlots(slots, now).filter((s) => s.poison).map((s) => ({ ...POISON_BY_KEY[s.poison], ...s }));
+}
+
+/** Вид отравления едой foodKey: обычно «свой», с шансом otherChance — случайный другой. */
+function rollPoisonKind(rng, foodKey) {
+  const own = FOOD_POISON.kinds[foodKey];
+  if (!own) return null;
+  if (rng.next() < 1 - FOOD_POISON.otherChance) return own; // верхние 10 % броска — «чужое»
+  const others = Object.values(FOOD_POISON.kinds).filter((k) => k.key !== own.key);
+  return others[Math.min(others.length - 1, Math.floor(rng.next() * others.length))];
+}
+
+/** Шанс отравиться едой качества quality при практике «Здоровья» practice. */
+function poisonChance(quality, practice = 0) {
+  const base = FOOD_POISON.chance[quality ?? 3] || 0;
+  return base * Math.max(FOOD_POISON.minFactor, 1 - Number(practice) * FOOD_POISON.perPractice);
 }
 
 /** Множитель бонуса еды от качества (GDD §3.5.2); без качества — 🔵 (×1). */
@@ -40,6 +65,7 @@ function foodBonuses(slots, now) {
   let hp = 0;
   let stamina = 0;
   for (const s of activeSlots(slots, now)) {
+    if (s.poison) { stamina += POISON_BY_KEY[s.poison]?.maxStamina || 0; continue; } // отравление — без бонуса
     const b = foodBonus(s.food, s.quality, foodStrength(s, now));
     hp += b.hp;
     stamina += b.stamina;
@@ -59,10 +85,12 @@ function maxStats(slots, now) {
 function eatRefusal(slots, foodKey, now) {
   if (!FOODS[foodKey]) return 'not_food';
   const active = activeSlots(slots, now);
-  const same = active.find((s) => s.food === foodKey);
+  const poisoned = active.filter((s) => s.poison).length; // отравления держат слот весь срок
+  const meals = active.filter((s) => !s.poison);
+  const same = meals.find((s) => s.food === foodKey);
   if (same && foodStrength(same, now) >= FOOD.canEatBelowStrength) return 'same_food';
-  const fresh = active.filter((s) => s.food !== foodKey && foodStrength(s, now) >= FOOD.canEatBelowStrength);
-  if (fresh.length >= FOOD.slots) return 'slots_full';
+  const fresh = meals.filter((s) => s.food !== foodKey && foodStrength(s, now) >= FOOD.canEatBelowStrength);
+  if (poisoned + fresh.length >= FOOD.slots) return 'slots_full';
   return null;
 }
 
@@ -70,17 +98,26 @@ function eatRefusal(slots, foodKey, now) {
  * Съесть: заменить ту же еду или самый слабый слот; слот помнит качество съеденного.
  * Предполагает eatRefusal === null.
  */
-function eat(slots, foodKey, now, quality = 3) {
-  let active = activeSlots(slots, now).filter((s) => s.food !== foodKey);
-  if (active.length >= FOOD.slots) {
-    active = active.sort((a, b) => foodStrength(b, now) - foodStrength(a, now)).slice(0, FOOD.slots - 1);
+function eat(slots, foodKey, now, quality = 3, poison = null) {
+  const active = activeSlots(slots, now);
+  const poisons = active.filter((s) => s.poison);
+  // Та же еда заменяется; отравление — нет (оно не «эта еда», а занятый слот).
+  let meals = active.filter((s) => !s.poison && (poison || s.food !== foodKey));
+  if (poisons.length + meals.length >= FOOD.slots) {
+    meals = meals.sort((a, b) => foodStrength(b, now) - foodStrength(a, now)).slice(0, Math.max(0, FOOD.slots - 1 - poisons.length));
   }
-  return [...active, { food: foodKey, quality, eaten_at: new Date(now).toISOString() }];
+  const slot = poison
+    ? { food: foodKey, quality, poison, eaten_at: new Date(now).toISOString() }
+    : { food: foodKey, quality, eaten_at: new Date(now).toISOString() };
+  return [...poisons, ...meals, slot];
 }
 
 /** Множитель длительности занятий от сытости: каждый слот −5 %. */
 function durationMultiplier(slots, now) {
-  return 1 - FOOD.speedBonusPerSlot * activeSlots(slots, now).length;
+  const active = activeSlots(slots, now);
+  const fed = active.filter((s) => !s.poison).length; // отравление не ускоряет
+  const slow = active.filter((s) => s.poison).reduce((x, s) => x + (POISON_BY_KEY[s.poison]?.slow || 0), 0);
+  return (1 - FOOD.speedBonusPerSlot * fed) * (1 + slow);
 }
 
 /** Выносливость сейчас: сохранённое значение + восстановление с момента staminaAt. */
@@ -120,5 +157,5 @@ function sleepMinutes(fatigue) {
 
 module.exports = {
   foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
-  currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes, qualityMultiplier, foodBonus
+  currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
 };

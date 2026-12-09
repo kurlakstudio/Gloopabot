@@ -27,4 +27,30 @@ const STAMINA = Object.freeze({
   sleepRegenMultiplier: 2
 });
 
-module.exports = { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY };
+// Отравление несвежей едой (GDD §3.5.2, утверждено 2026-12-09). Шанс по качеству; отравление
+// занимает слот еды на slotMinutes реальных минут, бонуса нет. У каждой еды — своё отравление:
+// fatigue — сразу +усталость; hp — сразу ±здоровье (не ниже 1); staminaZero — выносливость в 0;
+// slow — пока слот занят, занятия дольше на долю; hpRegen — множитель восстановления здоровья;
+// maxStamina — прибавка к максимуму ⚡ (отрицательная).
+// Навык «Здоровье» растёт при каждом отравлении и снижает шанс: × max(minFactor, 1 − практика × perPractice).
+const FOOD_POISON = Object.freeze({
+  chance: { 1: 0.2, 2: 0.05 },
+  slotMinutes: 60,
+  skill: 'health',
+  perPractice: 0.001,
+  minFactor: 0.25,
+  otherChance: 0.1,   // отравился — с этим шансом не «своим» видом, а случайным другим (для разнообразия)
+  kinds: {
+    berries: { key: 'diarrhea', icon: '🚽', fatigue: 20 },
+    fried_fish: { key: 'vomit', icon: '🤮', hp: -15 },
+    fried_meat: { key: 'indigestion', icon: '🪨', slow: 0.2 },
+    baked_mushrooms: { key: 'visions', icon: '😵‍💫', staminaZero: true },
+    berry_mix: { key: 'sour_belly', icon: '😖', hpRegen: 0.5 },
+    flatbread: { key: 'mold_cough', icon: '🤧', maxStamina: -10 }
+  }
+});
+
+// Отравление по его виду (diarrhea, vomit…): эффект слота ищется по виду, а не по еде.
+const POISON_BY_KEY = Object.freeze(Object.fromEntries(Object.values(FOOD_POISON.kinds).map((k) => [k.key, k])));
+
+module.exports = { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY, FOOD_POISON, POISON_BY_KEY };

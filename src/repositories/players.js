@@ -77,6 +77,11 @@ async function isSlimeNameTaken(db, name, exceptSlimeId = null) {
 }
 
 /** Переименовать. @returns {boolean} false — имя уже занято другим слаймом */
+/** Значок слайма (эмодзи из SLIME_EMOJI) или null — без значка. */
+async function setSlimeEmoji(db, slimeId, emoji) {
+  await db.query('UPDATE slimes SET emoji = $2 WHERE id = $1', [slimeId, emoji]);
+}
+
 async function renameSlime(db, slimeId, name) {
   try {
     await db.query('UPDATE slimes SET name = $2 WHERE id = $1', [slimeId, name]);
@@ -156,5 +161,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState
+  setBehavior, setAfk, setAfkState, setSlimeEmoji
 };

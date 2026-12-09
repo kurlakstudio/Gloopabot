@@ -18,4 +18,14 @@ function stackName(ctx, it) {
   return mark ? `${ctx.t(`item.${it.type_key}`)} ${mark}` : ctx.t(`item.${it.type_key}`);
 }
 
-module.exports = { qualityMark, stackName };
+/** Эффект отравления вида poisonKey (diarrhea, vomit…) словами, с числами из констант (GDD §3.5.2). */
+function poisonEffect(t, poisonKey) {
+  const { POISON_BY_KEY } = require('../constants/needs');
+  const k = POISON_BY_KEY[poisonKey];
+  if (!k) return '';
+  return t(`poison.effect_${k.key}`, {
+    n: k.fatigue ?? (k.hp != null ? -k.hp : k.slow != null ? Math.round(k.slow * 100) : k.maxStamina != null ? -k.maxStamina : '')
+  });
+}
+
+module.exports = { qualityMark, stackName, poisonEffect };

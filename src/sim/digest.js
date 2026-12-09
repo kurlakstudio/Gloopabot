@@ -77,12 +77,35 @@ const TEMPLATE_KEY = {
   'fight.win': 'fight_win',
   'fight.fled': 'fight_fled',
   death: 'death',
-  'skill.mastered': 'mastered'
+  'skill.mastered': 'mastered',
+  'move.arrived': 'move',
+  'hunt.miss': 'hunt_miss',
+  'hunt.boss_met': 'boss_met',
+  'build.site': 'build_site',
+  'build.delivered': 'build_delivered',
+  'build.step': 'build_step',
+  'build.complete': 'build_complete',
+  'repair.done': 'repair',
+  'science.research': 'research',
+  'raid.win': 'raid_win',
+  'ruins.win': 'ruins_win',
+  'world.depleted': 'depleted',
+  revive: 'revive',
+  'pvp.kill': 'pvp_kill',
+  'banditry.done': 'banditry',
+  'war.siege': 'siege',
+  'market.sold': 'market_sold',
+  'trade.done': 'trade',
+  'quest.done': 'quest_done',
+  'item.dropped': 'dropped'
 };
 
 /** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */
 function templateKey(e) {
   if (e.type === 'craft.done' && RECIPES[e.params?.recipe]?.skill === 'cooking') return 'cook';
+  if (e.type === 'food.poisoned' && e.params?.poison) return `poison_${e.params.poison}`; // у каждого отравления свои шутки
+  if (e.type === 'farm.done' && e.params?.op) return `farm_${e.params.op}`;                // сев, полив, жатва — свои
+  if (e.type === 'settlement.work' && e.params?.role) return `city_${e.params.role}`;      // дворник, лекарь, стражник
   return TEMPLATE_KEY[e.type];
 }
 
@@ -95,7 +118,14 @@ function entryParams(t, entry, slimeName) {
   const p = entry.params || {};
   return {
     name: escapeHtml(slimeName),
-    item: p.resource ? t(`item.${p.resource}`) : p.recipe ? t(`item.${RECIPES[p.recipe]?.output || p.recipe}`) : '',
+    item: p.food ? t(`item.${p.food}`) : p.item ? t(`item.${p.item}`) : p.resource ? t(`item.${p.resource === 'game' ? 'meat' : p.resource}`)
+      : p.recipe ? t(`item.${RECIPES[p.recipe]?.output || p.recipe}`) : '',
+    kind: p.kind ? t(`building.${p.kind}`) : '',
+    boss: p.boss ? t(`monster.${p.boss}`) : '',
+    victim: p.victim ? escapeHtml(p.victim) : '',
+    with: p.with ? escapeHtml(p.with) : '',
+    knowledge: p.knowledge ? t(`science.k_${p.knowledge}`) : '',
+    q: p.q ?? '', r: p.r ?? '',
     quantity: p.quantity ?? 1,
     monster: p.monster ? t(`monster.${p.monster}`) : p.killer ? escapeHtml(p.killer) : '', // в ПК — имя убийцы
     skill: p.skill ? t(`skill.${p.skill}`) : ''
@@ -138,7 +168,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const gathered = {};
     const crafted = {};
     const cooked = {};
-    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0, miss: 0 };
+    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0, miss: 0, poison: 0 };
     // Стройка: заложено, сдано на стройки, действия строителя, достроено.
     const laid = {};
     const delivered = {};
@@ -154,6 +184,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       if (e.type === 'fight.win') count.win++;
       if (e.type === 'fight.fled') count.fled++;
       if (e.type === 'hunt.miss') count.miss++;
+      if (e.type === 'food.poisoned') count.poison++;
       if (e.type === 'death') count.death++;
       if (e.type === 'move.arrived') count.walk++;
       if (e.type === 'sleep.done') count.sleep++;
@@ -172,6 +203,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (count.win) totals.push(t('digest.wins', { n: count.win }));
     if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
     if (count.miss) totals.push(t('digest.hunt_miss', { n: count.miss }));
+    if (count.poison) totals.push(t('digest.poisoned', { n: count.poison }));
     if (count.death) totals.push(t('digest.deaths', { n: count.death }));
     if (count.walk) totals.push(t('digest.walks', { n: count.walk }));
     if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));
@@ -223,5 +255,5 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
 }
 
 module.exports = {
-  normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY
+  normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
 };

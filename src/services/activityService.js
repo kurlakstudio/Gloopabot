@@ -38,6 +38,7 @@ const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { QUALITY_CAP } = require('../constants/items');
+const { FOOD_POISON, FATIGUE } = require('../constants/needs');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
 
@@ -79,9 +80,19 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return { dueAt, minutes };
   }
 
+  /** Здоровье и выносливость сейчас (во сне — вдвое быстрее, GDD §3.5.1). */
+  function vitalsAt(slime, now) {
+    const max = needs.maxStats(slime.food_slots, now);
+    const sleeping = slime.activity?.type === 'sleep';
+    return {
+      hp: slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping }),
+      stamina: needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now, sleeping })
+    };
+  }
+
   function staminaOf(slime, now) {
     const max = needs.maxStats(slime.food_slots, now).stamina;
-    return needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now });
+    return needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now, sleeping: slime.activity?.type === 'sleep' });
   }
 
   /** Начать добычу ресурса на текущей клетке. */
@@ -366,6 +377,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (Number(slime.fatigue) <= 0) throw new ActivityError('not_tired');
       // В своём убежище (стоя на его клетке) сон даёт отдых (GDD §3.5.1; слой 7b).
       const shelter = await houseService.sleepsInShelter(db, slime, clock.now());
+      // Здоровье и выносливость — на момент засыпания: дальше во сне они растут вдвое быстрее.
+      const now = clock.now();
+      const v = vitalsAt(slime, now);
+      await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
       return schedule(db, slime, { type: 'sleep', shelter }, needs.sleepMinutes(slime.fatigue));
     });
   }
@@ -383,12 +398,37 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const refusal = needs.eatRefusal(slime.food_slots, item.type_key, now);
       if (refusal) throw new ActivityError(refusal);
       await items.takeOneById(db, slime.id, item.id);
-      // Выносливость фиксируем на «сейчас» до смены максимума.
-      const stamina = staminaOf(slime, now);
-      await players.updateSlimeNeeds(db, slime.id, {
-        food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality), stamina, stamina_at: now
+      // Выносливость и здоровье фиксируем на «сейчас» до смены максимума.
+      const v = vitalsAt(slime, now);
+      // Несвежая еда (GDD §3.5.2): шанс отравления по качеству; «Здоровье» снижает его.
+      const health = await items.getSkill(db, slime.id, FOOD_POISON.skill);
+      const rng = rngFor((now.getTime() ^ Number(slime.id) * 7919) >>> 0);
+      const poisoned = Boolean(FOOD_POISON.kinds[item.type_key]) && rng.next() < needs.poisonChance(item.quality, health.practice);
+      // Обычно «своё» отравление еды, с шансом 10 % — случайное другое (GDD §3.5.2).
+      const kind = poisoned ? needs.rollPoisonKind(rng, item.type_key) : null;
+      if (!poisoned) {
+        await players.updateSlimeNeeds(db, slime.id, {
+          food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality), stamina: v.stamina, stamina_at: now
+        });
+        return { food: item.type_key };
+      }
+      const patch = { food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality, kind.key), stamina: v.stamina, stamina_at: now };
+      if (kind.fatigue) patch.fatigue = Math.min(FATIGUE.max, Number(slime.fatigue) + kind.fatigue);
+      if (kind.hp) Object.assign(patch, { hp: Math.max(1, v.hp + kind.hp), hp_at: now });
+      if (kind.staminaZero) patch.stamina = 0;
+      if (kind.hpRegen) {
+        Object.assign(patch, { hp: v.hp, hp_at: now }); // замедление — с этого момента
+        const until = new Date(now.getTime() + FOOD_POISON.slotMinutes * 60000);
+        patch.sick_until = slime.sick_until && new Date(slime.sick_until) > until ? slime.sick_until : until;
+      }
+      await players.updateSlimeNeeds(db, slime.id, patch);
+      // Переболел — «Здоровье» растёт (GDD §5).
+      await applySkill(db, slime, FOOD_POISON.skill, true, now);
+      const owner = await players.getSlimeOwner(db, slime.id);
+      await events.addJournalEntry(db, {
+        houseId: owner.house_id, slimeId: slime.id, type: 'food.poisoned', params: { food: item.type_key, poison: kind.key }
       });
-      return { food: item.type_key };
+      return { food: item.type_key, poison: kind.key };
     });
   }
 
@@ -429,7 +469,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         // Прерванный сон снимает усталость пропорционально проспанному.
         const slept = Math.max(0, (clock.now() - new Date(slime.activity.started_at)) / minutesToMs(1));
         const fatigue = Math.max(0, Number(slime.fatigue) - slept * (Number(slime.fatigue) / slime.activity.minutes));
-        await players.updateSlimeNeeds(db, slime.id, { fatigue });
+        const v = vitalsAt(slime, clock.now()); // проспанное время — с удвоенным восстановлением
+        await players.updateSlimeNeeds(db, slime.id, { fatigue, hp: v.hp, hp_at: clock.now(), stamina: v.stamina, stamina_at: clock.now() });
       }
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
       return true;
@@ -769,8 +810,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     }
 
     if (act.type === 'sleep') {
-      const max = needs.maxStats(slime.food_slots, now).stamina;
-      const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max, now, sleeping: true });
+      const { hp, stamina } = vitalsAt(slime, now); // слайм ещё спит — восстановление удвоено
       // Отдых в убежище; в поселении — сильнее, при болезнях ≥ 50 — нет (слой 9d).
       let rested = {};
       if (act.shelter) {
@@ -782,7 +822,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         // Отдых — в реальных часах, как еда (без ускорения SIM_TIME_SCALE).
         if (bonus !== null) rested = { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000), rest_bonus: bonus };
       }
-      await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, stamina, stamina_at: now, ...rested });
+      await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, hp, hp_at: now, stamina, stamina_at: now, ...rested });
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter) } });
       await finish(db, slime);
       await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) }, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });

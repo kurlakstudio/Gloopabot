@@ -81,6 +81,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
   let bot;
 
   let combat;
+  let activity;
   beforeAll(async () => {
     process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
     await database.init(TEST_DB);
@@ -93,7 +94,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     bot = createFakeBot();
     const clock = createFakeClock();
     const movement = createMovementService({ database, clock });
-    const activity = createActivityService({ database, clock });
+    activity = createActivityService({ database, clock });
     combat = createCombatService({ database, clock });
     const screen = registerSlimeHandlers(bot, { database, movement, activity });
     registerLifeHandlers(bot, { database, activity, combat, ...screen });
@@ -226,6 +227,33 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const before = ctx.out.replies.length;
     await bot.sendHears(ctx, '🔸🧠');
     expect(ctx.out.replies.length).toBe(before + 1);
+  });
+
+  test('отравление на кнопке «Съесть»: окно с видом и эффектом вместо «Ням!»; в сытости — занятый слот', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    await database.query("UPDATE slimes SET food_slots = '[]' WHERE id = $1", [user.selected_slime_id]);
+    await items.addToInventory(database, user.selected_slime_id, { typeKey: 'baked_mushrooms', quantity: 1, quality: 1 });
+    const it = (await items.listInventory(database, user.selected_slime_id)).find((i) => i.type_key === 'baked_mushrooms');
+    const orig = activity.eat;
+    activity.eat = async () => {
+      await database.query('UPDATE slimes SET food_slots = $2 WHERE id = $1',
+        [user.selected_slime_id, JSON.stringify([{ food: 'baked_mushrooms', quality: 1, poison: 'visions', eaten_at: new Date().toISOString() }])]);
+      return { food: 'baked_mushrooms', poison: 'visions' };
+    };
+    try {
+      await bot.sendCallback(ctx, `a:eat:${it.id}`);
+    } finally {
+      activity.eat = orig;
+    }
+    const alert = ctx.out.answers.pop();
+    expect(alert.show_alert).toBe(true);
+    expect(alert.text).toContain('Грибные видения');
+    expect(alert.text).toContain('выносливость на нуле');
+    await bot.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.edits.at(-1).text).toContain('😵‍💫 Грибные видения (🍄 Печёные грибы ⚪): слот занят ещё');
+    await database.query("UPDATE slimes SET food_slots = '[]' WHERE id = $1", [user.selected_slime_id]);
+    await database.query("DELETE FROM items WHERE type_key = 'baked_mushrooms' AND container_id = $1", [user.selected_slime_id]);
   });
 
   test('«Действия» — ресурсы ландшафта и сон; «Инвентарь» — еда с кнопкой «Съесть»', async () => {

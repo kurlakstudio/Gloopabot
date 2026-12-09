@@ -24,10 +24,14 @@ const DEFAULT_REACTIONS = Object.freeze({
   hpLow: { threshold: 30 },
   inventoryFull: { action: 'stop' },
   toolBroken: { action: 'skip' },
-  attacked: { action: 'fight' }   // на слайма напали (слой 8c): fight | flee
+  attacked: { action: 'fight' },  // на слайма напали (слой 8c): fight | flee
+  badFood: { action: 'eat' }      // несвежая еда (GDD §3.5.2): eat — есть всё | no_poor — не есть ⚪ | no_bad — не есть ⚪ и 🟢
 });
 
 const HP_THRESHOLDS = Object.freeze([0, 30, 50, 70]);
+
+// Реакция «несвежая еда»: по кругу; minQuality — худшее качество, которое слайм ещё ест.
+const BAD_FOOD = Object.freeze({ order: ['eat', 'no_poor', 'no_bad'], minQuality: { eat: 1, no_poor: 2, no_bad: 3 } });
 const STOP_HP_CHOICES = Object.freeze([0, 30, 50, 70]);
 
 // Варианты «до какого момента» для шагов мастера (кнопки, без ввода текста).
@@ -69,4 +73,4 @@ const PRESETS = Object.freeze({
   }
 });
 
-module.exports = { AFK, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS };
+module.exports = { AFK, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };

@@ -5,7 +5,7 @@
 // Callback-данные: g:o — список разделов; g:s:<key> — раздел. Команда /help.
 
 const { InlineKeyboard } = require('grammy');
-const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY } = require('../constants/needs');
+const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS } = require('../constants/buildings');
 const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID } = require('../constants/world');
@@ -26,6 +26,7 @@ const SECTIONS = Object.freeze({
     slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),
     eatBelow: pct(FOOD.canEatBelowStrength), speed: pct(FOOD.speedBonusPerSlot), base: BASE_STATS.hp,
     rest: pct(REST.bonus), restHours: REST.hours, hutRest: pct(BUILDINGS.hut.shelter.restBonus),
+    poisonPoor: pct(FOOD_POISON.chance[1]), poisonBad: pct(FOOD_POISON.chance[2]), poisonMin: FOOD_POISON.slotMinutes, poisonOther: pct(FOOD_POISON.otherChance),
     foodQ: [1, 2, 3, 4, 5].map((q) => `${QUALITY_ICON[q]} ×${String(FOOD_QUALITY[q]).replace('.', ',')}`).join(' · ')
   }),
   work: () => ({

@@ -597,12 +597,14 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       ctx.t('afk.reaction_full'),
       ctx.t(r.toolBroken.action === 'skip' ? 'afk.reaction_tool_skip' : 'afk.reaction_tool_continue'),
       ctx.t(r.attacked?.action === 'flee' ? 'afk.reaction_attacked_flee' : 'afk.reaction_attacked_fight'),
+      ctx.t(`afk.reaction_food_${r.badFood?.action || 'eat'}`),
       ctx.t('afk.reaction_sleep')
     ];
     const kb = new InlineKeyboard()
       .text(ctx.t('afk.btn_reaction_hp', { n: r.hpLow.threshold || '—' }), 'k:rh').row()
       .text(ctx.t('afk.btn_reaction_tool'), 'k:rt').row()
       .text(ctx.t('afk.btn_reaction_attacked'), 'k:ra').row()
+      .text(ctx.t('afk.btn_reaction_food'), 'k:rf').row()
       .text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
@@ -612,8 +614,8 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     await showReactions(ctx, slime.id);
   }));
 
-  bot.callbackQuery(/^k:(rh|rt|ra)$/, (ctx) => withSlime(ctx, async (slime) => {
-    const fn = { rh: afk.cycleHpReaction, rt: afk.toggleToolReaction, ra: afk.toggleAttackedReaction }[ctx.match[1]];
+  bot.callbackQuery(/^k:(rh|rt|ra|rf)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const fn = { rh: afk.cycleHpReaction, rt: afk.toggleToolReaction, ra: afk.toggleAttackedReaction, rf: afk.cycleBadFoodReaction }[ctx.match[1]];
     if (await attempt(ctx, () => fn(slime.id))) await showReactions(ctx, slime.id);
   }));
 }

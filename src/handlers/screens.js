@@ -7,7 +7,7 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { describeNeighbourhood } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
-const { stackName, qualityMark } = require('./item-view');
+const { stackName, qualityMark, poisonEffect } = require('./item-view');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
@@ -19,7 +19,7 @@ const hex = require('../sim/hex');
 const { isPassable } = require('../sim/terrain');
 const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
-const { FOOD } = require('../constants/needs');
+const { FOOD, FOOD_POISON, POISON_BY_KEY } = require('../constants/needs');
 const { REST } = require('../constants/buildings');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
@@ -84,8 +84,8 @@ function remainingText(activity, now = new Date()) {
 /** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
 function statusLine(ctx, slime, now = new Date()) {
   const max = needs.maxStats(slime.food_slots, now);
-  const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now });
-  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
+  const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now, sleeping: slime.activity?.type === 'sleep' });
+  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' });
   return ctx.t('slime.status', {
     hp: Math.round(hp), hpMax: Math.round(max.hp),
     stamina: Math.floor(stamina), staminaMax: Math.round(max.stamina),
@@ -155,13 +155,22 @@ function foodLines(ctx, slime, now = new Date()) {
   const active = needs.activeSlots(slime.food_slots, now);
   if (!active.length) return [ctx.t('slime.food_none')];
   const parts = active.map((s) => {
+    if (s.poison) {
+      // Отравление (GDD §3.5.2): слот занят, бонуса нет, у каждой еды — свой эффект.
+      const leftP = untilText(new Date(new Date(s.eaten_at).getTime() + FOOD_POISON.slotMinutes * 60000), now);
+      return ctx.t('slime.poison_slot', {
+        icon: POISON_BY_KEY[s.poison]?.icon || '🤢', poison: ctx.t(`poison.${s.poison}`),
+        item: stackName(ctx, { type_key: s.food, quality: s.quality ?? 3 }), left: leftP, effect: poisonEffect(ctx.t, s.poison)
+      });
+    }
     const k = needs.foodStrength(s, now);
     const b = needs.foodBonus(s.food, s.quality, k); // качество умножает бонус (GDD §3.5.2)
     const bonus = [b.hp ? `+${Math.round(b.hp)} ❤️` : '', b.stamina ? `+${Math.round(b.stamina)} ⚡` : ''].filter(Boolean).join(' ');
     const left = untilText(new Date(new Date(s.eaten_at).getTime() + FOOD.durationMinutes * 60000), now); // реальное время
     return ctx.t('slime.food_slot', { item: stackName(ctx, { type_key: s.food, quality: s.quality ?? 3 }), bonus, pct: Math.round(k * 100), left });
   });
-  return [ctx.t('slime.food_title', { speed: Math.round(FOOD.speedBonusPerSlot * active.length * 100) }), ...parts];
+  const speed = Math.round((1 - needs.durationMultiplier(slime.food_slots, now)) * 100);
+  return [speed >= 0 ? ctx.t('slime.food_title', { speed }) : ctx.t('slime.food_title_slow', { speed: -speed }), ...parts];
 }
 
 /** Надетое одной строкой с прочностью: «🛡 Надето: 🏏 Дубина 36/40, ⛏️ Медная кирка 90/100». */
@@ -183,7 +192,7 @@ async function houseSuffix(db, ctx, slime) {
 async function slimeSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const lines = [
-    ctx.t('slime.title', { name: escapeHtml(slime.name) }) + (await houseSuffix(db, ctx, slime)),
+    ctx.t('slime.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
     ...foodLines(ctx, slime),
     inspirationText(ctx.t, slime),

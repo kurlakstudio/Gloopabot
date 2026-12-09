@@ -187,3 +187,49 @@ describe('качество еды (GDD §3.5.2)', () => {
     expect(needs.durationMultiplier(slots, T0)).toBe(needs.durationMultiplier(again, later));
   });
 });
+
+describe('отравление несвежей едой (GDD §3.5.2)', () => {
+  const { FOOD_POISON, BASE_STATS } = require('../../src/constants/needs');
+  test('шанс: ⚪ 20 %, 🟢 5 %, 🔵 0; «Здоровье» снижает до ×0,25', () => {
+    expect(needs.poisonChance(1)).toBeCloseTo(0.2);
+    expect(needs.poisonChance(2)).toBeCloseTo(0.05);
+    expect(needs.poisonChance(3)).toBe(0);
+    expect(needs.poisonChance(1, 500)).toBeCloseTo(0.1);
+    expect(needs.poisonChance(1, 5000)).toBeCloseTo(0.2 * FOOD_POISON.minFactor);
+  });
+
+  test('вид отравления: обычно своё у еды, в 10 % — случайное другое', () => {
+    const seq = (xs) => { let i = 0; return { next: () => xs[i++] }; };
+    expect(needs.rollPoisonKind(seq([0.5]), 'berries').key).toBe('diarrhea');
+    const other = needs.rollPoisonKind(seq([0.95, 0]), 'berries');
+    expect(other.key).not.toBe('diarrhea');
+    // Слот «чужого» отравления действует по своему виду: рвота от ягод — без замедления, плесень от ягод — −10 ⚡.
+    const mold = needs.eat([], 'berries', T0, 1, 'mold_cough');
+    expect(needs.maxStats(mold, T0).stamina).toBe(BASE_STATS.stamina - 10);
+    let n = 0;
+    const r = createRng(7);
+    for (let i = 0; i < 20000; i++) if (needs.rollPoisonKind(r, 'berries').key !== 'diarrhea') n++;
+    expect(n / 20000).toBeCloseTo(FOOD_POISON.otherChance, 1);
+  });
+
+  test('слот отравления: без бонуса, держит слот 60 мин, ту же еду можно сразу; несварение замедляет, плесень режет ⚡', () => {
+    let slots = needs.eat([], 'berries', T0, 1, 'diarrhea');
+    expect(slots[0]).toMatchObject({ food: 'berries', poison: 'diarrhea' });
+    expect(needs.maxStats(slots, T0)).toEqual({ hp: BASE_STATS.hp, stamina: BASE_STATS.stamina });
+    expect(needs.durationMultiplier(slots, T0)).toBe(1); // не ускоряет
+    expect(needs.eatRefusal(slots, 'berries', T0)).toBeNull(); // та же еда — можно
+    slots = needs.eat(slots, 'berries', T0, 3);
+    expect(slots).toHaveLength(2); // отравление не вытеснено
+    // Через 45 мин слот отравления всё ещё занят (без угасания), через 61 — свободен.
+    expect(needs.activePoisons(slots, at(45))).toHaveLength(1);
+    expect(needs.activePoisons(slots, at(61))).toHaveLength(0);
+    // Три слота: два отравления + еда — больше не съесть.
+    let full = needs.eat([], 'fried_meat', T0, 1, 'indigestion');
+    full = needs.eat(full, 'flatbread', T0, 1, 'mold_cough');
+    full = needs.eat(full, 'berries', T0, 3);
+    expect(needs.eatRefusal(full, 'fried_fish', T0)).toBe('slots_full');
+    expect(needs.durationMultiplier(full, T0)).toBeCloseTo((1 - FOOD.speedBonusPerSlot) * 1.2);
+    expect(needs.maxStats(full, T0).stamina).toBeCloseTo(BASE_STATS.stamina - 10 + 10);
+  });
+});
+

@@ -29,6 +29,7 @@ const SKILLS = Object.freeze({
   guarding:    { branch: 'pvp' },
   hunting:     { branch: 'pve' },
   stealth:     { branch: 'pve' },   // скрытность: прокрасться мимо босса на охоте
+  health:      { branch: 'pve' },   // здоровье: растёт после отравлений, снижает их шанс (GDD §3.5.2)
   melee:       { branch: 'combat_core' },
   ranged:      { branch: 'combat_core' },
   block:     { branch: 'combat_core' }

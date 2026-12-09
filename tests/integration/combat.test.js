@@ -135,6 +135,72 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(axe.quality).toBe(3);
   });
 
+  test('отравление (GDD §3.5.2): ⚪ ягоды (rng 0) — диарея: без бонуса, слот занят, +20 усталости, «Здоровье» растёт; рыба — рвота; 🔵 — без риска', async () => {
+    const slime = await slimeAt(meadow);
+    await database.query('UPDATE slimes SET fatigue = 10, hp = 40, hp_at = $2, food_slots = $3 WHERE id = $1', [slime.id, clock.now(), '[]']);
+    await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 2, quality: 1 });
+    await items.addToInventory(database, slime.id, { typeKey: 'fried_fish', quantity: 1, quality: 1 });
+    await items.addToInventory(database, slime.id, { typeKey: 'flatbread', quantity: 1, quality: 3 });
+    const stack = async (k, q) => (await items.listInventory(database, slime.id)).find((i) => i.type_key === k && i.quality === q);
+
+    const res = await activity.eat(slime.id, (await stack('berries', 1)).id);
+    expect(res).toEqual({ food: 'berries', poison: 'diarrhea' });
+    let s = await players.getSlime(database, slime.id);
+    expect(s.food_slots).toEqual([expect.objectContaining({ food: 'berries', poison: 'diarrhea' })]);
+    expect(Number(s.fatigue)).toBe(30);
+    expect((await items.getSkill(database, slime.id, 'health')).practice).toBeGreaterThan(0);
+    const { rows: [j] } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'food.poisoned'", [slime.id]);
+    expect(j.params).toEqual({ food: 'berries', poison: 'diarrhea' });
+
+    await activity.eat(slime.id, (await stack('fried_fish', 1)).id);
+    s = await players.getSlime(database, slime.id);
+    expect(Number(s.hp)).toBeCloseTo(25, 0); // −15
+    expect(s.food_slots.filter((x) => x.poison)).toHaveLength(2);
+
+    // 🔵 лепёшка — без риска даже при rng 0: обычный бонус.
+    expect(await activity.eat(slime.id, (await stack('flatbread', 3)).id)).toEqual({ food: 'flatbread' });
+
+    // Сводка: строка отравлений и шутка про диарею.
+    const digestSim = require('../../src/sim/digest');
+    const { translate } = require('../../src/locales');
+    const { rows: entries } = await database.query('SELECT * FROM journal_entries WHERE slime_id = $1', [slime.id]);
+    const out = digestSim.buildDigest({
+      t: (k, p) => translate('ru', k, p), variants: (k) => translate('ru', `journal.${k}`),
+      entries, slimes: [s], skillsNow: [], skillsBefore: [], since: new Date(0), now: clock.now(), offsetMin: 180, random: () => 0
+    });
+    expect(out.text).toContain('🤢 отравлений ×2');
+    expect(out.text).toMatch(/куст|вернул|вернулся|выйти обратно|громко/); // одна шутка на вид события — про диарею или рвоту
+  });
+
+  test('во сне здоровье и выносливость восстанавливаются вдвое быстрее (GDD §3.5.1)', async () => {
+    const { minutesToMs } = require('../../src/sim/time');
+    const { HEALTH } = require('../../src/constants/monsters');
+    const slime = await slimeAt(meadow);
+    await database.query('UPDATE slimes SET hp = 10, hp_at = $2, stamina = 0, stamina_at = $2, fatigue = 40, food_slots = $3 WHERE id = $1',
+      [slime.id, clock.now(), '[]']);
+    clock.advance(minutesToMs(10)); // 10 минут бодрствования — обычная скорость
+    await activity.startSleep(slime.id);
+    const asleep = await players.getSlime(database, slime.id);
+    expect(Number(asleep.hp)).toBeCloseTo(10 + 10 * HEALTH.regenPerMinute);
+    // 20 минут сна и «Стоп» — восстановление удвоено.
+    clock.advance(minutesToMs(20));
+    await activity.stop(slime.id);
+    const woke = await players.getSlime(database, slime.id);
+    expect(Number(woke.hp)).toBeCloseTo(10 + 10 * HEALTH.regenPerMinute + 20 * HEALTH.regenPerMinute * HEALTH.sleepRegenMultiplier);
+    expect(Number(woke.fatigue)).toBeLessThan(40);
+
+    // Полный сон до конца — здоровье тоже удвоено (раньше росло как наяву).
+    await database.query('UPDATE slimes SET hp = 10, hp_at = $2, fatigue = 10 WHERE id = $1', [slime.id, clock.now()]); // короткий сон — не упереться в максимум
+    await activity.startSleep(slime.id);
+    const { minutes } = (await players.getSlime(database, slime.id)).activity;
+    clock.advance(minutesToMs(minutes) + 1);
+    await scheduler.runOnce();
+    const rested = await players.getSlime(database, slime.id);
+    expect(rested.activity).toBeNull();
+    expect(10 + minutes * HEALTH.regenPerMinute * HEALTH.sleepRegenMultiplier).toBeLessThan(50);
+    expect(Number(rested.hp)).toBeCloseTo(10 + minutes * HEALTH.regenPerMinute * HEALTH.sleepRegenMultiplier, 0);
+  });
+
   test('охота на лугу стартовой зоны: бой по раундам до победы, добыча и практика', async () => {
     const slime = await slimeAt(meadow);
     const started = await hunt(combat, slime.id);

@@ -34,12 +34,35 @@ const DEFAULT_SETTINGS = Object.freeze({
 const HIGHLIGHT_WEIGHT = Object.freeze({
   death: 100,
   'skill.mastered': 80,
+  'raid.win': 78,
+  'ruins.win': 78,
+  'pvp.kill': 74,
+  'food.poisoned': 70,   // отравление — смешно, в сводку повыше (GDD §3.5.2)
+  'hunt.boss_met': 66,
+  'build.complete': 58,
   'fight.win': 60,
   'fight.fled': 50,
+  'world.depleted': 45,
+  'banditry.done': 45,
+  'war.siege': 42,
+  revive: 40,
+  'quest.done': 35,
+  'build.site': 32,
   'craft.done': 30,
+  'market.sold': 26,
+  'trade.done': 26,
+  'science.research': 25,
+  'farm.done': 25,
+  'settlement.work': 25,
+  'repair.done': 22,
   'gather.success': 20,
   'gather.fail': 15,
-  'sleep.done': 10
+  'build.step': 12,
+  'build.delivered': 12,
+  'sleep.done': 10,
+  'hunt.miss': 8,
+  'move.arrived': 5,
+  'item.dropped': 5
 });
 
 module.exports = { DIGEST_HOURS, DIGEST, DEFAULT_TZ_BY_LANG, ALERT_CATEGORIES, DEFAULT_SETTINGS, HIGHLIGHT_WEIGHT };

@@ -25,7 +25,7 @@ const { GATHERABLES } = require('../constants/gathering');
 const { SEASONS, GAME } = require('../constants/world');
 const reserves = require('../repositories/reserves');
 const { minutesToMs } = require('../sim/time');
-const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES } = require('../constants/afk');
+const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD } = require('../constants/afk');
 
 const THINK_EVENT = 'slime.think';
 
@@ -288,7 +288,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     const counts = {};
     for (const it of inventory) counts[it.type_key] = (counts[it.type_key] || 0) + Number(it.quantity);
     const max = needs.maxStats(slime.food_slots, now);
-    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
+    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' });
 
     const decision = behaviorSim.decide({
       behavior,
@@ -552,6 +552,14 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     });
   }
 
+  /** Реакция «несвежая еда» по кругу: есть всё → не есть ⚪ → не есть ⚪ и 🟢. */
+  function cycleBadFoodReaction(slimeId) {
+    return editBehavior(slimeId, (b) => {
+      const cur = b.reactions.badFood?.action || 'eat';
+      b.reactions.badFood = { action: BAD_FOOD.order[(BAD_FOOD.order.indexOf(cur) + 1) % BAD_FOOD.order.length] };
+    });
+  }
+
   function toggleToolReaction(slimeId) {
     return editBehavior(slimeId, (b) => {
       b.reactions.toolBroken = { action: b.reactions.toolBroken.action === 'skip' ? 'continue' : 'skip' };
@@ -560,7 +568,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
-    addStep, deleteStep, toggleRepeat, toggleSeason, setStockCondition, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction,
+    addStep, deleteStep, toggleRepeat, toggleSeason, setStockCondition, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
     THINK_EVENT
   };
 }

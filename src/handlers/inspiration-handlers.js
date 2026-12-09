@@ -9,6 +9,7 @@
 //   /refund <charge_id> <user_id>, /give_inspiration <user_id> <type_key> [n].
 
 const { InlineKeyboard } = require('grammy');
+const { SLIME_EMOJI } = require('../constants/slimes');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const repo = require('../repositories/inspiration');
@@ -60,8 +61,9 @@ async function slimesScreen(db, ctx, user, house, status) {
   const { activityLine, pick } = require('./screens');
   for (const s of slimes) {
     const mark = s.id === user.selected_slime_id ? '🔸' : '🟢';
+    const icon = s.emoji ? `${s.emoji} ` : ''; // значок слайма — чтобы различать (GDD §8.3)
     const cell = await world.getCellInfo(db, s.q, s.r);
-    lines.push(`${mark} <b>${escapeHtml(s.name)}</b>${s.afk ? ` · ${ctx.t('slimes.afk_mark')}` : ''}`);
+    lines.push(`${mark} ${icon}<b>${escapeHtml(s.name)}</b>${s.afk ? ` · ${ctx.t('slimes.afk_mark')}` : ''}`);
     lines.push(ctx.t('slimes.where', {
       region: escapeHtml(pick(ctx.lang, cell?.region_ru, cell?.region_en) || '—'),
       territory: escapeHtml(pick(ctx.lang, cell?.territory_ru, cell?.territory_en) || '—'),
@@ -69,7 +71,7 @@ async function slimesScreen(db, ctx, user, house, status) {
     }));
     lines.push(`   ${await activityLine(db, ctx, s, cell)}`);
     lines.push(`   ${inspirationText(ctx.t, s)}`, '');
-    kb.text(`${mark} ${s.name}`, `s:sel:${s.id}`).row();
+    kb.text(`${mark} ${icon}${s.name}`, `s:sel:${s.id}`).text(ctx.t('slimes.btn_emoji'), `s:em:${s.id}`).row();
   }
   lines.push('', ctx.t('slimes.next_title'));
   if (status.ok) lines.push(ctx.t('slimes.next_ready'));
@@ -249,6 +251,35 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
     await players.setSelectedSlime(database, ctx.from.id, slime.id);
     await ctx.answerCallbackQuery(ctx.t('slimes.selected', { name: slime.name }));
     return showSection(ctx, 'slime', { edit: true, slime });
+  });
+
+  // Значок слайма: выбрать эмодзи из набора (или убрать).
+  async function ownSlime(ctx, id) {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    const slime = house && await players.getSlime(database, Number(id));
+    return slime && slime.house_id === house.id ? slime : null;
+  }
+
+  bot.callbackQuery(/^s:em:(\d+)$/, async (ctx) => {
+    const slime = await ownSlime(ctx, ctx.match[1]);
+    if (!slime) return ctx.answerCallbackQuery(ctx.t('inspiration.error_not_found'));
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard();
+    SLIME_EMOJI.forEach((e, i) => {
+      kb.text(e === slime.emoji ? `✅${e}` : e, `s:es:${slime.id}:${i}`);
+      if (i % 8 === 7) kb.row();
+    });
+    kb.row().text(ctx.t('slimes.btn_emoji_none'), `s:es:${slime.id}:-1`).row().text(ctx.t('common.back'), 's:list');
+    return edit(ctx, { text: ctx.t('slimes.emoji_title', { name: escapeHtml(slime.name) }), keyboard: kb });
+  });
+
+  bot.callbackQuery(/^s:es:(\d+):(-1|\d+)$/, async (ctx) => {
+    const slime = await ownSlime(ctx, ctx.match[1]);
+    const i = Number(ctx.match[2]);
+    if (!slime || (i >= 0 && !SLIME_EMOJI[i])) return ctx.answerCallbackQuery(ctx.t('inspiration.error_not_found'));
+    await players.setSlimeEmoji(database, slime.id, i >= 0 ? SLIME_EMOJI[i] : null);
+    await ctx.answerCallbackQuery(ctx.t('notify.saved'));
+    return showSlimes(ctx);
   });
 
   bot.callbackQuery('s:new', async (ctx) => {

@@ -11,7 +11,7 @@ const crafting = require('./crafting');
 const combatSim = require('./combat');
 const hex = require('./hex');
 const worldSim = require('./world');
-const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
+const { AFK, LIMITS, DEFAULT_REACTIONS, BAD_FOOD } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
@@ -108,11 +108,13 @@ function anyTrue(conds, w) {
 }
 
 /** Лучшая еда из инвентаря, которую можно съесть сейчас. */
-function bestFood(inventory, foodSlots, now) {
+function bestFood(inventory, foodSlots, now, reactions = DEFAULT_REACTIONS) {
   // Лучшее — по сумме бонусов с учётом качества (GDD §3.5.2); при равенстве — стопка лучшего качества.
+  // Реакция «несвежая еда»: еду хуже порога не трогает (риск отравления).
+  const minQ = BAD_FOOD.minQuality[reactions?.badFood?.action] || 1;
   const worth = (i) => { const b = needs.foodBonus(i.type_key, i.quality); return b.hp + b.stamina; };
   return inventory
-    .filter((i) => FOODS[i.type_key] && !needs.eatRefusal(foodSlots, i.type_key, now))
+    .filter((i) => FOODS[i.type_key] && (i.quality ?? 3) >= minQ && !needs.eatRefusal(foodSlots, i.type_key, now))
     .sort((a, b) => worth(b) - worth(a) || (b.quality ?? 3) - (a.quality ?? 3))[0] || null;
 }
 
@@ -255,7 +257,7 @@ function evalStep(step, i, state, w) {
 
   if (step.type === 'eat') {
     if (started >= 1) return { done: true };
-    const food = bestFood(w.inventory, w.foodSlots, w.now);
+    const food = bestFood(w.inventory, w.foodSlots, w.now, w.reactions);
     return food ? { action: { type: 'eat', itemId: food.id } } : { done: true };
   }
 
@@ -286,7 +288,7 @@ function decide(w) {
   if (hpThreshold > 0 && (w.hpPct < hpThreshold || (resting && w.hpPct < AFK.hpResumePct))) {
     if (state?.scenario_id) note = { key: 'afk.stopped_hp', params: {} };
     const rest = { resting: true };
-    const food = bestFood(w.inventory, w.foodSlots, w.now);
+    const food = bestFood(w.inventory, w.foodSlots, w.now, behavior.reactions);
     if (food) return { action: { type: 'eat', itemId: food.id }, state: rest, note };
     return { action: { type: 'wait', minutes: AFK.restMinutes }, state: rest, note };
   }
@@ -305,7 +307,7 @@ function decide(w) {
 
   // 3. Еда: пустой слот и есть что съесть.
   if (needs.activeSlots(w.foodSlots, w.now).length < 3) {
-    const food = bestFood(w.inventory, w.foodSlots, w.now);
+    const food = bestFood(w.inventory, w.foodSlots, w.now, behavior.reactions);
     if (food) return { action: { type: 'eat', itemId: food.id }, state, note };
   }
 

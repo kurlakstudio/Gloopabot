@@ -42,8 +42,8 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const max = needs.maxStats(slime.food_slots, now);
     return {
       max,
-      hp: needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until }),
-      stamina: needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now })
+      hp: needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' }),
+      stamina: needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now, sleeping: slime.activity?.type === 'sleep' })
     };
   }
 

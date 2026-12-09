@@ -210,6 +210,29 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     expect(ctx.out.answers.pop()).toMatchObject({ show_alert: true });
     await bot.sendCallback(ctx, `s:sel:${slime.id}`);
     expect((await players.getUser(database, USER)).selected_slime_id).toBe(slime.id);
+
+    // Значок слайма (GDD §8.3): эмодзи из набора — в списке и на экране слайма; можно убрать.
+    const { SLIME_EMOJI } = require('../../src/constants/slimes');
+    await bot.sendCallback(ctx, `s:em:${slime.id}`);
+    const picker = ctx.out.edits.at(-1);
+    expect(picker.text).toContain('Значок для');
+    expect(buttons(picker.extra)).toEqual(expect.arrayContaining([`s:es:${slime.id}:0`, `s:es:${slime.id}:-1`]));
+    const fox = SLIME_EMOJI.indexOf('🦊');
+    await bot.sendCallback(ctx, `s:es:${slime.id}:${fox}`);
+    expect((await players.getSlime(database, slime.id)).emoji).toBe('🦊');
+    const withBadge = ctx.out.edits.at(-1);
+    expect(withBadge.text).toContain(`🦊 <b>${slime.name}</b>`);
+    expect(withBadge.extra.reply_markup.inline_keyboard.flat().some((b) => b.text.includes(`🦊 ${slime.name}`))).toBe(true);
+    await bot.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.edits.at(-1).text).toContain(`🦊 ${slime.name}`);
+    // Чужой слайм и несуществующий значок — нельзя.
+    const other = await ensurePlayer(database, { userId: USER + 777, firstName: 'O', language: 'ru' });
+    await bot.sendCallback(ctx, `s:es:${other.slime.id}:${fox}`);
+    expect((await players.getSlime(database, other.slime.id)).emoji).toBeNull();
+    await bot.sendCallback(ctx, `s:es:${slime.id}:999`);
+    expect((await players.getSlime(database, slime.id)).emoji).toBe('🦊');
+    await bot.sendCallback(ctx, `s:es:${slime.id}:-1`);
+    expect((await players.getSlime(database, slime.id)).emoji).toBeNull();
   });
 
   test('АФК без вдохновения не включается', async () => {

@@ -3,6 +3,7 @@
 // Действия разделов «Дела» и «Вещи»: добыча, охота и бой, сон, ремесло, еда, снаряжение, навыки.
 // Сами экраны разделов — screens.js.
 
+const { poisonEffect } = require('./item-view');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark } = require('./item-view');
 const knowledgeService = require('../services/knowledgeService');
@@ -28,10 +29,11 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     return fn(slime);
   }
 
-  async function run(ctx, action, okKey) {
+  /** Сделать действие; удалось — всплывающее okKey (или своё из answerFor(), если вернёт объект). */
+  async function run(ctx, action, okKey, answerFor = () => null) {
     try {
       await action();
-      await ctx.answerCallbackQuery(ctx.t(okKey));
+      await ctx.answerCallbackQuery(answerFor() || ctx.t(okKey));
     } catch (err) {
       if (!(err instanceof ActivityError)) throw err;
       // Подробности ошибки — в текст (пошлина: металл и сумма; стройка: нужная практика).
@@ -109,7 +111,10 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
   }));
 
   bot.callbackQuery(/^a:eat:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
-    const ok = await run(ctx, () => activity.eat(slime.id, ctx.match[1]), 'inventory.eaten');
+    let res = null;
+    const ok = await run(ctx, async () => { res = await activity.eat(slime.id, ctx.match[1]); }, 'inventory.eaten', () => (res?.poison
+      ? { text: ctx.t('inventory.poisoned', { name: slime.name, poison: ctx.t(`poison.${res.poison}`), effect: poisonEffect(ctx.t, res.poison) }), show_alert: true }
+      : null));
     if (ok) await showSection(ctx, 'items', { edit: true });
   }));
 
@@ -283,7 +288,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     if (slime.activity?.type !== 'fight') return showScreen(ctx);
     const now = new Date();
     const max = needs.maxStats(slime.food_slots, now);
-    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
+    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' });
     const view = fightView(ctx, slime, {
       outcome: 'continue', activity: slime.activity, monster: slime.activity.monster, round: slime.activity.last, hp, hpMax: max.hp
     });
