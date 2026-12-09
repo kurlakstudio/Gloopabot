@@ -4,6 +4,7 @@
 // 🎒 Вещи, 🧠 АФК. Каждый — текст + своё инлайн-подменю. Чистая сборка: данные из репозиториев.
 
 const coords = require('../sim/coords');
+const realm = require('../repositories/realm');
 const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { describeNeighbourhood } = require('./map-describe');
@@ -80,6 +81,25 @@ function untilText(iso, now = new Date()) {
 /** Сколько реального времени осталось до конца таймерного занятия, «м:сс». */
 function remainingText(activity, now = new Date()) {
   return untilText(new Date(new Date(activity.started_at).getTime() + minutesToMs(activity.minutes)), now);
+}
+
+/**
+ * Постройки на клетке слайма и чьи они (кварталы ратуши, шалаш, стройки — тоже) — строкой
+ * «🏠 Здесь: Усадьба (твой род), Шалаш — стройка (Чужаки)»; на пустой клетке — null.
+ */
+async function buildingsHereLine(db, ctx, slime) {
+  const here = (await land.buildingsAt(db, slime.q, slime.r)).filter((b) => b.status !== 'abandoned');
+  if (!here.length) return null;
+  const labels = new Map();
+  const parts = [];
+  for (const b of here) {
+    if (!labels.has(b.house_id)) {
+      labels.set(b.house_id, b.house_id === slime.house_id ? ctx.t('slimes.house_own') : escapeHtml(await realm.houseLabel(db, b.house_id)));
+    }
+    const site = b.status === 'site' ? ` ${ctx.t('slimes.building_site')}` : '';
+    parts.push(`${ctx.t(`building.${b.kind}`)}${site} (${labels.get(b.house_id)})`);
+  }
+  return ctx.t('slimes.buildings_here', { list: parts.join(', ') }).trim();
 }
 
 /** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
@@ -228,6 +248,8 @@ async function mapSection(db, ctx, slime) {
     }),
     ctx.t('slime.terrain', { terrain: ctx.t(`terrain.${cell.terrain}`), ...coords.params(slime) })
   ];
+  const builtHere = await buildingsHereLine(db, ctx, slime); // постройки и стройки на клетке
+  if (builtHere) lines.push(builtHere);
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
   else if (cell.territory_id) lines.push(ownerLine(ctx, cell, await land.ownerInfo(db, cell.territory_id)));
   lines.push(seasonLine(ctx, new Date()));
@@ -509,5 +531,5 @@ async function afkSection(db, ctx, slime) {
 const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, movingLine, remainingText, untilText, fmt1, pick, forecastScreen, seasonLine, repairLabel
+  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, fmt1, pick, forecastScreen, seasonLine, repairLabel
 };

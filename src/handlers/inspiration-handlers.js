@@ -10,8 +10,6 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
-const realm = require('../repositories/realm');
-const land = require('../repositories/land');
 const { SLIME_EMOJI, SLIME_EMOJI_ROWS } = require('../constants/slimes');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
@@ -61,7 +59,7 @@ async function slimesScreen(db, ctx, user, house, status) {
   if (!house.name) lines.push(`<i>${ctx.t('slimes.house_unnamed')}</i>`, '');
   const kb = new InlineKeyboard();
   // У каждого — где он и чем занят, чтобы понимать, кто это (как на его экране).
-  const { activityLine, pick } = require('./screens');
+  const { activityLine, pick, buildingsHereLine } = require('./screens');
   for (const s of slimes) {
     const mark = s.id === user.selected_slime_id ? '🔸' : '🟢';
     const icon = s.emoji ? `${s.emoji} ` : ''; // значок слайма — чтобы различать (GDD §8.3)
@@ -73,17 +71,8 @@ async function slimesScreen(db, ctx, user, house, status) {
       terrain: ctx.t(`terrain.${cell?.terrain || 'field'}`), ...coords.params(s)
     }));
     // Постройки на этой клетке и чьи они (кварталы ратуши и шалаш — тоже).
-    const here = (await land.buildingsAt(db, s.q, s.r)).filter((b) => b.status !== 'abandoned');
-    if (here.length) {
-      const labels = new Map();
-      const parts = [];
-      for (const b of here) {
-        if (!labels.has(b.house_id)) labels.set(b.house_id, b.house_id === s.house_id ? ctx.t('slimes.house_own') : escapeHtml(await realm.houseLabel(db, b.house_id)));
-        const site = b.status === 'site' ? ` ${ctx.t('slimes.building_site')}` : '';
-        parts.push(`${ctx.t(`building.${b.kind}`)}${site} (${labels.get(b.house_id)})`);
-      }
-      lines.push(ctx.t('slimes.buildings_here', { list: parts.join(', ') }));
-    }
+    const builtHere = await buildingsHereLine(db, ctx, s);
+    if (builtHere) lines.push(`   ${builtHere}`);
     lines.push(`   ${await activityLine(db, ctx, s, cell)}`);
     lines.push(`   ${inspirationText(ctx.t, s)}`, '');
     kb.text(`${mark} ${icon}${s.name}`, `s:sel:${s.id}`).text(ctx.t('slimes.btn_emoji'), `s:em:${s.id}`).row();

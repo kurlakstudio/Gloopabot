@@ -247,6 +247,10 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 's:list');
     const withBuildings = ctx.out.edits.at(-1).text;
     expect(withBuildings).toContain('🏠 Здесь: Усадьба — стройка (твой род), Шалаш — стройка (Чужаки)');
+    // На экране карты — та же строка под ландшафтом.
+    await bot.sendCallback(ctx, 'm:map');
+    const mapScreen = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
+    expect(mapScreen.text).toContain('🏠 Здесь: Усадьба — стройка (твой род), Шалаш — стройка (Чужаки)');
     await database.query('DELETE FROM buildings WHERE id = ANY($1::bigint[])', [[manor.id, hut.id]]);
   });
 
