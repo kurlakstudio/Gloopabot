@@ -18,6 +18,7 @@ const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD } = require('../constants/recipes');
+const { AUTOPLAY } = require('../constants/autoplay');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -51,7 +52,7 @@ const SECTIONS = Object.freeze({
   afk: () => ({
     scBase: LIMITS.scenarios.base, scMax: LIMITS.scenarios.max, stBase: LIMITS.steps.base, stMax: LIMITS.steps.max,
     recheck: AFK.idleRecheckMinutes, note: AFK.noteRepeatHours, round: AFK.roundMinutes, hpLow: DEFAULT_REACTIONS.hpLow.threshold,
-    sleep: AFK.sleepAtFatigue
+    sleep: AFK.sleepAtFatigue, idle: AUTOPLAY.idleMinutes, wander: AUTOPLAY.wanderMinutes, radius: AUTOPLAY.radius
   }),
   skills: () => ({ mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · ') }),
   world: () => ({}),

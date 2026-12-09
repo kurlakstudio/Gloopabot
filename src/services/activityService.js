@@ -40,6 +40,7 @@ const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { QUALITY_CAP } = require('../constants/items');
 const { FOOD_POISON, FATIGUE } = require('../constants/needs');
+const { isAuto } = require('../sim/autoplay');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
 
@@ -480,7 +481,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   async function notify(db, slime, key, params = {}, extra = {}) {
     const owner = await players.getSlimeOwner(db, slime.id);
-    if (slime.afk && AFK_SILENT.has(key)) return owner;
+    if (isAuto(slime) && AFK_SILENT.has(key)) return owner; // АФК и самоиграйка — без мелких сообщений
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       payload: { key, slimeId: slime.id, params: { name: slime.name, ...params }, ...extra }
@@ -491,7 +492,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   async function applySkill(db, slime, skill, success, now) {
     const before = await items.getSkill(db, slime.id, skill);
     // Освоение — только ручными действиями (GDD §3.4.2): в АФК практика растёт, освоение — нет.
-    const after = skills.applyAction(before, { success, manual: !slime.afk, now, multiplier: houseService.restMultiplier(slime, now) });
+    const after = skills.applyAction(before, { success, manual: !isAuto(slime), now, multiplier: houseService.restMultiplier(slime, now) });
     await items.saveSkill(db, slime.id, skill, after, now);
     return after;
   }
@@ -836,7 +837,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   async function finish(db, slime) {
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
-    if (slime.afk) await scheduleThink(db, slime.id, clock.now());
+    if (isAuto(slime)) await scheduleThink(db, slime.id, clock.now());
   }
 
   /** Дополнительные сообщения: освоение, упор в веху, полный инвентарь. */

@@ -123,6 +123,12 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
   });
 }
 
+/** Характер слайма и самоиграйка (GDD §3.5.7): «🎭 Характер: 🍽 Обжора · 🌀 самоиграйка уже 2 ч». */
+function temperamentLine(ctx, slime, now = new Date()) {
+  const base = ctx.t('slime.temperament', { t: ctx.t(`temperament.${slime.temperament || 'glutton'}`) });
+  return slime.autoplay_since ? `${base} · ${ctx.t('slime.autoplay_on', { left: leftText(ctx.t, now, new Date(slime.autoplay_since)) })}` : base;
+}
+
 /** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
 function statusLine(ctx, slime, now = new Date()) {
   const max = needs.maxStats(slime.food_slots, now);
@@ -240,6 +246,7 @@ async function slimeSection(db, ctx, slime) {
     inspirationText(ctx.t, slime),
     await shelterLine(db, ctx, slime),
     ...(await outlawLine(db, ctx, slime)),
+    temperamentLine(ctx, slime),
     '',
     await activityLine(db, ctx, slime, cell)
   ];

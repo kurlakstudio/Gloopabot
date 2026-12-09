@@ -329,6 +329,52 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
   });
 
+  test('самоиграйка (GDD §3.5.7): час простоя — Обжора добывает и ест, сытый бродит раз в 30 мин; ни одного сообщения за круги; ручное действие выключает', async () => {
+    await database.query('UPDATE slimes SET afk = false, activity = NULL, activity_event_id = NULL, autoplay_since = NULL');
+    const slime = await slimeAt(meadow);
+    await database.query('UPDATE slimes SET last_busy_at = $2, food_slots = $3 WHERE id = $1', [slime.id, new Date(clock.now().getTime() - 30 * MIN), '[]']);
+    expect(await afk.autoplayTick(clock.now())).toBe(0); // простой 30 мин — рано
+    await database.query('UPDATE slimes SET last_busy_at = $2 WHERE id = $1', [slime.id, new Date(clock.now().getTime() - 61 * MIN)]);
+    await database.query('DELETE FROM outbox');
+    expect(await afk.autoplayTick(clock.now())).toBe(1);
+    expect((await players.getSlime(database, slime.id)).autoplay_since).not.toBeNull();
+    expect(await afk.autoplayTick(clock.now())).toBe(0); // уже идёт — второй раз не начинает
+
+    // Голодный Обжора на лугу: собирает ягоды и ест. Освоение от самоиграйки не растёт.
+    await run(90);
+    const { rows: ate } = await database.query(
+      "SELECT type FROM journal_entries WHERE slime_id = $1 AND type IN ('gather.success', 'food.poisoned') ORDER BY id", [slime.id]);
+    expect(ate.map((r) => r.type)).toEqual(expect.arrayContaining(['gather.success', 'food.poisoned'])); // ⚪ ягоды при rng 0 — отравление, но ел
+    const foraging = await items.getSkill(database, slime.id, 'foraging');
+    expect(foraging.practice).toBeGreaterThan(0);
+    expect(foraging.manual_successes).toBe(0);
+
+    // Сытый: бродит раз в 30 мин — за 2 часа 4 шага, не дальше 5 клеток от начала.
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, fatigue = 0, food_slots = $2 WHERE id = $1', [slime.id,
+      JSON.stringify(['berries', 'fried_fish', 'flatbread'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() })))]);
+    await database.query("DELETE FROM journal_entries WHERE slime_id = $1 AND type = 'autoplay.wander'", [slime.id]);
+    await afk.autoplayThink(await players.getSlime(database, slime.id), clock.now());
+    await run(119);
+    const { rows: [w] } = await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type = 'autoplay.wander'", [slime.id]);
+    expect(w.n).toBe(4);
+    const hex = require('../../src/sim/hex');
+    const now = await players.getSlime(database, slime.id);
+    expect(hex.distance(now, now.autoplay_state.origin)).toBeLessThanOrEqual(5);
+
+    // За все круги — ни одного сообщения этому игроку (сбор, еда, приход — молча).
+    const { rows: msgs } = await database.query(`SELECT o.payload->>'key' AS k FROM outbox o JOIN houses h ON h.user_id = o.chat_id
+      JOIN slimes s ON s.house_id = h.id WHERE s.id = $1`, [slime.id]);
+    expect(msgs.map((m) => m.k)).toEqual([]);
+    const { rows: [on] } = await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type = 'autoplay.on'", [slime.id]);
+    expect(on.n).toBe(1);
+
+    // Ручное действие — самоиграйка выкл., простой заново.
+    await players.touchBusy(database, slime.id);
+    const off = await players.getSlime(database, slime.id);
+    expect(off.autoplay_since).toBeNull();
+    expect(await afk.think(slime.id)).toBe('off'); // без АФК и самоиграйки — не думает
+  });
+
   test('выключение АФК: слайм перестаёт брать новые дела', async () => {
     const slime = await slimeAt(meadow, ['foraging']);
     const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');

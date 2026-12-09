@@ -249,7 +249,7 @@ async function handIn(db, slime, questId, now) {
   );
   // Освоение квеста — от ручного выполнения (дальше его можно делать в АФК).
   if (!slime.afk) await db.query('INSERT INTO quest_mastery (slime_id, quest_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [slime.id, q.id]);
-  await practice(db, slime, 'questing', { manual: !slime.afk, now });
+  await practice(db, slime, 'questing', { manual: !require('../sim/autoplay').isAuto(slime), now });
   const giver = await players.getSlime(db, q.giver_slime_id);
   if (giver) await practice(db, giver, 'persuasion', { manual: true, now });
   const giverOwner = await players.getSlimeOwner(db, q.giver_slime_id);

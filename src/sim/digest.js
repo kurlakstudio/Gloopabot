@@ -98,7 +98,9 @@ const TEMPLATE_KEY = {
   'market.sold': 'market_sold',
   'trade.done': 'trade',
   'quest.done': 'quest_done',
-  'item.dropped': 'dropped'
+  'item.dropped': 'dropped',
+  'autoplay.on': 'autoplay_on',
+  'autoplay.wander': 'autoplay_wander'
 };
 
 /** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */
@@ -169,7 +171,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const gathered = {};
     const crafted = {};
     const cooked = {};
-    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0, miss: 0, poison: 0 };
+    const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0, miss: 0, poison: 0, autoplay: 0 };
     // Стройка: заложено, сдано на стройки, действия строителя, достроено.
     const laid = {};
     const delivered = {};
@@ -186,6 +188,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       if (e.type === 'fight.fled') count.fled++;
       if (e.type === 'hunt.miss') count.miss++;
       if (e.type === 'food.poisoned') count.poison++;
+      if (e.type === 'autoplay.on' || e.type === 'autoplay.wander') count.autoplay++;
       if (e.type === 'death') count.death++;
       if (e.type === 'move.arrived') count.walk++;
       if (e.type === 'sleep.done') count.sleep++;
@@ -205,6 +208,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
     if (count.miss) totals.push(t('digest.hunt_miss', { n: count.miss }));
     if (count.poison) totals.push(t('digest.poisoned', { n: count.poison }));
+    if (count.autoplay) totals.push(t('digest.autoplay')); // самоиграйка (GDD §3.5.7)
     if (count.death) totals.push(t('digest.deaths', { n: count.death }));
     if (count.walk) totals.push(t('digest.walks', { n: count.walk }));
     if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));

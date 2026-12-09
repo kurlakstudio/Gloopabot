@@ -75,7 +75,9 @@
     "food_slot": "   {{item}}: {{bonus}} to max · strength {{pct}}% · {{left}} left",
     "hunt_search": "🔍 Looking for game, {{left}} left",
     "poison_slot": "   {{icon}} {{poison}} ({{item}}): slot taken for {{left}} · {{effect}}",
-    "food_title_slow": "🍽 Fed: tasks {{speed}}% slower"
+    "food_title_slow": "🍽 Fed: tasks {{speed}}% slower",
+    "temperament": "🎭 Temperament: {{t}}",
+    "autoplay_on": "🌀 on its own for {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -904,6 +906,20 @@
       "The {{item}} is no longer with us: {{name}} tidied up the bag.",
       "{{name}} left the {{item}} on the road. Someone will find it and rejoice.",
       "{{name}} parted with the {{item}}. The bag sighed with relief."
+    ],
+    "autoplay_on": [
+      "{{name}} got bored without work and decided the best job is eating.",
+      "Nobody called {{name}} — so {{name}} went looking for a snack.",
+      "{{name}} declared a holiday. A well-fed one.",
+      "With no orders, {{name}} remembered the main thing: the belly is empty."
+    ],
+    "autoplay_wander": [
+      "Full and lazy, {{name}} waddled over to ({{x}}, {{y}}).",
+      "{{name}} wandered around looking busy. There was no business.",
+      "The well-fed {{name}} rolled to the next cell — just because it can.",
+      "{{name}} went wherever its eyes looked. They looked at ({{x}}, {{y}}).",
+      "{{name}} took an evening stroll. In the morning. And in the afternoon.",
+      "Digesting lunch, {{name}} toured the neighbourhood. Twice."
     ]
   },
   "digest": {
@@ -932,7 +948,8 @@
     "ruins_win": "🏚 ruins: the guardian is defeated, loot taken",
     "of_house": " «{{house}}»",
     "hunt_miss": "🔍 no game found ×{{n}}",
-    "poisoned": "🤢 poisonings ×{{n}}"
+    "poisoned": "🤢 poisonings ×{{n}}",
+    "autoplay": "🌀 had nothing to do — wandered around and stuffed its belly"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -1885,7 +1902,7 @@
     "title_bosses": "👹 Bosses and stealth",
     "text_bosses": "• When a resource reserve runs out, the territory’s <b>raid boss</b> wakes up. Game wiped out — the <b>pack leader</b> ({{packHp}} health). Bosses in the starter zone are weaker (×{{starter}}).\n• Boss health is <b>shared</b>: anyone can fight it. Victory restores the reserve; the reward is {{reward}}% of the restored amount by damage share. What does not fit in the bag goes to house storage.\n• Boss fights are in 🔨 Work.\n• Hunting on a territory with a living boss may lead right to it: {{chance}}% chance. The <b>Stealth</b> skill lowers it to {{minChance}}% and grows every time the slime sneaks past.\n• In AFK only slimes that have fought bosses before will engage.",
     "title_afk": "🧠 AFK and scenarios",
-    "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.",
+    "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.",
     "title_skills": "🎓 Skills",
     "text_skills": "• Every action grows the <b>practice</b> of its skill; the higher the practice, the slower it grows.\n• <b>Mastery</b>: {{mastery}} successful manual actions. Only mastered skills work in AFK.\n• Practice <b>milestones</b>: {{milestones}}. At a milestone growth stops until the slime reads that milestone’s <b>book</b>.\n• Books are written by slimes with the Literacy perk who reached the milestone themselves; reading happens in a shelter.\n• Rest after sleeping in a shelter speeds up practice (see “Sleep, food, rest”).\n• Skills are in 🟢 Slime → “Skills”.",
     "title_world": "🗺 World and map",
@@ -1920,5 +1937,8 @@
     "effect_visions": "stamina at zero",
     "effect_sour_belly": "health regenerates at half speed",
     "effect_mold_cough": "max ⚡ −{{n}}"
+  },
+  "temperament": {
+    "glutton": "🍽 Glutton"
   }
 }

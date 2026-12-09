@@ -13,6 +13,7 @@ const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
 const items = require('../repositories/items');
 const { OVERLOAD } = require('../constants/recipes');
+const { isAuto } = require('../sim/autoplay');
 const { practice } = require('./practice');
 const partyService = require('./partyService');
 const { scheduleThink } = require('./afkService');
@@ -114,7 +115,7 @@ function createMovementService({ database, clock }) {
       fatigue: needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain) * fx.fatigueMultiplier)
     });
     // «Странствие» растёт от шагов и увеличивает грузоподъёмность (слой 7c).
-    await practice(db, slime, 'travel', { manual: !slime.afk, now: clock.now() });
+    await practice(db, slime, 'travel', { manual: !isAuto(slime), now: clock.now() });
 
     if (result.arrived) {
       await players.updateSlimeState(db, slime.id, {
@@ -127,7 +128,7 @@ function createMovementService({ database, clock }) {
         params: { q: result.position.q, r: result.position.r, territoryId: cell?.territory_id || null }
       });
       // В АФК — не сообщать о каждом приходе, а думать дальше.
-      if (slime.afk) {
+      if (isAuto(slime)) { // АФК и самоиграйка — без сообщения, думать дальше
         await scheduleThink(db, slime.id, clock.now());
         return 'done';
       }

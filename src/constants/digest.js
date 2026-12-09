@@ -62,6 +62,8 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'sleep.done': 10,
   'hunt.miss': 8,
   'move.arrived': 5,
+  'autoplay.on': 9,
+  'autoplay.wander': 6,
   'item.dropped': 5
 });
 

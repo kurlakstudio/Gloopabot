@@ -27,6 +27,8 @@ function manualTakeover({ database, afk }) {
         await afk.setAfk(slime.id, false);
         await ctx.reply(ctx.t('afk.manual_takeover', { name: slime.name }));
       }
+      // Ручное действие: простой — заново, самоиграйка — выкл. (GDD §3.5.7).
+      if (slime) await players.touchBusy(database, slime.id);
     }
     return next();
   };

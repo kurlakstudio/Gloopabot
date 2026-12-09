@@ -25,6 +25,7 @@ const { createPvpService } = require('./src/services/pvpService');
 const auctionService = require('./src/services/auctionService');
 const warService = require('./src/services/warService');
 const { createTradeService } = require('./src/services/tradeService');
+const events = require('./src/repositories/events');
 const { createScheduler } = require('./src/worker/scheduler');
 const { createSender } = require('./src/worker/sender');
 const { createMapPhotoService } = require('./src/services/mapPhotoService');
@@ -56,6 +57,7 @@ async function main() {
       [combat.REVIVE_EVENT]: combat.handleReviveEvent,
       [combat.SEARCH_EVENT]: combat.handleSearchEvent,
       [afk.THINK_EVENT]: afk.handleThinkEvent,
+      [afk.AUTOPLAY_TICK]: afk.handleAutoplayTick,
       [digest.DIGEST_EVENT]: digest.handleDigestEvent,
       [inspiration.END_EVENT]: inspiration.handleEndEvent,
       [inspiration.WARN_EVENT]: inspiration.handleWarnEvent,
@@ -78,6 +80,11 @@ async function main() {
   await digest.cleanupJournal();
   await database.transaction((db) => worldService.scheduleNextSeason(db, systemClock.now()));
   await database.transaction((db) => landService.scheduleLandCheck(db, systemClock.now()));
+  // Самоиграйка (GDD §3.5.7): поиск простаивающих слаймов — одно отложенное событие на мир.
+  await database.transaction(async (db) => {
+    const { rows } = await db.query("SELECT 1 FROM scheduled_events WHERE type = $1 AND status = 'pending' LIMIT 1", [afk.AUTOPLAY_TICK]);
+    if (!rows.length) await events.scheduleEvent(db, { type: afk.AUTOPLAY_TICK, dueAt: systemClock.now(), payload: {} });
+  });
   await database.transaction((db) => houseService.scheduleUpkeep(db, systemClock.now()));
   await database.transaction((db) => settlementService.scheduleTick(db, systemClock.now()));
   const cleanup = setInterval(() => digest.cleanupJournal().catch((err) => console.error('[WORKER] Очистка журнала:', err)), 6 * 60 * 60 * 1000);

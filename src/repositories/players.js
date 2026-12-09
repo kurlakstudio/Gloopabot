@@ -105,7 +105,8 @@ async function renameHouse(db, houseId, name) {
 
 async function updateSlimeState(db, slimeId, { q, r, activity, activityEventId }) {
   await db.query(
-    'UPDATE slimes SET q = $2, r = $3, activity = $4, activity_event_id = $5 WHERE id = $1',
+    // last_busy_at — когда слайм последний раз сменил занятие (простой для самоиграйки, GDD §3.5.7).
+    'UPDATE slimes SET q = $2, r = $3, activity = $4, activity_event_id = $5, last_busy_at = now() WHERE id = $1',
     [slimeId, q, r, activity ? JSON.stringify(activity) : null, activityEventId || null]
   );
 }
@@ -130,6 +131,17 @@ async function setBehavior(db, slimeId, behavior) {
 
 async function setAfk(db, slimeId, afk) {
   await db.query('UPDATE slimes SET afk = $2, afk_state = NULL WHERE id = $1', [slimeId, afk]);
+}
+
+/** Самоиграйка (GDD §3.5.7): since — начало (null — выкл.), state — { origin, next_wander_at }. */
+async function setAutoplay(db, slimeId, since, state = null) {
+  await db.query('UPDATE slimes SET autoplay_since = $2, autoplay_state = $3 WHERE id = $1',
+    [slimeId, since, since && state ? JSON.stringify(state) : null]);
+}
+
+/** Ручное действие с слаймом: простой — заново, самоиграйка — выкл. */
+async function touchBusy(db, slimeId) {
+  await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL WHERE id = $1', [slimeId]);
 }
 
 async function setAfkState(db, slimeId, state) {
@@ -161,5 +173,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState, setSlimeEmoji
+  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy
 };

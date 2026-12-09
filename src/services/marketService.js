@@ -143,7 +143,7 @@ async function buy(db, slime, lotId, quantity, now) {
   if (q >= Number(row.quantity)) await db.query('UPDATE market_lots SET closed_at = $2 WHERE id = $1', [lot.id, now]);
 
   // Торговля растёт у обоих; освоение — только от ручных сделок.
-  await practice(db, slime, 'trading', { manual: !slime.afk, now });
+  await practice(db, slime, 'trading', { manual: !require('../sim/autoplay').isAuto(slime), now });
   const seller = await players.getSlime(db, lot.seller_slime_id);
   if (seller) await practice(db, seller, 'trading', { manual: !lot.afk, now });
   const sellerOwner = await players.getSlimeOwner(db, lot.seller_slime_id);

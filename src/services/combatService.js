@@ -30,6 +30,7 @@ const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
 const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
 const { scheduleThink } = require('./afkService');
+const { isAuto } = require('../sim/autoplay');
 const worldFeed = require('./worldFeedService');
 const { ITEM_TYPES } = require('../constants/items');
 
@@ -181,7 +182,7 @@ function createCombatService({ database, clock, rng = null }) {
       if (r.noGame) {
         const st = slime.afk_state;
         if (st?.started > 0) await players.setAfkState(db, slime.id, { ...st, started: st.started - 1 });
-        if (slime.afk) await scheduleThink(db, slime.id, now);
+        if (isAuto(slime)) await scheduleThink(db, slime.id, now);
       }
       return 'done';
     }
@@ -387,7 +388,7 @@ function createCombatService({ database, clock, rng = null }) {
       fatigue: needs.fatigueAfter(slime.fatigue, 'fight', rounds * COMBAT.minutesPerRound * worldSim.effectsAt(now).fatigueMultiplier)
     });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
-    if (slime.afk) await scheduleThink(db, slime.id, now);
+    if (isAuto(slime)) await scheduleThink(db, slime.id, now);
   }
 
   /** Гибель: штраф и воскрешение через 30 игровых минут (GDD §3.3). */
@@ -480,7 +481,7 @@ function createCombatService({ database, clock, rng = null }) {
       chatId: owner.user_id,
       payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name }, buttons: [{ key: 'slime.btn_open', data: 's:open' }] }
     });
-    if (slime.afk) await scheduleThink(db, slime.id, now);
+    if (isAuto(slime)) await scheduleThink(db, slime.id, now);
     return 'done';
   }
 
