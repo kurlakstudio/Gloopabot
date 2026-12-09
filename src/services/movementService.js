@@ -11,6 +11,8 @@ const events = require('../repositories/events');
 const needs = require('../sim/needs');
 const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
+const items = require('../repositories/items');
+const { OVERLOAD } = require('../constants/recipes');
 const { practice } = require('./practice');
 const partyService = require('./partyService');
 const { scheduleThink } = require('./afkService');
@@ -56,7 +58,9 @@ function createMovementService({ database, clock }) {
       // Сезон: затопленные поймы непроходимы, шаг быстрее или медленнее (GDD §3.11).
       const fx = worldSim.effectsAt(clock.now());
       const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
-      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier);
+      // Перегруз (GDD §3.13.2): вещи тяжелее грузоподъёмности — шаг вдвое дольше.
+      const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1;
+      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier * slow);
       if (!plan) throw new MovementError('no_path');
 
       await events.cancelEvent(db, slime.activity_event_id);
@@ -102,7 +106,8 @@ function createMovementService({ database, clock }) {
     const fx = worldSim.effectsAt(clock.now());
     // Разлив: шаг по затопленной пойме вдвое дольше и утомляет вдвое сильнее.
     const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
-    const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier);
+    const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1; // перегруз (GDD §3.13.2)
+    const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier * slow);
     // Ходьба утомляет (техдизайн слоя 2, §3.1); летом и в жару — сильнее (слой 6).
     const stepTerrain = terrainAt(result.position.q, result.position.r);
     await players.updateSlimeNeeds(db, slime.id, {
@@ -129,7 +134,7 @@ function createMovementService({ database, clock }) {
       await events.enqueueMessage(db, {
         chatId: owner.user_id,
         payload: {
-          key: 'move.arrived',
+          key: 'move.arrived', slimeId: slime.id,
           params: { name: slime.name, ...coords.params(result.position) },
           localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } },
           keys: { terrain: `terrain.${cell?.terrain}` },

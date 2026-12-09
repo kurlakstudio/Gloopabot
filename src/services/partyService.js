@@ -54,7 +54,7 @@ async function invite(db, leader, targetSlimeId) {
   const owner = await players.getSlimeOwner(db, target.id);
   await events.enqueueMessage(db, {
     chatId: owner.user_id,
-    payload: { key: 'party.invited', params: { name: target.name, leader: leader.name }, buttons: [{ key: 'party.btn_open', data: 'pt:o' }] }
+    payload: { key: 'party.invited', slimeId: target.id, params: { name: target.name, leader: leader.name }, buttons: [{ key: 'party.btn_open', data: 'pt:o' }] }
   });
   return inv;
 }

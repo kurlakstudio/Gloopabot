@@ -223,7 +223,8 @@
     "drop_one": "🗑 1 pc",
     "drop_all": "🗑 All (×{{n}})",
     "dropped": "Dropped: {{item}} ×{{n}}",
-    "poisoned": "🤢 {{name}} ate something wrong: {{poison}}! {{effect}}. A food slot is taken for an hour, Health grows."
+    "poisoned": "🤢 {{name}} ate something wrong: {{poison}}! {{effect}}. A food slot is taken for an hour, Health grows.",
+    "overload": "🐌 <b>Overloaded</b>: {{weight}} of {{max}} kg — walks {{n}}× slower. Unload at a storage, drop or eat the extra."
   },
   "cook": {
     "title": "🍳 <b>Crafting</b>",
@@ -1043,7 +1044,11 @@
     "emoji_title": "🎨 <b>Badge for {{name}}</b>\n\nPick an emoji — it makes your slimes easier to tell apart in the list and on screens.",
     "buildings_here": "   🏠 Here: {{list}}",
     "house_own": "your house",
-    "building_site": "— construction"
+    "building_site": "— construction",
+    "not_yours": "This message is about a slime that is no longer in your house.",
+    "switched": "Selected: {{name}}",
+    "switch_current": "selected",
+    "switch_trouble": "⚠️ in trouble"
   },
   "season": {
     "spring": "🌸 Spring",
@@ -1084,7 +1089,8 @@
     "started": "Into battle with the raid boss!",
     "over": "🏁 {{monster}} has already fallen — {{name}} missed the final blow.",
     "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}.",
-    "victory_stored": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}} — ×{{bag}} into the bag, ×{{stored}} did not fit and went to the house storage."
+    "victory_stored": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}} — ×{{bag}} into the bag, ×{{stored}} did not fit and went to the house storage.",
+    "victory_overload": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}. No house storage — all into the bag beyond its limit: 🐌 overloaded, walks at half speed until unloaded."
   },
   "repair": {
     "btn": "🔧 Repair: {{item}} ({{material}} ×{{n}})",
@@ -1869,11 +1875,11 @@
     "btn_list": "📚 All sections",
     "intro": "📚 <b>Guide</b>\n\nHow the slime world works, section by section. Numbers here always match the game.\nOpen it again from 🟢 Slime or with /help.",
     "title_start": "🟢 Getting started",
-    "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there.",
+    "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes (▸ — selected, ⚠️ — in trouble); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there.",
     "title_needs": "😴 Sleep, food, rest",
     "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
     "title_work": "🧺 Gathering and crafting",
-    "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
+    "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• The <b>bag</b> is limited by weight and slots. Without house storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
     "title_hunt": "🏹 Hunting and fights",
     "text_hunt": "• A <b>hunt</b> starts with looking for game: {{search}} min, longer when game is scarce. Found nothing — the time and effort are spent (miss chance {{midFail}}% at medium game, {{lowFail}}% at low).\n• Found — a round-based <b>fight</b>. Actions: lunge, spit, block. Lunge beats block, block beats spit, spit beats lunge: the winner deals ×{{win}} damage, the loser ×{{lose}}.\n• Every beast has a <b>habit</b> — a favourite action ({{habit}}% of rounds). Guess it and you win.\n• {{turn}} s per turn; no choice — the slime blocks. Fleeing works {{flee}}% of the time; a fight lasts at most {{rounds}} rounds.\n• A win gives loot and takes one unit of the territory’s game.\n• <b>Death</b>: {{lost}}% of carried resources are lost, gear −{{wear}}% durability; after {{revive}} min the slime revives in the starter zone with {{reviveHp}}% health.",
     "title_bosses": "👹 Bosses and stealth",

@@ -17,6 +17,7 @@ const { LOOT_SHARE, OUTLAW_DAYS } = require('../sim/pvp');
 const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
+const { OVERLOAD } = require('../constants/recipes');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -34,7 +35,8 @@ const SECTIONS = Object.freeze({
   work: () => ({
     midTime: SCARCITY.medium.time, midFail: pct(SCARCITY.medium.fail), lowTime: SCARCITY.low.time, lowFail: pct(SCARCITY.low.fail),
     q1: pct(NATURAL_QUALITY[0][1]), q2: pct(NATURAL_QUALITY[1][1]), q3: pct(NATURAL_QUALITY[2][1]),
-    i1: QUALITY_ICON[1], i2: QUALITY_ICON[2], i3: QUALITY_ICON[3], cap: QUALITY_ICON[QUALITY_CAP]
+    i1: QUALITY_ICON[1], i2: QUALITY_ICON[2], i3: QUALITY_ICON[3], cap: QUALITY_ICON[QUALITY_CAP],
+    overload: OVERLOAD.stepMultiplier
   }),
   hunt: () => ({
     search: HUNT_SEARCH.minutes, midFail: pct(SCARCITY.medium.fail * 2), lowFail: pct(SCARCITY.low.fail * 2),

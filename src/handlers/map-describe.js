@@ -15,6 +15,8 @@ const gathering = require('../sim/gathering');
 const { isPassable } = require('../sim/terrain');
 const { stepDurationMs } = require('../sim/movement');
 const { GAME } = require('../constants/world');
+const { OVERLOAD } = require('../constants/recipes');
+const items = require('../repositories/items');
 
 const CLOCKWISE = ['ne', 'e', 'se', 'sw', 'w', 'nw'];
 
@@ -107,6 +109,7 @@ function territoryName(lang, cell) {
  */
 async function describeNeighbourhood(db, slime, { t, lang, now = new Date(), escape = (s) => s }) {
   const data = await loadAround(db, slime);
+  const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1; // перегруз (GDD §3.13.2)
   const at = (q, r) => data.cells.find((c) => c.q === q && c.r === r) || null;
   const center = at(slime.q, slime.r);
   const fx = worldSim.effectsAt(now);
@@ -137,7 +140,7 @@ async function describeNeighbourhood(db, slime, { t, lang, now = new Date(), esc
     parts.push(...monstersText(t, c, data.info, now));
     parts.push(...thingsAt(t, c.q, c.r, data, slime));
     const flooded = terrainAt(c.q, c.r) !== c.terrain;
-    parts.push(t(flooded ? 'a11y.step_flooded' : 'a11y.step', { time: msText(stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier)) }));
+    parts.push(t(flooded ? 'a11y.step_flooded' : 'a11y.step', { time: msText(stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier * slow)) }));
     lines.push(`${head}: ${parts.join('; ')}`);
   }
 

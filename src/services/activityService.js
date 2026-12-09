@@ -483,7 +483,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (slime.afk && AFK_SILENT.has(key)) return owner;
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key, params: { name: slime.name, ...params }, ...extra }
+      payload: { key, slimeId: slime.id, params: { name: slime.name, ...params }, ...extra }
     });
     return owner;
   }

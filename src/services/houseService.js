@@ -132,6 +132,26 @@ async function addToContainer(db, containerType, containerId, typeKey, quantity,
   }
 }
 
+/** Есть ли у рода действующий склад рода (постройка «склад»). */
+async function hasStorage(db, houseId) {
+  const { rows } = await db.query("SELECT 1 FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active' LIMIT 1", [houseId]);
+  return rows.length > 0;
+}
+
+/**
+ * Не влезло в сумку (награда рейда, лут руин): есть склад рода — туда; нет — слайму сверх
+ * сумки, он с перегрузом (GDD §3.13.2). parts — [{ quality, quantity }].
+ * @returns {'storage'|'bag'} куда ушло
+ */
+async function overflow(db, slime, territoryId, typeKey, parts) {
+  if (await hasStorage(db, slime.house_id)) {
+    for (const p of parts) await income(db, slime.house_id, territoryId, typeKey, p.quantity, p.quality ?? 3);
+    return 'storage';
+  }
+  for (const p of parts) await items.addToInventory(db, slime.id, { typeKey, quantity: p.quantity, quality: p.quality ?? 3 });
+  return 'bag';
+}
+
 /**
  * Шалаш — временный (GDD §3.9.4): через LAND.hutDays реальных дней после постройки сносится сам.
  * Содержимое склада — на склад рода (или в запас рода), жильцы теряют ночлег, владельцу — одно
@@ -375,7 +395,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   storageSlots, dropItem,
-  HouseError, HOME_KINDS, RENT_KINDS, expireHuts, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

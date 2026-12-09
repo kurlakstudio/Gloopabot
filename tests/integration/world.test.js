@@ -141,21 +141,47 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     await expect(activity.startGather(a.id, 'berries')).resolves.toBeTruthy();
   });
 
-  test('рейд: награда, не влезшая в полную сумку, не пропадает — на склад рода (или в запас рода)', async () => {
+  test('рейд: не влезло в сумку — без склада рода слайму сверх сумки (перегруз, шаг вдвое дольше); со складом — на склад', async () => {
+    const { OVERLOAD } = require('../../src/constants/recipes');
+    const houseService = require('../../src/services/houseService');
     const c = await slimeAt(meadow);
     await items.addToInventory(database, c.id, { typeKey: 'stone', quantity: 10 }); // 30 кг — сумка полна
     const boss = await reserves.spawnBoss(database, { territoryId, resource: 'berries', bossKey: 'thorn_giant', hp: 10, at: clock.now() });
     await database.query('INSERT INTO raid_damage (boss_id, slime_id, damage) VALUES ($1, $2, 10)', [boss.id, c.id]);
     await database.query('DELETE FROM outbox');
     const got = await database.transaction((db) => worldService.defeatBoss(db, boss, clock.now()));
-    expect(got.get(c.id)).toBe(0);
-    const owner = await players.getSlimeOwner(database, c.id);
-    const { rows: [stock] } = await database.query(
-      "SELECT quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1 AND type_key = 'berries'", [owner.house_id]
-    );
-    expect(stock.quantity).toBeGreaterThan(0);
+    const berries = (await items.countByType(database, c.id)).berries || 0;
+    expect(berries).toBeGreaterThan(0);
+    expect(got.get(c.id)).toBe(berries);
+    expect((await items.overloadOf(database, c.id)).over).toBe(true);
     const { rows: [msg] } = await database.query('SELECT payload FROM outbox ORDER BY id LIMIT 1');
-    expect(msg.payload).toMatchObject({ key: 'raid.victory_stored', params: { bag: 0, stored: stock.quantity, quantity: stock.quantity } });
+    expect(msg.payload.key).toBe('raid.victory_overload');
+    // Перегруз — шаг вдвое дольше.
+    const target = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.terrain = 'meadow' AND NOT (c.q = $1 AND c.r = $2)
+      ORDER BY abs(c.q - $1) + abs(c.r - $2) LIMIT 1`, [meadow.q, meadow.r])).rows[0];
+    const movement = require('../../src/services/movementService').createMovementService({ database, clock });
+    const heavy = await movement.startMove(c.id, target);
+    await movement.stop(c.id);
+    await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1", [c.id]);
+    const light = await movement.startMove(c.id, target);
+    await movement.stop(c.id);
+    expect(heavy.firstStepAt - clock.now()).toBeCloseTo((light.firstStepAt - clock.now()) * OVERLOAD.stepMultiplier, -2);
+
+    // Со складом рода — остаток на склад, перегруза нет.
+    const owner = await players.getSlimeOwner(database, c.id);
+    const land = require('../../src/repositories/land');
+    const st = await land.createBuilding(database, { territoryId, q: meadow.q, r: meadow.r, kind: 'storage', houseId: owner.house_id });
+    await land.setStatus(database, st.id, 'active', { completedAt: clock.now(), durability: 300 });
+    await items.addToInventory(database, c.id, { typeKey: 'stone', quantity: 10 });
+    const boss2 = await reserves.spawnBoss(database, { territoryId, resource: 'berries', bossKey: 'thorn_giant', hp: 10, at: clock.now() });
+    await database.query('INSERT INTO raid_damage (boss_id, slime_id, damage) VALUES ($1, $2, 10)', [boss2.id, c.id]);
+    await database.query('DELETE FROM outbox');
+    await database.transaction((db) => worldService.defeatBoss(db, boss2, clock.now()));
+    expect((await items.overloadOf(database, c.id)).over).toBe(false);
+    expect((await houseService.listStorage(database, st.id)).some((i) => i.type_key === 'berries')).toBe(true);
+    const { rows: [msg2] } = await database.query('SELECT payload FROM outbox ORDER BY id LIMIT 1');
+    expect(msg2.payload.key).toBe('raid.victory_stored');
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [st.id]);
   });
 
   test('зимой трав нет; весной поймы непроходимы, осенью — проходимы', async () => {

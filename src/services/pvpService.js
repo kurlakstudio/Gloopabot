@@ -82,7 +82,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const owner = await players.getSlimeOwner(db, slime.id);
     await events.enqueueMessage(db, {
       chatId: owner.user_id, kind: 'pvp',
-      payload: { key, params: { name: slime.name }, pvp: snapshot(fight, a, b, side, outcome) }
+      payload: { key, slimeId: slime.id, params: { name: slime.name }, pvp: snapshot(fight, a, b, side, outcome) }
     });
   }
 

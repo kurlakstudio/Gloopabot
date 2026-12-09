@@ -193,6 +193,14 @@ async function saveSkill(db, slimeId, skill, { practice, manual_successes, maste
 }
 
 /** Лимиты сумки слайма: грузоподъёмность растёт со «Странствием» (слой 7c). */
+/** Перегруз: вес вещей больше грузоподъёмности (GDD §3.13.2). @returns {{over:boolean, weight, max}} */
+async function overloadOf(db, slimeId) {
+  const { inventoryLoad } = require('../sim/gathering');
+  const { weight } = inventoryLoad(await listInventory(db, slimeId));
+  const { baseWeightKg } = await inventoryLimits(db, slimeId);
+  return { over: weight > baseWeightKg + 1e-9, weight, max: baseWeightKg };
+}
+
 async function inventoryLimits(db, slimeId) {
   const { INVENTORY, CARRY } = require('../constants/recipes');
   const { rows } = await db.query("SELECT practice FROM slime_skills WHERE slime_id = $1 AND skill = 'travel'", [slimeId]);
@@ -217,5 +225,5 @@ async function listSkills(db, slimeId) {
 module.exports = {
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
   addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
-  getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack
+  getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack, overloadOf
 };

@@ -38,7 +38,7 @@ function createTradeService({ database, clock }) {
     const owner = await players.getSlimeOwner(db, slime.id);
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key, params, buttons: tradeId ? [{ key: 'trade.btn_view', data: `t:v:${tradeId}` }] : [] }
+      payload: { key, slimeId: slime.id, params, buttons: tradeId ? [{ key: 'trade.btn_view', data: `t:v:${tradeId}` }] : [] }
     });
   }
 

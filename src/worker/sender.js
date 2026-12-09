@@ -3,6 +3,7 @@
 // Отправитель исходящих сообщений из outbox (техдизайн слоя 1, §2).
 // Текст переводится на языке игрока в момент отправки; троттлинг — в api бота.
 
+const { tagData } = require('../sim/slime-tag');
 const { fitCaption } = require('../utils/caption');
 const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
@@ -40,12 +41,29 @@ function renderMessage(payload, language) {
   return translate(lang, payload.key, params);
 }
 
+/** Ходы боя и ПК — с меткой слайма (GDD §8.6): ход уйдёт тому, о ком сообщение. */
+function tagKeyboard(keyboard, slimeId) {
+  if (!slimeId || !keyboard?.inline_keyboard) return keyboard;
+  for (const row of keyboard.inline_keyboard) {
+    for (const b of row) if (b.callback_data) b.callback_data = tagData(b.callback_data, slimeId);
+  }
+  return keyboard;
+}
+
 /** Кнопки сообщения: payload.buttons = [{ key, data }]. */
 function renderButtons(payload, language) {
   if (!payload.buttons || !payload.buttons.length) return undefined;
   const lang = normalizeLanguage(language);
   const kb = new InlineKeyboard();
-  for (const b of payload.buttons) kb.text(translate(lang, b.key), b.data).row();
+  // b.text — готовая подпись (значок и имя слайма); sameRow — кнопки слаймов в ряд по 3.
+  let inRow = 0;
+  for (const b of payload.buttons) {
+    if (!b.sameRow && inRow) { kb.row(); inRow = 0; }
+    kb.text(b.text || translate(lang, b.key), b.data);
+    if (b.sameRow && ++inRow < 3) continue;
+    kb.row();
+    inRow = 0;
+  }
   return kb;
 }
 
@@ -151,13 +169,13 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
             const lang = normalizeLanguage(msg.language);
             const t = (key, params) => translate(lang, key, params);
             const view = renderPvp(t, msg.payload.pvp);
-            await api.sendMessage(msg.chat_id, `${renderMessage(msg.payload, msg.language)}\n\n${view.text}`, { parse_mode: 'HTML', reply_markup: view.keyboard });
+            await api.sendMessage(msg.chat_id, `${renderMessage(msg.payload, msg.language)}\n\n${view.text}`, { parse_mode: 'HTML', reply_markup: tagKeyboard(view.keyboard, msg.payload.slimeId) });
           } else if (msg.kind === 'fight') {
             const lang = normalizeLanguage(msg.language);
             const t = (key, params) => translate(lang, key, params);
             const view = renderFight(t, { ...msg.payload.fight, name: msg.payload.params.name });
             const text = `${renderMessage(msg.payload, msg.language)}\n\n${view.text}`;
-            await api.sendMessage(msg.chat_id, text, { parse_mode: 'HTML', reply_markup: view.keyboard });
+            await api.sendMessage(msg.chat_id, text, { parse_mode: 'HTML', reply_markup: tagKeyboard(view.keyboard, msg.payload.slimeId) });
           } else {
             const text = renderMessage(msg.payload, msg.language);
             const extra = { parse_mode: 'HTML', reply_markup: renderButtons(msg.payload, msg.language) };

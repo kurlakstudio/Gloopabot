@@ -1,4 +1,5 @@
 'use strict';
+const { slimeLabel, tagData } = require('../sim/slime-tag');
 
 // Запланированные события (GDD §13.2), журнал и исходящие сообщения.
 
@@ -56,10 +57,18 @@ async function addJournalEntry(db, { houseId, slimeId = null, type, params = {} 
 }
 
 /**
- * Поставить сообщение в очередь. payload: { key, params } — текст переводится
- * на языке игрока в момент отправки.
+ * Поставить сообщение в очередь. payload: { key, params } — текст переводится на языке игрока
+ * в момент отправки. payload.slimeId — сообщение о слайме (GDD §8.6): имя в params.name
+ * получает его значок, кнопки — метку слайма «@id» (нажатие выбирает этого слайма).
  */
 async function enqueueMessage(db, { chatId, kind = 'text', payload }) {
+  if (payload?.slimeId) {
+    const { rows: [s] } = await db.query('SELECT id, name, emoji FROM slimes WHERE id = $1', [payload.slimeId]);
+    if (s) {
+      if (payload.params?.name === s.name) payload = { ...payload, params: { ...payload.params, name: slimeLabel(s) } };
+      if (payload.buttons) payload = { ...payload, buttons: payload.buttons.map((b) => ({ ...b, data: tagData(b.data, s.id) })) };
+    }
+  }
   await db.query(
     'INSERT INTO outbox (chat_id, kind, payload) VALUES ($1, $2, $3)',
     [chatId, kind, JSON.stringify(payload)]

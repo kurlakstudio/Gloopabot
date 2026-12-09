@@ -3,6 +3,7 @@
 // Сводки рода (GDD §8.1; техдизайн слоя 4): расписание по часовому поясу игрока, сборка из
 // журнала, снимок навыков для «📈 было → стало», очистка старого журнала.
 
+const { slimeLabel } = require('../sim/slime-tag');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
@@ -12,6 +13,16 @@ const { DIGEST } = require('../constants/digest');
 
 const DIGEST_EVENT = 'house.digest';
 const DAY = 24 * 60 * 60 * 1000;
+
+/** Кнопки сводки: по слайму из записей (значок или имя), затем «настройки». */
+function digestButtons(slimes, entries) {
+  const seen = new Set(entries.map((e) => Number(e.slime_id)).filter(Boolean));
+  const shown = slimes.filter((s) => seen.has(Number(s.id)));
+  const list = shown.length > 1
+    ? shown.map((s) => ({ text: `🟢 ${slimeLabel(s)}`, data: `s:open@${s.id}`, sameRow: true }))
+    : [{ key: 'digest.btn_open', data: shown[0] ? `s:open@${shown[0].id}` : 's:open' }];
+  return [...list, { key: 'digest.btn_settings', data: 'n:new' }];
+}
 
 function createDigestService({ database, clock, random = Math.random }) {
   async function getUserRow(db, userId) {
@@ -92,7 +103,8 @@ function createDigestService({ database, clock, random = Math.random }) {
       await events.enqueueMessage(db, {
         chatId: userId,
         kind: 'digest',
-        payload: { text, buttons: [{ key: 'digest.btn_open', data: 's:open' }, { key: 'digest.btn_settings', data: 'n:new' }] }
+        // Кнопки по слаймам, о которых сводка (GDD §8.6): «🟢 🪵» — открыть именно его.
+        payload: { text, buttons: digestButtons(slimes, entries) }
       });
     }
     return text;
@@ -117,4 +129,4 @@ function createDigestService({ database, clock, random = Math.random }) {
   return { reschedule, bootstrap, sendDigest, handleDigestEvent, cleanupJournal, DIGEST_EVENT };
 }
 
-module.exports = { createDigestService, DIGEST_EVENT };
+module.exports = { createDigestService, DIGEST_EVENT, digestButtons };

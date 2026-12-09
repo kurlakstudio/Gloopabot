@@ -518,4 +518,60 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(craft).toContain('🔒 🏏 Дубина');
     expect(craft.join()).not.toContain('монета'); // чеканки пока нет (GDD §4.1)
   });
+  test('кнопка уведомления помнит слайма (GDD §8.6): выбран A, нажата кнопка про B — выбран B, действие с B, «Выбран …»', async () => {
+    const { slimeTagMiddleware } = require('../../src/middlewares/slime-tag');
+    const events = require('../../src/repositories/events');
+    const user = await players.getUser(database, 2001);
+    const a = await players.getSlime(database, user.selected_slime_id);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [a.id]);
+    const b = await players.createSlime(database, { houseId: a.house_id, name: 'Лесник Тест', q: a.q, r: a.r });
+    await database.query("UPDATE slimes SET emoji = '🪵' WHERE id = $1", [b.id]);
+    // Уведомление о B: имя со значком, кнопки с меткой B.
+    await database.query('DELETE FROM outbox');
+    await events.enqueueMessage(database, { chatId: 2001, payload: { key: 'afk.stopped_hp', slimeId: b.id, params: { name: b.name }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }] } });
+    const { rows: [m] } = await database.query('SELECT payload FROM outbox');
+    expect(m.payload.params.name).toBe('🪵 Лесник Тест');
+    expect(m.payload.buttons[0].data).toBe(`m:afk@${b.id}`);
+
+    // Нажатие: перехватчик выбирает B, обычный обработчик открывает АФК — уже B.
+    const press = async (data) => {
+      const ctx = createCtx(2001);
+      ctx.callbackQuery = { data, message: {} };
+      await slimeTagMiddleware({ database })(ctx, () => bot.sendCallback(ctx, ctx.callbackQuery.data));
+      return ctx;
+    };
+    const ctx = await press(`m:afk@${b.id}`);
+    expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);
+    const shown = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
+    expect(shown.text).toContain('Лесник Тест');
+    expect(ctx.out.answers.some((x) => String(x?.text ?? x).includes('Выбран 🪵 Лесник Тест'))).toBe(true);
+
+    // Ход боя из сообщения о A, когда выбран B, — уходит A (A не в бою — честный отказ про A, а не удар B).
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
+    const fight = await press(`f:melee@${a.id}`);
+    expect((await players.getUser(database, 2001)).selected_slime_id).toBe(a.id);
+    expect(fight.out.answers.at(-1)).toBeTruthy();
+
+    // Переключатель на экранах: ряд значков рода, текущий — «▸», кнопка — тот же раздел у другого.
+    const sw = await press('m:map');
+    const top = (sw.out.edits.at(-1) || sw.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0];
+    expect(top.map((x) => x.callback_data)).toEqual(expect.arrayContaining([`m:map@${a.id}`, `m:map@${b.id}`]));
+    expect(top.find((x) => x.callback_data === `m:map@${a.id}`).text.startsWith('▸')).toBe(true);
+    expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toContain('🪵');
+    await press(`m:map@${b.id}`);
+    expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);
+    // Сводка: по кнопке на каждого слайма из записей.
+    const { digestButtons } = require('../../src/services/digestService');
+    const btns = digestButtons([a, { ...b, emoji: '🪵' }], [{ slime_id: a.id }, { slime_id: b.id }]);
+    expect(btns.map((x) => x.data)).toEqual([`s:open@${a.id}`, `s:open@${b.id}`, 'n:new']);
+    expect(btns[1].text).toBe('🟢 🪵 Лесник Тест');
+    await players.setSelectedSlime(database, 2001, a.id);
+
+    // Чужой слайм — отказ, выбор не меняется.
+    const other = await require('../../src/services/playerService').ensurePlayer(database, { userId: 2999, firstName: 'O', language: 'ru' });
+    const foreign = await press(`s:open@${other.slime.id}`);
+    expect(foreign.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    expect((await players.getUser(database, 2001)).selected_slime_id).toBe(a.id);
+    await database.query('DELETE FROM slimes WHERE id = $1', [b.id]);
+  });
 });

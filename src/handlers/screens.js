@@ -23,7 +23,7 @@ const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
 const { FOOD, FOOD_POISON, POISON_BY_KEY } = require('../constants/needs');
 const { REST } = require('../constants/buildings');
-const { RECIPES, INVENTORY } = require('../constants/recipes');
+const { RECIPES, INVENTORY, OVERLOAD } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
 const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
@@ -50,7 +50,7 @@ function msText(ms) {
  * Подпись стрелки: куда ведёт (ландшафт соседней клетки) и сколько идти — с учётом сезона
  * (разлив) и погоды. Непроходимо или край карты — 🚫.
  */
-async function arrowLabel(db, ctx, slime, dir, now = new Date()) {
+async function arrowLabel(db, ctx, slime, dir, now = new Date(), slow = 1) {
   const head = ctx.accessible ? `${ARROWS[dir]} ${ctx.t(`a11y.dirn_${dir}`)}:` : ARROWS[dir];
   const fx = worldSim.effectsAt(now);
   const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
@@ -61,7 +61,7 @@ async function arrowLabel(db, ctx, slime, dir, now = new Date()) {
     return ctx.accessible ? `${head} 🚫 ${ctx.t('a11y.no_way')}${what}` : `${head} 🚫${what}`;
   }
   const flood = terrainAt(to.q, to.r) !== raw ? (ctx.accessible ? ` 🌊 ${ctx.t('a11y.flooded')}` : '🌊') : '';
-  return `${head} ${ctx.t(`terrain.${raw}`)}${flood} ${msText(stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier))}`;
+  return `${head} ${ctx.t(`terrain.${raw}`)}${flood} ${msText(stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier * slow))}`;
 }
 
 function pick(lang, ru, en) {
@@ -100,6 +100,27 @@ async function buildingsHereLine(db, ctx, slime) {
     parts.push(`${ctx.t(`building.${b.kind}`)}${site} (${labels.get(b.house_id)})`);
   }
   return ctx.t('slimes.buildings_here', { list: parts.join(', ') }).trim();
+}
+
+/**
+ * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
+ * у слайма в беде (бой, гибель, здоровье < 30 %) — «⚠️». Нажатие — тот же раздел у другого
+ * слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
+ */
+async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
+  const all = await players.listSlimesOfHouse(db, slime.house_id);
+  if (all.length < 2) return;
+  all.forEach((s, i) => {
+    const max = needs.maxStats(s.food_slots, now);
+    const hp = s.state === 'dead' ? 0 : needs.currentHp({ hp: s.hp, hpAt: s.hp_at, max: max.hp, now, sickUntil: s.sick_until });
+    const trouble = s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3;
+    // Режим для незрячих (GDD §8.4): имя и слова вместо одних значков, по одному в ряд.
+    const label = ctx.accessible
+      ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${trouble ? ` — ${ctx.t('slimes.switch_trouble')}` : ''}`
+      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${trouble ? '⚠️' : ''}`;
+    kb.text(label, `m:${section}@${s.id}`);
+    if (ctx.accessible || i % 5 === 4 || i === all.length - 1) kb.row(); // ряд переключателя закрыт — дальше кнопки раздела
+  });
 }
 
 /** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
@@ -223,6 +244,7 @@ async function slimeSection(db, ctx, slime) {
     await activityLine(db, ctx, slime, cell)
   ];
   const kb = new InlineKeyboard();
+  await slimeSwitcher(db, kb, ctx, slime, 'slime');
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
@@ -240,7 +262,7 @@ async function mapSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
   const lines = [
-    ctx.t('map.title', { name: escapeHtml(slime.name) }),
+    ctx.t('map.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }),
     ctx.t('slime.address', {
       region: escapeHtml(pick(lang, cell.region_ru, cell.region_en)),
       district: escapeHtml(pick(lang, cell.district_ru, cell.district_en)),
@@ -268,6 +290,7 @@ async function mapSection(db, ctx, slime) {
   }
   const moving = slime.activity?.type === 'move';
   const kb = new InlineKeyboard();
+  await slimeSwitcher(db, kb, ctx, slime, 'map');
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
   if (nearby.some((x) => x.house_id !== slime.house_id)) {
@@ -287,7 +310,9 @@ async function mapSection(db, ctx, slime) {
   }
   // Роза из 6 гексовых направлений (GDD §15.5): на стрелке — ландшафт клетки и время шага.
   const arrow = {};
-  for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir);
+  const load = await items.overloadOf(db, slime.id); // перегруз — шаг дольше (GDD §3.13.2)
+  if (load.over) lines.push(ctx.t('inventory.overload', { weight: fmt1(load.weight), max: load.max, n: OVERLOAD.stepMultiplier }));
+  for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir, new Date(), load.over ? OVERLOAD.stepMultiplier : 1);
   kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
     .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
     .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();
@@ -402,6 +427,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   ];
   if (!resources.length && !monsters.length) lines.push('', ctx.t('work.nothing_here'));
   const kb = new InlineKeyboard();
+  await slimeSwitcher(db, kb, ctx, slime, 'work');
   addCommonRows(kb, ctx, slime, 'work');
   const fx = worldSim.effectsAt(new Date());
   for (const res of resources) {
@@ -445,7 +471,12 @@ async function itemsSection(db, ctx, slime) {
   const lines = [ctx.t('inventory.title', {
     weight: fmt1(load.weight), weightMax: limits.baseWeightKg, slots: load.slots, slotsMax: limits.baseSlots
   })];
+  // Перегруз (GDD §3.13.2): тяжелее грузоподъёмности — шаг дольше, пока не разгрузится.
+  if (load.weight > limits.baseWeightKg + 1e-9) {
+    lines.push(ctx.t('inventory.overload', { weight: fmt1(load.weight), max: limits.baseWeightKg, n: OVERLOAD.stepMultiplier }));
+  }
   const kb = new InlineKeyboard();
+  await slimeSwitcher(db, kb, ctx, slime, 'items');
   if (!inv.length) lines.push(ctx.t('inventory.empty'));
   // Еда: «Съесть» — только если сытость позволяет, одна кнопка на вид еды (GDD §3.5.2).
   const now = new Date(); // еда — в реальном времени
@@ -520,6 +551,7 @@ async function afkSection(db, ctx, slime) {
   lines.push('', ctx.t('afk.hint'));
 
   const kb = new InlineKeyboard();
+  await slimeSwitcher(db, kb, ctx, slime, 'afk');
   kb.text(ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on')
     .text(ctx.t('inspiration.btn_open'), 'i:open').row();
   behavior.scenarios.forEach((sc, i) => kb.text(ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`).row());

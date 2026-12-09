@@ -84,11 +84,14 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
     const parts = gathering.rollNaturalQuality(rng, reward.quantity).reverse();
     const bagParts = gathering.splitParts(parts, q);
     for (const p of bagParts.taken) await items.addToInventory(db, reward.slimeId, { typeKey: rewardItem, quantity: p.quantity, quality: p.quality });
-    const stored = reward.quantity - q;
     const slime = await players.getSlime(db, reward.slimeId);
     const owner = await players.getSlimeOwner(db, reward.slimeId);
-    for (const p of bagParts.rest) await require('./houseService').income(db, owner.house_id, boss.territory_id, rewardItem, p.quantity, p.quality);
-    got.set(Number(reward.slimeId), q);
+    // Не влезло: есть склад рода — туда, нет — слайму сверх сумки (перегруз, GDD §3.13.2).
+    const rest = reward.quantity - q;
+    const where = rest > 0 ? await require('./houseService').overflow(db, slime, boss.territory_id, rewardItem, bagParts.rest) : null;
+    const stored = where === 'storage' ? rest : 0;
+    const overloaded = where === 'bag';
+    got.set(Number(reward.slimeId), overloaded ? reward.quantity : q);
     await events.addJournalEntry(db, {
       houseId: owner.house_id, slimeId: reward.slimeId, type: 'raid.win',
       params: { monster: boss.boss_key, resource: boss.resource, quantity: reward.quantity, stored }
@@ -96,7 +99,7 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       payload: {
-        key: stored > 0 ? 'raid.victory_stored' : 'raid.victory',
+        key: stored > 0 ? 'raid.victory_stored' : overloaded ? 'raid.victory_overload' : 'raid.victory', slimeId: slime.id,
         params: { name: slime.name, quantity: reward.quantity, bag: q, stored }, localized: { territory },
         keys: { boss: `monster.${boss.boss_key}`, resource: `item.${rewardItem}` }
       }

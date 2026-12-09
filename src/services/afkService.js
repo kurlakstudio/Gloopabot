@@ -257,7 +257,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     // Остановка по здоровью — с мини-сводкой: сколько убил и что добыл с прошлой такой (до записи).
     const summary = note.key === 'afk.stopped_hp' ? await sinceLastHpStop(db, slime.id) : null;
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'afk.note', params: note });
-    const payload = { key: note.key, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }] };
+    const payload = { key: note.key, slimeId: slime.id, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }, { key: 'slime.btn_open', data: 's:open' }] };
     if (note.params?.item) payload.keys = { item: `item.${note.params.item}` }; // название предмета — на языке игрока
     if (summary) {
       payload.key = summary.loot.length ? 'afk.stopped_hp_summary' : 'afk.stopped_hp_kills';

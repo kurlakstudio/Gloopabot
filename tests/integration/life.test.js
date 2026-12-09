@@ -94,7 +94,7 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     const { rows } = await database.query(
       "SELECT payload FROM outbox WHERE payload->>'key' = 'gather.success' ORDER BY id DESC LIMIT 1"
     );
-    expect(rows[0].payload.buttons[0].data).toBe('a:ga:berries');
+    expect(rows[0].payload.buttons[0].data).toBe(`a:ga:berries@${slime.id}`); // кнопка помнит слайма (GDD §8.6)
   });
 
   test(`освоение после ${MASTERY_SUCCESSES} удачных сборов — отдельное сообщение`, async () => {

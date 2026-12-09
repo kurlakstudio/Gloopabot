@@ -368,7 +368,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const miss = (await database.query('SELECT payload FROM outbox')).rows;
     expect(miss).toHaveLength(1);
     expect(miss[0].payload).toMatchObject({
-      key: 'hunt.miss', keys: { reason: 'hunt.reason_no_game_found' }, buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
+      key: 'hunt.miss', keys: { reason: 'hunt.reason_no_game_found' }, buttons: [{ key: 'hunt.btn_again', data: `a:hunt@${b.id}` }]
     });
     const { rows: j } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'hunt.miss'", [b.id]);
     expect(j).toHaveLength(1);

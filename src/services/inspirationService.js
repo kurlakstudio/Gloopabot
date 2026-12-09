@@ -27,7 +27,7 @@ function createInspirationService({ database, clock }) {
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: key, params });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key, params: { name: slime.name, ...params }, buttons: [{ key: 'inspiration.btn_open', data: 'i:new' }] }
+      payload: { key, slimeId: slime.id, params: { name: slime.name, ...params }, buttons: [{ key: 'inspiration.btn_open', data: 'i:new' }] }
     });
   }
 

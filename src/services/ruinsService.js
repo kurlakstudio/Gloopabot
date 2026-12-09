@@ -115,13 +115,14 @@ async function defeat(db, boss, now) {
         await items.addToInventory(db, slimeId, { typeKey: l.typeKey, quantity: q });
         inv.push({ type_key: l.typeKey, quantity: q });
       }
-      if (l.quantity > q) await houseService.income(db, owner.house_id, null, l.typeKey, l.quantity - q);
+      // Не влезло: есть склад рода — туда, нет — слайму сверх сумки (перегруз, GDD §3.13.2).
+      if (l.quantity > q) await houseService.overflow(db, { id: slimeId, house_id: owner.house_id }, null, l.typeKey, [{ quantity: l.quantity - q, quality: 3 }]);
     }
     const slime = await players.getSlime(db, slimeId);
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId, type: 'ruins.win', params: { loot } });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key: 'ruins.victory', params: { name: slime.name }, localized: names(t), lists: { loot } }
+      payload: { key: 'ruins.victory', slimeId: slime.id, params: { name: slime.name }, localized: names(t), lists: { loot } }
     });
   }
   await worldFeed.publish(db, { key: 'feed.ruins_cleared', localized: names(t), params: {} });

@@ -28,4 +28,9 @@ const INVENTORY = Object.freeze({ baseSlots: 12, baseWeightKg: 30 });
 // Грузоподъёмность растёт со «Странствием» (GDD §3.13.2; слой 7c): +1 кг за 20 практики, до +30.
 const CARRY = Object.freeze({ kgPerPractice: 1 / 20, maxBonusKg: 30 });
 
-module.exports = { RECIPES, INVENTORY, CARRY };
+// Перегруз (GDD §3.13.2, решение игрока 2026-12-09): вещи тяжелее грузоподъёмности — шаг по карте
+// в stepMultiplier раз дольше, пока слайм не разгрузится. Набрать сверх сумки можно только наградой
+// рейда или руин без склада рода (добыча и обмен перегруз не допускают).
+const OVERLOAD = Object.freeze({ stepMultiplier: 2 });
+
+module.exports = { RECIPES, INVENTORY, CARRY, OVERLOAD };

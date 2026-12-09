@@ -10,6 +10,7 @@ const { apiThrottler } = require('@grammyjs/transformer-throttler');
 const database = require('./src/services/database');
 const { startWebServer } = require('./src/services/webServer');
 const { localeMiddleware } = require('./src/locales');
+const { slimeTagMiddleware } = require('./src/middlewares/slime-tag');
 const { accessibleMiddleware } = require('./src/middlewares/accessible');
 const { registerSlimeHandlers } = require('./src/handlers/slime-handlers');
 const { createMovementService } = require('./src/services/movementService');
@@ -61,6 +62,8 @@ bot.use(localeMiddleware);
 bot.use(accessibleMiddleware({ database }));
 // Карта — фото с подписью: переходы с неё на текстовые экраны (GDD §15.5).
 bot.use(photoMessageMiddleware);
+// Кнопка уведомления помнит слайма (GDD §8.6): «…@id» — выбрать его, дальше обычные обработчики.
+bot.use(slimeTagMiddleware({ database }));
 
 const movement = createMovementService({ database, clock: systemClock });
 const activity = createActivityService({ database, clock: systemClock });

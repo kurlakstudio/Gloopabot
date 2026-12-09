@@ -191,7 +191,7 @@ function createCombatService({ database, clock, rng = null }) {
       await events.enqueueMessage(db, {
         chatId: owner.user_id,
         payload: {
-          key: r.sneaked ? 'hunt.miss_sneaked' : 'hunt.miss', params: { name: slime.name },
+          key: r.sneaked ? 'hunt.miss_sneaked' : 'hunt.miss', slimeId: slime.id, params: { name: slime.name },
           keys: { reason: `hunt.reason_${r.noGame}`, ...sneakKeys },
           buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
         }
@@ -203,7 +203,7 @@ function createCombatService({ database, clock, rng = null }) {
       chatId: owner.user_id,
       kind: 'fight',
       payload: {
-        key: r.bossMet ? 'hunt.found_boss' : r.sneaked ? 'hunt.found_sneaked' : 'hunt.found',
+        key: r.bossMet ? 'hunt.found_boss' : r.sneaked ? 'hunt.found_sneaked' : 'hunt.found', slimeId: slime.id,
         params: { name: slime.name }, keys: { monster: `monster.${monster}`, ...sneakKeys },
         fight: { outcome: 'start', activity: r.activity, monster, hp: r.hp, hpMax: r.hpMax }
       }
@@ -333,7 +333,7 @@ function createCombatService({ database, clock, rng = null }) {
       const gameLeft = await worldService.takeFromReserve(db, huntCell, GAME.resource, 1, now);
       if (gameLeft.depleted) {
         const o = await players.getSlimeOwner(db, slime.id);
-        await events.enqueueMessage(db, { chatId: o.user_id, payload: { key: 'hunt.depleted', params: { name: slime.name } } });
+        await events.enqueueMessage(db, { chatId: o.user_id, payload: { key: 'hunt.depleted', slimeId: slime.id, params: { name: slime.name } } });
         if (gameLeft.boss) {
           await events.addJournalEntry(db, {
             houseId: o.house_id, slimeId: slime.id, type: 'world.depleted', params: { resource: GAME.resource, boss: gameLeft.boss.boss_key }
@@ -446,7 +446,7 @@ function createCombatService({ database, clock, rng = null }) {
         await events.enqueueMessage(db, {
           chatId: owner.user_id,
           payload: {
-            key: deathKey(result), params: { name: slime.name },
+            key: deathKey(result), slimeId: slime.id, params: { name: slime.name },
             keys: { monster: `monster.${monster}` }, lists: { lost: result.lost || [], worn: result.worn || [] }
           }
         });
@@ -458,7 +458,7 @@ function createCombatService({ database, clock, rng = null }) {
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       kind: 'fight',
-      payload: { key: 'fight.timeout', params: { name: slime.name }, fight: { ...result, monster } }
+      payload: { key: 'fight.timeout', slimeId: slime.id, params: { name: slime.name }, fight: { ...result, monster } }
     });
     return 'done';
   }
@@ -478,7 +478,7 @@ function createCombatService({ database, clock, rng = null }) {
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'revive' });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key: 'fight.revived', params: { name: slime.name }, buttons: [{ key: 'slime.btn_open', data: 's:open' }] }
+      payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name }, buttons: [{ key: 'slime.btn_open', data: 's:open' }] }
     });
     if (slime.afk) await scheduleThink(db, slime.id, now);
     return 'done';
