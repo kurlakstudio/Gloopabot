@@ -166,3 +166,24 @@ describe('еда — в реальном времени, без ускорени
   });
 });
 
+describe('качество еды (GDD §3.5.2)', () => {
+  test('множитель бонуса ⚪ ×0,6 … 🟠 ×1,5; слот помнит качество; без качества — 🔵', () => {
+    const { FOOD_QUALITY, BASE_STATS } = require('../../src/constants/needs');
+    expect(FOOD_QUALITY).toEqual({ 1: 0.6, 2: 0.8, 3: 1, 4: 1.25, 5: 1.5 });
+    expect(needs.foodBonus('fried_meat', 1)).toEqual({ hp: 15, stamina: 0 });
+    expect(needs.foodBonus('fried_meat', 5).hp).toBeCloseTo(37.5);
+    const slots = needs.eat([], 'fried_meat', T0, 1);
+    expect(slots[0]).toMatchObject({ food: 'fried_meat', quality: 1 });
+    expect(needs.maxStats(slots, T0).hp).toBe(BASE_STATS.hp + 15);
+    // Старый слот без качества — как 🔵.
+    expect(needs.maxStats([{ food: 'fried_meat', eaten_at: T0.toISOString() }], T0).hp).toBe(BASE_STATS.hp + 25);
+    // Доел ту же еду при силе < 50 % — слот обновился на новое качество.
+    const later = at(FOOD.durationMinutes * 0.8);
+    expect(needs.eatRefusal(slots, 'fried_meat', later)).toBeNull();
+    const again = needs.eat(slots, 'fried_meat', later, 5);
+    expect(again).toHaveLength(1);
+    expect(needs.maxStats(again, later).hp).toBeCloseTo(BASE_STATS.hp + 37.5);
+    // Длительность и ускорение от качества не зависят.
+    expect(needs.durationMultiplier(slots, T0)).toBe(needs.durationMultiplier(again, later));
+  });
+});

@@ -123,10 +123,11 @@ async function transferTerritory(db, territoryId, houseId, now) {
     "UPDATE buildings SET house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') AND kind <> 'hut'",
     [territoryId, houseId]
   );
-  // Дом рода — убежище только своего рода.
+  // Усадьба и дом рода — бесплатно только своему роду; снявшие место за плату остаются до срока.
   await db.query(
     `DELETE FROM shelters sh USING buildings b, slimes s
-      WHERE sh.building_id = b.id AND b.territory_id = $1 AND b.kind = 'house_home' AND s.id = sh.slime_id AND s.house_id <> $2`,
+      WHERE sh.building_id = b.id AND b.territory_id = $1 AND b.kind IN ('house_home', 'manor') AND sh.paid_until IS NULL
+        AND s.id = sh.slime_id AND s.house_id <> $2`,
     [territoryId, houseId]
   );
 }

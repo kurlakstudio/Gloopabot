@@ -179,7 +179,12 @@ describeDb('ручное управление (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'm:slime');
     const text = ctx.out.edits.at(-1).text;
     expect(text).toContain('занятия быстрее на 5 %');
-    expect(text).toContain('🫐 Ягоды: +5 ❤️ +10 ⚡ к максимуму · сила 100 %');
+    expect(text).toContain('🫐 Ягоды 🔵: +5 ❤️ +10 ⚡ к максимуму · сила 100 %'); // слот без качества — 🔵
+    // ⚪ ягоды — бонус ×0,6 (GDD §3.5.2).
+    await database.query('UPDATE slimes SET food_slots = $2 WHERE id = $1', [slime.id, JSON.stringify([{ food: 'berries', quality: 1, eaten_at: new Date().toISOString() }])]);
+    await bot.sendCallback(ctx, 'm:slime');
+    expect(ctx.out.edits.at(-1).text).toContain('🫐 Ягоды ⚪: +3 ❤️ +6 ⚡ к максимуму');
+    await database.query('UPDATE slimes SET food_slots = $2 WHERE id = $1', [slime.id, JSON.stringify([{ food: 'berries', eaten_at: new Date().toISOString() }])]);
     // На экране «Дела» — то же про еду и надетое снаряжение.
     await database.query(
       "INSERT INTO items (type_key, quantity, durability, container_type, container_id, equipped_slot) VALUES ('club', 1, 36, 'slime', $1, 'weapon')", [slime.id]

@@ -109,9 +109,11 @@ function anyTrue(conds, w) {
 
 /** Лучшая еда из инвентаря, которую можно съесть сейчас. */
 function bestFood(inventory, foodSlots, now) {
+  // Лучшее — по сумме бонусов с учётом качества (GDD §3.5.2); при равенстве — стопка лучшего качества.
+  const worth = (i) => { const b = needs.foodBonus(i.type_key, i.quality); return b.hp + b.stamina; };
   return inventory
     .filter((i) => FOODS[i.type_key] && !needs.eatRefusal(foodSlots, i.type_key, now))
-    .sort((a, b) => (FOODS[b.type_key].hp + FOODS[b.type_key].stamina) - (FOODS[a.type_key].hp + FOODS[a.type_key].stamina))[0] || null;
+    .sort((a, b) => worth(b) - worth(a) || (b.quality ?? 3) - (a.quality ?? 3))[0] || null;
 }
 
 /** У слайма есть инструмент для навыка, но он сломан, и рабочего нет. */
@@ -141,7 +143,7 @@ function evalStep(step, i, state, w) {
     const g = GATHERABLES[step.resource];
     if (step.until?.kind === 'count' && countOf(w.inventory, step.resource) >= step.until.n) return { done: true };
     if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
-    if (!g || !g.terrains.includes(w.cell.terrain)) return { fail: 'not_here' };
+    if (!g || !g.terrains.includes(w.cell.terrain) || w.cell.is_town) return { fail: 'not_here' };
     // Не сезон или запас территории истощён (слой 6): сценарий дальше не идёт.
     const blocked = w.blocked?.[step.resource];
     if (blocked) return { fail: blocked };
@@ -177,7 +179,7 @@ function evalStep(step, i, state, w) {
   if (step.type === 'hunt') {
     if (step.until?.kind === 'wins' && started >= step.until.n) return { done: true };
     if (step.until?.kind === 'hp_above' && w.hpPct <= step.until.pct) return { done: true };
-    const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key, now: w.now });
+    const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key, town: w.cell.is_town, now: w.now });
     if (!monsters.length) return { fail: 'no_monsters' };
     if (w.blocked?.[GAME.resource] === 'depleted') return { fail: 'game_depleted' };
     if (freeSlots(w.inventory) === 0 && w.reactions.inventoryFull.action === 'stop') return { fail: 'inventory_full' };

@@ -129,18 +129,21 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       for (const i of await houseService.listStorage(db, st.id)) counts[i.type_key] = (counts[i.type_key] || 0) + i.quantity;
       out.storage = { id: st.id, counts };
     }
-    const b = await land.buildingAt(db, slime.q, slime.r);
-    if (b?.status === 'site') {
-      out.site = { id: Number(b.id), hasStock: Object.values(await land.siteStock(db, b.id)).some((n) => n > 0) };
+    // На клетке может быть несколько построек (кварталы ратуши, шалаш, стройка улучшения).
+    for (const b of await land.buildingsAt(db, slime.q, slime.r)) {
+      if (b.status === 'site' && !out.site) {
+        out.site = { id: Number(b.id), hasStock: Object.values(await land.siteStock(db, b.id)).some((n) => n > 0) };
+      }
+      if (b.status !== 'active') continue;
+      if (b.kind === 'quest_board') out.board ||= { id: Number(b.id) };
+      if (b.kind === 'library' && b.state?.target) out.library ||= { id: Number(b.id) };
+      if (b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of) out.hall ||= { id: Number(b.id) };
+      if (b.kind === 'market' && !out.market) {
+        out.market = { id: Number(b.id), money: (await marketService.account(db, b.id, slime.house_id)).length > 0 };
+      }
     }
-    if (b?.status === 'active' && b.kind === 'quest_board') out.board = { id: Number(b.id) };
-    if (b?.status === 'active' && b.kind === 'library' && b.state?.target) out.library = { id: Number(b.id) };
-    if (b?.status === 'active' && b.kind === 'town_hall' && !b.upgrade_of) out.hall = { id: Number(b.id) };
     const war = await warService.siegeWarAt(db, slime);
     if (war && await warService.targetManor(db, war)) out.siege = { warId: Number(war.id) };
-    if (b?.status === 'active' && b.kind === 'market') {
-      out.market = { id: Number(b.id), money: (await marketService.account(db, b.id, slime.house_id)).length > 0 };
-    }
     return out;
   }
 
@@ -192,7 +195,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     const out = {};
     // Чужая закрытая земля или нечем платить пошлину — добывать нельзя ничего (слой 7).
     const access = await landService.gatherAccess(database, cell, slime);
-    for (const resource of gathering.gatherablesAt(cell.terrain)) {
+    for (const resource of gathering.gatherablesAt(cell.terrain, { town: cell.is_town })) {
       if (access.blocker) { out[resource] = access.blocker; continue; }
       const reason = await worldService.gatherBlocker(database, cell, resource, now);
       if (reason) out[resource] = reason;

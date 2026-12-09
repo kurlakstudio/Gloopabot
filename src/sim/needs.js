@@ -3,7 +3,7 @@
 // Еда, выносливость, усталость и сон (GDD §3.5.1–3.5.2; техдизайн слоя 2, §3).
 
 const SICK_REGEN = require('../constants/settlement').SETTLEMENT.sickRegen;
-const { FATIGUE, FOOD, BASE_STATS, STAMINA } = require('../constants/needs');
+const { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY } = require('../constants/needs');
 const { FOODS } = require('../constants/items');
 const { HEALTH } = require('../constants/monsters');
 const { minutesBetween } = require('./time');
@@ -24,14 +24,25 @@ function activeSlots(slots, now) {
   return (slots || []).filter((s) => foodStrength(s, now) > 0);
 }
 
+/** Множитель бонуса еды от качества (GDD §3.5.2); без качества — 🔵 (×1). */
+function qualityMultiplier(quality) {
+  return FOOD_QUALITY[quality ?? 3] ?? 1;
+}
+
+/** Бонус одной еды качества quality при силе k: { hp, stamina }. */
+function foodBonus(foodKey, quality, k = 1) {
+  const m = qualityMultiplier(quality) * k;
+  return { hp: FOODS[foodKey].hp * m, stamina: FOODS[foodKey].stamina * m };
+}
+
 /** Текущие бонусы еды к максимумам. */
 function foodBonuses(slots, now) {
   let hp = 0;
   let stamina = 0;
   for (const s of activeSlots(slots, now)) {
-    const k = foodStrength(s, now);
-    hp += FOODS[s.food].hp * k;
-    stamina += FOODS[s.food].stamina * k;
+    const b = foodBonus(s.food, s.quality, foodStrength(s, now));
+    hp += b.hp;
+    stamina += b.stamina;
   }
   return { hp, stamina };
 }
@@ -55,13 +66,16 @@ function eatRefusal(slots, foodKey, now) {
   return null;
 }
 
-/** Съесть: заменить ту же еду или самый слабый слот. Предполагает eatRefusal === null. */
-function eat(slots, foodKey, now) {
+/**
+ * Съесть: заменить ту же еду или самый слабый слот; слот помнит качество съеденного.
+ * Предполагает eatRefusal === null.
+ */
+function eat(slots, foodKey, now, quality = 3) {
   let active = activeSlots(slots, now).filter((s) => s.food !== foodKey);
   if (active.length >= FOOD.slots) {
     active = active.sort((a, b) => foodStrength(b, now) - foodStrength(a, now)).slice(0, FOOD.slots - 1);
   }
-  return [...active, { food: foodKey, eaten_at: new Date(now).toISOString() }];
+  return [...active, { food: foodKey, quality, eaten_at: new Date(now).toISOString() }];
 }
 
 /** Множитель длительности занятий от сытости: каждый слот −5 %. */
@@ -106,5 +120,5 @@ function sleepMinutes(fatigue) {
 
 module.exports = {
   foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
-  currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes
+  currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes, qualityMultiplier, foodBonus
 };

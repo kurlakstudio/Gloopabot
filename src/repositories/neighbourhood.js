@@ -20,7 +20,9 @@ async function listCellsAround(db, q, r, radius) {
   const { rows } = await db.query(
     `SELECT c.q, c.r, c.terrain, c.territory_id,
             t.name_ru AS territory_ru, t.name_en AS territory_en, t.is_starter_zone,
-            g.key AS region_key
+            g.key AS region_key,
+            EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.kind = 'town_hall'
+                     AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected')) AS is_town
        FROM cells c
        LEFT JOIN territories t ON t.id = c.territory_id
        LEFT JOIN districts d ON d.id = t.district_id

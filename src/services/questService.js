@@ -51,8 +51,8 @@ function validParams(template, p) {
 
 /** Доска объявлений на клетке слайма. */
 async function boardHere(db, slime) {
-  const here = await landService.buildingHere(db, slime);
-  if (!here || here.building.kind !== 'quest_board') throw new QuestError('no_board');
+  const here = await landService.buildingHere(db, slime, 'quest_board');
+  if (!here) throw new QuestError('no_board');
   if (!here.usable) throw new QuestError('no_access');
   return here;
 }

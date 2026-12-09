@@ -69,17 +69,19 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       }
     }
     // Шалаш — и в стартовой зоне (GDD §3.9.4).
-    if (cell.is_starter_zone && cell.territory_id && !(await land.buildingAt(database, slime.q, slime.r))) {
-      kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row();
-    }
+    // Шалаш клетку не занимает (GDD §3.9.4) — его можно поставить и рядом с постройкой.
+    const occupied = await land.cellOccupied(database, slime.q, slime.r);
+    if (cell.is_starter_zone && cell.territory_id) kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row();
     if (!cell.is_starter_zone && cell.territory_id) {
       if (!info.owner_house_id) lines.push('', ctx.t('land.hint_free'));
-      if (!info.owner_house_id && !(await land.buildingAt(database, slime.q, slime.r))) {
-        kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
+      if (!info.owner_house_id) {
+        if (!occupied) kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
         kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row(); // шалаш — без претензии на землю
       }
       if (mine) {
-        if (!(await land.buildingAt(database, slime.q, slime.r))) kb.text(ctx.t('land.btn_new_building'), 'l:nk').row();
+        // Клетка своей ратуши — постройка в квартал города; иначе — на свободную клетку.
+        if (cell.is_town) kb.text(ctx.t('land.btn_new_quarter'), 'l:nk').row();
+        else if (!occupied) kb.text(ctx.t('land.btn_new_building'), 'l:nk').row();
         kb.text(ctx.t('land.btn_access'), 'l:acc').row();
         // Доходы без склада рода копятся в запасе рода (со складом — на складе).
         const coins = (await inspirationRepo.listStock(database, slime.house_id)).filter((x) => x.type_key.startsWith('coin_'));
@@ -101,9 +103,14 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   bot.callbackQuery('l:nk', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const kb = new InlineKeyboard();
-    const lines = [ctx.t('land.new_title')];
+    // На клетке своей ратуши — кварталы города (GDD §3.9.6): свободные места и виды, которых ещё нет.
+    const hall = (await land.buildingsAt(database, slime.q, slime.r))
+      .find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of && b.status === 'active' && b.house_id === slime.house_id);
+    const quarters = hall ? await landService.quartersOf(database, hall) : null;
+    const lines = [quarters ? ctx.t('land.quarter_title', { used: quarters.used, max: quarters.max }) : ctx.t('land.new_title')];
     for (const [kind, def] of Object.entries(BUILDINGS)) {
       if (def.claims || def.upgradeOf || def.disabled) continue;
+      if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
       const cost = Object.entries(def.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
       lines.push(ctx.t('land.new_line', { kind: ctx.t(`building.${kind}`), desc: ctx.t(`building.desc_${kind}`), cost, min: def.builder }));
       kb.text(ctx.t(`building.${kind}`), `l:new:${kind}`);

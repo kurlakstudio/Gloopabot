@@ -48,10 +48,10 @@ async function listOwnedTerritories(db) {
   return rows;
 }
 
-async function createBuilding(db, { territoryId, q, r, kind, houseId }) {
+async function createBuilding(db, { territoryId, q, r, kind, houseId, quarterOf = null }) {
   const { rows } = await db.query(
-    'INSERT INTO buildings (territory_id, q, r, kind, house_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-    [territoryId, q, r, kind, houseId]
+    'INSERT INTO buildings (territory_id, q, r, kind, house_id, quarter_of) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+    [territoryId, q, r, kind, houseId, quarterOf]
   );
   return rows[0];
 }
@@ -62,12 +62,26 @@ async function getBuilding(db, id, { forUpdate = false } = {}) {
 }
 
 /** Постройка на клетке (кроме разрушенных и отменённых). */
-async function buildingAt(db, q, r) {
-  // Основная постройка клетки; стройка улучшения на той же клетке (upgrade_of) — после неё.
+/**
+ * Все постройки клетки (кроме разрушенных и отменённых): основная — первой, затем кварталы
+ * ратуши (GDD §3.9.6), шалаши (клетку не занимают, §3.9.4) и стройки улучшений.
+ */
+async function buildingsAt(db, q, r) {
   const { rows } = await db.query(
-    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND status NOT IN ('ruined', 'cancelled') ORDER BY (upgrade_of IS NOT NULL), id", [q, r]
+    `SELECT * FROM buildings WHERE q = $1 AND r = $2 AND status NOT IN ('ruined', 'cancelled')
+      ORDER BY (upgrade_of IS NOT NULL), (quarter_of IS NOT NULL), (kind = 'hut'), id`, [q, r]
   );
-  return rows[0] || null;
+  return rows;
+}
+
+async function buildingAt(db, q, r) {
+  // Основная постройка клетки; кварталы, шалаши и стройки улучшений — после неё.
+  return (await buildingsAt(db, q, r))[0] || null;
+}
+
+/** Занята ли клетка под новую постройку: шалаш, кварталы и улучшения клетку не занимают. */
+async function cellOccupied(db, q, r) {
+  return (await buildingsAt(db, q, r)).some((b) => b.kind !== 'hut' && !b.upgrade_of && !b.quarter_of);
 }
 
 async function listBuildings(db, territoryId) {
@@ -161,5 +175,5 @@ async function listContributions(db, buildingId) {
 
 module.exports = {
   getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
-  listBuildings, listHouseBuildings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions
+  listBuildings, listHouseBuildings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
 };

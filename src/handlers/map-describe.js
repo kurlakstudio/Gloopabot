@@ -59,7 +59,7 @@ function resourcesText(t, cell, info, now) {
   const fx = worldSim.effectsAt(now);
   const tInfo = info[cell.territory_id];
   const parts = [];
-  for (const res of gathering.gatherablesAt(cell.terrain)) {
+  for (const res of gathering.gatherablesAt(cell.terrain, { town: cell.is_town })) {
     if (!fx.inSeason(res)) { parts.push(`${t(`item.${res}`)} — ${t('world.level_out_of_season')}`); continue; }
     const max = tInfo ? worldSim.reserveMax(res, tInfo.counts) : 0;
     const r = tInfo?.reserves.find((x) => x.resource === res) || { amount: max, max };
@@ -69,7 +69,7 @@ function resourcesText(t, cell, info, now) {
 }
 
 function monstersText(t, cell, info, now) {
-  const pool = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
+  const pool = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });
   if (!pool.length) return [];
   const tInfo = info[cell.territory_id];
   const game = tInfo?.reserves.find((x) => x.resource === GAME.resource);

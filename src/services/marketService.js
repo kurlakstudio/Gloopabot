@@ -29,8 +29,8 @@ class MarketError extends Error {
 
 /** Рынок на клетке слайма, которым он может пользоваться (по доступу земли). */
 async function marketHere(db, slime) {
-  const here = await landService.buildingHere(db, slime);
-  if (!here || here.building.kind !== 'market') throw new MarketError('no_market');
+  const here = await landService.buildingHere(db, slime, 'market');
+  if (!here) throw new MarketError('no_market');
   if (!here.usable) throw new MarketError('no_access');
   return here;
 }

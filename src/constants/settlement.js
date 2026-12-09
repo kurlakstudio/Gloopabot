@@ -33,4 +33,8 @@ const SETTLEMENT = Object.freeze({
   }
 });
 
-module.exports = { SIZES, SIZE_TITLE, UPGRADE_KIND, SETTLEMENT };
+// Кварталы (GDD §3.9.6): места под постройки внутри клетки ратуши — по действующему размеру
+// (1 посёлок … 4 столица). Каждого вида — не больше одной; без усадьбы, ратуши, шалаша и фермы.
+const QUARTERS = Object.freeze({ slots: { 1: 3, 2: 6, 3: 10, 4: 15 }, excluded: ['farm'] });
+
+module.exports = { SIZES, SIZE_TITLE, UPGRADE_KIND, SETTLEMENT, QUARTERS };

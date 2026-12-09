@@ -22,6 +22,8 @@ const { FOODS } = require('../constants/items');
 const knowledgeService = require('../services/knowledgeService');
 const settlementService = require('../services/settlementService');
 const { UPGRADE_KIND } = require('../constants/settlement');
+const landService = require('../services/landService');
+const buildingSim = require('../sim/building');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -77,6 +79,9 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         : ctx.t('house.upkeep_none')
     ];
     if (b.status === 'neglected') lines.push(ctx.t('house.neglected'));
+    if (b.kind === 'hut' && b.completed_at) {
+      lines.push(ctx.t('house.hut_left', { left: leftText(ctx.t, new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000), now) }));
+    }
     const kb = new InlineKeyboard();
     const active = b.status === 'active';
 
@@ -86,17 +91,20 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       if (Number(my?.building_id) === Number(b.id)) {
         lines.push(my.paid_until ? ctx.t('house.my_room_until', { left: leftText(ctx.t, my.paid_until, now) }) : ctx.t('house.my_home'));
       }
-      if (['house_home', 'hut'].includes(b.kind) && mine && here && active) kb.text(ctx.t('house.btn_settle'), `h:sh:${b.id}`).row();
-      if (b.kind === 'tavern') {
+      const home = houseService.HOME_KINDS.includes(b.kind);
+      if (home && mine && here && active) kb.text(ctx.t('house.btn_settle'), `h:sh:${b.id}`).row();
+      if (def.shelter.rent) {
+        // Таверна — всем за плату; усадьба — свободные места чужим за плату, своим — даром.
         const { coin, price } = houseService.tavernPrice(b);
-        lines.push(ctx.t('house.room_price', { price, coin: ctx.t(`item.${coin}`) }));
-        if (here && active) kb.text(ctx.t('house.btn_rent', { price, coin: ctx.t(`item.${coin}`) }), `h:rent:${b.id}`).row();
+        lines.push(ctx.t(home ? 'house.manor_rent_price' : 'house.room_price', { price, coin: ctx.t(`item.${coin}`) }));
+        if (here && active && !(home && mine)) kb.text(ctx.t('house.btn_rent', { price, coin: ctx.t(`item.${coin}`) }), `h:rent:${b.id}`).row();
         if (mine) kb.text(ctx.t('house.btn_coin', { coin: ctx.t(`item.${coin}`) }), `h:tc:${b.id}`).text(ctx.t('house.btn_price', { price }), `h:tp:${b.id}`).row();
       }
     }
     if (b.kind === 'storage' && mine) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
     if (b.kind === 'hut' && mine && here && active) kb.text(ctx.t('house.btn_hut_storage'), 'h:st').row(); // склад шалаша — на клетке
-    if (['storage', 'hut'].includes(b.kind) && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
+    if (b.kind === 'manor' && mine && here && active) kb.text(ctx.t('house.btn_manor_storage'), 'h:st').row(); // склад усадьбы — на клетке
+    if (['storage', 'hut', 'manor'].includes(b.kind) && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
     if (def.townHall) {
@@ -112,6 +120,17 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       }));
       const { buildings, residents } = await settlementService.density(database, b, now);
       lines.push(ctx.t('settlement.density', { buildings, residents }), `<i>${ctx.t('settlement.hint')}</i>`);
+      // Кварталы города (GDD §3.9.6): постройки внутри клетки ратуши.
+      if (!b.upgrade_of) {
+        const q = await landService.quartersOf(database, b);
+        lines.push('', ctx.t('settlement.quarters', { used: q.used, max: q.max }));
+        for (const x of q.buildings) {
+          const kind = ctx.t(`building.${x.kind}`);
+          if (x.status === 'site') kb.text(ctx.t('land.btn_site', { kind, pct: Math.floor(buildingSim.progress(x.kind, x.used) * 100) }), `l:s:${x.id}`).row();
+          else kb.text(ctx.t('land.btn_building', { kind }), `h:bd:${x.id}`).row();
+        }
+        if (mine && here && active && q.used < q.max) kb.text(ctx.t('land.btn_new_quarter'), 'l:nk').row();
+      }
       if (here && active) {
         kb.text(ctx.t('settlement.btn_sweeper'), `st:w:${b.id}:sweeper`).text(ctx.t('settlement.btn_healer'), `st:w:${b.id}:healer`)
           .text(ctx.t('settlement.btn_guard'), `st:w:${b.id}:guard`).row();
@@ -236,7 +255,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
     const content = await houseService.listStorage(database, st.id);
     const types = new Set(content.map((i) => i.type_key)).size;
-    const lines = [ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
+    const lines = [ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : st.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
     const kb = new InlineKeyboard();
     if (!content.length) lines.push(ctx.t('house.storage_empty'));
     for (const it of content) {

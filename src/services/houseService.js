@@ -11,12 +11,13 @@ const trades = require('../repositories/trades');
 const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
 const worldFeed = require('./worldFeedService');
-const { BUILDINGS, TAVERN, UPKEEP, REST } = require('../constants/buildings');
+const { BUILDINGS, TAVERN, UPKEEP, REST, LAND } = require('../constants/buildings');
 const { INSPIRATION } = require('../constants/inspiration');
 
 const STORAGE = 'storage';
 const UPKEEP_EVENT = 'world.upkeep';
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 class HouseError extends Error {
   constructor(code, details = {}) {
@@ -29,14 +30,15 @@ class HouseError extends Error {
 // ── Склад рода ────────────────────────────────────────────────────────────────
 
 /**
- * Свой действующий склад на территории, где стоит слайм; иначе — свой шалаш на этой клетке
- * (его склад — только на клетке, GDD §3.9.4).
+ * Склад, которым слайм пользуется здесь: свой шалаш или своя усадьба на этой клетке (их склады —
+ * только на клетке, GDD §3.9), иначе свой склад рода на территории.
  */
 async function storageHere(db, slime) {
-  // На клетке своего шалаша — его склад, даже если на территории есть склад рода (иначе склад
-  // шалаша был бы недоступен).
+  // На клетке своего шалаша или усадьбы — их склад, даже если на территории есть склад рода
+  // (иначе он был бы недоступен).
   const { rows: huts } = await db.query(
-    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = 'hut' AND house_id = $3 AND status = 'active' AND upgrade_of IS NULL",
+    `SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind IN ('hut', 'manor') AND house_id = $3 AND status = 'active' AND upgrade_of IS NULL
+      ORDER BY kind = 'hut' DESC, id LIMIT 1`,
     [slime.q, slime.r, slime.house_id]
   );
   if (huts[0]) return huts[0];
@@ -60,7 +62,7 @@ async function listStorage(db, storageId) {
 
 /** Число мест склада: знание «Большой склад» страны владельца — 90 вместо 60 (слой 9c). */
 async function storageSlots(db, storage) {
-  if (storage.kind !== 'storage') return BUILDINGS[storage.kind].storage.slots; // шалаш — 10, без знаний
+  if (storage.kind !== 'storage') return BUILDINGS[storage.kind].storage.slots; // шалаш — 10, усадьба — 20, без знаний
   const big = await require('./knowledgeService').has(db, storage.house_id, 'big_storage');
   return big ? require('../constants/science').SCIENCE.effects.storageSlots : BUILDINGS.storage.storage.slots;
 }
@@ -130,6 +132,37 @@ async function addToContainer(db, containerType, containerId, typeKey, quantity,
 }
 
 /**
+ * Шалаш — временный (GDD §3.9.4): через LAND.hutDays реальных дней после постройки сносится сам.
+ * Содержимое склада — на склад рода (или в запас рода), жильцы теряют ночлег, владельцу — одно
+ * сообщение. Стройки шалашей не трогаем. @returns {number} снесено
+ */
+async function expireHuts(db, now) {
+  const { rows } = await db.query(
+    `SELECT * FROM buildings WHERE kind = 'hut' AND status IN ('active', 'neglected') AND completed_at IS NOT NULL
+      AND completed_at <= $1 ORDER BY id FOR UPDATE`,
+    [new Date(now.getTime() - LAND.hutDays * DAY)]
+  );
+  for (const b of rows) {
+    const content = await listStorage(db, b.id);
+    for (const it of content) await income(db, b.house_id, b.territory_id, it.type_key, Number(it.quantity), it.quality);
+    await db.query("DELETE FROM items WHERE container_type = $1 AND container_id = $2", [STORAGE, b.id]);
+    await db.query('DELETE FROM shelters WHERE building_id = $1', [b.id]);
+    await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
+    const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
+    const t = await land.getTerritory(db, b.territory_id);
+    await events.enqueueMessage(db, {
+      chatId: house.user_id,
+      payload: {
+        key: content.length ? 'house.hut_expired_moved' : 'house.hut_expired', params: { q: b.q, r: b.r, days: LAND.hutDays },
+        localized: { territory: { ru: t.name_ru, en: t.name_en } },
+        lists: { moved: content.map((it) => ({ typeKey: it.type_key, quantity: Number(it.quantity) })) }
+      }
+    });
+  }
+  return rows.length;
+}
+
+/**
  * Доход рода (пошлина, аренда комнаты): на склад этой территории, иначе — на любой склад рода,
  * иначе — в запас рода.
  */
@@ -196,10 +229,15 @@ async function occupants(db, buildingId, now) {
   return rows[0].n;
 }
 
-/** Сделать дом рода убежищем слайма (свой род, стоя на клетке дома). */
+/** Убежища рода, где свои живут бесплатно: усадьба, (старый) дом рода, шалаш. */
+const HOME_KINDS = Object.freeze(['manor', 'house_home', 'hut']);
+/** Убежища, где чужие снимают комнату за плату владельцу. */
+const RENT_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].shelter?.rent));
+
+/** Сделать убежище рода (усадьба, дом рода, шалаш) убежищем слайма — свой род, стоя на клетке. */
 async function settleHome(db, slime, buildingId, now) {
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
-  if (!b || !['house_home', 'hut'].includes(b.kind) || b.status !== 'active') throw new HouseError('no_item');
+  if (!b || !HOME_KINDS.includes(b.kind) || b.status !== 'active') throw new HouseError('no_item');
   if (b.house_id !== slime.house_id) throw new HouseError('no_access');
   if (b.q !== slime.q || b.r !== slime.r) throw new HouseError('not_here');
   const cur = await shelterOf(db, slime.id);
@@ -213,21 +251,24 @@ async function settleHome(db, slime, buildingId, now) {
   );
 }
 
-/** Цена комнаты таверны. */
+/** Цена комнаты (таверна, усадьба). */
 function tavernPrice(b) {
   return { coin: b.state?.coin || TAVERN.defaultCoin, price: b.state?.price || TAVERN.defaultPrice };
 }
 
-/** Снять комнату в чужой таверне на сутки (стоя на её клетке); монеты — владельцу. */
+/**
+ * Снять комнату на сутки (стоя на клетке): в чужой таверне или свободное место в чужой усадьбе;
+ * монеты — владельцу. В своей усадьбе не снимают — там заселяются бесплатно.
+ */
 async function rentRoom(db, slime, buildingId, now) {
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
-  if (!b || b.kind !== 'tavern' || b.status !== 'active') throw new HouseError('no_item');
+  if (!b || !RENT_KINDS.includes(b.kind) || b.status !== 'active') throw new HouseError('no_item');
+  if (HOME_KINDS.includes(b.kind) && b.house_id === slime.house_id) throw new HouseError('no_access');
   if (b.q !== slime.q || b.r !== slime.r) throw new HouseError('not_here');
   const cur = await shelterOf(db, slime.id);
   const same = Number(cur?.building_id) === Number(b.id);
-  if (!same && (await occupants(db, b.id, now)) >= BUILDINGS.tavern.shelter.capacity) {
-    throw new HouseError('capacity', { max: BUILDINGS.tavern.shelter.capacity });
-  }
+  const capacity = BUILDINGS[b.kind].shelter.capacity;
+  if (!same && (await occupants(db, b.id, now)) >= capacity) throw new HouseError('capacity', { max: capacity });
   const { coin, price } = tavernPrice(b);
   if (b.house_id !== slime.house_id) {
     if (!(await items.takeFromInventory(db, slime.id, coin, price))) throw new HouseError('no_coins', { coin, amount: price });
@@ -244,7 +285,7 @@ async function rentRoom(db, slime, buildingId, now) {
 
 async function setTavernPrice(db, slime, buildingId, { coin, price }) {
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
-  if (!b || b.kind !== 'tavern' || b.house_id !== slime.house_id) throw new HouseError('no_access');
+  if (!b || !RENT_KINDS.includes(b.kind) || b.house_id !== slime.house_id) throw new HouseError('no_access');
   await db.query('UPDATE buildings SET state = state || $2 WHERE id = $1', [b.id, JSON.stringify({ coin, price })]);
 }
 
@@ -288,9 +329,10 @@ async function scheduleUpkeep(db, now) {
 async function collectUpkeep(db, now) {
   const out = { paid: 0, neglected: 0, ruined: 0 };
   const { rows } = await db.query("SELECT * FROM buildings WHERE status IN ('active', 'neglected') ORDER BY id FOR UPDATE");
+  const fallenHalls = new Set(); // кварталы рухнувшей ратуши уже разрушены вместе с ней
   for (const b of rows) {
     const def = BUILDINGS[b.kind];
-    if (!def?.upkeep) continue;
+    if (!def?.upkeep || fallenHalls.has(Number(b.quarter_of))) continue;
     if (await takeFromStorages(db, b.house_id, b.territory_id, def.upkeep)) {
       if (b.status === 'neglected') await land.setStatus(db, b.id, 'active');
       out.paid++;
@@ -307,6 +349,9 @@ async function collectUpkeep(db, now) {
       continue;
     }
     await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
+    // Ратуша рухнула — кварталы города рушатся вместе с ней (GDD §3.9.6).
+    if (b.kind === 'town_hall') fallenHalls.add(Number(b.id));
+    if (b.kind === 'town_hall') await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE quarter_of = $1 AND status NOT IN ('ruined', 'cancelled')", [b.id]);
     out.ruined++;
     if (b.kind === 'library') await require('./knowledgeService').libraryDestroyed(db, b);
     await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.ruined', localized, keys: { kind: `building.${b.kind}` }, params: {} } });
@@ -329,7 +374,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   storageSlots, dropItem,
-  HouseError, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, HOME_KINDS, RENT_KINDS, expireHuts, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

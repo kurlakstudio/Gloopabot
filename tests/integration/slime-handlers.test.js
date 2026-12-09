@@ -261,6 +261,14 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const inv2 = ctx.out.edits.at(-1);
     const mush = inv2.extra.reply_markup.inline_keyboard.flat().filter((b) => /^a:eat:/.test(b.callback_data) && b.text.includes('Жареное мясо'));
     expect(mush).toHaveLength(1);
+    // Кнопка — у лучшей стопки (🔵, не ⚪); съеденное помнит качество, сытость показывает бонус.
+    expect(mush[0].text).toContain('🔵');
+    const best = (await items.listInventory(database, user.selected_slime_id)).find((i) => i.type_key === 'fried_meat' && i.quality === 3);
+    expect(mush[0].callback_data).toBe(`a:eat:${best.id}`);
+    await database.query("UPDATE slimes SET food_slots = '[]' WHERE id = $1", [user.selected_slime_id]);
+    await bot.sendCallback(ctx, mush[0].callback_data);
+    const fed = await players.getSlime(database, user.selected_slime_id);
+    expect(fed.food_slots[0]).toMatchObject({ food: 'fried_meat', quality: 3 });
     await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'fried_meat'", [user.selected_slime_id]);
   });
 

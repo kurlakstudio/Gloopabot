@@ -156,10 +156,10 @@ function foodLines(ctx, slime, now = new Date()) {
   if (!active.length) return [ctx.t('slime.food_none')];
   const parts = active.map((s) => {
     const k = needs.foodStrength(s, now);
-    const f = FOODS[s.food];
-    const bonus = [f.hp ? `+${Math.round(f.hp * k)} ❤️` : '', f.stamina ? `+${Math.round(f.stamina * k)} ⚡` : ''].filter(Boolean).join(' ');
+    const b = needs.foodBonus(s.food, s.quality, k); // качество умножает бонус (GDD §3.5.2)
+    const bonus = [b.hp ? `+${Math.round(b.hp)} ❤️` : '', b.stamina ? `+${Math.round(b.stamina)} ⚡` : ''].filter(Boolean).join(' ');
     const left = untilText(new Date(new Date(s.eaten_at).getTime() + FOOD.durationMinutes * 60000), now); // реальное время
-    return ctx.t('slime.food_slot', { item: ctx.t(`item.${s.food}`), bonus, pct: Math.round(k * 100), left });
+    return ctx.t('slime.food_slot', { item: stackName(ctx, { type_key: s.food, quality: s.quality ?? 3 }), bonus, pct: Math.round(k * 100), left });
   });
   return [ctx.t('slime.food_title', { speed: Math.round(FOOD.speedBonusPerSlot * active.length * 100) }), ...parts];
 }
@@ -246,9 +246,9 @@ async function mapSection(db, ctx, slime) {
   // Осада: клетка — территория-цель войны, где род нападает (слой 9b).
   if (await warService.siegeWarAt(db, slime)) kb.text(ctx.t('war.btn_siege'), 'wr:s').row();
   // Рынок на этой клетке (слой 7c).
-  const here = await land.buildingAt(db, slime.q, slime.r);
-  if (here?.kind === 'market' && here.status === 'active') kb.text(ctx.t('market.btn_open'), 'mk:o').row();
-  if (here?.kind === 'quest_board' && here.status === 'active') kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
+  const hereAll = (await land.buildingsAt(db, slime.q, slime.r)).filter((b) => b.status === 'active'); // и кварталы ратуши
+  if (hereAll.some((b) => b.kind === 'market')) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
+  if (hereAll.some((b) => b.kind === 'quest_board')) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
   // Режим для незрячих: окрестность текстом вместо картинки (GDD §8.4).
   if (ctx.accessible) {
     lines.push('', ...(await describeNeighbourhood(db, slime, { t: ctx.t, lang: ctx.lang, escape: escapeHtml })));
@@ -357,8 +357,8 @@ function forecastScreen(ctx, now = new Date()) {
 // ── 🔨 Дела ───────────────────────────────────────────────────────────────────
 async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
-  const resources = gathering.gatherablesAt(cell.terrain);
-  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now: new Date() });
+  const resources = gathering.gatherablesAt(cell.terrain, { town: cell.is_town });
+  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now: new Date() });
   const lines = [
     ctx.t('work.title', { terrain: ctx.t(`terrain.${cell.terrain}`) }),
     statusLine(ctx, slime),
@@ -418,6 +418,9 @@ async function itemsSection(db, ctx, slime) {
   // Еда: «Съесть» — только если сытость позволяет, одна кнопка на вид еды (GDD §3.5.2).
   const now = new Date(); // еда — в реальном времени
   const eatOffered = new Set();
+  // «Съесть» — у лучшей по качеству стопки этой еды.
+  const bestFood = {};
+  for (const it of inv) if (FOODS[it.type_key] && (!bestFood[it.type_key] || it.quality > bestFood[it.type_key].quality)) bestFood[it.type_key] = it;
   const cantEat = { same_food: new Set(), slots_full: new Set() };
   for (const it of inv) {
     const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
@@ -438,7 +441,7 @@ async function itemsSection(db, ctx, slime) {
     lines.push(ctx.t('inventory.item', {
       item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: qualityMark(ctx, it.quality), maker
     }));
-    if (FOODS[it.type_key] && !eatOffered.has(it.type_key)) {
+    if (FOODS[it.type_key] && !eatOffered.has(it.type_key) && bestFood[it.type_key] === it) {
       const refusal = needs.eatRefusal(slime.food_slots, it.type_key, now);
       if (!refusal) {
         eatOffered.add(it.type_key);
@@ -452,7 +455,7 @@ async function itemsSection(db, ctx, slime) {
   if (cantEat.slots_full.size) lines.push('', ctx.t('inventory.cant_eat_full', { slots: FOOD.slots }));
   // Склад рода на этой территории (слой 7b).
   const st = await houseService.storageHere(db, slime);
-  if (st) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : 'house.btn_storage'), 'h:st').row();
+  if (st) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : st.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();
   kb.text(ctx.t('action.btn_gear'), 'a:gear').text(ctx.t('slime.btn_refresh'), 'm:items');
   if (inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
   return { text: lines.join('\n'), keyboard: kb };

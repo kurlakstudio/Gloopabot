@@ -7,7 +7,8 @@ const worldSim = require('./world');
 
 /** Монстры, которые водятся на клетке. */
 /** Монстры клетки; now — для миграций дичи по сезону (GDD §3.11.3). */
-function monstersAt({ terrain, isStarterZone, regionKey, now = null }) {
+function monstersAt({ terrain, isStarterZone, regionKey, now = null, town = false }) {
+  if (town) return []; // в городе (клетка ратуши) зверей нет
   const fx = now ? worldSim.effectsAt(now) : null;
   return Object.keys(MONSTERS).filter((k) => {
     const w = MONSTERS[k].where;

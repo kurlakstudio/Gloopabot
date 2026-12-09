@@ -7,7 +7,9 @@ const { ITEM_TYPES, FOODS, NATURAL_QUALITY } = require('../constants/items');
 const { INVENTORY } = require('../constants/recipes');
 
 /** Ресурсы, которые можно добыть на ландшафте. */
-function gatherablesAt(terrain) {
+/** Что добывается на ландшафте; в городе (клетка ратуши, GDD §3.9.6) — ничего. */
+function gatherablesAt(terrain, { town = false } = {}) {
+  if (town) return [];
   return Object.keys(GATHERABLES).filter((k) => GATHERABLES[k].terrains.includes(terrain));
 }
 

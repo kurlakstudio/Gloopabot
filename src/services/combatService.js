@@ -80,7 +80,7 @@ function createCombatService({ database, clock, rng = null }) {
       if (slime.activity && slime.activity.type !== 'move') throw new CombatError('busy');
       if (needs.isExhausted(slime.fatigue)) throw new CombatError('exhausted');
       const cell = await world.getCellInfo(db, slime.q, slime.r);
-      const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
+      const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });
       if (!pool.length) throw new CombatError('no_monsters');
       const game = cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, GAME.resource) : null;
       const minutes = HUNT_SEARCH.minutes * worldSim.scarcity(game).time
@@ -141,7 +141,7 @@ function createCombatService({ database, clock, rng = null }) {
     }
 
     // Дичь — запас территории: выбита — зверя нет; мало — чаще не найти (GDD §3.6.1).
-    const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, now });
+    const pool = combat.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });
     const game = cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, GAME.resource) : null;
     const scarce = worldSim.scarcity(game);
     const noGame = game && game.amount <= 0 ? 'depleted'

@@ -13,6 +13,7 @@ const inspirationSim = require('../sim/inspiration');
 const worldFeed = require('./worldFeedService');
 const houseService = require('./houseService');
 const realmService = require('./realmService');
+const { QUARTERS } = require('../constants/settlement');
 const { BUILDINGS, LAND } = require('../constants/buildings');
 const { SCIENCE } = require('../constants/science');
 
@@ -31,6 +32,34 @@ function names(t) {
   return { territory: { ru: t.name_ru, en: t.name_en } };
 }
 
+/** Можно ли ставить вид в квартал города (без усадьбы, ратуши, шалаша, фермы и выключенных). */
+function quarterKind(kind) {
+  const def = BUILDINGS[kind];
+  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !QUARTERS.excluded.includes(kind);
+}
+
+/** Кварталы ратуши: постройки в них, сколько занято и сколько положено по размеру поселения. */
+async function quartersOf(db, hall) {
+  const { rows } = await db.query(
+    "SELECT * FROM buildings WHERE quarter_of = $1 AND status NOT IN ('ruined', 'cancelled') ORDER BY id", [hall.id]
+  );
+  const size = await require('./settlementService').sizeOf(db, hall.territory_id);
+  return { buildings: rows, used: rows.length, max: QUARTERS.slots[size] || 0 };
+}
+
+/** Заложить постройку в квартале ратуши (слайм на её клетке). */
+async function startQuarterSite(db, slime, t, hall, kind) {
+  if (hall.house_id !== slime.house_id || t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
+  if (hall.status !== 'active') throw new LandError('cell_taken');
+  if (!quarterKind(kind)) throw new LandError('not_in_quarter');
+  const q = await quartersOf(db, hall);
+  if (q.buildings.some((x) => x.kind === kind)) throw new LandError('quarter_kind');
+  if (q.used >= q.max) throw new LandError('quarters_full', { max: q.max });
+  const site = await land.createBuilding(db, { territoryId: t.id, q: hall.q, r: hall.r, kind, houseId: slime.house_id, quarterOf: hall.id });
+  await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
+  return site;
+}
+
 /** Заложить постройку на клетке слайма. На ничьей земле — только усадьба. */
 async function startSite(db, slime, kind) {
   if (!BUILDINGS[kind] || BUILDINGS[kind].upgradeOf || BUILDINGS[kind].disabled) throw new LandError('unknown');
@@ -40,6 +69,9 @@ async function startSite(db, slime, kind) {
   if (!cell?.territory_id || (cell.is_starter_zone && !BUILDINGS[kind].claimless)) throw new LandError('starter_zone');
   const t = await land.getTerritory(db, cell.territory_id, { forUpdate: true });
   const buildings = await land.listBuildings(db, t.id);
+  // Клетка ратуши — кварталы города (GDD §3.9.6): постройка встаёт внутрь клетки.
+  const hall = (await land.buildingsAt(db, slime.q, slime.r)).find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of);
+  if (hall && !BUILDINGS[kind].claimless) return startQuarterSite(db, slime, t, hall, kind);
   if (BUILDINGS[kind].claimless) {
     // Шалаш (GDD §3.9.4): ничья или своя земля, без претензии на неё; до 3 у рода, один на территорию.
     if (t.owner_house_id && t.owner_house_id !== slime.house_id) throw new LandError('hut_owned');
@@ -65,7 +97,8 @@ async function startSite(db, slime, kind) {
       if (others.length >= max) throw new LandError('limit', { max });
     }
   }
-  if (await land.buildingAt(db, slime.q, slime.r)) throw new LandError('cell_taken');
+  // Шалаш клетку не занимает (GDD §3.9.4); остальным нужна свободная клетка.
+  if (!BUILDINGS[kind].claimless && await land.cellOccupied(db, slime.q, slime.r)) throw new LandError('cell_taken');
   const site = await land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
   // В журнал — для сводки рода («заложено: Шалаш»).
   await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
@@ -180,15 +213,37 @@ async function payToll(db, slime, toll) {
  * свой род — всегда; ownerOnly — только свой; чужим — по доступу земли (пошлина — платится).
  * @returns {{ building, def, usable: boolean, toll: object|null }|null}
  */
-async function buildingHere(db, slime) {
-  const b = await land.buildingAt(db, slime.q, slime.r);
-  if (!b || b.status !== 'active') return null;
+/** Доступ слайма к постройке на его клетке: свой род — да; ownerOnly — нет; иначе — по земле. */
+async function hereOf(db, slime, b, cellAccess) {
   const def = BUILDINGS[b.kind];
   if (b.house_id === slime.house_id) return { building: b, def, usable: true, toll: null };
   if (def.ownerOnly) return { building: b, def, usable: false, toll: null };
-  const cell = await world.getCellInfo(db, slime.q, slime.r);
-  const access = await gatherAccess(db, cell, slime);
+  const access = await cellAccess();
   return { building: b, def, usable: !access.blocker, toll: access.toll };
+}
+
+/**
+ * Действующие постройки на клетке слайма с доступом (на клетке ратуши — и кварталы, GDD §3.9.6).
+ * @returns {{building, def, usable, toll}[]}
+ */
+async function buildingsHere(db, slime) {
+  let access = null;
+  const cellAccess = async () => (access ||= await gatherAccess(db, await world.getCellInfo(db, slime.q, slime.r), slime));
+  const out = [];
+  for (const b of await land.buildingsAt(db, slime.q, slime.r)) {
+    if (b.status === 'active' && BUILDINGS[b.kind]) out.push(await hereOf(db, slime, b, cellAccess));
+  }
+  return out;
+}
+
+/**
+ * Постройка на клетке слайма. want — вид (строка) или условие (building, def) → boolean: на
+ * клетке ратуши построек несколько (кварталы), нужная выбирается по нему; без want — основная.
+ */
+async function buildingHere(db, slime, want = null) {
+  const match = typeof want === 'string' ? (b) => b.kind === want : want;
+  const list = await buildingsHere(db, slime);
+  return (match ? list.find((h) => match(h.building, h.def)) : list[0]) || null;
 }
 
 /** Земля рода без вдохновения больше 3 дней становится ничьей (пока господ нет — слой 9). */
@@ -203,6 +258,8 @@ async function checkLand(db, now) {
   }
   // Руины старше 7 дней — данжи (слой 9d-2).
   await require('./ruinsService').checkRuins(db, now);
+  // Шалаши старше недели сносятся сами (GDD §3.9.4) — и в тестовом режиме вдохновения тоже.
+  await houseService.expireHuts(db, now);
   if (inspirationSim.testMode()) return lost;
   for (const t of await land.listOwnedTerritories(db)) {
     const { rows: [h] } = await db.query(
@@ -262,5 +319,5 @@ async function handleLandCheckEvent(db, event, now) {
 
 module.exports = {
   LandError, startSite, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
-  scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT
+  scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT, buildingsHere, quarterKind, quartersOf
 };

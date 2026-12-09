@@ -47,6 +47,20 @@ describe('решение АФК: реакции, сон, еда (техдиза�
     expect(behavior.decide(w).action).toEqual({ type: 'eat', itemId: 2 });
   });
 
+  test('качество еды (GDD §3.5.2): лучшее — по бонусу с учётом качества; та же еда — стопка получше', () => {
+    // 🟠 ягоды (15 × 1,5 = 22,5) лучше ⚪ рыбы (25 × 0,6 = 15).
+    const w = world({
+      foodSlots: [],
+      inventory: [{ id: 1, type_key: 'berries', quantity: 2, quality: 5 }, { id: 2, type_key: 'fried_fish', quantity: 1, quality: 1 }]
+    });
+    expect(behavior.decide(w).action).toEqual({ type: 'eat', itemId: 1 });
+    const same = world({
+      foodSlots: [],
+      inventory: [{ id: 3, type_key: 'berries', quantity: 5, quality: 1 }, { id: 4, type_key: 'berries', quantity: 1, quality: 2 }]
+    });
+    expect(behavior.decide(same).action).toEqual({ type: 'eat', itemId: 4 });
+  });
+
   test('мало здоровья: сценарий прерван, отдых, уведомление', () => {
     const w = world({
       hpPct: 20,

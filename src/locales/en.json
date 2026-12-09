@@ -924,7 +924,7 @@
     "tannery": "Tannery",
     "weaving": "Weaving house",
     "farm": "Farm",
-    "desc_manor": "Claims the land.",
+    "desc_manor": "Claim to the land; beds for 4 of your house (spare ones for rent to travellers) and storage for 20 kinds.",
     "desc_house_home": "Shelter for the house’s slimes: sleeping here gives rest.",
     "desc_storage": "Shared house storage on this territory.",
     "desc_mint": "Mints coins from ore — for your own house only.",
@@ -1019,7 +1019,12 @@
     "deliver_prompt": "How much {{item}} to hand in? Send a number.",
     "deliver_bad_number": "A whole number above zero, please. Try again.",
     "btn_back_site": "📦 Back to the site",
-    "of_realm": "🏳️ Realm «{{realm}}»"
+    "of_realm": "🏳️ Realm «{{realm}}»",
+    "error_not_in_quarter": "This cannot be built in a town quarter (manor, town hall, hut, farm go on territory cells).",
+    "error_quarter_kind": "The town already has this building in its quarters — one of each kind.",
+    "error_quarters_full": "All town quarters are taken: {{max}}. A bigger settlement has more.",
+    "quarter_title": "🏛 <b>Town quarter</b> — {{used}} of {{max}} taken. One of each building.",
+    "btn_new_quarter": "🏛 Build in a town quarter"
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
@@ -1083,7 +1088,13 @@
     "btn_put_all": "📦 Put everything",
     "btn_put_all_but_food": "📦 All but food",
     "put_all_done": "Stacks put away: {{n}}",
-    "put_all_partial": "Stacks put away: {{n}}. No free slots left for the rest."
+    "put_all_partial": "Stacks put away: {{n}}. No free slots left for the rest.",
+    "manor_storage_title": "🏰 <b>Manor storage</b> — {{n}} of {{max}} slots",
+    "btn_manor_storage": "🏰 Manor storage",
+    "manor_rent_price": "Free beds for travellers: {{price}} × {{coin}} per day (free for your house)",
+    "hut_expired": "🛖 The hut at ({{q}}, {{r}}) in “{{territory}}” stood {{days}} days and fell apart — it is a temporary shelter.",
+    "hut_expired_moved": "🛖 The hut at ({{q}}, {{r}}) in “{{territory}}” stood {{days}} days and fell apart — it is a temporary shelter. Its storage was moved to the house storage: {{moved}}.",
+    "hut_left": "🛖 Temporary: falls apart in {{left}}."
   },
   "upkeep": {
     "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: house storage lacked the upkeep. Durability {{durability}}/{{max}}.",
@@ -1520,7 +1531,8 @@
     "alarm_disease": "🤒 Disease in «{{territory}}» is {{value}}: no rest, residents fall sick.",
     "alarm_crime": "🗡 Crime in «{{territory}}» is {{value}}: thieves raid storages.",
     "theft": "🗡 Thieves stole from a storage: {{item}} ×{{quantity}}.",
-    "sick": "🤒 sick for {{left}}"
+    "sick": "🤒 sick for {{left}}",
+    "quarters": "🏛 Town quarters: {{used}} of {{max}} taken."
   },
   "ruins": {
     "btn_fight": "⚔️ Into the ruins",
@@ -1613,7 +1625,7 @@
     "title_start": "🟢 Getting started",
     "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there.",
     "title_needs": "😴 Sleep, food, rest",
-    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (house home, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
+    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
     "title_work": "🧺 Gathering and crafting",
     "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
     "title_hunt": "🏹 Hunting and fights",
@@ -1627,7 +1639,7 @@
     "title_world": "🗺 World and map",
     "text_world": "• The world is the <b>Mezhdurechye</b> biome made of hex cells. Cells form <b>territories</b>, territories form districts.\n• Each cell has a <b>terrain</b>: it sets resources, beasts and step time. Rivers, mountains and the sea are impassable.\n• 🗺 Map shows the surroundings, direction arrows with step time and “🧭 Go to…” (starter zone, house buildings, waypoints, territories).\n• <b>Waypoints</b> are shared by the house for “Go to…”; a slime with Travel sets them.\n• <b>Seasons</b> last a real week each: spring — flood, summer — heat, autumn — harvest, winter — rains. <b>Weather</b> changes within hours. Seasons and weather slow cells down but never close them. Forecast is on the Map.\n• The biome map shows countries and the starter zone.",
     "title_house": "🏡 House, land, buildings",
-    "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron.\n• On your territory — up to {{extra}} more buildings: storage, house home, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone and claims no land: small storage and a bed. Up to {{huts}} per house.\n• <b>House storage</b> is shared by all slimes of the house on that territory.\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map.",
+    "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron. It has beds for {{manorBeds}} of your house (spare ones can be rented to travellers at your price) and storage for {{manorSlots}} kinds on its cell.\n• On your territory — up to {{extra}} more buildings: storage, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone, claims no land and takes no cell: small storage and a bed. It is temporary — after {{hutDays}} days it falls apart and its items go to house storage. Up to {{huts}} per house.\n• A <b>town hall</b> makes the territory a settlement: no building limit, and its cell has <b>quarters</b> for buildings ({{quarters}} by size, one of each kind). The town hall cell is a town: no gathering, no beasts.\n• <b>House storage</b> is shared by all slimes of the house on that territory.\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map.",
     "title_economy": "🪙 Money and trade",
     "text_economy": "• For now there is one coin — <b>🪙 copper</b>. Coins drop from the coin golem (hills and foothills outside the starter zone); there are no other sources — no NPC buyers in this world.\n• A <b>market</b> is a player building. A lot stays {{lotDays}} days; the {{fee}}% listing fee burns, the market owner’s commission is their choice (usually {{commission}}%).\n• <b>Quest board</b>: player quests with coin rewards (deliver, gather, craft, hunt…).\n• <b>Toll</b>: a land owner may charge coins for every gathering by strangers.\n• Metal gear is repaired with coins, which are destroyed.\n• Trade between players is in 🗺 Map when slimes are close.",
     "title_conflict": "⚔️ Attacks and war",

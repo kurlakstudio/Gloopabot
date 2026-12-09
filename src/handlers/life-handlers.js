@@ -117,7 +117,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
   bot.callbackQuery('a:cook', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const counts = await items.countByType(database, slime.id);
-    const station = await landService.buildingHere(database, slime);
+    const hereList = await landService.buildingsHere(database, slime); // на клетке ратуши — и кварталы
     const known = Object.fromEntries((await items.listSkills(database, slime.id)).map((s) => [s.skill, s]));
     const knownSet = new Set((await knowledgeService.knownOf(database, slime.house_id)).map((k) => k.knowledge));
     const lines = [ctx.t('cook.title')];
@@ -141,7 +141,7 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
         const missing = crafting.missingInputs(key, counts);
         const item = ctx.t(`item.${r.output}`) + (r.quantity ? ` ×${r.quantity}` : '');
         // Чеканка и ткачество — только у своего станка (слой 7b).
-        const noStation = r.station && !(station?.usable && station.def.station === r.station);
+        const noStation = r.station && !hereList.some((h) => h.usable && h.def.station === r.station);
         lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', { item, inputs, minutes: r.minutes })
           + (r.station ? ` ${ctx.t('cook.needs_station', { station: ctx.t(`building.${r.station}`) })}` : '')
           + (r.knowledge && !knownSet.has(r.knowledge) ? ` ${ctx.t('cook.needs_knowledge', { knowledge: ctx.t(`science.k_${r.knowledge}`) })}` : ''));

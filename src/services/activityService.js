@@ -90,7 +90,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const now = clock.now();
       const slime = await lockFreeSlime(db, slimeId);
       const cell = await world.getCellInfo(db, slime.q, slime.r);
-      if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain).includes(resource)) {
+      if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain, { town: cell.is_town }).includes(resource)) {
         throw new ActivityError('not_here');
       }
       // Сезон и запас территории (GDD §3.6.1, §3.11; слой 6), доступ к чужой земле (слой 7).
@@ -125,7 +125,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (missing.length) throw new ActivityError('no_inputs', { missing });
       // Мастерские (слой 7b): станок обязателен для чеканки и ткачества; мастерская навыка
       // ускоряет и улучшает качество.
-      const here = await landService.buildingHere(db, slime);
+      const here = await landService.buildingHere(db, slime, (b, def) => (recipe.station && def.station === recipe.station) || def.workshop?.skill === recipe.skill);
       const usable = here?.usable ? here : null;
       if (recipe.station && usable?.def.station !== recipe.station) throw new ActivityError('need_station', { station: recipe.station });
       if (recipe.knowledge && !(await knowledgeService.has(db, slime.house_id, recipe.knowledge))) {
@@ -160,7 +160,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const plan = rows[0] && equipment.repairPlan(rows[0]);
       if (!plan) throw new ActivityError('nothing_to_repair');
       // В кузнице и кожевне починка их навыка дешевле (слой 7b).
-      const here = await landService.buildingHere(db, slime);
+      const here = await landService.buildingHere(db, slime, (b, def) => def.workshop?.skill === plan.skill);
       const discount = here?.usable && here.def.workshop?.skill === plan.skill ? here.def.workshop.repairDiscount : 0;
       if (discount) plan.cost = Math.max(1, Math.ceil(plan.cost * (1 - discount)));
       const taken = await items.takeFromInventory(db, slime.id, plan.material, plan.cost);
@@ -199,8 +199,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return database.transaction(async (db) => {
       const now = clock.now();
       const slime = await lockFreeSlime(db, slimeId);
-      const here = await landService.buildingHere(db, slime);
-      if (!here || Number(here.building.id) !== Number(buildingId) || here.building.kind !== 'farm') throw new ActivityError('not_here');
+      const here = await landService.buildingHere(db, slime, (b) => Number(b.id) === Number(buildingId));
+      if (!here || here.building.kind !== 'farm') throw new ActivityError('not_here');
       if (!here.usable) throw new ActivityError('land_closed');
       const def = here.def.farm;
       const { season, field } = houseService.fieldNow(here.building, now);
@@ -287,9 +287,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   // ── Разбой (слой 8c, GDD §6.3.2) ────────────────────────────────────────────
 
-  /** Контейнер добычи разбоя: склад рода или снесённое на стройку. */
+  /** Контейнер добычи разбоя: склад рода, шалаша или усадьбы — или снесённое на стройку. */
   function banditryContainer(b) {
-    if ((b.kind === 'storage' || b.kind === 'hut') && ['active', 'neglected'].includes(b.status)) return 'storage';
+    if (['storage', 'hut', 'manor'].includes(b.kind) && ['active', 'neglected'].includes(b.status)) return 'storage';
     if (b.status === 'site') return 'site';
     return null;
   }
@@ -320,8 +320,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   async function startResearch(slimeId) {
     return database.transaction(async (db) => {
       const slime = await lockFreeSlime(db, slimeId);
-      const here = await landService.buildingHere(db, slime);
-      if (!here || here.building.kind !== 'library') throw new ActivityError('not_here');
+      const here = await landService.buildingHere(db, slime, 'library');
+      if (!here) throw new ActivityError('not_here');
       if (!here.usable) throw new ActivityError('land_closed');
       const target = here.building.state?.target;
       if (!target) throw new ActivityError('no_target');
@@ -337,8 +337,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (!SETTLEMENT.roles[role]) throw new ActivityError('not_here');
     return database.transaction(async (db) => {
       const slime = await lockFreeSlime(db, slimeId);
-      const here = await landService.buildingHere(db, slime);
-      if (!here || here.building.kind !== 'town_hall' || here.building.upgrade_of) throw new ActivityError('not_here');
+      const here = await landService.buildingHere(db, slime, (b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of);
+      if (!here) throw new ActivityError('not_here');
       if (!here.usable) throw new ActivityError('land_closed');
       if (here.toll) await landService.payToll(db, slime, here.toll);
       return schedule(db, slime, { type: 'city', role, hallId: Number(here.building.id) }, SETTLEMENT.work.minutes);
@@ -386,7 +386,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Выносливость фиксируем на «сейчас» до смены максимума.
       const stamina = staminaOf(slime, now);
       await players.updateSlimeNeeds(db, slime.id, {
-        food_slots: needs.eat(slime.food_slots, item.type_key, now), stamina, stamina_at: now
+        food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality), stamina, stamina_at: now
       });
       return { food: item.type_key };
     });

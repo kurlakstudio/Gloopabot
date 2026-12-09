@@ -265,4 +265,56 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `st:w:${hall.id}:healer`);
     expect((await reload(O.slime)).activity).toMatchObject({ type: 'city', role: 'healer' });
   });
+
+  test('кварталы (GDD §3.9.6): клетка ратуши — город без сбора и зверей; места по размеру, каждого вида по одной; рухнула ратуша — кварталы тоже', async () => {
+    const combatSim = require('../../src/sim/combat');
+    const gathering = require('../../src/sim/gathering');
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [O.slime.id]);
+    let s = await moveTo(O.slime, hall);
+    const cell = await world.getCellInfo(database, hall.q, hall.r);
+    expect(cell.is_town).toBe(true);
+    expect(gathering.gatherablesAt(cell.terrain, { town: cell.is_town })).toEqual([]);
+    expect(combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: false, regionKey: cell.region_key, town: true })).toEqual([]);
+    await expect(activity.startGather(s.id, cell.terrain === 'meadow' ? 'berries' : 'wild_grain')).rejects.toMatchObject({ code: 'not_here' });
+
+    // Городок — 6 кварталов; постройки встают в клетку ратуши.
+    expect(await settlement.sizeOf(database, target)).toBe(2);
+    const market = await tx((db) => landService.startSite(db, s, 'market'));
+    expect(market).toMatchObject({ q: hall.q, r: hall.r });
+    expect(Number(market.quarter_of)).toBe(Number(hall.id));
+    await tx(async (db) => landService.completeBuilding(db, await land.getBuilding(db, market.id), clock.now()));
+    // На клетке ратуши рынок — «здесь», хотя основная постройка клетки — ратуша.
+    expect((await landService.buildingHere(database, s, 'market')).building.id).toBe(market.id);
+    expect(Number((await land.buildingAt(database, hall.q, hall.r)).id)).toBe(Number(hall.id));
+    await expect(tx((db) => landService.startSite(db, s, 'market'))).rejects.toMatchObject({ code: 'quarter_kind' });
+    await expect(tx((db) => landService.startSite(db, s, 'farm'))).rejects.toMatchObject({ code: 'not_in_quarter' });
+    await expect(tx((db) => landService.startSite(db, s, 'manor'))).rejects.toMatchObject({ code: 'not_in_quarter' });
+    for (const kind of ['smithy', 'tannery', 'weaving', 'quest_board', 'library']) await tx((db) => landService.startSite(db, s, kind));
+    await expect(tx((db) => landService.startSite(db, s, 'tavern'))).rejects.toMatchObject({ code: 'quarters_full', details: { max: 6 } });
+
+    // Экраны: «что строим» на клетке ратуши — кварталы; на экране ратуши — список города.
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(O.userId);
+    await bot.sendCallback(ctx, `h:bd:${hall.id}`);
+    const hallScreen = ctx.out.edits.at(-1);
+    expect(hallScreen.text).toContain('Кварталы города: занято 6 из 6');
+    expect(buttons(hallScreen.extra)).toContain(`h:bd:${market.id}`);
+    await bot.sendCallback(ctx, 'l:nk');
+    expect(ctx.out.edits.at(-1).text).toContain('Квартал города');
+    expect(ctx.out.edits.at(-1).text).not.toContain('Ферма');
+
+    // Ратуша рухнула от неуплаты — кварталы вместе с ней.
+    await database.query("UPDATE buildings SET durability = 1 WHERE id = $1", [hall.id]);
+    await database.query("DELETE FROM items WHERE container_type = 'storage'");
+    await tx((db) => houseService.collectUpkeep(db, clock.now()));
+    expect((await land.getBuilding(database, hall.id)).status).toBe('ruined');
+    const { rows } = await database.query("SELECT DISTINCT status FROM buildings WHERE quarter_of = $1", [hall.id]);
+    expect(rows.map((r) => r.status)).toEqual(['ruined']);
+    s = await reload(O.slime);
+    expect((await world.getCellInfo(database, hall.q, hall.r)).is_town).toBe(false); // снова обычная клетка
+  });
 });

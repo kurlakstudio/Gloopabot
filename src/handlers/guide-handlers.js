@@ -5,7 +5,7 @@
 // Callback-данные: g:o — список разделов; g:s:<key> — раздел. Команда /help.
 
 const { InlineKeyboard } = require('grammy');
-const { FATIGUE, FOOD, BASE_STATS } = require('../constants/needs');
+const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS } = require('../constants/buildings');
 const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID } = require('../constants/world');
@@ -14,6 +14,7 @@ const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { INSPIRATION, NEXT_SLIME } = require('../constants/inspiration');
 const { LOOT_SHARE, OUTLAW_DAYS } = require('../sim/pvp');
+const { QUARTERS } = require('../constants/settlement');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -24,7 +25,8 @@ const SECTIONS = Object.freeze({
     fatigueMax: FATIGUE.max, afkSleep: AFK.sleepAtFatigue, sleepPerHour: FATIGUE.sleepRecoveryPerHour,
     slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),
     eatBelow: pct(FOOD.canEatBelowStrength), speed: pct(FOOD.speedBonusPerSlot), base: BASE_STATS.hp,
-    rest: pct(REST.bonus), restHours: REST.hours, hutRest: pct(BUILDINGS.hut.shelter.restBonus)
+    rest: pct(REST.bonus), restHours: REST.hours, hutRest: pct(BUILDINGS.hut.shelter.restBonus),
+    foodQ: [1, 2, 3, 4, 5].map((q) => `${QUALITY_ICON[q]} ×${String(FOOD_QUALITY[q]).replace('.', ',')}`).join(' · ')
   }),
   work: () => ({
     midTime: SCARCITY.medium.time, midFail: pct(SCARCITY.medium.fail), lowTime: SCARCITY.low.time, lowFail: pct(SCARCITY.low.fail),
@@ -48,7 +50,11 @@ const SECTIONS = Object.freeze({
   }),
   skills: () => ({ mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · ') }),
   world: () => ({}),
-  house: () => ({ extra: LAND.extraBuildings, huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays }),
+  house: () => ({
+    extra: LAND.extraBuildings, huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
+    manorBeds: BUILDINGS.manor.shelter.capacity, manorSlots: BUILDINGS.manor.storage.slots,
+    hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / ')
+  }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS })
 });

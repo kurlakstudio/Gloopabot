@@ -9,8 +9,12 @@
 // ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
 // upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
 const BUILDINGS = Object.freeze({
-  manor:      { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true },
-  house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true },
+  // Усадьба (GDD §3.9, решение 2026-12-08): занимает землю; в ней же ночлег рода на 4 места
+  // (свободные — в аренду чужим, цену задаёт владелец) и небольшой склад на её клетке.
+  manor:      { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true,
+                shelter: { capacity: 4, rent: true }, storage: { slots: 20 } },
+  // Дом рода объединён с усадьбой: новые не закладываются, построенные работают как раньше.
+  house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true, disabled: true },
   storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true },
   // Монетный двор пока выключен (disabled): чеканки нет, монеты — только медные из лута (GDD §4.1).
   mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 50, upkeep: { coin_copper: 10 }, durability: 400, station: 'mint', ownerOnly: true, disabled: true },
@@ -75,6 +79,7 @@ const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
 const LAND = Object.freeze({
   extraBuildings: 3,         // усадьба + 3 постройки на территорию
   hutsPerHouse: 3,           // шалашей у рода (по одному на территорию)
+  hutDays: 7,                // шалаш — временный: через 7 дней реального времени сносится сам
   unclaimAfterDays: 3,       // земля без вдохновения рода — ничья через 3 дня
   checkHours: 6,             // как часто worker проверяет землю
   accessModes: ['open', 'toll', 'closed'],

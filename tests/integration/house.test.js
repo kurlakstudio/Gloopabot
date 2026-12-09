@@ -188,6 +188,52 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(false);
   });
 
+  test('усадьба (дом рода объединён с ней): ночлег своим даром, свободные места — странникам за плату, склад на клетке', async () => {
+    // Дом рода больше не закладывается.
+    const own = await moveTo(owner, cells[3]);
+    await expect(database.transaction((db) => landService.startSite(db, own, 'house_home'))).rejects.toMatchObject({ code: 'unknown' });
+
+    // Свои — заселяются бесплатно; в своей усадьбе комнату не снимают.
+    owner = await moveTo(owner, cells[0]);
+    await database.transaction((db) => houseService.settleHome(db, owner, B.manor.id, clock.now()));
+    expect(await houseService.sleepsInShelter(database, owner, clock.now())).toBe(true);
+    await expect(database.transaction((db) => houseService.rentRoom(db, owner, B.manor.id, clock.now()))).rejects.toMatchObject({ code: 'no_access' });
+
+    // Странник снимает свободное место; монеты — роду владельца. Мест — 4 на всех.
+    await database.query("DELETE FROM items WHERE container_type = 'storage' AND type_key = 'coin_copper'");
+    const guests = [];
+    for (let i = 0; i < 3; i++) {
+      const g = await slimeAt(cells[0]);
+      await give(g, 'coin_copper', 5);
+      await database.transaction((db) => houseService.rentRoom(db, g, B.manor.id, clock.now()));
+      expect(await count(g, 'coin_copper')).toBe(3);
+      guests.push(g);
+    }
+    const store = await houseService.listStorage(database, B.storage.id);
+    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(6);
+    const late = await slimeAt(cells[0]);
+    await give(late, 'coin_copper', 5);
+    await expect(database.transaction((db) => houseService.rentRoom(db, late, B.manor.id, clock.now()))).rejects.toMatchObject({ code: 'capacity' });
+
+    // Сон в усадьбе — отдых +20 %.
+    await database.query('UPDATE slimes SET fatigue = 50 WHERE id = $1', [owner.id]);
+    await activity.startSleep(owner.id);
+    clock.advance(10 * HOUR);
+    await scheduler.runOnce();
+    expect(houseService.restMultiplier(await players.getSlime(database, owner.id), clock.now())).toBeCloseTo(1.2);
+
+    // Склад усадьбы — на её клетке (раньше склада рода на территории), 20 видов.
+    owner = await moveTo(owner, cells[0]);
+    const st = await houseService.storageHere(database, owner);
+    expect(st.kind).toBe('manor');
+    expect(await houseService.storageSlots(database, st)).toBe(20);
+    await give(owner, 'wood', 3);
+    const wood = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'wood');
+    await database.transaction((db) => houseService.putToStorage(db, owner, wood.id, 3));
+    expect((await houseService.listStorage(database, B.manor.id)).find((i) => i.type_key === 'wood').quantity).toBe(3);
+    await database.query('DELETE FROM shelters WHERE building_id = $1', [B.manor.id]);
+  });
+
   test('ферма: весной сев, летом полив, осенью жатва ×5 и +50 %', async () => {
     await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'tavern'");
     B.farm = await built('farm', cells[2], owner.house_id);
@@ -258,7 +304,62 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'l:nk');
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ткацкая');
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Монетный двор');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Дом рода'); // объединён с усадьбой
     await bot.sendCallback(ctx, 'l:new:farm');
     expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('farm');
+
+    // Экран усадьбы: владельцу — заселиться, склад и цена мест; страннику — снять место.
+    const manor = await built('manor', cells[4], s.house_id);
+    await moveTo(s, cells[4]);
+    await bot.sendCallback(ctx, `h:bd:${manor.id}`);
+    const mine = ctx.out.edits.at(-1);
+    expect(mine.text).toContain('Свободные места — странникам');
+    expect(buttons(mine.extra)).toEqual(expect.arrayContaining([`h:sh:${manor.id}`, 'h:st', `h:tp:${manor.id}`]));
+    expect(buttons(mine.extra)).not.toContain(`h:rent:${manor.id}`);
+    await bot.sendCallback(ctx, 'h:st');
+    expect(ctx.out.edits.at(-1).text).toContain('Склад усадьбы');
+    const guest = await slimeAt(cells[4]);
+    const gctx = createCtx(guest.userId);
+    await bot.sendCallback(gctx, `h:bd:${manor.id}`);
+    const theirs = buttons(gctx.out.edits.at(-1).extra);
+    expect(theirs).toContain(`h:rent:${manor.id}`);
+    expect(theirs).not.toContain(`h:sh:${manor.id}`);
+  });
+
+  test('шалаш (GDD §3.9.4): клетку не занимает; через 7 дней сносится сам — склад на склад рода, одно сообщение', async () => {
+    const { LAND } = require('../../src/constants/buildings');
+    const s = await slimeAt(cells[5]);
+    await land.setOwner(database, cells[5].territory_id, s.house_id, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE status <> 'ruined'");
+    const st = await built('storage', cells[5], s.house_id);
+    // Шалаш на клетке склада — можно; и постройка на клетке шалаша — можно.
+    const onStorage = await database.transaction((db) => landService.startSite(db, { ...s, q: cells[5].q, r: cells[5].r }, 'hut'));
+    expect(onStorage.kind).toBe('hut');
+    await database.query('DELETE FROM buildings WHERE id = $1', [onStorage.id]);
+    const hut = await built('hut', cells[6], s.house_id);
+    const s6 = await moveTo(s, cells[6]);
+    const smithy = await database.transaction((db) => landService.startSite(db, s6, 'smithy'));
+    expect(smithy.kind).toBe('smithy');
+
+    // В шалаше — вещи и жилец; через неделю он разваливается.
+    await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ('herbs', 7, 1, 'storage', $1)", [hut.id]);
+    await database.transaction((db) => houseService.settleHome(db, s6, hut.id, clock.now()));
+    clock.advance((LAND.hutDays - 1) * 24 * HOUR);
+    expect(await database.transaction((db) => houseService.expireHuts(db, clock.now()))).toBe(0);
+    await database.query('DELETE FROM outbox');
+    // Проверка земли идёт раз в 6 ч — несколько кругов, сообщение одно.
+    for (let i = 0; i < 6; i++) {
+      clock.advance(6 * HOUR);
+      await database.transaction((db) => houseService.expireHuts(db, clock.now()));
+    }
+    expect((await land.getBuilding(database, hut.id)).status).toBe('ruined');
+    expect(await houseService.shelterOf(database, s.id)).toBeNull();
+    const moved = (await houseService.listStorage(database, st.id)).find((i) => i.type_key === 'herbs');
+    expect(moved).toMatchObject({ quantity: 7, quality: 1 }); // качество сохранилось
+    const { rows: msgs } = await database.query("SELECT payload FROM outbox WHERE payload->>'key' LIKE 'house.hut_expired%'");
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].payload).toMatchObject({ key: 'house.hut_expired_moved', lists: { moved: [{ typeKey: 'herbs', quantity: 7 }] } });
+    const { renderMessage } = require('../../src/worker/sender');
+    expect(renderMessage(msgs[0].payload, 'ru')).toContain('развалился');
   });
 });

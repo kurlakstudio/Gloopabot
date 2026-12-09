@@ -215,6 +215,20 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(left.map((r) => Number(r.quantity))).toEqual([13, 18]);
   });
 
+  test('разбой склада усадьбы (GDD §3.9.4): как склад рода — 10 % добычи', async () => {
+    const owner = await slimeAt({ q: cell.q, r: cell.r });
+    const spot = (await database.query('SELECT q, r FROM cells WHERE territory_id = $1 AND NOT (q = $2 AND r = $3) OFFSET 1 LIMIT 1', [cell.territory_id, cell.q, cell.r])).rows[0];
+    const manor = await land.createBuilding(database, { territoryId: cell.territory_id, q: spot.q, r: spot.r, kind: 'manor', houseId: owner.house_id });
+    await land.setStatus(database, manor.id, 'active', { durability: BUILDINGS.manor.durability });
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('stone', 30, 'storage', $1)", [manor.id]);
+    const thief = await slimeAt(spot);
+    await activity.startBanditry(thief.id, manor.id);
+    clock.advance(31 * MIN);
+    await scheduler.runOnce();
+    expect(await count(thief, 'stone')).toBe(3);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [manor.id]);
+  });
+
   test('экраны: «Напасть» в 🗺, бой кнопками; запрет ПК в доступе земли', async () => {
     const a = await slimeAt(cell);
     const b = await slimeAt(cell, { afk: true });

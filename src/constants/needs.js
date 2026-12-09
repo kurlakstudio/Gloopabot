@@ -18,9 +18,13 @@ const FOOD = Object.freeze({
 
 const BASE_STATS = Object.freeze({ hp: 50, stamina: 50 });
 
+// Качество еды умножает её бонус к максимумам ❤️ и ⚡ (GDD §3.5.2, утверждено 2026-12-08).
+// Длительность и ускорение занятий от качества не зависят. Слот без качества (съеден раньше) — 🔵.
+const FOOD_QUALITY = Object.freeze({ 1: 0.6, 2: 0.8, 3: 1, 4: 1.25, 5: 1.5 });
+
 const STAMINA = Object.freeze({
   regenPerMinute: 1,
   sleepRegenMultiplier: 2
 });
 
-module.exports = { FATIGUE, FOOD, BASE_STATS, STAMINA };
+module.exports = { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY };
