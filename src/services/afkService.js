@@ -478,7 +478,13 @@ function createAfkService({ database, clock, movement, activity, combat }) {
 
   async function handleAutoplayTick(db, event) {
     await autoplayTick(clock.now());
-    await events.scheduleEvent(db, { type: AUTOPLAY_TICK, dueAt: new Date(clock.now().getTime() + AUTOPLAY.checkMinutes * 60000), payload: {} });
+    // Следующая проверка — одна на мир: если уже стоит (два старта воркера подряд), вторую не ставим.
+    const { rows } = await db.query(
+      "SELECT 1 FROM scheduled_events WHERE type = $1 AND status = 'pending' AND id <> $2 LIMIT 1", [AUTOPLAY_TICK, event.id]
+    );
+    if (!rows.length) {
+      await events.scheduleEvent(db, { type: AUTOPLAY_TICK, dueAt: new Date(clock.now().getTime() + AUTOPLAY.checkMinutes * 60000), payload: {} });
+    }
     return 'done';
   }
 

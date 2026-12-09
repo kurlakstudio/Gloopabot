@@ -349,14 +349,14 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     expect(foraging.practice).toBeGreaterThan(0);
     expect(foraging.manual_successes).toBe(0);
 
-    // Сытый: бродит раз в 30 мин — за 2 часа 4 шага, не дальше 5 клеток от начала.
+    // Сытый: бродит раз в 30 мин — за 59 мин (пока еда действует) 2 шага: сразу и через 30 мин.
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, fatigue = 0, food_slots = $2 WHERE id = $1', [slime.id,
       JSON.stringify(['berries', 'fried_fish', 'flatbread'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() })))]);
     await database.query("DELETE FROM journal_entries WHERE slime_id = $1 AND type = 'autoplay.wander'", [slime.id]);
     await afk.autoplayThink(await players.getSlime(database, slime.id), clock.now());
-    await run(119);
+    await run(59);
     const { rows: [w] } = await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE slime_id = $1 AND type = 'autoplay.wander'", [slime.id]);
-    expect(w.n).toBe(4);
+    expect(w.n).toBe(2);
     const hex = require('../../src/sim/hex');
     const now = await players.getSlime(database, slime.id);
     expect(hex.distance(now, now.autoplay_state.origin)).toBeLessThanOrEqual(5);
@@ -373,6 +373,20 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     const off = await players.getSlime(database, slime.id);
     expect(off.autoplay_since).toBeNull();
     expect(await afk.think(slime.id)).toBe('off'); // без АФК и самоиграйки — не думает
+  });
+
+  test('проверка самоиграйки — одна на мир: две цепочки сливаются в одну', async () => {
+    const events = require('../../src/repositories/events');
+    await database.query("DELETE FROM scheduled_events WHERE type = 'slime.autoplay_tick'");
+    const id1 = await events.scheduleEvent(database, { type: afk.AUTOPLAY_TICK, dueAt: clock.now(), payload: {} });
+    const id2 = await events.scheduleEvent(database, { type: afk.AUTOPLAY_TICK, dueAt: clock.now(), payload: {} });
+    await database.transaction((db) => afk.handleAutoplayTick(db, { id: id1 }));
+    await database.query("UPDATE scheduled_events SET status = 'done' WHERE id = $1", [id1]);
+    await database.transaction((db) => afk.handleAutoplayTick(db, { id: id2 }));
+    await database.query("UPDATE scheduled_events SET status = 'done' WHERE id = $1", [id2]);
+    const { rows } = await database.query("SELECT count(*)::int AS n FROM scheduled_events WHERE type = 'slime.autoplay_tick' AND status = 'pending'");
+    expect(rows[0].n).toBe(1);
+    await database.query("DELETE FROM scheduled_events WHERE type = 'slime.autoplay_tick'");
   });
 
   test('выключение АФК: слайм перестаёт брать новые дела', async () => {
