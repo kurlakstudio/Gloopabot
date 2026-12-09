@@ -46,7 +46,9 @@ const FOOD_POISON = Object.freeze({
     fried_meat: { key: 'indigestion', icon: '🪨', slow: 0.2 },
     baked_mushrooms: { key: 'visions', icon: '😵‍💫', staminaZero: true },
     berry_mix: { key: 'sour_belly', icon: '😖', hpRegen: 0.5 },
-    flatbread: { key: 'mold_cough', icon: '🤧', maxStamina: -10 }
+    flatbread: { key: 'mold_cough', icon: '🤧', maxStamina: -10 },
+    seaweed: { key: 'vomit', icon: '🤮', hp: -15, always: true },      // хлам: отравление наверняка
+    rusty_can: { key: 'indigestion', icon: '🪨', slow: 0.2, always: true }
   }
 });
 

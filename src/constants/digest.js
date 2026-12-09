@@ -63,6 +63,17 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'hunt.miss': 8,
   'move.arrived': 5,
   'autoplay.on': 9,
+  'autoplay.snore': 72,
+  'autoplay.stump': 71,
+  'autoplay.boom': 69,
+  'autoplay.river': 68,
+  'autoplay.sang': 67,
+  'autoplay.dropped': 64,
+  'autoplay.junk': 63,
+  'autoplay.lost': 50,
+  'autoplay.souvenir': 48,
+  'autoplay.invent': 47,
+  'autoplay.sang_stump': 46,
   'autoplay.wander': 6,
   'item.dropped': 5
 });

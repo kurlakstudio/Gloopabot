@@ -100,7 +100,18 @@ const TEMPLATE_KEY = {
   'quest.done': 'quest_done',
   'item.dropped': 'dropped',
   'autoplay.on': 'autoplay_on',
-  'autoplay.wander': 'autoplay_wander'
+  'autoplay.wander': 'autoplay_wander',
+  'autoplay.snore': 'autoplay_snore',
+  'autoplay.stump': 'autoplay_stump',
+  'autoplay.boom': 'autoplay_boom',
+  'autoplay.invent': 'autoplay_invent',
+  'autoplay.river': 'autoplay_river',
+  'autoplay.junk': 'autoplay_junk',
+  'autoplay.dropped': 'autoplay_dropped',
+  'autoplay.lost': 'autoplay_lost',
+  'autoplay.souvenir': 'autoplay_souvenir',
+  'autoplay.sang': 'autoplay_sang',
+  'autoplay.sang_stump': 'autoplay_sang_stump'
 };
 
 /** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */
@@ -125,7 +136,7 @@ function entryParams(t, entry, slimeName) {
       : p.recipe ? t(`item.${RECIPES[p.recipe]?.output || p.recipe}`) : '',
     kind: p.kind ? t(`building.${p.kind}`) : '',
     boss: p.boss ? t(`monster.${p.boss}`) : '',
-    victim: p.victim ? escapeHtml(p.victim) : '',
+    victim: p.victim ? escapeHtml(p.victim) : p.to_name ? escapeHtml(p.to_name) : '',
     with: p.with ? escapeHtml(p.with) : '',
     knowledge: p.knowledge ? t(`science.k_${p.knowledge}`) : '',
     ...(p.q != null && p.r != null ? coords.params(p) : { x: '', y: '' }),
@@ -188,7 +199,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       if (e.type === 'fight.fled') count.fled++;
       if (e.type === 'hunt.miss') count.miss++;
       if (e.type === 'food.poisoned') count.poison++;
-      if (e.type === 'autoplay.on' || e.type === 'autoplay.wander') count.autoplay++;
+      if (e.type.startsWith('autoplay.')) count.autoplay++;
       if (e.type === 'death') count.death++;
       if (e.type === 'move.arrived') count.walk++;
       if (e.type === 'sleep.done') count.sleep++;
@@ -208,7 +219,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
     if (count.miss) totals.push(t('digest.hunt_miss', { n: count.miss }));
     if (count.poison) totals.push(t('digest.poisoned', { n: count.poison }));
-    if (count.autoplay) totals.push(t('digest.autoplay')); // самоиграйка (GDD §3.5.7)
+    if (count.autoplay) totals.push(t(`digest.autoplay_${slime.temperament || 'glutton'}`)); // самоиграйка по характеру (GDD §3.5.7)
     if (count.death) totals.push(t('digest.deaths', { n: count.death }));
     if (count.walk) totals.push(t('digest.walks', { n: count.walk }));
     if (count.sleep) totals.push(t('digest.sleeps', { n: count.sleep }));

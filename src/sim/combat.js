@@ -55,7 +55,7 @@ function resolveRound({ slime, monster }) {
     slimeAction,
     monsterAction: monster.action,
     damageToMonster: Math.max(1, Math.round(toMonster)),
-    damageToSlime: Math.max(1, Math.round(toSlime)),
+    damageToSlime: m.damage > 0 ? Math.max(1, Math.round(toSlime)) : 0, // пень (урон 0) не бьёт вовсе
     staminaSpent: COMBAT.staminaCost[slimeAction]
   };
 }

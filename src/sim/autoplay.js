@@ -10,7 +10,7 @@ const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { FOOD } = require('../constants/needs');
 const { AFK } = require('../constants/afk');
-const { AUTOPLAY } = require('../constants/autoplay');
+const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 
 const MINUTE = 60 * 1000;
 
@@ -30,9 +30,18 @@ const FOOD_SOURCES = Object.freeze(new Set([
 function usefulIngredient(res, w) {
   return COOKING.some((k) => {
     const inputs = RECIPES[k].inputs;
+    if (!wanted(RECIPES[k].output, w)) return false;
     if (!inputs[res] || (w.counts[res] || 0) >= inputs[res]) return false;
     return Object.entries(inputs).every(([other, n]) => other === res || (w.counts[other] || 0) >= n || w.gatherHere.includes(other));
   });
+}
+
+/**
+ * Нужна ли Обжоре эта еда: её нет в слотах сытости (одно блюдо дважды не едят, §3.5.2) и нет
+ * в сумке — одна порция на блюдо, дальше ищет, чем забить другой слот.
+ */
+function wanted(food, w) {
+  return !needs.eatRefusal(w.foodSlots, food, w.now) && !(w.counts[food] > 0);
 }
 
 /** Активен ли у слайма самостоятельный режим: АФК или самоиграйка. */
@@ -40,46 +49,27 @@ function isAuto(slime) {
   return Boolean(slime?.afk || slime?.autoplay_since);
 }
 
-/**
- * Решение «Обжоры».
- * @param {object} w — { fatigue, hpPct, foodSlots, inventory, counts, gatherHere: string[] (можно добыть
- *   здесь, не заблокировано, влезает), steps: {q,r}[] (куда можно шагнуть), shelter: {q,r}|null,
- *   here: {q,r}, reactions, now, nextWanderAt: Date|null, rng }
- * @returns {{ action: object, nextWanderAt?: Date, wander?: boolean }}
- *   action: sleep | move {to, toShelter?} | eat {itemId} | craft {recipe} | gather {resource}
- *   | wait {minutes} | wait_until {at}
- */
-function decideGlutton(w) {
-  const step = () => (w.steps.length ? w.steps[Math.floor(w.rng.next() * w.steps.length)] : null);
-
-  // Основа — как в АФК: спать на усталости, отдыхать при малом здоровье.
+/** Основа всех характеров — как в АФК: спать на усталости, отдыхать при малом здоровье. */
+function basics(w, { allowJunk = false } = {}) {
   if (w.fatigue >= AFK.sleepAtFatigue) {
     const away = w.shelter && (w.shelter.q !== w.here.q || w.shelter.r !== w.here.r);
     if (away) return { action: { type: 'move', to: w.shelter, toShelter: true } };
     return { action: { type: 'sleep' } };
   }
-  const food = bestFood(w.inventory, w.foodSlots, w.now, w.reactions);
+  const food = bestFood(w.inventory, w.foodSlots, w.now, w.reactions, { allowJunk });
+  const hungry = needs.activeSlots(w.foodSlots, w.now).length < FOOD.slots;
   if (w.hpPct < 30) {
-    if (food && needs.activeSlots(w.foodSlots, w.now).length < FOOD.slots) return { action: { type: 'eat', itemId: food.id } };
+    if (food && hungry) return { action: { type: 'eat', itemId: food.id } };
     return { action: { type: 'wait', minutes: AFK.restMinutes } };
   }
+  return { food, hungry };
+}
 
-  // Голоден: есть → приготовить → добыть съестное → поискать рядом.
-  if (needs.activeSlots(w.foodSlots, w.now).length < FOOD.slots) {
-    if (food) return { action: { type: 'eat', itemId: food.id } };
-    const recipe = COOKING.find((k) => !crafting.missingInputs(k, w.counts).length);
-    if (recipe) return { action: { type: 'craft', recipe } };
-    const res = w.gatherHere.find((r) => FOODS[r]) || w.gatherHere.find((r) => usefulIngredient(r, w));
-    if (res) return { action: { type: 'gather', resource: res } };
-    const to = step();
-    if (to) return { action: { type: 'move', to }, wander: true };
-    return { action: { type: 'wait', minutes: AUTOPLAY.retryMinutes } };
-  }
-
-  // Сыт: раз в 30 мин — шаг в случайную сторону, иначе ждать.
+/** Делать нечего: раз в 30 мин — шаг в случайную сторону, иначе ждать (§3.5.7). */
+function wanderOrWait(w) {
   const now = new Date(w.now);
   if (!w.nextWanderAt || now >= new Date(w.nextWanderAt)) {
-    const to = step();
+    const to = w.steps.length ? w.steps[Math.floor(w.rng.next() * w.steps.length)] : null;
     const nextWanderAt = new Date(now.getTime() + AUTOPLAY.wanderMinutes * MINUTE);
     if (to) return { action: { type: 'move', to }, wander: true, nextWanderAt };
     return { action: { type: 'wait_until', at: nextWanderAt }, nextWanderAt };
@@ -87,4 +77,118 @@ function decideGlutton(w) {
   return { action: { type: 'wait_until', at: new Date(w.nextWanderAt) } };
 }
 
-module.exports = { decideGlutton, isAuto, FOOD_SOURCES, COOKING };
+const step = (w) => (w.steps.length ? w.steps[Math.floor(w.rng.next() * w.steps.length)] : null);
+
+/** «Обжора»: набить 3 слота сытости — есть, готовить, добывать съестное, искать; сыт — бродить. */
+function decideGlutton(w) {
+  const b = basics(w, { allowJunk: !bestFood(w.inventory, w.foodSlots, w.now, w.reactions) }); // хлам — если больше нечего
+  if (b.action) return b;
+  if (b.hungry) {
+    if (b.food) return { action: { type: 'eat', itemId: b.food.id } };
+    const recipe = COOKING.find((k) => wanted(RECIPES[k].output, w) && !crafting.missingInputs(k, w.counts).length);
+    if (recipe) return { action: { type: 'craft', recipe } };
+    const res = w.gatherHere.find((r) => FOODS[r] && !FOODS[r].junk && wanted(r, w)) || w.gatherHere.find((r) => usefulIngredient(r, w));
+    if (res) return { action: { type: 'gather', resource: res } };
+    const to = step(w);
+    if (to) return { action: { type: 'move', to }, wander: true };
+    return { action: { type: 'wait', minutes: AUTOPLAY.retryMinutes } };
+  }
+  return wanderOrWait(w);
+}
+
+/** Общее «поел, если есть пустой слот и еда» для остальных характеров. */
+function eatIfHungry(b) {
+  return b.hungry && b.food ? { action: { type: 'eat', itemId: b.food.id } } : null;
+}
+
+/** «Соня»: спит по часу где попало, между снами — шаг куда-нибудь. Храп — в сервисе. */
+function decideSleepy(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  if (w.lastNap) {
+    const to = step(w);
+    if (to) return { action: { type: 'move', to }, wander: true, lastNap: false };
+  }
+  return { action: { type: 'nap' }, lastNap: true };
+}
+
+/** «Хомяк»: добывает всё подряд, пока груз меньше ×2 грузоподъёмности; потом бродит. */
+function decideHamster(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  if (w.loadRatio < TEMPERAMENTS.hamster.maxLoad && w.gatherAll.length) {
+    return { action: { type: 'gather', resource: w.gatherAll[Math.floor(w.rng.next() * w.gatherAll.length)], overfill: true } };
+  }
+  return wanderOrWait(w);
+}
+
+/** «Рыбак-неудачник»: к воде и рыбачить; хлам и падение в реку — в сервисе. */
+function decideFisher(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  if (w.gatherHere.includes('fish')) return { action: { type: 'gather', resource: 'fish' } };
+  if (w.fishTarget) return { action: { type: 'move', to: w.fishTarget } };
+  return wanderOrWait(w);
+}
+
+/** «Задира»: охотиться, если есть звери; нет — драться с пнём. Пень вместо зверя — в сервисе. */
+function decideBrawler(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  if (w.hpPct < 60) return wanderOrWait(w); // драться — со здоровьем получше
+  return { action: { type: w.monstersHere ? 'hunt' : 'stump' } };
+}
+
+/** «Турист»: бродит раз в 30 мин (радиус шире); заблудиться и сувенир — в сервисе. */
+function decideTourist(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  return wanderOrWait(w);
+}
+
+/** «Изобретатель»: готовит из того, что есть («бабах» — в сервисе), иначе добывает ингредиент. */
+function decideInventor(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  const recipe = COOKING.find((k) => !crafting.missingInputs(k, w.counts).length);
+  if (recipe) return { action: { type: 'craft', recipe, tinker: true } };
+  const res = w.gatherHere.find((r) => usefulIngredient(r, w)) || w.gatherHere.find((r) => FOODS[r] && !FOODS[r].junk);
+  if (res) return { action: { type: 'gather', resource: res } };
+  return wanderOrWait(w);
+}
+
+/** «Менестрель»: к ближайшему чужому слайму и спеть; никого — спеть пню (раз в несколько часов). */
+function decideMinstrel(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  if (w.canSing && w.audience?.here) return { action: { type: 'sing', slimeId: w.audience.slimeId } };
+  if (w.canSing && w.audience) return { action: { type: 'move', to: w.audience } };
+  if (w.canSing) return { action: { type: 'sing_stump' } };
+  return wanderOrWait(w);
+}
+
+const DECIDERS = Object.freeze({
+  glutton: decideGlutton, sleepy: decideSleepy, hamster: decideHamster, fisher: decideFisher,
+  brawler: decideBrawler, tourist: decideTourist, inventor: decideInventor, minstrel: decideMinstrel
+});
+
+/** Решение самоиграйки по характеру слайма (неизвестный — как «Обжора»). */
+function decide(temperament, w) {
+  return (DECIDERS[temperament] || decideGlutton)(w);
+}
+
+module.exports = { decide, decideGlutton, isAuto, FOOD_SOURCES, COOKING, DECIDERS };

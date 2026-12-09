@@ -14,6 +14,7 @@ const worldSim = require('../sim/world');
 const items = require('../repositories/items');
 const { OVERLOAD } = require('../constants/recipes');
 const { isAuto } = require('../sim/autoplay');
+const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { practice } = require('./practice');
 const partyService = require('./partyService');
 const { scheduleThink } = require('./afkService');
@@ -27,7 +28,7 @@ class MovementError extends Error {
   }
 }
 
-function createMovementService({ database, clock }) {
+function createMovementService({ database, clock, random = Math.random }) {
   /** Начать путь к клетке target. Прерывает текущий путь. */
   /** Пойти к цели. Командир отряда ведёт за собой участников со своей клетки (слой 9b). */
   async function startMove(slimeId, target, { dir = null, follower = false } = {}) {
@@ -116,6 +117,15 @@ function createMovementService({ database, clock }) {
     });
     // «Странствие» растёт от шагов и увеличивает грузоподъёмность (слой 7c).
     await practice(db, slime, 'travel', { manual: !isAuto(slime), now: clock.now() });
+    // Хомяк в самоиграйке (GDD §3.5.7): с перегрузом на каждом шаге может уронить стопку.
+    if (slime.autoplay_since && slime.temperament === 'hamster' && slow > 1 && random() < TEMPERAMENTS.hamster.dropChance) {
+      const loose = (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && i.type_key !== 'book');
+      const lost = loose[Math.floor(random() * loose.length)];
+      if (lost) {
+        await db.query('DELETE FROM items WHERE id = $1', [lost.id]);
+        await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.dropped', params: { item: lost.type_key, quantity: Number(lost.quantity) } });
+      }
+    }
 
     if (result.arrived) {
       await players.updateSlimeState(db, slime.id, {
@@ -127,6 +137,12 @@ function createMovementService({ database, clock }) {
         houseId: owner.house_id, slimeId: slime.id, type: 'move.arrived',
         params: { q: result.position.q, r: result.position.r, territoryId: cell?.territory_id || null }
       });
+      // Турист в самоиграйке (GDD §3.5.7): на новом месте — сувенир (хлам с подписью места).
+      if (slime.autoplay_since && slime.temperament === 'tourist' && random() < TEMPERAMENTS.tourist.souvenirChance) {
+        const item = JUNK.tourist[Math.floor(random() * JUNK.tourist.length)];
+        await items.addToInventory(db, slime.id, { typeKey: item, quantity: 1, quality: 1 });
+        await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'autoplay.souvenir', params: { item, q: result.position.q, r: result.position.r } });
+      }
       // В АФК — не сообщать о каждом приходе, а думать дальше.
       if (isAuto(slime)) { // АФК и самоиграйка — без сообщения, думать дальше
         await scheduleThink(db, slime.id, clock.now());

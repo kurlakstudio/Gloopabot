@@ -31,6 +31,7 @@ const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
 const { scheduleThink } = require('./afkService');
 const { isAuto } = require('../sim/autoplay');
+const { TEMPERAMENTS } = require('../constants/autoplay');
 const worldFeed = require('./worldFeedService');
 const { ITEM_TYPES } = require('../constants/items');
 
@@ -152,9 +153,27 @@ function createCombatService({ database, clock, rng = null }) {
       await journal(db, slime, 'hunt.miss', { reason: noGame, ...(sneaked ? { sneaked } : {}) });
       return { noGame, ...(sneaked ? { sneaked } : {}) };
     }
-    const monster = combat.pickMonster(rngFor(), pool);
+    // Задира в самоиграйке (GDD §3.5.7): вместо зверя — пень.
+    const stumpy = slime.autoplay_since && slime.temperament === 'brawler' && rngFor().next() < TEMPERAMENTS.brawler.stumpChance;
+    const monster = stumpy ? 'stump' : combat.pickMonster(rngFor(), pool);
+    if (stumpy) await journal(db, slime, 'autoplay.stump', {});
     const started = await beginFight(db, slime, { monster, monsterHp: MONSTERS[monster].hp, afk, tactic, now });
     return { ...started, ...(sneaked ? { sneaked } : {}) };
+  }
+
+  /**
+   * Бой без поиска (самоиграйка, GDD §3.5.7): Задира с пнём, храп Сони будит зверя клетки.
+   * @returns {{activity, hp, hpMax}}
+   */
+  async function startDirectFight(slimeId, monster, { afk = true, tactic = 'block' } = {}) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime || slime.state === 'dead') throw new CombatError('dead');
+      if (slime.activity && !['move', 'sleep'].includes(slime.activity.type)) throw new CombatError('busy');
+      if (slime.activity) await events.cancelEvent(db, slime.activity_event_id);
+      return beginFight(db, slime, { monster, monsterHp: MONSTERS[monster].hp, afk, tactic, now });
+    });
   }
 
   /** Закончить поиск сейчас (тесты; то же, что событие, без сообщений). */
@@ -276,7 +295,7 @@ function createCombatService({ database, clock, rng = null }) {
         return { outcome: 'fled', hp, hpMax: v.max.hp, mastered };
       }
       // Неудачное бегство — пропуск раунда: монстр бьёт без ответа.
-      const dmg = Math.max(1, Math.round(m.damage - bonus.armor));
+      const dmg = m.damage > 0 ? Math.max(1, Math.round(m.damage - bonus.armor)) : 0; // пень не бьёт
       hp -= dmg;
       round = { slimeAction: 'flee', monsterAction: combat.monsterAction(r, act.monster), damageToMonster: 0, damageToSlime: dmg };
     } else {
@@ -356,7 +375,7 @@ function createCombatService({ database, clock, rng = null }) {
       return { outcome: 'dead', round, hp: 0, hpMax: v.max.hp, mastered, ...penalty };
     }
 
-    if (act.round >= COMBAT.maxRounds) {
+    if (act.round >= (m.maxRounds || COMBAT.maxRounds)) { // пень — 10 раундов, «по очкам»
       // Затянувшийся бой: монстр уходит, слайм остаётся с тем, что есть.
       await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
       await journal(db, slime, 'fight.fled', { monster: act.monster });
@@ -485,7 +504,7 @@ function createCombatService({ database, clock, rng = null }) {
     return 'done';
   }
 
-  return { startHunt, finishSearch, startRaid, act, die, handleTurnEvent, handleReviveEvent, handleSearchEvent, TURN_EVENT, REVIVE_EVENT, SEARCH_EVENT };
+  return { startHunt, finishSearch, startDirectFight, startRaid, act, die, handleTurnEvent, handleReviveEvent, handleSearchEvent, TURN_EVENT, REVIVE_EVENT, SEARCH_EVENT };
 }
 
 module.exports = { createCombatService, CombatError, TURN_EVENT, REVIVE_EVENT, SEARCH_EVENT };

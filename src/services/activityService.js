@@ -41,6 +41,7 @@ const { RECIPES } = require('../constants/recipes');
 const { QUALITY_CAP } = require('../constants/items');
 const { FOOD_POISON, FATIGUE } = require('../constants/needs');
 const { isAuto } = require('../sim/autoplay');
+const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
 
@@ -98,7 +99,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   }
 
   /** Начать добычу ресурса на текущей клетке. */
-  async function startGather(slimeId, resource) {
+  /** opts.overfill — Хомяк в самоиграйке тащит сверх сумки (GDD §3.5.7). */
+  async function startGather(slimeId, resource, { overfill = false } = {}) {
     return database.transaction(async (db) => {
       const now = clock.now();
       const slime = await lockFreeSlime(db, slimeId);
@@ -112,7 +114,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const access = await landService.gatherAccess(db, cell, slime);
       if (access.blocker) throw new ActivityError(access.blocker, access.toll ? { coin: access.toll.coin, amount: access.toll.amount } : {});
       const inv = await items.listInventory(db, slime.id);
-      if (gathering.inventoryFits(inv, resource, 1, await items.inventoryLimits(db, slime.id))) throw new ActivityError('inventory_full');
+      if (!overfill && gathering.inventoryFits(inv, resource, 1, await items.inventoryLimits(db, slime.id))) throw new ActivityError('inventory_full');
       const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
       const equipped = await items.listEquipped(db, slime.id);
       const skill = GATHERABLES[resource].skill;
@@ -122,12 +124,13 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Дефицит (GDD §3.6.1): мало запаса — искать дольше и чаще провал.
       const scarce = worldSim.scarcity(cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, resource) : null);
       if (access.toll) await landService.payToll(db, slime, access.toll); // пошлина — за каждую добычу
-      return schedule(db, slime, { type: 'gather', resource, staminaEnough, scarceFail: scarce.fail }, minutes * scarce.time);
+      return schedule(db, slime, { type: 'gather', resource, staminaEnough, scarceFail: scarce.fail, ...(overfill ? { overfill: true } : {}) }, minutes * scarce.time);
     });
   }
 
   /** Начать готовку: материалы забираются сразу (при отмене — возвращаются). */
-  async function startCraft(slimeId, recipeKey) {
+  /** opts.tinker — Изобретатель в самоиграйке: «бабах» или блюдо на ступень лучше (GDD §3.5.7). */
+  async function startCraft(slimeId, recipeKey, { tinker = false } = {}) {
     return database.transaction(async (db) => {
       const now = clock.now();
       const recipe = RECIPES[recipeKey];
@@ -154,7 +157,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const minutes = recipe.minutes * needs.durationMultiplier(slime.food_slots, now) * (workshop?.speed || 1) * (1 - SETTLEMENT.bonus.craftSpeed * L);
       // Знание «Мастерство» страны владельца мастерской — +2 к качеству вместо +1 (слой 9c).
       const quality = workshop ? ((await knowledgeService.has(db, usable.building.house_id, 'mastery')) ? SCIENCE.effects.masteryQuality : workshop.quality) : 0;
-      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: quality, taken }, minutes);
+      return schedule(db, slime, { type: 'craft', recipe: recipeKey, qualityBonus: quality, taken, ...(tinker ? { tinker: true } : {}) }, minutes);
     });
   }
 
@@ -373,17 +376,18 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   }
 
   /** Лечь спать «где придётся» (убежища — слой 7). */
-  async function startSleep(slimeId) {
+  /** opts.napMinutes — Соня в самоиграйке спит и без усталости (GDD §3.5.7). */
+  async function startSleep(slimeId, { napMinutes = 0 } = {}) {
     return database.transaction(async (db) => {
       const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
-      if (Number(slime.fatigue) <= 0) throw new ActivityError('not_tired');
+      if (Number(slime.fatigue) <= 0 && !napMinutes) throw new ActivityError('not_tired');
       // В своём убежище (стоя на его клетке) сон даёт отдых (GDD §3.5.1; слой 7b).
       const shelter = await houseService.sleepsInShelter(db, slime, clock.now());
       // Здоровье и выносливость — на момент засыпания: дальше во сне они растут вдвое быстрее.
       const now = clock.now();
       const v = vitalsAt(slime, now);
       await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
-      return schedule(db, slime, { type: 'sleep', shelter }, needs.sleepMinutes(slime.fatigue));
+      return schedule(db, slime, { type: 'sleep', shelter }, Math.max(needs.sleepMinutes(slime.fatigue), napMinutes));
     });
   }
 
@@ -405,7 +409,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Несвежая еда (GDD §3.5.2): шанс отравления по качеству; «Здоровье» снижает его.
       const health = await items.getSkill(db, slime.id, FOOD_POISON.skill);
       const rng = rngFor((now.getTime() ^ Number(slime.id) * 7919) >>> 0);
-      const poisoned = Boolean(FOOD_POISON.kinds[item.type_key]) && rng.next() < needs.poisonChance(item.quality, health.practice);
+      const poisoned = Boolean(FOOD_POISON.kinds[item.type_key]) && rng.next() < needs.poisonChance(item.quality, health.practice, item.type_key);
       // Обычно «своё» отравление еды, с шансом 10 % — случайное другое (GDD §3.5.2).
       const kind = poisoned ? needs.rollPoisonKind(rng, item.type_key) : null;
       if (!poisoned) {
@@ -503,7 +507,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
    */
   async function handleActivityEvent(db, event) {
     const now = clock.now();
-    const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
+    let slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true }); // let: Рыбак в реке — усталость меняется по ходу
     if (!slime || String(slime.activity_event_id) !== String(event.id) || !slime.activity) return 'cancelled';
     const act = slime.activity;
     const rng = rngFor(event.id);
@@ -521,7 +525,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (roll.success) {
         const inv = await items.listInventory(db, slime.id);
         const limits = await items.inventoryLimits(db, slime.id);
-        while (quantity > 0 && gathering.inventoryFits(inv, act.resource, quantity, limits)) quantity -= 1;
+        while (!act.overfill && quantity > 0 && gathering.inventoryFits(inv, act.resource, quantity, limits)) quantity -= 1;
         full = quantity < wanted;
         // Запас территории: забрать добытое; кончился — истощение и рейд-босс (слой 6).
         const cell = await world.getCellInfo(db, slime.q, slime.r);
@@ -541,6 +545,20 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           parts = split.rest;
           for (const p of split.taken) await houseService.income(db, taxed.liegeId, taxed.territoryId, act.resource, p.quantity, p.quality);
           quantity -= taxed.n;
+        }
+        // Рыбак-неудачник в самоиграйке (GDD §3.5.7): вместо рыбы — хлам; изредка — в реку.
+        const fisher = slime.autoplay_since && slime.temperament === 'fisher' && act.resource === 'fish' ? TEMPERAMENTS.fisher : null;
+        if (fisher && rng.next() < fisher.riverChance) {
+          await players.updateSlimeNeeds(db, slime.id, { fatigue: Math.min(FATIGUE.max, Number(slime.fatigue) + fisher.riverFatigue) });
+          slime = { ...slime, fatigue: Math.min(FATIGUE.max, Number(slime.fatigue) + fisher.riverFatigue) };
+          await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.river', params: {} });
+        }
+        if (fisher && quantity > 0 && rng.next() < fisher.junkChance) {
+          const junk = JUNK.fisher[Math.floor(rng.next() * JUNK.fisher.length)];
+          await items.addToInventory(db, slime.id, { typeKey: junk, quantity: 1, quality: 1 });
+          await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.junk', params: { item: junk } });
+          parts = [];
+          quantity = 0;
         }
         for (const p of parts) await items.addToInventory(db, slime.id, { typeKey: act.resource, quantity: p.quantity, quality: p.quality });
       }
@@ -577,7 +595,17 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const recipe = RECIPES[act.recipe];
       if (!recipe) return 'done'; // рецепт убран из игры (чеканка, GDD §4.1) — занятие просто кончается
       const skill = await items.getSkill(db, slime.id, recipe.skill);
-      const quality = Math.min(QUALITY_CAP, crafting.rollQuality(rng, skill.practice) + (act.qualityBonus || 0)); // выше 🔵 пока не даём (GDD §3.13.3)
+      if (act.tinker && rng.next() < TEMPERAMENTS.inventor.boomChance) {
+        // «Бабах!» (GDD §3.5.7): материалы сгорели, блюда нет, слайм закопчён и устал.
+        await applySkill(db, slime, recipe.skill, false, now);
+        await players.updateSlimeNeeds(db, slime.id, { fatigue: Math.min(FATIGUE.max, Number(slime.fatigue) + TEMPERAMENTS.inventor.boomFatigue) });
+        await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'autoplay.boom', params: { recipe: act.recipe } });
+        await finish(db, slime);
+        return 'done';
+      }
+      const inventBonus = act.tinker ? 1 : 0; // удачный опыт Изобретателя — на ступень лучше
+      const quality = Math.min(QUALITY_CAP, crafting.rollQuality(rng, skill.practice) + (act.qualityBonus || 0) + inventBonus); // выше 🔵 пока не даём (GDD §3.13.3)
+      if (act.tinker) await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'autoplay.invent', params: { recipe: act.recipe } });
       const rarity = crafting.rollRarity(rng);
       const product = { typeKey: recipe.output, quality, rarity, makerSlimeId: slime.id, makerName: slime.name };
       if (GEAR[recipe.output]) await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });

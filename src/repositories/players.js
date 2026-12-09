@@ -34,12 +34,15 @@ async function createHouse(db, userId) {
   return rows[0];
 }
 
-async function createSlime(db, { houseId, name, q, r }) {
+async function createSlime(db, { houseId, name, q, r, temperament = null }) {
+  // Характер новому слайму — случайный (GDD §3.5.7).
+  const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
+  const t = temperament || TEMPERAMENT_KEYS[Math.floor(Math.random() * TEMPERAMENT_KEYS.length)];
   const { rows } = await db.query(
-    `INSERT INTO slimes (house_id, name, ordinal, q, r)
-     VALUES ($1, $2, (SELECT COALESCE(MAX(ordinal), 0) + 1 FROM slimes WHERE house_id = $1), $3, $4)
+    `INSERT INTO slimes (house_id, name, ordinal, q, r, temperament)
+     VALUES ($1, $2, (SELECT COALESCE(MAX(ordinal), 0) + 1 FROM slimes WHERE house_id = $1), $3, $4, $5)
      RETURNING *`,
-    [houseId, name, q, r]
+    [houseId, name, q, r, t]
   );
   return rows[0];
 }
@@ -139,6 +142,11 @@ async function setAutoplay(db, slimeId, since, state = null) {
     [slimeId, since, since && state ? JSON.stringify(state) : null]);
 }
 
+/** Сменить характер (GDD §3.5.7): раз в сутки — проверяет вызывающий по temperament_changed_at. */
+async function setTemperament(db, slimeId, temperament) {
+  await db.query('UPDATE slimes SET temperament = $2, temperament_changed_at = now() WHERE id = $1', [slimeId, temperament]);
+}
+
 /** Ручное действие с слаймом: простой — заново, самоиграйка — выкл. */
 async function touchBusy(db, slimeId) {
   await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL WHERE id = $1', [slimeId]);
@@ -173,5 +181,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy
+  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy, setTemperament
 };

@@ -18,7 +18,7 @@ const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD } = require('../constants/recipes');
-const { AUTOPLAY } = require('../constants/autoplay');
+const { AUTOPLAY, TEMPERAMENTS: TM, TEMPERAMENT_CHANGE_HOURS } = require('../constants/autoplay');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -53,6 +53,14 @@ const SECTIONS = Object.freeze({
     scBase: LIMITS.scenarios.base, scMax: LIMITS.scenarios.max, stBase: LIMITS.steps.base, stMax: LIMITS.steps.max,
     recheck: AFK.idleRecheckMinutes, note: AFK.noteRepeatHours, round: AFK.roundMinutes, hpLow: DEFAULT_REACTIONS.hpLow.threshold,
     sleep: AFK.sleepAtFatigue, idle: AUTOPLAY.idleMinutes, wander: AUTOPLAY.wanderMinutes, radius: AUTOPLAY.radius
+  }),
+  // Характеры самоиграйки (GDD §3.5.7): числа — из TEMPERAMENTS.
+  temperaments: () => ({
+    idle: AUTOPLAY.idleMinutes, change: TEMPERAMENT_CHANGE_HOURS, nap: TM.sleepy.napMinutes, snore: pct(TM.sleepy.snoreChance),
+    load: TM.hamster.maxLoad, drop: pct(TM.hamster.dropChance), junk: pct(TM.fisher.junkChance), river: pct(TM.fisher.riverChance),
+    riverF: TM.fisher.riverFatigue, stump: pct(TM.brawler.stumpChance), tRadius: TM.tourist.radius, lost: pct(TM.tourist.lostChance),
+    lostF: TM.tourist.lostFatigue, souvenir: pct(TM.tourist.souvenirChance), boom: pct(TM.inventor.boomChance), boomF: TM.inventor.boomFatigue,
+    sing: TM.minstrel.singerHours, target: TM.minstrel.targetHours, seek: TM.minstrel.seekRadius
   }),
   skills: () => ({ mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · ') }),
   world: () => ({}),

@@ -495,6 +495,56 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return ctx.reply(ctx.t('slimes.house_named', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
   });
 
+  // Характер слайма (GDD §3.5.7): что он делает в самоиграйке; сменить — раз в сутки.
+  async function showTemperament(ctx, slime) {
+    const { TEMPERAMENT_KEYS, TEMPERAMENT_CHANGE_HOURS } = require('../constants/autoplay');
+    const lines = [ctx.t('temperament.title', { name: escapeHtml(slime.name) }), ''];
+    for (const k of TEMPERAMENT_KEYS) {
+      lines.push(`${k === slime.temperament ? '▸ ' : ''}<b>${ctx.t(`temperament.${k}`)}</b> — ${ctx.t(`temperament.desc_${k}`)}`);
+    }
+    const kb = new InlineKeyboard();
+    const until = slime.temperament_changed_at ? new Date(new Date(slime.temperament_changed_at).getTime() + TEMPERAMENT_CHANGE_HOURS * 3600000) : null;
+    if (until && until > new Date()) {
+      lines.push('', ctx.t('temperament.wait', { left: require('./afk-view').leftText(ctx.t, until) }));
+    } else {
+      lines.push('', ctx.t('temperament.hint'));
+      TEMPERAMENT_KEYS.forEach((k, i) => {
+        if (k !== slime.temperament) kb.text(ctx.t(`temperament.${k}`), `s:tm:${k}`);
+        if (i % 2 === 1) kb.row();
+      });
+      kb.row();
+    }
+    kb.text(ctx.t('common.back'), 'm:slime');
+    return showOrEdit(ctx, lines.join('\n'), kb);
+  }
+
+  async function showOrEdit(ctx, text, kb) {
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb });
+    } catch (err) {
+      if (String(err.description || err.message).includes('message is not modified')) return undefined;
+      return ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb }); // экран с фото — новым сообщением
+    }
+  }
+
+  bot.callbackQuery('s:tm', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const slime = await currentSlime(database, ctx.from.id);
+    if (slime) return showTemperament(ctx, slime);
+    return undefined;
+  });
+
+  bot.callbackQuery(/^s:tm:([a-z]+)$/, async (ctx) => {
+    const { TEMPERAMENTS, TEMPERAMENT_CHANGE_HOURS } = require('../constants/autoplay');
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime || !TEMPERAMENTS[ctx.match[1]]) return ctx.answerCallbackQuery();
+    const changed = slime.temperament_changed_at && Date.now() - new Date(slime.temperament_changed_at).getTime() < TEMPERAMENT_CHANGE_HOURS * 3600000;
+    if (changed) return ctx.answerCallbackQuery({ text: ctx.t('temperament.too_soon'), show_alert: true });
+    await players.setTemperament(database, slime.id, ctx.match[1]);
+    await ctx.answerCallbackQuery(ctx.t('temperament.changed', { t: ctx.t(`temperament.${ctx.match[1]}`) }));
+    return showTemperament(ctx, await players.getSlime(database, slime.id));
+  });
+
   bot.callbackQuery('s:rename', async (ctx) => {
     await ctx.answerCallbackQuery();
     const slime = await currentSlime(database, ctx.from.id);

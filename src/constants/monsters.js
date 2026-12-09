@@ -38,7 +38,10 @@ const MONSTERS = Object.freeze({
   },
   ...raidMonsters(),
   // Страж руин (слой 9d-2): живёт в данже на месте заброшенных построек; здоровье — общее.
-  ruin_guardian: { hp: 0, raid: true, damage: 8, armor: 3, habit: 'melee', where: { terrains: [] }, loot: [] }
+  ruin_guardian: { hp: 0, raid: true, damage: 8, armor: 3, habit: 'melee', where: { terrains: [] }, loot: [] },
+  // Пень (GDD §3.5.7): «монстр» Задиры и Менестреля. Не бьёт, крепкий, бой — не дольше 10 раундов;
+  // обычная охота его не находит.
+  stump: { hp: 200, damage: 0, armor: 3, habit: 'block', maxRounds: 10, where: { terrains: [] }, loot: [] }
 });
 
 /**

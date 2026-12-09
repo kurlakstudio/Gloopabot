@@ -27,7 +27,8 @@ const { SEASONS, GAME } = require('../constants/world');
 const reserves = require('../repositories/reserves');
 const { minutesToMs } = require('../sim/time');
 const autoplaySim = require('../sim/autoplay');
-const { AUTOPLAY } = require('../constants/autoplay');
+const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
+const combatSim = require('../sim/combat');
 const { isPassable } = require('../sim/terrain');
 const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD } = require('../constants/afk');
 
@@ -125,7 +126,7 @@ async function resolveGoTargets(db, behavior, afkState, slime, now = new Date())
   return targets;
 }
 
-function createAfkService({ database, clock, movement, activity, combat }) {
+function createAfkService({ database, clock, movement, activity, combat, random = Math.random }) {
   const masteredSet = (skills) => new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
 
   const resolveTargets = (db, behavior, afkState, slime) => resolveGoTargets(db, behavior, afkState, slime, clock.now());
@@ -380,8 +381,8 @@ function createAfkService({ database, clock, movement, activity, combat }) {
   // ── Самоиграйка (GDD §3.5.7) ────────────────────────────────────────────────
 
   /**
-   * Подумать в самоиграйке: решение по характеру (пока — «Обжора») и запуск дела. Без заметок и
-   * мгновенных сообщений; не вышло начать — подумать позже.
+   * Подумать в самоиграйке: решение по характеру (GDD §3.5.7) и запуск дела. Без заметок и
+   * мгновенных сообщений (кроме серенады Менестреля — её получает чужой игрок, с лимитами).
    */
   async function autoplayThink(slime, now) {
     if (slime.state === 'dead' || slime.activity) return 'busy';
@@ -389,23 +390,25 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       await players.setAutoplay(database, slime.id, null);
       return 'no_inspiration';
     }
+    const kind = TEMPERAMENTS[slime.temperament] ? slime.temperament : 'glutton';
     const state = slime.autoplay_state || {};
     const origin = state.origin || { q: slime.q, r: slime.r };
+    const radius = TEMPERAMENTS[kind].radius || AUTOPLAY.radius;
     const [cell, inventory, limits] = await Promise.all([
       world.getCellInfo(database, slime.q, slime.r), items.listInventory(database, slime.id), items.inventoryLimits(database, slime.id)
     ]);
     const counts = {};
     for (const i of inventory) counts[i.type_key] = (counts[i.type_key] || 0) + Number(i.quantity);
     const blocked = await blockedResources(cell, now, slime);
-    const gatherHere = gathering.gatherablesAt(cell.terrain, { town: cell.is_town })
-      .filter((r) => !blocked[r] && !gathering.inventoryFits(inventory, r, 1, limits));
+    const gatherAll = gathering.gatherablesAt(cell.terrain, { town: cell.is_town }).filter((r) => !blocked[r]);
+    const gatherHere = gatherAll.filter((r) => !gathering.inventoryFits(inventory, r, 1, limits));
     // Куда шагнуть: проходимо, не на чужую закрытую землю, не дальше радиуса от начала.
     const fx = worldSim.effectsAt(now);
     const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(database), fx.flooded);
     const steps = [];
     for (const n of hex.neighbors(slime.q, slime.r)) {
       const tr = terrainAt(n.q, n.r);
-      if (!tr || !isPassable(tr) || hex.distance(n, origin) > AUTOPLAY.radius) continue;
+      if (!tr || !isPassable(tr) || hex.distance(n, origin) > radius) continue;
       const c = await world.getCellInfo(database, n.q, n.r);
       if ((await landService.gatherAccess(database, c, slime)).blocker === 'land_closed') continue;
       steps.push(n);
@@ -414,30 +417,57 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
     const home = await shelterCell(database, slime, now);
     const shelter = home && hex.distance(home, slime) <= AFK.shelterMaxCells ? home : null;
-    const decision = autoplaySim.decideGlutton({
+    const w = {
       fatigue: Number(slime.fatigue), hpPct: (hp / max.hp) * 100, foodSlots: slime.food_slots, inventory, counts,
-      gatherHere, steps, shelter, here: { q: slime.q, r: slime.r },
+      gatherHere, gatherAll, steps, shelter, here: { q: slime.q, r: slime.r },
       reactions: behaviorSim.normalizeBehavior(slime.behavior).reactions,
-      now, nextWanderAt: state.next_wander_at || null, rng: { next: Math.random }
-    });
-    if (decision.nextWanderAt || !state.origin) {
-      await players.setAutoplay(database, slime.id, slime.autoplay_since, {
-        origin, next_wander_at: (decision.nextWanderAt || state.next_wander_at || null)
-      });
-    }
+      now, nextWanderAt: state.next_wander_at || null, rng: { next: random }, lastNap: Boolean(state.last_nap),
+      loadRatio: gathering.inventoryLoad(inventory).weight / limits.baseWeightKg,
+      monstersHere: combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
+    };
+    if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr) => GATHERABLES.fish.terrains.includes(tr), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
+    if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
+    const decision = autoplaySim.decide(kind, w);
+    const nextState = { ...state, origin };
+    if (decision.nextWanderAt) nextState.next_wander_at = decision.nextWanderAt;
+    if (decision.lastNap !== undefined) nextState.last_nap = decision.lastNap;
+    await players.setAutoplay(database, slime.id, slime.autoplay_since, nextState);
     const a = decision.action;
+    const journal = (type, params = {}) => events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type, params });
     try {
       if (a.type === 'sleep') await activity.startSleep(slime.id);
-      else if (a.type === 'gather') await activity.startGather(slime.id, a.resource);
-      else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe);
-      else if (a.type === 'eat') {
+      else if (a.type === 'nap') {
+        // Соня: храп вне убежища будит зверя клетки — бой спросонья.
+        const sleepy = TEMPERAMENTS.sleepy;
+        const pool = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });
+        const inShelter = await houseService.sleepsInShelter(database, slime, now);
+        if (!inShelter && pool.length && random() < sleepy.snoreChance) {
+          const monster = pool[Math.floor(random() * pool.length)];
+          await combat.startDirectFight(slime.id, monster, { afk: true, tactic: 'block' });
+          await journal('autoplay.snore', { monster });
+        } else {
+          await activity.startSleep(slime.id, { napMinutes: sleepy.napMinutes });
+        }
+      } else if (a.type === 'gather') await activity.startGather(slime.id, a.resource, { overfill: Boolean(a.overfill) });
+      else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe, { tinker: Boolean(a.tinker) });
+      else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: 'counter' });
+      else if (a.type === 'stump') {
+        await combat.startDirectFight(slime.id, 'stump', { afk: true, tactic: 'counter' });
+        await journal('autoplay.stump', {});
+      } else if (a.type === 'sing' || a.type === 'sing_stump') {
+        await sing(slime, a.type === 'sing' ? a.slimeId : null, now);
+        await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AUTOPLAY.retryMinutes)));
+      } else if (a.type === 'eat') {
         await activity.eat(slime.id, a.itemId);
         await scheduleThink(database, slime.id, now);
       } else if (a.type === 'move') {
         try {
           await movement.startMove(slime.id, a.to);
-          if (decision.wander) {
-            await events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.wander', params: { q: a.to.q, r: a.to.r } });
+          if (decision.wander) await journal('autoplay.wander', { q: a.to.q, r: a.to.r });
+          // Турист: шаг «не туда» — мозоли.
+          if (decision.wander && kind === 'tourist' && random() < TEMPERAMENTS.tourist.lostChance) {
+            await players.updateSlimeNeeds(database, slime.id, { fatigue: Math.min(100, Number(slime.fatigue) + TEMPERAMENTS.tourist.lostFatigue) });
+            await journal('autoplay.lost', {});
           }
         } catch (err) {
           if (!err.code || !a.toShelter) throw err;
@@ -451,6 +481,68 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       return `failed:${err.code}`;
     }
     return `autoplay:${a.type}`;
+  }
+
+  /** Ближайшая клетка с ландшафтом match в радиусе (и не дальше радиуса прогулок от начала). */
+  function nearestCell(slime, terrainAt, match, r, origin) {
+    let best = null;
+    for (let dq = -r; dq <= r; dq++) {
+      for (let dr = -r; dr <= r; dr++) {
+        const c = { q: slime.q + dq, r: slime.r + dr };
+        const d = hex.distance(slime, c);
+        if (d === 0 || d > r || hex.distance(c, origin) > AUTOPLAY.radius) continue;
+        const tr = terrainAt(c.q, c.r);
+        if (tr && isPassable(tr) && match(tr) && (!best || d < best.d)) best = { ...c, d };
+      }
+    }
+    return best ? { q: best.q, r: best.r } : null;
+  }
+
+  /**
+   * Менестрель: можно ли петь (не чаще раза в 3 ч) и кому — ближайший чужой слайм в радиусе,
+   * чей род не запретил певцов и не слышал серенаду последние сутки.
+   */
+  async function minstrelWorld(slime, now) {
+    const m = TEMPERAMENTS.minstrel;
+    const { rows: [last] } = await database.query(
+      "SELECT max(created_at) AS at FROM journal_entries WHERE slime_id = $1 AND type IN ('autoplay.sang', 'autoplay.sang_stump')", [slime.id]
+    );
+    const canSing = !last?.at || now - new Date(last.at) >= m.singerHours * 3600000;
+    if (!canSing) return { canSing: false, audience: null };
+    const { rows } = await database.query(
+      `SELECT s.id, s.q, s.r FROM slimes s JOIN houses h ON h.id = s.house_id
+        WHERE s.house_id <> $1 AND s.state <> 'dead' AND NOT h.no_singers
+          AND abs(s.q - $2) + abs(s.r - $3) <= $4 * 2
+          AND NOT EXISTS (SELECT 1 FROM journal_entries j WHERE j.type = 'autoplay.sang'
+                           AND (j.params->>'to_house')::int = s.house_id AND j.created_at > $5)`,
+      [slime.house_id, slime.q, slime.r, m.seekRadius, new Date(now.getTime() - m.targetHours * 3600000)]
+    );
+    const near = rows.filter((x) => hex.distance(x, slime) <= m.seekRadius).sort((a, b) => hex.distance(a, slime) - hex.distance(b, slime))[0];
+    return { canSing, audience: near ? { q: near.q, r: near.r, slimeId: Number(near.id), here: near.q === slime.q && near.r === slime.r } : null };
+  }
+
+  /** Спеть: чужому слайму — сообщение его игроку (с кнопкой «не пускать певцов»); иначе — пню. */
+  async function sing(slime, toSlimeId, now) {
+    return database.transaction(async (db) => {
+      const target = toSlimeId ? await players.getSlime(db, toSlimeId) : null;
+      if (!target) {
+        await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.sang_stump', params: {} });
+        return;
+      }
+      const owner = await players.getSlimeOwner(db, target.id);
+      const { rows: [h] } = await db.query('SELECT name FROM houses WHERE id = $1', [slime.house_id]);
+      await events.addJournalEntry(db, {
+        houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.sang', params: { to_house: owner.house_id, to_name: target.name }
+      });
+      await events.enqueueMessage(db, {
+        chatId: owner.user_id,
+        payload: {
+          key: 'autoplay.serenade', slimeId: target.id,
+          params: { singer: `${slime.emoji ? `${slime.emoji} ` : ''}${slime.name}`, house: h?.name || slime.name, name: target.name },
+          buttons: [{ key: 'autoplay.btn_no_singers', data: 'ap:ns' }]
+        }
+      });
+    });
   }
 
   /**
@@ -476,8 +568,55 @@ function createAfkService({ database, clock, movement, activity, combat }) {
     return started;
   }
 
+  // Провалы самоиграйки по яркости — для «🗞 Весточки от слайма» (GDD §3.5.7).
+  const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
+    'autoplay.sang', 'autoplay.lost', 'autoplay.souvenir', 'autoplay.invent', 'autoplay.sang_stump', 'autoplay.wander'];
+
+  /**
+   * «🗞 Весточка от слайма»: не чаще раза в сутки игроку — одно смешное сообщение о самом ярком
+   * провале самоиграйки его слаймов с прошлой весточки (за сутки). Напоминание вернуться.
+   * @returns {number} отправлено
+   */
+  async function autoplayNews(now = clock.now()) {
+    const day = new Date(now.getTime() - 24 * 3600000);
+    const { rows: users } = await database.query(
+      `SELECT u.user_id, u.autoplay_news_at, h.id AS house_id FROM users u JOIN houses h ON h.user_id = u.user_id
+        WHERE (u.autoplay_news_at IS NULL OR u.autoplay_news_at <= $1)`, [day]
+    );
+    let sent = 0;
+    for (const u of users) {
+      const since = u.autoplay_news_at && new Date(u.autoplay_news_at) > day ? new Date(u.autoplay_news_at) : day;
+      const { rows } = await database.query(
+        `SELECT j.type, j.params, j.slime_id FROM journal_entries j
+          WHERE j.house_id = $1 AND j.created_at > $2 AND j.created_at <= $3 AND j.type = ANY($4::text[])`,
+        [u.house_id, since, now, NEWS_ORDER]
+      );
+      if (!rows.length) continue;
+      rows.sort((a, b) => NEWS_ORDER.indexOf(a.type) - NEWS_ORDER.indexOf(b.type));
+      const top = rows[0];
+      const slime = await players.getSlime(database, top.slime_id);
+      if (!slime) continue;
+      const p = top.params || {};
+      await database.transaction(async (db) => {
+        await events.enqueueMessage(db, {
+          chatId: u.user_id,
+          payload: {
+            key: `autoplay.news_${top.type.split('.')[1]}`, slimeId: slime.id,
+            params: { name: slime.name, n: rows.filter((r) => r.type === top.type).length, to: p.to_name || '' },
+            keys: { ...(p.monster ? { monster: `monster.${p.monster}` } : {}), ...(p.item ? { item: `item.${p.item}` } : {}) },
+            buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+          }
+        });
+        await db.query('UPDATE users SET autoplay_news_at = $2 WHERE user_id = $1', [u.user_id, now]);
+      });
+      sent++;
+    }
+    return sent;
+  }
+
   async function handleAutoplayTick(db, event) {
     await autoplayTick(clock.now());
+    await autoplayNews(clock.now());
     // Следующая проверка — одна на мир: если уже стоит (два старта воркера подряд), вторую не ставим.
     const { rows } = await db.query(
       "SELECT 1 FROM scheduled_events WHERE type = $1 AND status = 'pending' AND id <> $2 LIMIT 1", [AUTOPLAY_TICK, event.id]
@@ -692,7 +831,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
     addStep, deleteStep, toggleRepeat, toggleSeason, setStockCondition, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
-    autoplayThink, autoplayTick, handleAutoplayTick, THINK_EVENT, AUTOPLAY_TICK
+    autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, THINK_EVENT, AUTOPLAY_TICK
   };
 }
 

@@ -254,6 +254,7 @@ async function slimeSection(db, ctx, slime) {
   await slimeSwitcher(db, kb, ctx, slime, 'slime');
   addCommonRows(kb, ctx, slime, 'slime');
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
+    .text(ctx.t('temperament.btn_open'), 's:tm').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
     .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
     .text(ctx.t('realm.btn_open'), 'rl:o').text(ctx.t('auction.btn_open'), 'au:o').row()

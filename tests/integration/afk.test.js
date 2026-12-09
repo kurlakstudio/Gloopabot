@@ -332,7 +332,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
   test('самоиграйка (GDD §3.5.7): час простоя — Обжора добывает и ест, сытый бродит раз в 30 мин; ни одного сообщения за круги; ручное действие выключает', async () => {
     await database.query('UPDATE slimes SET afk = false, activity = NULL, activity_event_id = NULL, autoplay_since = NULL');
     const slime = await slimeAt(meadow);
-    await database.query('UPDATE slimes SET last_busy_at = $2, food_slots = $3 WHERE id = $1', [slime.id, new Date(clock.now().getTime() - 30 * MIN), '[]']);
+    await database.query("UPDATE slimes SET temperament = 'glutton', last_busy_at = $2, food_slots = $3 WHERE id = $1", [slime.id, new Date(clock.now().getTime() - 30 * MIN), '[]']);
     expect(await afk.autoplayTick(clock.now())).toBe(0); // простой 30 мин — рано
     await database.query('UPDATE slimes SET last_busy_at = $2 WHERE id = $1', [slime.id, new Date(clock.now().getTime() - 61 * MIN)]);
     await database.query('DELETE FROM outbox');

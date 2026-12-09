@@ -1,0 +1,229 @@
+// Характеры самоиграйки, вторая волна (GDD §3.5.7): провалы, серенады, «Весточка от слайма».
+// Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { createCombatService } = require('../../src/services/combatService');
+const { createAfkService } = require('../../src/services/afkService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { ensurePlayer } = require('../../src/services/playerService');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
+const world = require('../../src/repositories/world');
+const { minutesToMs } = require('../../src/sim/time');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const MIN = minutesToMs(1);
+const zero = { next: () => 0 };
+
+describeDb('самоиграйка: характеры второй волны (PostgreSQL)', () => {
+  let clock;
+  let afk;
+  let scheduler;
+  let meadow;
+  let bank;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    process.env.INSPIRATION_MODE = 'test';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, slimes, houses, scheduled_events,
+      cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    meadow = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+    bank = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.terrain = 'riverbank' ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+  });
+
+  afterAll(async () => {
+    delete process.env.INSPIRATION_MODE;
+    await database.close();
+  });
+
+  /** Сервисы; rng — бросок занятий и боя; random — бросок характера (храп, роняет, сувенир…). */
+  function setup(random = () => 0, start = '2026-12-08T12:00:00Z') {
+    clock = createFakeClock(start); // журнал пишет время базы — тестам с лимитами по журналу нужны реальные часы
+    const movement = createMovementService({ database, clock, random });
+    const activity = createActivityService({ database, clock, rngFor: () => zero });
+    const combat = createCombatService({ database, clock, rng: zero });
+    afk = createAfkService({ database, clock, movement, activity, combat, random });
+    scheduler = createScheduler({
+      database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+      handlers: {
+        ...BACKGROUND_NOOP,
+        [movement.STEP_EVENT]: movement.handleStepEvent,
+        [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
+        [combat.TURN_EVENT]: combat.handleTurnEvent,
+        [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+        [combat.SEARCH_EVENT]: combat.handleSearchEvent,
+        [afk.THINK_EVENT]: afk.handleThinkEvent
+      }
+    });
+    return { movement, activity, combat };
+  }
+
+  beforeEach(async () => {
+    await database.query("UPDATE slimes SET state = 'alive' WHERE state = 'dead'");
+    await database.query('UPDATE slimes SET afk = false, autoplay_since = NULL, activity = NULL, activity_event_id = NULL');
+    await database.query('DELETE FROM scheduled_events');
+    await database.query('DELETE FROM outbox');
+  });
+
+  let nextUser = 31000;
+  async function autoSlime(cell, temperament) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query(`UPDATE slimes SET q = $2, r = $3, temperament = $4, fatigue = 0, food_slots = $5,
+      autoplay_since = $6, autoplay_state = $7 WHERE id = $1`,
+    [slime.id, cell.q, cell.r, temperament, JSON.stringify(['berries', 'fried_fish', 'flatbread'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() }))),
+      clock.now(), JSON.stringify({ origin: { q: cell.q, r: cell.r } })]);
+    return { ...(await players.getSlime(database, slime.id)), userId: nextUser };
+  }
+  async function run(minutes) {
+    for (let t = 0; t < minutes; t++) {
+      clock.advance(MIN);
+      while (await scheduler.runOnce()) { /* созревшие события */ }
+    }
+  }
+  const journal = async (slimeId, type) => (await database.query(
+    'SELECT params FROM journal_entries WHERE slime_id = $1 AND type = $2 ORDER BY id', [slimeId, type])).rows;
+  const outboxOf = async (userId) => (await database.query('SELECT payload FROM outbox WHERE chat_id = $1 ORDER BY id', [userId])).rows.map((r) => r.payload);
+
+  test('😴 Соня: спит и без усталости; храп будит зверя — бой спросонья', async () => {
+    setup(() => 0.99); // без храпа
+    const s = await autoSlime(meadow, 'sleepy');
+    expect(await afk.autoplayThink(s, clock.now())).toBe('autoplay:nap');
+    expect((await players.getSlime(database, s.id)).activity).toMatchObject({ type: 'sleep', minutes: 60 });
+    setup(() => 0); // храп
+    const t = await autoSlime(meadow, 'sleepy');
+    await afk.autoplayThink(t, clock.now());
+    expect((await players.getSlime(database, t.id)).activity).toMatchObject({ type: 'fight', tactic: 'block', afk: true });
+    expect(await journal(t.id, 'autoplay.snore')).toHaveLength(1);
+  });
+
+  test('🐹 Хомяк: добывает сверх сумки; с перегрузом роняет стопку на шаге', async () => {
+    setup(() => 0);
+    const h = await autoSlime(meadow, 'hamster');
+    await items.addToInventory(database, h.id, { typeKey: 'stone', quantity: 10 }); // 30 кг — полна
+    await afk.autoplayThink(await players.getSlime(database, h.id), clock.now());
+    const act = (await players.getSlime(database, h.id)).activity;
+    expect(act).toMatchObject({ type: 'gather', overfill: true });
+    await run(30);
+    expect((await items.overloadOf(database, h.id)).over).toBe(true);
+    const before = (await items.listInventory(database, h.id)).length;
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, autoplay_state = $2 WHERE id = $1',
+      [h.id, JSON.stringify({ origin: { q: h.q, r: h.r }, next_wander_at: null })]);
+    const { movement } = setup(() => 0);
+    const n = (await database.query('SELECT q, r FROM cells WHERE terrain = $1 AND abs(q - $2) + abs(r - $3) = 1 LIMIT 1', ['meadow', h.q, h.r])).rows[0];
+    await movement.startMove(h.id, n);
+    await run(60);
+    const dropped = await journal(h.id, 'autoplay.dropped');
+    expect(dropped.length).toBeGreaterThanOrEqual(1);
+    expect(dropped[0].params.item).toBeTruthy();
+  });
+
+  test('🎣 Рыбак: у воды — в реку (+15 усталости) и хлам вместо рыбы', async () => {
+    setup(() => 0);
+    const f = await autoSlime(bank, 'fisher');
+    expect(await afk.autoplayThink(f, clock.now())).toBe('autoplay:gather');
+    await run(60);
+    expect((await journal(f.id, 'autoplay.river')).length).toBeGreaterThanOrEqual(1); // rng 0 — каждый заброс
+    const junk = await journal(f.id, 'autoplay.junk');
+    expect(junk.length).toBeGreaterThan(0);
+    expect(['boot', 'seaweed', 'rusty_can']).toContain(junk[0].params.item);
+    expect((await items.countByType(database, f.id)).fish || 0).toBe(0);
+  });
+
+  test('⚔️ Задира: без зверей бьётся с пнём; пень не бьёт, бой — 10 раундов «по очкам»', async () => {
+    setup(() => 0);
+    const grove = (await database.query("SELECT q, r FROM cells WHERE terrain = 'grove' ORDER BY abs(q) + abs(r) LIMIT 1")).rows[0];
+    const b0 = await autoSlime(grove, 'brawler');
+    await database.query('UPDATE slimes SET hp = 500, hp_at = $2 WHERE id = $1', [b0.id, clock.now()]); // здоровье полное — есть охота драться
+    const b = await players.getSlime(database, b0.id);
+    expect(await afk.autoplayThink(b, clock.now())).toBe('autoplay:stump');
+    expect((await players.getSlime(database, b.id)).activity).toMatchObject({ type: 'fight', monster: 'stump' });
+    const hp0 = Number((await players.getSlime(database, b.id)).hp);
+    await run(30);
+    const after = await players.getSlime(database, b.id);
+    expect(Number(after.hp)).toBeGreaterThanOrEqual(Math.min(hp0, 500) - 1e-6); // пень не бьёт
+    expect((await journal(b.id, 'fight.fled')).length).toBeGreaterThanOrEqual(1); // ушёл «по очкам» и полез снова
+    expect((await journal(b.id, 'autoplay.stump')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('🧭 Турист: на новом месте — сувенир; шаг «не туда» — мозоли', async () => {
+    setup(() => 0);
+    const tr = await autoSlime(meadow, 'tourist');
+    await afk.autoplayThink(tr, clock.now());
+    await run(60); // шаг по лугу — 40 мин
+    expect((await journal(tr.id, 'autoplay.lost')).length).toBeGreaterThanOrEqual(1);
+    const souvenirs = await journal(tr.id, 'autoplay.souvenir');
+    expect(souvenirs.length).toBeGreaterThanOrEqual(1);
+    expect((await items.countByType(database, tr.id))[souvenirs[0].params.item]).toBeGreaterThanOrEqual(1);
+  });
+
+  test('🧪 Изобретатель: «бабах» — материалы сгорели, блюда нет', async () => {
+    setup(() => 0);
+    const i = await autoSlime(meadow, 'inventor');
+    await items.addToInventory(database, i.id, { typeKey: 'mushrooms', quantity: 2 });
+    expect(await afk.autoplayThink(i, clock.now())).toBe('autoplay:craft');
+    await run(10);
+    expect(await journal(i.id, 'autoplay.boom')).toHaveLength(1);
+    const counts = await items.countByType(database, i.id);
+    expect(counts.mushrooms || 0).toBe(0);
+    expect(counts.baked_mushrooms || 0).toBe(0);
+  });
+
+  test('🎵 Менестрель: серенада чужому — одно сообщение в сутки на адресата; «не пускать певцов»', async () => {
+    setup(() => 0, new Date().toISOString());
+    const m = await autoSlime(meadow, 'minstrel');
+    const other = await autoSlime(meadow, 'glutton');
+    await database.query('UPDATE slimes SET autoplay_since = NULL WHERE id = $1', [other.id]);
+    // Слаймы прошлых проверок стоят на той же клетке — убираем их со сцены.
+    await database.query("UPDATE slimes SET state = 'dead' WHERE id NOT IN ($1, $2)", [m.id, other.id]);
+    expect(await afk.autoplayThink(m, clock.now())).toBe('autoplay:sing');
+    const got = await outboxOf(other.userId);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ key: 'autoplay.serenade', buttons: [{ key: 'autoplay.btn_no_singers', data: expect.stringMatching(/^ap:ns/) }] });
+    // Через 4 ч певец может петь снова, но этот адресат — уже слышал за сутки: поёт пню.
+    clock.advance(4 * 60 * 60000);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [m.id]);
+    expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing_stump');
+    expect(await outboxOf(other.userId)).toHaveLength(1);
+    // Род адресата запретил певцов — даже через сутки серенады нет.
+    await database.query('UPDATE houses SET no_singers = true WHERE id = $1', [other.house_id]);
+    clock.advance(25 * 60 * 60000);
+    expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing_stump');
+    expect(await outboxOf(other.userId)).toHaveLength(1);
+  });
+
+  test('🗞 Весточка: о самом ярком провале — одна за сутки, сколько бы кругов ни прошло', async () => {
+    setup(() => 0, new Date().toISOString());
+    const s = await autoSlime(meadow, 'sleepy');
+    await afk.autoplayThink(s, clock.now()); // храп — бой
+    await database.query('DELETE FROM outbox');
+    for (let i = 0; i < 8; i++) { // 8 проверок по 3 ч — сутки
+      await afk.autoplayNews(clock.now());
+      clock.advance(3 * 60 * 60000);
+    }
+    const news = await outboxOf(s.userId);
+    expect(news).toHaveLength(1);
+    expect(news[0]).toMatchObject({ key: 'autoplay.news_snore', buttons: [{ data: `s:open@${s.id}` }] });
+    const { renderMessage } = require('../../src/worker/sender');
+    expect(renderMessage(news[0], 'ru')).toContain('храпел');
+    // Через сутки и с новым провалом — ещё одна.
+    await database.query("INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, 'autoplay.stump', '{}')", [s.house_id, s.id]);
+    await database.query("UPDATE journal_entries SET created_at = $2 WHERE slime_id = $1 AND type = 'autoplay.stump'", [s.id, clock.now()]);
+    clock.advance(3 * 60 * 60000 + 60000); // прошлая весточка могла уйти на 1-й—2-й проверке — сутки от неё
+    await afk.autoplayNews(clock.now());
+    expect(await outboxOf(s.userId)).toHaveLength(2);
+  });
+});

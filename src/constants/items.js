@@ -22,6 +22,12 @@ const ITEM_TYPES = Object.freeze({
   meat:       { kind: 'resource', weight: 1.0 },
   hide:       { kind: 'resource', weight: 1.5 },
   chitin:     { kind: 'resource', weight: 0.3 },
+  // Хлам самоиграйки (GDD §3.5.7): без пользы, со смешными подписями; можно выбросить.
+  boot:              { kind: 'junk', weight: 0.5 },
+  seaweed:           { kind: 'junk', weight: 0.5 },
+  rusty_can:         { kind: 'junk', weight: 0.5 },
+  souvenir_pebble:   { kind: 'junk', weight: 0.5 },
+  souvenir_postcard: { kind: 'junk', weight: 0.5 },
   // Монеты (GDD §4.1; слой 6b): одинаковы по форме, ценность — по металлу, курс рыночный.
   // Не «ресурс»: не теряются при гибели от монстра (штраф гибели — только ресурсы).
   coin_tin:    { kind: 'coin', weight: 0.01 },
@@ -55,7 +61,10 @@ const FOODS = Object.freeze({
   fried_fish:      { hp: 20, stamina: 5 },
   berry_mix:       { hp: 0,  stamina: 20 },
   flatbread:       { hp: 15, stamina: 10 },
-  fried_meat:      { hp: 25, stamina: 0 }
+  fried_meat:      { hp: 25, stamina: 0 },
+  // Хлам, который «пахнет едой» (GDD §3.5.7): бонуса нет, отравление — наверняка; ест только Обжора.
+  seaweed:         { hp: 0,  stamina: 0, junk: true },
+  rusty_can:       { hp: 0,  stamina: 0, junk: true }
 });
 
 // Значок качества стопки (GDD §3.13.3): 1 — очень плохое … 5 — очень хорошее.

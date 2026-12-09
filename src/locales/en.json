@@ -276,7 +276,12 @@
     "linen_shirt": "👕 Linen shirt",
     "book": "📖 Book",
     "bronze_sword": "🗡️ Bronze sword",
-    "game": "🐾 Game"
+    "game": "🐾 Game",
+    "boot": "🥾 Boot",
+    "seaweed": "🌿 Seaweed",
+    "rusty_can": "🥫 Rusty can",
+    "souvenir_pebble": "🪨 Souvenir pebble",
+    "souvenir_postcard": "🎟 Souvenir postcard"
   },
   "quality": {
     "1": "very poor",
@@ -347,7 +352,8 @@
     "coin_golem": "Coin Golem",
     "ruin_guardian": "Ruin guardian",
     "pack_leader": "Pack leader",
-    "pack_leader_young": "Young pack leader"
+    "pack_leader_young": "Young pack leader",
+    "stump": "🪵 Stump"
   },
   "gear": {
     "title": "🛡 <b>Gear</b>",
@@ -920,6 +926,70 @@
       "{{name}} went wherever its eyes looked. They looked at ({{x}}, {{y}}).",
       "{{name}} took an evening stroll. In the morning. And in the afternoon.",
       "Digesting lunch, {{name}} toured the neighbourhood. Twice."
+    ],
+    "autoplay_snore": [
+      "{{name}} snored so loudly it woke {{monster}}. A groggy fight followed.",
+      "The neighbouring grove heard {{name}} snoring. {{monster}} came to complain.",
+      "{{name}} slept sweetly. {{monster}} did not: the snoring.",
+      "{{name}} woke up being chewed by {{monster}}. Snoring is dangerous."
+    ],
+    "autoplay_stump": [
+      "{{name}} challenged a stump. The stump accepted in silence.",
+      "{{name}} fought a stump for ten rounds. The stump did not flinch.",
+      "The stump beat {{name}} on points. The judges were wooden.",
+      "{{name}} decided the stump was looking at it funny. It took a while."
+    ],
+    "autoplay_boom": [
+      "{{name}} invented in a pot. “Boom!” — eyebrows in another district.",
+      "{{name}}’s pot did not survive the experiment. {{name}} did, but sooty.",
+      "{{name}} mixed everything it had. The result is visible from the next cell.",
+      "{{name}}’s new dish exploded before anyone could taste it."
+    ],
+    "autoplay_invent": [
+      "{{name}} invented — and, miracle, it tastes better than usual!",
+      "{{name}}’s experiment worked. Nobody is more surprised than {{name}}.",
+      "{{name}} found a secret ingredient. Which one — it forgot."
+    ],
+    "autoplay_river": [
+      "{{name}} cast the line so far it followed it in.",
+      "{{name}} fell into the river. The fish laughed.",
+      "A wet {{name}} claims it was measuring the depth.",
+      "{{name}} took a swim with the fishing rod. The rod is not complaining."
+    ],
+    "autoplay_junk": [
+      "{{name}} caught {{item}}. Somewhere a fish is laughing.",
+      "{{name}}’s catch: {{item}}. At least the hook is not empty.",
+      "{{name}} proudly carries home {{item}}. It will brag.",
+      "The river gave {{name}} {{item}}. No returns."
+    ],
+    "autoplay_dropped": [
+      "{{name}} carried so much it lost {{item}} without noticing.",
+      "Follow {{name}}’s trail to find {{item}}. And much else, probably.",
+      "{{name}} overstrained and dropped {{item}}. The hamster does not give up.",
+      "{{name}}’s bag gave in: {{item}} stayed on the road."
+    ],
+    "autoplay_lost": [
+      "{{name}} got lost among three pine trees. There were two.",
+      "{{name}} went north and arrived south. Blisters everywhere.",
+      "Tourist {{name}} discovered a new route. By accident.",
+      "{{name}} insists it was not lost but “exploring”."
+    ],
+    "autoplay_souvenir": [
+      "{{name}} brought back {{item}} from its travels. Priceless and useless.",
+      "New in {{name}}’s bag: {{item}}. The collection grows.",
+      "{{name}} could not resist taking {{item}} as a keepsake.",
+      "Tourist {{name}} would have bought a postcard, but found {{item}}."
+    ],
+    "autoplay_sang": [
+      "{{name}} sang a serenade to {{victim}}. It cried. From emotion, probably.",
+      "{{name}} gave a concert for {{victim}}. No encore was requested.",
+      "{{victim}} now knows all of {{name}}’s verses. Not by choice.",
+      "{{name}} sang off-key so sincerely that {{victim}} almost believed it."
+    ],
+    "autoplay_sang_stump": [
+      "{{name}} found nobody and sang to a stump. The stump listened in silence.",
+      "{{name}}’s only listener was a stump. No applause.",
+      "{{name}} rehearsed in front of a stump. A tough critic."
     ]
   },
   "digest": {
@@ -949,7 +1019,14 @@
     "of_house": " «{{house}}»",
     "hunt_miss": "🔍 no game found ×{{n}}",
     "poisoned": "🤢 poisonings ×{{n}}",
-    "autoplay": "🌀 had nothing to do — wandered around and stuffed its belly"
+    "autoplay_glutton": "🌀 had nothing to do — wandered around and stuffed its belly",
+    "autoplay_sleepy": "🌀 slept anywhere and snored for the whole neighbourhood",
+    "autoplay_hamster": "🌀 hauled everything and overstrained itself",
+    "autoplay_fisher": "🌀 went fishing — with mixed results",
+    "autoplay_brawler": "🌀 looked for fights and found a stump",
+    "autoplay_tourist": "🌀 travelled and collected souvenirs",
+    "autoplay_inventor": "🌀 invented — the pot did not survive",
+    "autoplay_minstrel": "🌀 sang serenades to anyone who could not run away"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -1903,6 +1980,8 @@
     "text_bosses": "• When a resource reserve runs out, the territory’s <b>raid boss</b> wakes up. Game wiped out — the <b>pack leader</b> ({{packHp}} health). Bosses in the starter zone are weaker (×{{starter}}).\n• Boss health is <b>shared</b>: anyone can fight it. Victory restores the reserve; the reward is {{reward}}% of the restored amount by damage share. What does not fit in the bag goes to house storage.\n• Boss fights are in 🔨 Work.\n• Hunting on a territory with a living boss may lead right to it: {{chance}}% chance. The <b>Stealth</b> skill lowers it to {{minChance}}% and grows every time the slime sneaks past.\n• In AFK only slimes that have fought bosses before will engage.",
     "title_afk": "🧠 AFK and scenarios",
     "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.",
+    "title_temperaments": "🎭 Temperaments",
+    "text_temperaments": "If a slime with inspiration has had nothing to do for {{idle}} min and is not in AFK, it lives on its own — by its <b>temperament</b>. A new slime gets a random one; change it on the slime screen (🎭), at most once every {{change}} h.\n\n• <b>🍖 Glutton</b> — gathers food and eats; with no food it eats junk (and gets poisoned).\n• <b>😴 Sleepyhead</b> — naps {{nap}} min even when not tired; outside a shelter {{snore}}% — the snoring wakes a beast of the cell.\n• <b>🐹 Hamster</b> — hauls everything up to ×{{load}} its carrying capacity; each overloaded step has a {{drop}}% chance to drop a stack.\n• <b>🎣 Hapless fisher</b> — heads to the water and fishes: {{junk}}% junk instead of a catch, {{river}}% falling into the river (+{{riverF}} fatigue).\n• <b>⚔️ Brawler</b> — hunts, but {{stump}}% of the time finds a stump instead of a beast, and where there are no beasts it fights a stump right away (it never hits back, up to 10 rounds).\n• <b>🧭 Tourist</b> — roams within {{tRadius}} cells; {{lost}}% to get lost (+{{lostF}} fatigue), {{souvenir}}% to bring a souvenir.\n• <b>🧪 Inventor</b> — cooks by guesswork: {{boom}}% “boom” (materials burnt, +{{boomF}} fatigue), otherwise a dish one grade better.\n• <b>🎵 Minstrel</b> — every {{sing}} h sings a serenade to the nearest slime of another house (within {{seek}} cells); a house hears one at most once every {{target}} h, otherwise — a stump. The “🙉 No singers, please” button bans serenades for your house.\n\n🗞 <b>News from your slime</b> — once a day the bot sends the brightest autoplay failure. Junk (boot, seaweed, can, souvenirs) can be sold or thrown away; eating seaweed or a can is a bad idea.",
     "title_skills": "🎓 Skills",
     "text_skills": "• Every action grows the <b>practice</b> of its skill; the higher the practice, the slower it grows.\n• <b>Mastery</b>: {{mastery}} successful manual actions. Only mastered skills work in AFK.\n• Practice <b>milestones</b>: {{milestones}}. At a milestone growth stops until the slime reads that milestone’s <b>book</b>.\n• Books are written by slimes with the Literacy perk who reached the milestone themselves; reading happens in a shelter.\n• Rest after sleeping in a shelter speeds up practice (see “Sleep, food, rest”).\n• Skills are in 🟢 Slime → “Skills”.",
     "title_world": "🗺 World and map",
@@ -1939,6 +2018,44 @@
     "effect_mold_cough": "max ⚡ −{{n}}"
   },
   "temperament": {
-    "glutton": "🍽 Glutton"
+    "glutton": "🍽 Glutton",
+    "sleepy": "😴 Sleepyhead",
+    "hamster": "🐹 Hamster",
+    "fisher": "🎣 Hapless angler",
+    "brawler": "⚔️ Brawler",
+    "tourist": "🧭 Tourist",
+    "inventor": "🧪 Inventor",
+    "minstrel": "🎵 Minstrel",
+    "title": "🎭 <b>Temperament — {{name}}</b>\nWhat the slime does on its own when you leave it for an hour with AFK off (autoplay).",
+    "hint": "You can change it once a day:",
+    "wait": "You can change the temperament in {{left}}.",
+    "too_soon": "The temperament can be changed once a day.",
+    "changed": "Temperament is now: {{t}}",
+    "btn_open": "🎭 Temperament",
+    "desc_glutton": "fills all food slots, wanders when full. Fail: food poisoning from stale food.",
+    "desc_sleepy": "sleeps anywhere, wanders a bit between naps. Fail: snoring wakes a beast — a groggy fight.",
+    "desc_hamster": "stuffs everything into the bag, even beyond the limit. Fail: overloads and drops things on the way.",
+    "desc_fisher": "goes to the water and fishes. Fail: catches boots and cans, falls into the river.",
+    "desc_brawler": "looks for fights with beasts. Fail: mistakes a stump for an enemy and loses on points.",
+    "desc_tourist": "wanders far and collects souvenirs. Fail: gets lost and gets blisters.",
+    "desc_inventor": "mixes whatever it has in a pot. Fail: “boom!” — materials burn; now and then a better dish.",
+    "desc_minstrel": "seeks other houses’ slimes and sings them serenades — their owners learn about you. Fail: off-key; nobody around — sings to a stump."
+  },
+  "autoplay": {
+    "serenade": "🎵 {{singer}} of house “{{house}}” wandered over to your {{name}} and sang a serenade. Off-key. {{name}} cried — from feelings or from the sound.",
+    "btn_no_singers": "🙉 No singers, please",
+    "no_singers_on": "Singers will no longer visit your house’s slimes.",
+    "news_snore": "🗞 News from {{name}}: snored so loudly it woke {{monster}}. A groggy fight followed. Check on it?",
+    "news_stump": "🗞 News from {{name}}: has been fighting a stump for half a day. The stump leads on points. Maybe give it a real job?",
+    "news_boom": "🗞 News from {{name}}: inventing in a pot. “Boom!” — {{n}} time(s). Eyebrows will grow back.",
+    "news_river": "🗞 News from {{name}}: went fishing and fell into the river. Wet, but proud.",
+    "news_dropped": "🗞 News from {{name}}: carried so much it dropped {{item}} on the way. A hamster is a hamster.",
+    "news_junk": "🗞 News from {{name}}: great fishing — caught {{item}}. No fish, but good spirits.",
+    "news_sang": "🗞 News from {{name}}: sang a serenade to someone else’s slime {{to}}. It cried. Let’s say — from delight.",
+    "news_lost": "🗞 News from {{name}}: got lost among three pine trees. Blisters, but no surrender.",
+    "news_souvenir": "🗞 News from {{name}}: brought back {{item}} from its travels. Hang it on the wall?",
+    "news_invent": "🗞 News from {{name}}: the invention worked — the dish came out better than usual. A genius!",
+    "news_sang_stump": "🗞 News from {{name}}: found nobody and sang to a stump. The stump was silent. Fame will come.",
+    "news_wander": "🗞 News from {{name}}: nothing to do — wanders back and forth. Misses you."
   }
 }
