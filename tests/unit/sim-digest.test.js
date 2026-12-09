@@ -189,5 +189,34 @@ describe('смешные записи журнала (GDD §8.1.3)', () => {
     const dust = { type: 'gather.success', params: { resource: 'moon_dust', quantity: 1 } };
     expect(one(dust)).toContain(first('gather_success', dust));
   });
+
+  test('у стройки каждого здания — свои шутки (шаг ≥4, готово ≥3, ru/en); в сводке и в уведомлениях', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { renderMessage } = require('../../src/worker/sender');
+    const kinds = Object.keys(BUILDINGS).filter((k) => !BUILDINGS[k].disabled && !BUILDINGS[k].upgradeOf);
+    for (const lang of ['ru', 'en']) {
+      for (const k of kinds) {
+        expect(translate(lang, `journal.build_step_${k}`).length).toBeGreaterThanOrEqual(4);
+        expect(translate(lang, `journal.build_complete_${k}`).length).toBeGreaterThanOrEqual(3);
+      }
+    }
+    // Улучшение ратуши шутит как ратуша; сводка берёт шутку здания.
+    expect(digest.templateKey({ type: 'build.step', params: { kind: 'town_hall_city' } })).toBe('build_step_town_hall');
+    expect(digest.templateKey({ type: 'build.complete', params: { kind: 'manor' } })).toBe('build_complete_manor');
+    // Уведомление о шаге стройки — с шуткой здания, без незаполненных {{…}}.
+    const step = renderMessage({
+      key: 'build.progress', params: { name: 'Катышек', pct: 3 }, keys: { kind: 'building.manor' },
+      joke: { key: 'journal.build_step_manor', fallback: 'journal.build_step', i: 1 }
+    }, 'ru');
+    expect(step).toContain('Усадьба — 3%');
+    expect(step).toContain(translate('ru', 'journal.build_step_manor')[1].replace('{{name}}', 'Катышек'));
+    expect(step).not.toContain('{{');
+    // Готово — своя шутка; у здания без шуток — без пустой строки.
+    const done = renderMessage({ key: 'build.done', localized: { territory: { ru: 'Луг' } }, keys: { kind: 'building.tavern' }, params: {}, joke: { key: 'journal.build_complete_tavern', i: 0 } }, 'ru');
+    expect(done).toContain(translate('ru', 'journal.build_complete_tavern')[0]);
+    const bare = renderMessage({ key: 'build.done', localized: { territory: { ru: 'Луг' } }, keys: { kind: 'building.mint' }, params: {}, joke: { key: 'journal.build_complete_mint', i: 0 } }, 'ru');
+    expect(bare).not.toContain('<i></i>');
+    expect(bare).not.toContain('{{');
+  });
 });
 

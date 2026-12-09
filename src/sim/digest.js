@@ -6,6 +6,7 @@
 const coords = require('./coords');
 const { DIGEST_HOURS, DIGEST, HIGHLIGHT_WEIGHT, DEFAULT_SETTINGS, DEFAULT_TZ_BY_LANG } = require('../constants/digest');
 const { escapeHtml } = require('../utils/html');
+const { BUILDINGS } = require('../constants/buildings');
 const { RECIPES } = require('../constants/recipes');
 
 const MINUTE = 60 * 1000;
@@ -116,6 +117,11 @@ const TEMPLATE_KEY = {
 };
 
 /** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */
+/** Здание для шуток: улучшение (ратуша → городок…) шутит как исходное. */
+function buildJokeKind(kind) {
+  return BUILDINGS[kind]?.upgradeOf || kind;
+}
+
 function templateKey(e) {
   if (e.type === 'craft.done' && RECIPES[e.params?.recipe]?.skill === 'cooking') return 'cook';
   if (e.type === 'food.poisoned' && e.params?.poison) return `poison_${e.params.poison}`; // у каждого отравления свои шутки
@@ -123,6 +129,8 @@ function templateKey(e) {
   if (e.type === 'settlement.work' && e.params?.role) return `city_${e.params.role}`;      // дворник, лекарь, стражник
   // Сбор: у каждого ресурса свои шутки (нет своих — общие, см. buildDigest).
   if ((e.type === 'gather.success' || e.type === 'gather.fail') && e.params?.resource) return `${TEMPLATE_KEY[e.type]}_${e.params.resource}`;
+  // Стройка: у каждого здания свои шутки (улучшения ратуши — как ратуша).
+  if ((e.type === 'build.step' || e.type === 'build.complete') && e.params?.kind) return `${TEMPLATE_KEY[e.type]}_${buildJokeKind(e.params.kind)}`;
   return TEMPLATE_KEY[e.type];
 }
 
@@ -275,5 +283,5 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
 }
 
 module.exports = {
-  normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
+  buildJokeKind, normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
 };

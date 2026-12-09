@@ -184,7 +184,11 @@ async function completeBuilding(db, building, now) {
   }
   await events.enqueueMessage(db, {
     chatId: house.user_id,
-    payload: { key: 'build.done', localized: names(t), keys: { kind: `building.${building.kind}` }, params: {} }
+    payload: {
+      key: 'build.done', localized: names(t), keys: { kind: `building.${building.kind}` }, params: {},
+      // Шутка о готовом здании — своя у каждого (journal.build_complete_<здание>, без имени слайма).
+      joke: { key: `journal.build_complete_${require('../sim/digest').buildJokeKind(building.kind)}`, i: Math.floor(Math.random() * 100) }
+    }
   });
 }
 

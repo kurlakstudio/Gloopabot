@@ -1129,6 +1129,138 @@
       "{{name}} found copper. It was someone’s pot. Gave it back.",
       "The pick bounced off the rock and nearly hit {{name}}. The rock laughed in echoes.",
       "{{name}} dug for copper and dug up only blisters."
+    ],
+    "build_step_manor": [
+      "{{name}} hauls stones for the manor and is already choosing where to hang its portrait.",
+      "{{name}} laid another row of manor wall and strolled along it like a true lord.",
+      "The manor grows. {{name}} practises saying “Welcome to my estate.”",
+      "{{name}} asked the manor foundation if it pinches. Silence — so it fits."
+    ],
+    "build_complete_manor": [
+      "The manor is finished! The neighbours are jealous; the mice have already moved in.",
+      "A flag flies over the manor. Crooked, but proud.",
+      "The manor lights are on for the first time. Even the shadows feel important."
+    ],
+    "build_step_storage": [
+      "{{name}} builds the storehouse and dreams of filling it. Especially with useless things.",
+      "The storehouse walls rise. {{name}} counted the shelves in advance. Twice.",
+      "{{name}} checked whether the storehouse door closes. Not yet: there is no door.",
+      "{{name}} builds the storehouse as if to hide treasure. So far it hides sawdust."
+    ],
+    "build_complete_storage": [
+      "The house storehouse is ready! Finally a place for everything that “might come in handy”.",
+      "The storehouse is done. The first thing stored was the hammer — it is tired.",
+      "The storehouse holds only an echo so far. Soon it will be cramped and chaotic."
+    ],
+    "build_step_tavern": [
+      "{{name}} builds the tavern and has already named a cocktail. There is no tavern yet.",
+      "Half the tavern bar is done. {{name}} is already leaning on it — quality check.",
+      "{{name}} nailed up the tavern sign before the walls. Priorities.",
+      "{{name}} practises shouting “Another round!” The walls tremble with anticipation."
+    ],
+    "build_complete_tavern": [
+      "The tavern is open! The first customer is the one who built it.",
+      "The tavern is ready. Songs already ring out, if off-key.",
+      "The first mug was poured before the paint had dried."
+    ],
+    "build_step_smithy": [
+      "{{name}} builds the smithy and rings the hammer louder than needed. For atmosphere.",
+      "The forge is still cold, yet {{name}} is covered in soot. Talent.",
+      "{{name}} laid the forge stones and pictured its first sword. In dreams it is perfect.",
+      "The smithy rises. {{name}} builds it blacksmith-style: loudly and with sparks."
+    ],
+    "build_complete_smithy": [
+      "The smithy is ready! The anvil awaits its first strike and first mistake.",
+      "The smithy is done. The forge is lit — everyone still has eyebrows. Almost.",
+      "The anvil rang — and the whole area knew there is a smithy now."
+    ],
+    "build_step_tannery": [
+      "{{name}} builds the tannery and is already wincing: the smell is promised to be excellent.",
+      "The tannery vats are in place. {{name}} peeked inside and regretted it.",
+      "{{name}} builds the tannery far from its nose. It does not work.",
+      "The tannery grows. {{name}} swears it will get used to the smell. In a year."
+    ],
+    "build_complete_tannery": [
+      "The tannery is ready! The neighbours have already shut their windows.",
+      "The tannery is done. The smell arrived before the first hides.",
+      "The tannery opened. The flies came to the opening first."
+    ],
+    "build_step_weaving": [
+      "{{name}} builds the weaving shop and is already tangled in the first thread.",
+      "The loom is half assembled. {{name}} knitted itself a sawdust scarf.",
+      "{{name}} builds the weaving shop and dreams of a cloak. With a hood. With pockets.",
+      "The weaving shop grows. {{name}} counts planks like threads: one-two, one-two."
+    ],
+    "build_complete_weaving": [
+      "The weaving shop is ready! The loom clatters, threads tangle — just as it should.",
+      "The weaving shop is done. The first cloth will be crooked but warm.",
+      "The loom made its first clack. The thread made its first knot. The wrong one."
+    ],
+    "build_step_farm": [
+      "{{name}} builds the farm and already talks to the future beds.",
+      "The farm fence grows. {{name}} fenced in itself too. By accident.",
+      "{{name}} digs beds for the farm and finds worms. The worms are delighted.",
+      "The farm is going up. {{name}} has already named every future carrot."
+    ],
+    "build_complete_farm": [
+      "The farm is ready! The beds await seeds, the crows await the harvest.",
+      "The farm is done. The first thing to grow was pride.",
+      "The first carrot is planted on the farm. The carrot is nervous."
+    ],
+    "build_step_market": [
+      "{{name}} builds the market and is already haggling with the planks.",
+      "The market stalls grow. {{name}} hung a price tag in advance: “Cheap.”",
+      "{{name}} builds the market and rehearses: “Fresh! Just gathered!”",
+      "The market is going up. {{name}} already sold a neighbour one nail. Twice."
+    ],
+    "build_complete_market": [
+      "The market is open! The first deal: a hammer for a pie.",
+      "The market is done. Prices rise faster than the walls.",
+      "The market is open, and someone is already arguing over the price of sawdust."
+    ],
+    "build_step_quest_board": [
+      "{{name}} builds the quest board and first nails up “Looking for nails.”",
+      "The quest board grows. {{name}} already wrote “I was here” on it.",
+      "{{name}} builds the board and argues with itself over the first notice.",
+      "{{name}} nailed up the quest board. And a notice: “Do not nail crookedly.”"
+    ],
+    "build_complete_quest_board": [
+      "The quest board is ready! The first notice: “Free sawdust to a good home.”",
+      "The board is done. It already has three notices and one mysterious blot.",
+      "The board is ready. The first quest: “Find whoever ate the pie.”"
+    ],
+    "build_step_library": [
+      "{{name}} builds the library and is already shushing the hammer: “Quiet!”",
+      "The library shelves grow. {{name}} put one book on them. Its own. Empty.",
+      "{{name}} builds the library and pretends to have read everything.",
+      "The library is going up. {{name}} hammers in a whisper."
+    ],
+    "build_complete_library": [
+      "The library is ready! So quiet you can hear wisdom grow.",
+      "The library is done. The first book: “How to Build a Library”.",
+      "The library is so quiet you can hear the dust motes reading."
+    ],
+    "build_step_hut": [
+      "{{name}} builds a hut of branches and looks very pleased with itself.",
+      "The hut grows. {{name}} checked whether it fits inside. It does. Almost.",
+      "{{name}} wove a hut wall and dozed off right against it.",
+      "{{name}} builds the hut and whispers to the branches: “Please do not fall.”"
+    ],
+    "build_complete_hut": [
+      "The hut is ready! Modest, cosy, slightly leaky.",
+      "The hut is done. The wind came to visit and approved.",
+      "The hut stands! Just do not sneeze inside."
+    ],
+    "build_step_town_hall": [
+      "{{name}} builds the town hall and is already rehearsing the mayor’s speech.",
+      "The town hall tower grows. {{name}} picked its office in advance. The biggest.",
+      "{{name}} builds the town hall and issued its first decree: “Build faster.”",
+      "The town hall is going up. {{name}} stamps everything in sight. With clay stamps."
+    ],
+    "build_complete_town_hall": [
+      "The town hall is ready! The mayor’s first decree: a holiday in its honour.",
+      "The town hall is done. The tower clock does not tick yet, but looks important.",
+      "The town hall bell rang. So far only by accident."
     ]
   },
   "digest": {
@@ -1496,9 +1628,9 @@
     "btn_new_quarter": "🏛 Build in a town quarter"
   },
   "build": {
-    "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.",
+    "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.\n<i>{{joke}}</i>",
     "btn_again": "🔨 Build more",
-    "done": "🏠 {{kind}} in “{{territory}}” is built!",
+    "done": "🏠 {{kind}} in “{{territory}}” is built!\n<i>{{joke}}</i>",
     "cancelled": "❌ Construction of {{kind}} cancelled — materials returned to contributors.",
     "lost_race": "🏁 Construction of {{kind}} cancelled: another house claimed the land first. Materials returned to contributors."
   },

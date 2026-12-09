@@ -46,7 +46,7 @@ function renderMessage(payload, language) {
     const line = Array.isArray(pool) && pool.length ? pool[(payload.joke.i || 0) % pool.length] : '';
     params.joke = String(line).replace(/\{\{(\w+)\}\}/g, (w, n) => (params[n] === undefined ? w : String(params[n])));
   }
-  return translate(lang, payload.key, params);
+  return String(translate(lang, payload.key, params)).replace(/\n<i><\/i>/g, ''); // шутки нет — без пустой строки
 }
 
 /** Ходы боя и ПК — с меткой слайма (GDD §8.6): ход уйдёт тому, о ком сообщение. */

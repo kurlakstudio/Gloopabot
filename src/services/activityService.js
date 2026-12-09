@@ -3,6 +3,7 @@
 // Занятия слайма подслоя 2a: добыча, готовка, еда, сон (техдизайн слоя 2, §2–§7).
 // Таймерные занятия завершает событие `slime.activity` (обрабатывает worker).
 
+const digestSim = require('../sim/digest');
 const coords = require('../sim/coords');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
@@ -654,6 +655,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (pct !== null && !complete) {
         await notify(db, slime, 'build.progress', { pct }, {
           keys: { kind: `building.${act.kind}` },
+          // Своя шутка у каждого здания — те же, что в сводке (journal.build_step_<здание>).
+          joke: { key: `journal.build_step_${digestSim.buildJokeKind(act.kind)}`, fallback: 'journal.build_step', i: Math.floor(Math.random() * 100) },
           buttons: [{ key: 'build.btn_again', data: `l:b:${act.buildingId}` }, { key: 'slime.btn_open', data: 's:open' }]
         });
       }
