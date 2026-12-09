@@ -9,7 +9,7 @@
 //   /refund <charge_id> <user_id>, /give_inspiration <user_id> <type_key> [n].
 
 const { InlineKeyboard } = require('grammy');
-const { SLIME_EMOJI } = require('../constants/slimes');
+const { SLIME_EMOJI, SLIME_EMOJI_ROWS } = require('../constants/slimes');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const repo = require('../repositories/inspiration');
@@ -265,9 +265,10 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
     if (!slime) return ctx.answerCallbackQuery(ctx.t('inspiration.error_not_found'));
     await ctx.answerCallbackQuery();
     const kb = new InlineKeyboard();
+    // Ряд — тема (сбор, ремесло, стройка, торговля и наука, бой, путь и город, для души).
     SLIME_EMOJI.forEach((e, i) => {
       kb.text(e === slime.emoji ? `✅${e}` : e, `s:es:${slime.id}:${i}`);
-      if (i % 8 === 7) kb.row();
+      if (i % SLIME_EMOJI_ROWS[0].length === SLIME_EMOJI_ROWS[0].length - 1) kb.row();
     });
     kb.row().text(ctx.t('slimes.btn_emoji_none'), `s:es:${slime.id}:-1`).row().text(ctx.t('common.back'), 's:list');
     return edit(ctx, { text: ctx.t('slimes.emoji_title', { name: escapeHtml(slime.name) }), keyboard: kb });
