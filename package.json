@@ -11,6 +11,7 @@
     "dev:worker": "nodemon worker.js",
     "migrate": "node scripts/migrate.js",
     "world:generate": "node scripts/generate-world.js",
+    "world:reset": "node scripts/reset-world.js",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",

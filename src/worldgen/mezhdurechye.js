@@ -4,31 +4,39 @@
 // число районов. Клетки и территории внутри — процедурно (generate.js) по seed.
 //
 // Карта задаётся в «смещённых» координатах (col, row) прямоугольника COLS × ROWS,
-// затем переводится в осевые (q, r) с центром (0, 0).
+// затем переводится в осевые (q, r) с центром (0, 0). Карта — **портретная** (GDD §15.4,
+// 2026-12-09): удобнее смотреть на телефоне. Горы — на западе, море — на востоке, реки — на
+// севере и юге; лес — у северной реки, степь — у южной.
 
-const COLS = 44;
-const ROWS = 34;
+const COLS = 32;
+const ROWS = 51;
 
-// Ряды гор (север) и моря (юг) — естественные границы.
-const MOUNTAIN_ROWS = 3;   // row 0..2
-const SEA_FROM_ROW = 32;   // row 32..33
-const COAST_ROW = 31;
+// Столбцы гор (запад) и моря (восток) — естественные границы. Края неровные: к среднему
+// положению добавляется шум (EDGE_WIGGLE), у моря — ещё мысы, выдающиеся в море.
+const MOUNTAIN_COLS = 3;   // в среднем col 0..2
+const SEA_FROM_COL = 29;   // в среднем col 29..31; клетка суши у моря — побережье
+const EDGE_WIGGLE = Object.freeze({ mountain: 3, sea: 1.5, knots: 8 });
+const CAPES = Object.freeze({ count: 3, cols: 4, halfHeight: 0.05 }); // мысы: сколько, на сколько столбцов, ширина
 
-// Реки — естественные границы с запада и востока. x — доля ширины карты.
-const westRiverX = (y) => 0.08 + 0.02 * Math.sin(y * 6);
-const eastRiverX = (y) => 0.92 + 0.02 * Math.sin(y * 5 + 1);
-const RIVER_HALF_WIDTH = 0.6 / COLS;
+// Сухие проходы к морю: полосы луга через болотистую Дельту прямо к воде — рвут сплошную
+// кайму побережья (не болото, не пойма, не побережье).
+const DRY_PATHS = Object.freeze({ count: 3, halfRows: 1 });
+
+// Реки — естественные границы с севера и юга. y — доля высоты карты, x — доля ширины.
+const northRiverY = (x) => 0.08 + 0.02 * Math.sin(x * 6);
+const southRiverY = (x) => 0.92 + 0.02 * Math.sin(x * 5 + 1);
+const RIVER_HALF_HEIGHT = 0.6 / ROWS;
 
 // Полосы регионов: средние положения границ. Сами границы извилистые — к ним добавляется
 // плавный шум (BORDER_WIGGLE), детерминированный по seed.
-const NORTH_LAST_ROW = 8;   // Предгорья: в среднем row 3..8
-const DELTA_FIRST_ROW = 26; // Дельта: в среднем row 26..31
-const RIVERLANDS_WIDTH = 0.17; // средняя ширина поречий от реки
+const FOOTHILLS_LAST_COL = 7;  // Предгорья: в среднем col 3..7
+const DELTA_FIRST_COL = 23;    // Дельта: в среднем col 23..28
+const RIVERLANDS_WIDTH = 0.17; // средняя ширина поречий от реки (доля высоты)
 
-// Размах извилистости границ регионов: в рядах (север, юг) и в долях ширины карты (поречья).
+// Размах извилистости границ регионов: в столбцах (Предгорья, Дельта) и в долях высоты (поречья).
 // knots — число опорных точек шума вдоль границы: больше — чаще изгибы.
 const BORDER_WIGGLE = Object.freeze({
-  rows: 2.5,
+  cols: 2.5,
   width: 0.06,
   knots: 7
 });
@@ -36,11 +44,11 @@ const BORDER_WIGGLE = Object.freeze({
 // Регионы (рабочие названия, GDD §15.4) и доли ландшафтов — стартовые значения баланса.
 const REGIONS = [
   {
-    key: 'north', name_ru: 'Предгорья', name_en: 'Foothills', districts: 5,
+    key: 'foothills', name_ru: 'Предгорья', name_en: 'Foothills', districts: 5,
     terrain: { hill: 0.5, meadow: 0.25, field: 0.15, grove: 0.1 }
   },
   {
-    key: 'west', name_ru: 'Западное поречье', name_en: 'Western Riverlands', districts: 3,
+    key: 'forest_bank', name_ru: 'Северное поречье', name_en: 'Northern Riverlands', districts: 3,
     terrain: { grove: 0.55, meadow: 0.2, field: 0.15, hill: 0.1 }
   },
   {
@@ -48,7 +56,7 @@ const REGIONS = [
     terrain: { field: 0.45, meadow: 0.3, grove: 0.12, hill: 0.08, floodplain: 0.05 }
   },
   {
-    key: 'east', name_ru: 'Восточное поречье', name_en: 'Eastern Riverlands', districts: 3,
+    key: 'steppe_bank', name_ru: 'Южное поречье', name_en: 'Southern Riverlands', districts: 3,
     terrain: { meadow: 0.65, field: 0.2, hill: 0.1, grove: 0.05 }
   },
   {
@@ -59,13 +67,13 @@ const REGIONS = [
 
 // Названия районов (рабочие): по региону, в порядке генерации.
 const DISTRICT_NAMES = {
-  north: [['Каменистая гряда', 'Stony Ridge'], ['Медный склон', 'Copper Slope'],
+  foothills: [['Каменистая гряда', 'Stony Ridge'], ['Медный склон', 'Copper Slope'],
     ['Оловянная лощина', 'Tin Hollow'], ['Ветреный уступ', 'Windy Ledge'], ['Седые холмы', 'Grey Hills']],
-  west: [['Дубрава', 'Oakwood'], ['Тенистый берег', 'Shady Bank'], ['Грибная чаща', 'Mushroom Thicket']],
+  forest_bank: [['Дубрава', 'Oakwood'], ['Тенистый берег', 'Shady Bank'], ['Грибная чаща', 'Mushroom Thicket']],
   mid: [['Трихолмье', 'Three Hills'], ['Золотое поле', 'Golden Field'], ['Пчелиный луг', 'Bee Meadow'],
     ['Тихая долина', 'Quiet Vale'], ['Слизнево', 'Slimesby'], ['Росистые угодья', 'Dewy Lands'],
     ['Колосья', 'Ears of Grain'], ['Старая межа', 'Old Boundary'], ['Средний брод', 'Middle Reach']],
-  east: [['Степной край', 'Steppe Edge'], ['Ковыльная даль', 'Feathergrass Expanse'], ['Табунная пустошь', 'Herd Heath']],
+  steppe_bank: [['Степной край', 'Steppe Edge'], ['Ковыльная даль', 'Feathergrass Expanse'], ['Табунная пустошь', 'Herd Heath']],
   delta: [['Камышовые плавни', 'Reed Marshes'], ['Глиняная отмель', 'Clay Shoal'],
     ['Солёный берег', 'Salt Shore'], ['Туманная топь', 'Misty Bog'], ['Устье', 'River Mouth']]
 };
@@ -90,7 +98,7 @@ const STARTER_THEMES = Object.freeze([
 const STARTER_MAIN_SHARE = 0.65;
 
 module.exports = {
-  COLS, ROWS, MOUNTAIN_ROWS, SEA_FROM_ROW, COAST_ROW, NORTH_LAST_ROW, DELTA_FIRST_ROW,
-  RIVERLANDS_WIDTH, BORDER_WIGGLE, RIVER_HALF_WIDTH, westRiverX, eastRiverX,
+  COLS, ROWS, MOUNTAIN_COLS, SEA_FROM_COL, EDGE_WIGGLE, CAPES, DRY_PATHS, FOOTHILLS_LAST_COL, DELTA_FIRST_COL,
+  RIVERLANDS_WIDTH, BORDER_WIGGLE, RIVER_HALF_HEIGHT, northRiverY, southRiverY,
   REGIONS, DISTRICT_NAMES, BIOME, TERRITORY_SIZE, STARTER_ZONE_RADIUS, STARTER_THEMES, STARTER_MAIN_SHARE
 };

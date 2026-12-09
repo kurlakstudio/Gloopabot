@@ -26,7 +26,7 @@ const MONSTERS = Object.freeze({
   },
   steppe_wolf: {
     hp: 50, damage: 8, armor: 1, habit: 'melee',
-    where: { terrains: ['meadow'], outsideStarter: true, region: 'east' },
+    where: { terrains: ['meadow'], outsideStarter: true, region: 'steppe_bank' },
     loot: [{ item: 'meat', min: 1, max: 2 }, { item: 'hide', min: 1, max: 2 }]
   },
   // Монетный голем (GDD §4.1; слой 6b): редкий, в холмах вне стартовой зоны — холодный старт монет.

@@ -43,8 +43,8 @@ describe('бой (GDD §3.12)', () => {
 
   test('где водятся: волк только на лугу Восточного поречья вне стартовой зоны', () => {
     expect(combat.monstersAt({ terrain: 'meadow', isStarterZone: true, regionKey: 'mid' })).toEqual(['slug_beetle', 'biter_hare']);
-    expect(combat.monstersAt({ terrain: 'meadow', isStarterZone: false, regionKey: 'east' })).toContain('steppe_wolf');
-    expect(combat.monstersAt({ terrain: 'grove', isStarterZone: false, regionKey: 'west' })).toEqual([]);
+    expect(combat.monstersAt({ terrain: 'meadow', isStarterZone: false, regionKey: 'steppe_bank' })).toContain('steppe_wolf');
+    expect(combat.monstersAt({ terrain: 'grove', isStarterZone: false, regionKey: 'forest_bank' })).toEqual([]);
   });
 
   test('добыча в пределах min..max', () => {

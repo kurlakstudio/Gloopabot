@@ -32,9 +32,9 @@ describe('сезоны (GDD §3.11.1, техдизайн слоя 6, §3)', () =
     expect(spring.yieldMultiplier('fish')).toBe(1.5);
     const winter = w.effectsAt(new Date('2026-12-30T10:00:00Z'));
     expect(winter.inSeason('berries')).toBe(false);
-    expect(winter.monsterHere('steppe_wolf', 'east')).toBe(true);
-    expect(winter.monsterHere('steppe_wolf', 'north')).toBe(false);
-    expect(winter.monsterHere('slug_beetle', 'north')).toBe(true); // не мигрирует
+    expect(winter.monsterHere('steppe_wolf', 'steppe_bank')).toBe(true);
+    expect(winter.monsterHere('steppe_wolf', 'foothills')).toBe(false);
+    expect(winter.monsterHere('slug_beetle', 'foothills')).toBe(true); // не мигрирует
     const summer = w.effectsAt(new Date('2026-12-16T10:00:00Z'));
     expect(summer.fatigueMultiplier).toBeGreaterThanOrEqual(1.2);
   });

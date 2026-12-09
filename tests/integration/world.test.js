@@ -280,4 +280,22 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     const back = (await players.getSlime(database, slime.id)).behavior.scenarios.find((x) => x.id === id);
     expect(back.refine.start_if).toEqual([]); // снова все сезоны — условия нет
   });
+
+  // Последний в файле: стирает всё.
+  test('world:reset — стирает игроков и мир (кроме учёта миграций) и пишет новый портретный мир', async () => {
+    const { resetWorld } = require('../../scripts/reset-world');
+    await ensurePlayer(database, { userId: 59001, firstName: 'R', language: 'ru' });
+    expect(Number((await database.query('SELECT count(*) FROM slimes')).rows[0].count)).toBeGreaterThan(0);
+    const gen = generateMezhdurechye();
+    const res = await database.transaction((db) => resetWorld(db, gen));
+    expect(res.territories).toBe(150);
+    for (const t of ['users', 'slimes', 'houses', 'items', 'journal_entries', 'scheduled_events', 'outbox']) {
+      expect(Number((await database.query(`SELECT count(*) FROM ${t}`)).rows[0].count)).toBe(0);
+    }
+    expect(Number((await database.query('SELECT count(*) FROM cells')).rows[0].count)).toBe(gen.cells.length);
+    expect(Number((await database.query('SELECT count(*) FROM schema_migrations')).rows[0].count)).toBeGreaterThan(30);
+    const { rows: regions } = await database.query('SELECT key FROM regions ORDER BY id');
+    expect(regions.map((r) => r.key)).toEqual(['foothills', 'forest_bank', 'mid', 'steppe_bank', 'delta']);
+    world.resetTerrainCache();
+  });
 });

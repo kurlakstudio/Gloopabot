@@ -10,7 +10,7 @@ const { territoryName, dominantTerrain } = require('./names');
 
 // Seed выбран так, чтобы вышло ровно 150 территорий (GDD §15.4), районы по 4–8 территорий,
 // связные регионы и стартовая зона из 5 территорий вокруг (0, 0).
-const DEFAULT_SEED = 82;
+const DEFAULT_SEED = 1968;
 
 function axialFromGrid(col, row) {
   const a = hex.fromOffset(col, row);
@@ -35,36 +35,47 @@ function wiggleLine(rng, knots) {
   return (t) => (sample(coarse, t) * 0.75 + sample(fine, t) * 0.25);
 }
 
-/** Шаг 1. Границы и регионы: какая клетка чем является. */
+/**
+ * Шаг 1. Границы и регионы: какая клетка чем является. Карта портретная (GDD §15.4):
+ * горы — запад, море — восток, реки — север и юг (за ними клеток пока нет).
+ */
 function layoutCells(seed) {
   // Отдельный поток случайности для границ — не сдвигает остальную генерацию.
   const borderRng = createRng((seed ^ 0x5bd1e995) >>> 0);
   const W = T.BORDER_WIGGLE;
-  const northEdge = wiggleLine(borderRng, W.knots);
+  const foothillsEdge = wiggleLine(borderRng, W.knots);
   const deltaEdge = wiggleLine(borderRng, W.knots);
-  const westEdge = wiggleLine(borderRng, W.knots);
-  const eastEdge = wiggleLine(borderRng, W.knots);
+  const forestEdge = wiggleLine(borderRng, W.knots);
+  const steppeEdge = wiggleLine(borderRng, W.knots);
+  // Неровные края гор и моря, мысы — своим потоком случайности.
+  const edgeRng = createRng((seed ^ 0x9e3779b9) >>> 0);
+  const E = T.EDGE_WIGGLE;
+  const mountainEdge = wiggleLine(edgeRng, E.knots);
+  const seaEdge = wiggleLine(edgeRng, E.knots);
+  const capes = Array.from({ length: T.CAPES.count }, (_, i) => (i + 0.3 + edgeRng.next() * 0.4) / T.CAPES.count);
+  const cape = (y) => Math.max(0, ...capes.map((c) => 1 - Math.abs(y - c) / T.CAPES.halfHeight)) * T.CAPES.cols;
   const cells = new Map();
   for (let row = 0; row < T.ROWS; row++) {
     const y = row / (T.ROWS - 1);
-    const wx = T.westRiverX(y);
-    const ex = T.eastRiverX(y);
     for (let col = 0; col < T.COLS; col++) {
       const x = (col + 0.5 * (row & 1)) / T.COLS;
+      const ny = T.northRiverY(x);
+      const sy = T.southRiverY(x);
       // За реками — земли будущих биомов: клеток там пока нет.
-      if (x < wx - T.RIVER_HALF_WIDTH || x > ex + T.RIVER_HALF_WIDTH) continue;
+      if (y < ny - T.RIVER_HALF_HEIGHT || y > sy + T.RIVER_HALF_HEIGHT) continue;
       const { q, r } = axialFromGrid(col, row);
       let terrain = null;
       let region = null;
-      if (row < T.MOUNTAIN_ROWS) terrain = 'mountain';
-      else if (row >= T.SEA_FROM_ROW) terrain = 'sea';
-      else if (Math.abs(x - wx) <= T.RIVER_HALF_WIDTH || Math.abs(x - ex) <= T.RIVER_HALF_WIDTH) terrain = 'river';
-      else if (row <= T.NORTH_LAST_ROW + W.rows * northEdge(x)) region = 'north';
-      else if (row >= T.DELTA_FIRST_ROW + W.rows * deltaEdge(x)) region = 'delta';
-      else if (x < wx + T.RIVERLANDS_WIDTH + W.width * westEdge(y)) region = 'west';
-      else if (x > ex - T.RIVERLANDS_WIDTH + W.width * eastEdge(y)) region = 'east';
+      const mountainTo = T.MOUNTAIN_COLS + E.mountain * mountainEdge(y);
+      if (col < mountainTo) terrain = 'mountain';
+      else if (col >= T.SEA_FROM_COL + E.sea * seaEdge(y) - cape(y)) terrain = 'sea';
+      else if (Math.abs(y - ny) <= T.RIVER_HALF_HEIGHT || Math.abs(y - sy) <= T.RIVER_HALF_HEIGHT) terrain = 'river';
+      else if (col <= T.FOOTHILLS_LAST_COL + W.cols * foothillsEdge(y)) region = 'foothills';
+      else if (col >= T.DELTA_FIRST_COL + W.cols * deltaEdge(y)) region = 'delta';
+      else if (y < ny + T.RIVERLANDS_WIDTH + W.width * forestEdge(x)) region = 'forest_bank';
+      else if (y > sy - T.RIVERLANDS_WIDTH + W.width * steppeEdge(x)) region = 'steppe_bank';
       else region = 'mid';
-      cells.set(hex.key(q, r), { q, r, row, terrain, region });
+      cells.set(hex.key(q, r), { q, r, row, col, mountainTo, terrain, region });
     }
   }
   return cells;
@@ -79,10 +90,22 @@ function assignTerrain(cells, rng) {
 
   for (const c of land) {
     const nearRiver = hex.neighbors(c.q, c.r).some((n) => byKey(n.q, n.r)?.terrain === 'river');
-    if (c.row === T.COAST_ROW) { c.terrain = 'coast'; forced.add(c); continue; }
+    const nearSea = hex.neighbors(c.q, c.r).some((n) => byKey(n.q, n.r)?.terrain === 'sea');
+    if (nearSea) { c.terrain = 'coast'; forced.add(c); continue; }
     if (nearRiver) { c.terrain = 'riverbank'; forced.add(c); continue; }
-    if (c.region === 'north' && c.row < T.MOUNTAIN_ROWS + 2) { c.terrain = 'foothill'; forced.add(c); continue; }
+    if (c.region === 'foothills' && c.col < c.mountainTo + 2) { c.terrain = 'foothill'; forced.add(c); continue; }
     c.terrain = rng.weighted(regionDef[c.region].terrain);
+  }
+
+  // Сухие проходы к морю: через Дельту — полосы луга до побережья (GDD §15.4).
+  const deltaRows = [...new Set(land.filter((c) => c.region === 'delta').map((c) => c.row))].sort((a, b) => a - b);
+  for (let i = 0; i < T.DRY_PATHS.count && deltaRows.length; i++) {
+    const at = deltaRows[Math.floor(((i + 0.5) / T.DRY_PATHS.count) * deltaRows.length)];
+    for (const c of land) {
+      if (c.region !== 'delta' || (forced.has(c) && c.terrain !== 'coast') || Math.abs(c.row - at) > T.DRY_PATHS.halfRows) continue;
+      c.terrain = 'meadow';
+      forced.add(c);
+    }
   }
 
   // Сглаживание: клетка с вероятностью перенимает самый частый ландшафт соседей своего региона.

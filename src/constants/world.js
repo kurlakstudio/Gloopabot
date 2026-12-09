@@ -26,10 +26,10 @@ const SEASON_EFFECTS = Object.freeze({
 
 /** Миграции дичи: регионы, где звери водятся в сезон (GDD §3.11.3). Ключ — монстр-зверь. */
 const MIGRATIONS = Object.freeze({
-  spring: ['north', 'mid'],          // уходит от рек
-  summer: ['north'],                 // в Предгорья к воде и траве
-  autumn: ['mid'],                   // возвращается в Срединные поля
-  winter: ['delta', 'west', 'east']  // зимует в Дельте и Поречьях
+  spring: ['foothills', 'mid'],                     // уходит от рек
+  summer: ['foothills'],                            // в Предгорья к воде и траве
+  autumn: ['mid'],                                  // возвращается в Срединные поля
+  winter: ['delta', 'forest_bank', 'steppe_bank']   // зимует в Дельте и Поречьях
 });
 const MIGRATING_MONSTERS = Object.freeze(['biter_hare', 'steppe_wolf']);
 

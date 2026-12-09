@@ -6,6 +6,11 @@ describe('генерация Междуречья (техдизайн слоя 1
   const world = generateMezhdurechye(DEFAULT_SEED);
   const cellAt = new Map(world.cells.map((c) => [hex.key(c.q, c.r), c]));
   const passable = world.cells.filter((c) => isPassable(c.terrain));
+  const tByKey = new Map(world.territories.map((t) => [t.key, t]));
+  const dByKey = new Map(world.districts.map((d) => [d.key, d]));
+  const regionOf = (c) => dByKey.get(tByKey.get(c.territoryKey).district).region;
+  const colOf = (c) => hex.toOffset(c.q, c.r).col;
+  const rows = [...new Set(world.cells.map((c) => c.r))].sort((a, b) => a - b);
 
   test('детерминизм: один seed — один мир', () => {
     const again = generateMezhdurechye(DEFAULT_SEED);
@@ -52,21 +57,16 @@ describe('генерация Междуречья (техдизайн слоя 1
   });
 
   test('регионы связны, а границы между ними не прямые', () => {
-    const tByKey = new Map(world.territories.map((t) => [t.key, t]));
-    const regionOf = (c) => tByKey.get(c.territoryKey).district.split('_')[0];
     const land = world.cells.filter((c) => c.territoryKey);
     for (const r of world.regions) {
       expect(isConnected(land.filter((c) => regionOf(c) === r.key))).toBe(true);
     }
-    // Нижний край Предгорий: в разных колонках он на разной широте.
-    const northRows = new Set();
-    const byCol = new Map();
-    for (const c of land.filter((x) => regionOf(x) === 'north')) {
-      const col = hex.toOffset(c.q, c.r).col;
-      byCol.set(col, Math.max(byCol.get(col) ?? -Infinity, c.r));
+    // Восточный край Предгорий: в разных рядах он на разной долготе.
+    const byRow = new Map();
+    for (const c of land.filter((x) => regionOf(x) === 'foothills')) {
+      byRow.set(c.r, Math.max(byRow.get(c.r) ?? -Infinity, hex.toOffset(c.q, c.r).col));
     }
-    byCol.forEach((r) => northRows.add(r));
-    expect(northRows.size).toBeGreaterThanOrEqual(3);
+    expect(new Set(byRow.values()).size).toBeGreaterThanOrEqual(3);
   });
 
   test('у территорий собственные имена: уникальные на обоих языках, без номеров', () => {
@@ -128,9 +128,49 @@ describe('генерация Междуречья (техдизайн слоя 1
     expect(starter.map((t) => t.key)).toContain(center.territoryKey);
   });
 
-  test('руда (холмы и предгорья) — прежде всего на севере', () => {
-    const rows = passable.filter((c) => c.terrain === 'foothill');
-    expect(rows.length).toBeGreaterThan(0);
-    rows.forEach((c) => expect(c.r).toBeLessThan(0));
+  test('руда (предгорья) — на западе, у гор', () => {
+    const foot = passable.filter((c) => c.terrain === 'foothill');
+    expect(foot.length).toBeGreaterThan(0);
+    foot.forEach((c) => expect(colOf(c)).toBeLessThan(0));
+  });
+
+  test('карта портретная (GDD §15.4): выше, чем шире — даже с учётом гексов (0,866 по высоте)', () => {
+    const cols = world.cells.map(colOf);
+    const width = Math.max(...cols) - Math.min(...cols) + 1;
+    const height = (rows.at(-1) - rows[0] + 1) * 0.866;
+    expect(height).toBeGreaterThan(width);
+  });
+
+  test('горы — запад, море — восток, реки — север и юг', () => {
+    for (const r of rows.slice(3, -3)) {
+      const line = world.cells.filter((c) => c.r === r).sort((a, b) => colOf(a) - colOf(b));
+      expect(line[0].terrain).toBe('mountain');
+      expect(line.at(-1).terrain).toBe('sea');
+    }
+    const top = world.cells.filter((c) => c.r === rows[0]);
+    const bottom = world.cells.filter((c) => c.r === rows.at(-1));
+    expect(top.some((c) => c.terrain === 'river')).toBe(true);
+    expect(bottom.some((c) => c.terrain === 'river')).toBe(true);
+    // Северное поречье (лес) — к северу от центра, Южное (степь) — к югу.
+    const meanR = (key) => { const xs = passable.filter((c) => regionOf(c) === key); return xs.reduce((s, c) => s + c.r, 0) / xs.length; };
+    expect(meanR('forest_bank')).toBeLessThan(0);
+    expect(meanR('steppe_bank')).toBeGreaterThan(0);
+    expect(meanR('forest_bank')).toBeLessThan(meanR('mid'));
+  });
+
+  test('края неровные: кромка гор и линия моря гуляют, у моря — мысы', () => {
+    const edge = (terrain, pick) => rows.slice(3, -3).map((r) => pick(world.cells.filter((c) => c.r === r && c.terrain === terrain).map(colOf)));
+    expect(new Set(edge('mountain', (xs) => Math.max(...xs))).size).toBeGreaterThanOrEqual(3);
+    const sea = edge('sea', (xs) => Math.min(...xs));
+    expect(Math.max(...sea) - Math.min(...sea)).toBeGreaterThanOrEqual(3); // мыс — на 3+ столбца в море
+  });
+
+  test('к морю есть сухие выходы: суша у моря без побережья, болота и поймы', () => {
+    const atSea = passable.filter((c) => hex.neighbors(c.q, c.r).some((n) => cellAt.get(hex.key(n.q, n.r))?.terrain === 'sea'));
+    const dry = atSea.filter((c) => !['coast', 'marsh', 'floodplain'].includes(c.terrain));
+    const dryRows = [...new Set(dry.map((c) => c.r))].sort((a, b) => a - b);
+    const runs = dryRows.filter((r, i) => i === 0 || r - dryRows[i - 1] > 1).length; // отдельные проходы
+    expect(runs).toBeGreaterThanOrEqual(2);
+    expect(atSea.filter((c) => c.terrain === 'coast').length).toBeGreaterThan(dry.length); // в остальном — побережье
   });
 });
