@@ -76,49 +76,54 @@ function shouldNotify(note, prev, now, didWork) {
 /** Активно ли вдохновение слайма (техдизайн слоя 5). */
 const inspirationActive = (slime, now) => inspirationSim.isActive(slime, now);
 
+/** Убежище слайма, если действует (цель «Идти: к убежищу»). */
+async function shelterCell(db, slime, now) {
+  const s = await houseService.shelterOf(db, slime.id);
+  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return null;
+  return { q: s.q, r: s.r };
+}
+
+/** Ближайший свой склад рода. */
+async function nearestStorage(db, slime) {
+  const { rows } = await db.query("SELECT q, r FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'", [slime.house_id]);
+  rows.sort((a, b) => hex.distance(a, slime) - hex.distance(b, slime));
+  return rows[0] || null;
+}
+
+/**
+ * Клетки-цели шагов «Идти» всех сценариев: ключ «сценарий:номер шага». Нужны и АФК, и карте
+ * биома (маршруты АФК рода, GDD §15.5).
+ */
+async function resolveGoTargets(db, behavior, afkState, slime, now = new Date()) {
+  const targets = {};
+  for (const sc of behavior.scenarios) {
+    for (let i = 0; i < (sc.steps || []).length; i++) {
+      const step = sc.steps[i];
+      if (step.type !== 'go') continue;
+      const key = `${sc.id}:${i}`;
+      if (step.target.kind === 'starter') targets[key] = await world.getSpawnCell(db);
+      else if (step.target.kind === 'territory') targets[key] = await world.getTerritoryCenterCell(db, step.target.id);
+      else if (step.target.kind === 'shelter') targets[key] = await shelterCell(db, slime, now);
+      else if (step.target.kind === 'storage') targets[key] = await nearestStorage(db, slime);
+      else if (step.target.kind === 'building') {
+        const { rows } = await db.query("SELECT q, r FROM buildings WHERE id = $1 AND status NOT IN ('ruined', 'cancelled')", [step.target.id]);
+        targets[key] = rows[0] || null;
+      } else if (step.target.kind === 'waypoint') {
+        const { rows } = await db.query('SELECT q, r FROM slime_waypoints WHERE id = $1 AND house_id = $2', [step.target.id, slime.house_id]);
+        targets[key] = rows[0] || null;
+      } else if (step.target.kind === 'origin') {
+        // «Туда, где сценарий начался»: точка старта текущего прохода, иначе — текущая клетка.
+        targets[key] = (afkState?.scenario_id === sc.id && afkState.origin) || { q: slime.q, r: slime.r };
+      }
+    }
+  }
+  return targets;
+}
+
 function createAfkService({ database, clock, movement, activity, combat }) {
   const masteredSet = (skills) => new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
 
-  /** Клетки-цели шагов «Идти» всех сценариев: ключ «сценарий:номер шага». */
-  async function resolveTargets(db, behavior, afkState, slime) {
-    const targets = {};
-    for (const sc of behavior.scenarios) {
-      for (let i = 0; i < (sc.steps || []).length; i++) {
-        const step = sc.steps[i];
-        if (step.type !== 'go') continue;
-        const key = `${sc.id}:${i}`;
-        if (step.target.kind === 'starter') targets[key] = await world.getSpawnCell(db);
-        else if (step.target.kind === 'territory') targets[key] = await world.getTerritoryCenterCell(db, step.target.id);
-        else if (step.target.kind === 'shelter') targets[key] = await shelterCell(db, slime);
-        else if (step.target.kind === 'storage') targets[key] = await nearestStorage(db, slime);
-        else if (step.target.kind === 'building') {
-          const { rows } = await db.query("SELECT q, r FROM buildings WHERE id = $1 AND status NOT IN ('ruined', 'cancelled')", [step.target.id]);
-          targets[key] = rows[0] || null;
-        } else if (step.target.kind === 'waypoint') {
-          const { rows } = await db.query('SELECT q, r FROM slime_waypoints WHERE id = $1 AND house_id = $2', [step.target.id, slime.house_id]);
-          targets[key] = rows[0] || null;
-        } else if (step.target.kind === 'origin') {
-          // «Туда, где сценарий начался»: точка старта текущего прохода, иначе — текущая клетка.
-          targets[key] = (afkState?.scenario_id === sc.id && afkState.origin) || { q: slime.q, r: slime.r };
-        }
-      }
-    }
-    return targets;
-  }
-
-  /** Клетка действующего (и оплаченного) убежища слайма. */
-  async function shelterCell(db, slime) {
-    const s = await houseService.shelterOf(db, slime.id);
-    if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= clock.now())) return null;
-    return { q: s.q, r: s.r };
-  }
-
-  /** Ближайший свой склад рода. */
-  async function nearestStorage(db, slime) {
-    const { rows } = await db.query("SELECT q, r FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'", [slime.house_id]);
-    rows.sort((a, b) => hex.distance(a, slime) - hex.distance(b, slime));
-    return rows[0] || null;
-  }
+  const resolveTargets = (db, behavior, afkState, slime) => resolveGoTargets(db, behavior, afkState, slime, clock.now());
 
   /** Что на клетке слайма для логистики: свой склад на территории, рынок, стройка. */
   async function hereInfo(db, slime) {
@@ -303,7 +308,7 @@ function createAfkService({ database, clock, movement, activity, combat }) {
       blocked: await blockedResources(cell, now, slime),
       limits: await items.inventoryLimits(database, slime.id),
       here: await hereInfo(database, slime),
-      shelter: await shelterCell(database, slime),
+      shelter: await shelterCell(database, slime, clock.now()),
       stock: await stockOf(database, slime, behavior),
       now
     });
@@ -573,4 +578,4 @@ function createAfkService({ database, clock, movement, activity, combat }) {
   };
 }
 
-module.exports = { createAfkService, AfkError, THINK_EVENT, scheduleThink, inspirationActive };
+module.exports = { createAfkService, AfkError, THINK_EVENT, scheduleThink, inspirationActive, resolveGoTargets };

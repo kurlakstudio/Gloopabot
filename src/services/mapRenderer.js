@@ -9,6 +9,7 @@ const path = require('path');
 const {
   MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK, COORDS
 } = require('../constants/map-render');
+const coords = require('../sim/coords');
 const atmosphere = require('./mapAtmosphere');
 const { projectShadow } = require('./shadowProjection');
 
@@ -944,9 +945,9 @@ function drawMore(ctx, t) {
   ctx.fillText(text, x, y);
 }
 
-/** Координаты клетки (как в тексте бота: «q, r») — мелко, белым с тёмной обводкой, у заднего края клетки. */
+/** Координаты клетки для игрока (как в тексте бота: «x, y», sim/coords) — мелко, белым с тёмной обводкой, у заднего края клетки. */
 function drawCoords(ctx, t) {
-  const text = `${t.q}, ${t.r}`;
+  const text = coords.text(t);
   const x = t.x;
   const y = t.y - S * SQ * COORDS.rise;
   ctx.font = `bold ${COORDS.size}px ${FONT_FAMILY}`;

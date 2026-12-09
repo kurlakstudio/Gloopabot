@@ -6,7 +6,8 @@
 // рисуется один раз на язык и набор клеток, на запрос дорисовывается только метка.
 
 const hex = require('../sim/hex');
-const { MAP_RENDER } = require('../constants/map-render');
+const { MAP_RENDER, AFK_ROUTE } = require('../constants/map-render');
+const { RECIPES } = require('../constants/recipes');
 
 const SQRT3 = Math.sqrt(3);
 const VERTEX_ANGLES = [-90, -30, 30, 90, 150, 210];
@@ -263,6 +264,54 @@ function drawRealms(ctx, layout, realms, kit) {
 function remainingRoute(activity) {
   if (activity?.type !== 'move' || !Array.isArray(activity.path)) return [];
   return activity.path.slice(activity.step || 0).map((c) => ({ q: c.q, r: c.r }));
+}
+
+/** Дело шага АФК для значка на карте: { type, asset, ...параметры }; null — не рисуем (идти, поесть). */
+function afkAct(step) {
+  if (step.type === 'gather') return step.resource ? { type: 'gather', resource: step.resource, asset: `resources/${step.resource}` } : null;
+  if (step.type === 'craft') {
+    const skill = RECIPES[step.recipe]?.skill;
+    return { type: 'craft', recipe: step.recipe, asset: AFK_ROUTE.craft[skill] || 'buildings/_site' };
+  }
+  const asset = AFK_ROUTE.acts[step.type];
+  return asset ? { type: step.type, asset } : null;
+}
+
+/**
+ * Маршрут сценария АФК для карты биома: точки (клетки целей «Идти») и дела у каждой.
+ * Сценарий в АФК идёт по кругу: с повтором — сразу, без повтора — его снова выбирают на следующей
+ * мысли (GDD §3.5). Поэтому маршрут — замкнутый, а дела до первого «Идти» делаются там, где
+ * закончился прошлый проход (последняя точка). Без «Идти» — одна точка, origin (дела на месте).
+ * Соседние точки на одной клетке сливаются. targets — как в afkService.resolveGoTargets («сценарий:номер шага» → {q, r}).
+ * @returns {{ stops: {q, r, acts}[], loop: boolean }}
+ */
+function afkRoute(scenario, targets, origin) {
+  const add = (stop, act) => {
+    if (act && !stop.acts.some((a) => a.asset === act.asset)) stop.acts.push(act);
+  };
+  const start = { q: origin.q, r: origin.r, acts: [] };
+  const stops = [];
+  let cur = start;
+  (scenario.steps || []).forEach((step, i) => {
+    if (step.type === 'go') {
+      const t = targets[`${scenario.id}:${i}`];
+      if (!t) return;
+      const last = stops[stops.length - 1];
+      if (last && last.q === t.q && last.r === t.r) { cur = last; return; }
+      cur = { q: t.q, r: t.r, acts: [] };
+      stops.push(cur);
+      return;
+    }
+    add(cur, afkAct(step));
+  });
+  if (!stops.length) return { stops: [start], loop: false };
+  // По кругу: дела до первого «Идти» — там, где закончился прошлый проход (последняя точка).
+  const last = stops[stops.length - 1];
+  for (const a of start.acts) add(last, a);
+  if (stops.length > 1 && stops[0].q === last.q && stops[0].r === last.r) {
+    for (const a of stops.pop().acts) add(stops[0], a);
+  }
+  return { stops, loop: stops.length > 1 };
 }
 
 /** Точка клетки на карте биома; null — клетки нет. */
@@ -601,10 +650,109 @@ function drawHouseMarks(ctx, layout, marks, kit) {
 }
 
 /**
+ * Маршруты АФК рода (GDD §15.5): цветной пунктир по клеткам пути от точки к точке (по кругу, если
+ * сценарий повторяется), стрелки по ходу, у точек — ряд кружков с картинкой дела под клеткой.
+ * routes — [{ color, cells: {q,r}[] (весь путь), loop, stops: [{q, r, acts: [{asset}]}] }].
+ */
+function drawAfkRoutes(ctx, layout, routes, kit) {
+  if (!routes || !routes.length) return;
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const s = layout.size;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const route of routes) {
+    const pts = route.cells.map((c) => at.get(hex.key(c.q, c.r))).filter(Boolean);
+    if (pts.length < 2) continue;
+    const line = () => {
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(255, 250, 235, 0.85)';
+    ctx.lineWidth = 6.5;
+    line();
+    ctx.strokeStyle = route.color;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([2, 6]);
+    line();
+    ctx.setLineDash([]);
+    ctx.fillStyle = route.color;
+    for (let i = 2; i < pts.length; i += 4) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const k = Math.max(5, s * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(mx + Math.cos(ang) * k, my + Math.sin(ang) * k);
+      ctx.lineTo(mx + Math.cos(ang + 2.5) * k, my + Math.sin(ang + 2.5) * k);
+      ctx.lineTo(mx + Math.cos(ang - 2.5) * k, my + Math.sin(ang - 2.5) * k);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  // Точки и значки дел — поверх всех линий. Дела всех маршрутов на одной клетке — одним рядом
+  // (два слайма строят одну стройку — два значка их цветов рядом, а не друг на друге).
+  const r = Math.max(11, s * 1.2);
+  const byCell = new Map();
+  for (const route of routes) {
+    for (const stop of route.stops) {
+      const c = at.get(hex.key(stop.q, stop.r));
+      if (!c) continue;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(3.5, s * 0.35), 0, Math.PI * 2);
+      ctx.fillStyle = route.color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      const k = hex.key(stop.q, stop.r);
+      if (!byCell.has(k)) byCell.set(k, { c, items: [] });
+      for (const act of stop.acts.slice(0, AFK_ROUTE.maxActsPerStop)) byCell.get(k).items.push({ act, color: route.color });
+    }
+  }
+  for (const { c, items } of byCell.values()) {
+    items.forEach(({ act, color }, i) => {
+      const cx = c.x + (i - (items.length - 1) / 2) * (r * 2 + 3);
+      const cy = c.y + r + Math.max(4, s * 0.45);
+      ctx.save();
+      ctx.shadowColor = 'rgba(40, 25, 10, 0.35)';
+      ctx.shadowBlur = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250, 244, 226, 0.97)';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      const img = kit.loadAsset ? kit.loadAsset(act.asset) : null;
+      if (img) {
+        const h = r * 1.7;
+        const w = Math.min(r * 1.7, (img.width / img.height) * h);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 1.2, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+  ctx.restore();
+}
+
+/**
  * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
  * подпись. route — оставшиеся клетки пути (необязательно).
  */
-function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null) {
+function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null) {
   const { font, INK } = kit;
   const s = layout.size;
   const p = cellPoint(layout, center.q, center.r);
@@ -638,6 +786,8 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
   // Страны — поверх подсветки окрестности (иначе своя страна вокруг слайма выцветает), под метками.
   drawRealms(ctx, layout, realms, kit);
   drawHouseMarks(ctx, layout, marks, kit);
+  // Маршруты АФК — поверх значков рода (те над клеткой, дела — под ней) и подписей стран.
+  drawAfkRoutes(ctx, layout, afkRoutes, kit);
   drawRoute(ctx, layout, center, route);
   // Пульс и булавка.
   for (const [r, a] of [[s * 3.2, 0.25], [s * 2.2, 0.45]]) {
@@ -698,4 +848,6 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
   ctx.fillText(text, lx + 10, ly + 15);
 }
 
-module.exports = { BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute };
+module.exports = { BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute,
+  afkAct, afkRoute, drawAfkRoutes
+};

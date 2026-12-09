@@ -21,6 +21,7 @@ const { remainingSteps } = require('../sim/movement');
 const { escapeHtml } = require('../utils/html');
 const { SLIME_NAME } = require('../constants/sim');
 const { fitCaption } = require('../utils/caption');
+const { RECIPES } = require('../constants/recipes');
 
 const RENAME_TTL_MS = 5 * 60 * 1000;
 
@@ -291,6 +292,28 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return out;
   }
 
+  /**
+   * Маршруты АФК рода словами (для незрячих): у каждого слайма — точки по порядку, что он там
+   * делает и куда до неё идти от своего слайма.
+   */
+  async function afkRouteLines(ctx, slime, routes) {
+    if (!routes.length) return [];
+    const word = (a) => {
+      if (a.type === 'gather') return ctx.t('a11y.afk_act_gather', { item: ctx.t(`item.${a.resource}`) });
+      if (a.type === 'craft') return ctx.t('a11y.afk_act_craft', { item: ctx.t(`item.${RECIPES[a.recipe]?.output || a.recipe}`) });
+      return ctx.t(`a11y.afk_act_${a.type}`);
+    };
+    const out = ['', ctx.t('a11y.afk_routes')];
+    for (const r of routes) {
+      const stops = r.stops.map((st) => {
+        const words = [...new Set(st.acts.map(word))];
+        return ctx.t('a11y.afk_stop', { acts: words.length ? words.join(', ') : ctx.t('a11y.afk_act_pass'), way: bearing(ctx.t, slime, st) });
+      });
+      out.push(ctx.t('a11y.afk_route', { name: escapeHtml(r.name), stops: stops.join(' → ') }));
+    }
+    return out;
+  }
+
   // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
   bot.callbackQuery('bm:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -300,6 +323,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const lang = ctx.lang;
     const pick = (ru, en) => escapeHtml((lang === 'en' ? (en || ru) : (ru || en)) || '—');
     const biome = biomePhoto ? await biomePhoto.biomeName(database, lang) : '';
+    const afkRoutes = biomePhoto?.afkRoutes ? await biomePhoto.afkRoutes(database, slime) : [];
     const text = [
       ctx.t('map.biome_title', { biome: escapeHtml(biome || '—') }),
       ctx.t('map.biome_where', {
@@ -310,9 +334,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       }),
       ...(await routeLine(ctx, slime)),
       ...(ctx.accessible
-        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime))]
+        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime)), ...(await afkRouteLines(ctx, slime, afkRoutes))]
         : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'),
           ...((biomePhoto?.realms && (await biomePhoto.realms(database, slime, lang)).length) ? [ctx.t('map.biome_realms')] : []),
+          ...(afkRoutes.length ? [ctx.t('map.biome_afk')] : []),
           ctx.t('map.biome_hint')])
     ].join('\n');
     const keyboard = new InlineKeyboard().text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), 'bm:o');

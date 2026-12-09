@@ -86,6 +86,21 @@ const OBJECT_SIZE = Object.freeze({
 // (доля высоты гекса после сжатия).
 const COORDS = Object.freeze({ size: 13, outline: 3.5, rise: 0.86, fill: '#ffffff', stroke: 'rgba(35, 25, 15, 0.9)' });
 
+// Маршруты АФК рода на карте биома (GDD §15.5): цвет линии по порядку слайма в роду, значок дела
+// у точки маршрута — картинка из ассетов карты. Мастерить — по навыку рецепта.
+const AFK_ROUTE = Object.freeze({
+  colors: ['#0f7f86', '#b4631a', '#2b62b0', '#8a3f8f'],
+  maxActsPerStop: 4,
+  acts: {
+    hunt: 'monsters/biter_hare',
+    store: 'buildings/storage', fetch: 'buildings/storage',
+    sell: 'buildings/market', collect: 'buildings/market',
+    deliver: 'buildings/_site', build: 'buildings/_site',
+    city: 'buildings/town_hall', research: 'buildings/library', siege: 'buildings/manor', quest: 'buildings/quest_board'
+  },
+  craft: { cooking: 'buildings/tavern', smithing: 'buildings/smithy', tanning: 'buildings/tannery', weaving: 'buildings/weaving', carpentry: 'buildings/_site' }
+});
+
 // Ратуша крупнее с размером поселения (GDD §3.9.4): 1 посёлок … 4 столица — множитель OBJECT_SIZE.building.
 const TOWN_HALL_SCALE = Object.freeze({ 1: 1, 2: 1.12, 3: 1.24, 4: 1.36 });
 
@@ -135,5 +150,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE
 };

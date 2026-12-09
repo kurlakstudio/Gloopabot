@@ -10,6 +10,9 @@ const { InputFile } = require('grammy');
 const world = require('../repositories/world');
 const players = require('../repositories/players');
 const land = require('../repositories/land');
+const { resolveGoTargets } = require('./afkService');
+const { findPath } = require('../sim/pathfind');
+const { AFK_ROUTE } = require('../constants/map-render');
 const { buildingAssets } = require('./mapScene');
 const biomeMap = require('./biomeMap');
 const defaultRenderer = require('./mapRenderer');
@@ -84,6 +87,37 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     return biomeMap.buildRealms(layout, own, slime.house_id ?? null, nameOf, { q: slime.q, r: slime.r });
   }
 
+  /**
+   * Маршруты АФК рода (GDD §15.5): у каждого живого слайма рода в АФК — его текущий сценарий
+   * (идущий сейчас, иначе первый включённый): точки «Идти к…», дела у них и путь по клеткам.
+   * @returns {{slimeId, name, color, loop, stops: {q,r,acts}[], cells: {q,r}[]}[]}
+   */
+  async function afkRoutes(db, slime) {
+    if (!slime.house_id) return [];
+    const mates = (await players.listSlimesOfHouse(db, slime.house_id)).filter((s) => s.afk && s.state !== 'dead');
+    const out = [];
+    let terrainAt = null;
+    for (const [idx, s] of mates.entries()) {
+      const scenarios = Array.isArray(s.behavior?.scenarios) ? s.behavior.scenarios : [];
+      const sc = scenarios.find((x) => x.id === s.afk_state?.scenario_id) || scenarios.find((x) => x.enabled);
+      if (!sc) continue;
+      const targets = await resolveGoTargets(db, { scenarios: [sc] }, s.afk_state, s);
+      const origin = (s.afk_state?.scenario_id === sc.id && s.afk_state.origin) || { q: s.q, r: s.r };
+      const { stops, loop } = biomeMap.afkRoute(sc, targets, origin);
+      const cells = [{ q: stops[0].q, r: stops[0].r }];
+      const legs = loop ? [...stops.slice(1), stops[0]] : stops.slice(1);
+      let from = stops[0];
+      for (const to of legs) {
+        terrainAt = terrainAt || await world.loadTerrainMap(db);
+        const p = findPath(from, to, terrainAt);
+        cells.push(...(p ? p.path : [{ q: to.q, r: to.r }]));
+        from = to;
+      }
+      out.push({ slimeId: s.id, name: s.name, color: AFK_ROUTE.colors[idx % AFK_ROUTE.colors.length], loop, stops, cells });
+    }
+    return out;
+  }
+
   /** Название биома по языку (для подписи, в том числе без картинки). */
   async function biomeName(db, lang) {
     const { rows } = await loadCells(db);
@@ -106,8 +140,10 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const marksKey = JSON.stringify([marks.slimes, marks.buildings]);
     const countries = await realms(db, slime, lang);
     const realmsKey = JSON.stringify(countries.map((r) => [r.rulerId, r.name, r.own, r.cells.map((c) => `${c.q},${c.r}`).join(';')]));
+    const afk = await afkRoutes(db, slime);
+    const afkKey = JSON.stringify(afk.map((a) => [a.color, a.loop, a.cells.map((c) => `${c.q},${c.r}`).join(';'), a.stops.map((st) => st.acts.map((x) => x.asset))]));
     const signature = crypto.createHash('sha1')
-      .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}`).digest('hex');
+      .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}|${afkKey}`).digest('hex');
     const hit = fresh ? null : photos.get(signature);
     if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { media: hit.fileId, signature, cached: true };
     const { layout, base } = layoutFor(lang, data);
@@ -115,7 +151,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk);
     const buffer = cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality });
     return { media: new InputFile(buffer, 'biome.jpg'), signature, cached: false };
   }
@@ -133,7 +169,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     photos.delete(signature);
   }
 
-  return { get, remember, forget, biomeName, houseMarks, realms, cacheSize: () => photos.size };
+  return { get, remember, forget, biomeName, houseMarks, realms, afkRoutes, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

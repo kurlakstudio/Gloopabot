@@ -48,7 +48,7 @@ describe('mapRenderer', () => {
     });
   });
 
-  test('координаты клетки — «q, r» с обводкой у заднего края клетки', () => {
+  test('координаты клетки — «x, y» игрока с обводкой у заднего края клетки', () => {
     const { drawCoords } = require('../../src/services/mapRenderer');
     const { MAP_RENDER, COORDS } = require('../../src/constants/map-render');
     const calls = [];
@@ -58,8 +58,11 @@ describe('mapRenderer', () => {
     };
     drawCoords(ctx, { q: -2, r: 9, x: 300, y: 400 });
     const y = 400 - MAP_RENDER.hexSize * MAP_RENDER.squash * COORDS.rise;
+    // Подпись — координаты игрока «x, y» (sim/coords), не осевые q, r.
+    const label = require('../../src/sim/coords').text({ q: -2, r: 9 });
+    expect(label).not.toBe('-2, 9');
     // Сначала обводка, поверх — заливка, в одной точке.
-    expect(calls).toEqual([['stroke', '-2, 9', 300, y], ['fill', '-2, 9', 300, y]]);
+    expect(calls).toEqual([['stroke', label, 300, y], ['fill', label, 300, y]]);
     expect(ctx.lineWidth).toBe(COORDS.outline);
   });
 
@@ -514,6 +517,55 @@ describe('карта биома', () => {
     const other = far(realms.find((r) => !r.own));
     expect(dist(px(ctx, own), px(baseCtx, own))).toBeGreaterThan(dist(px(ctx, other), px(baseCtx, other)));
     expect(dist(px(ctx, other), px(baseCtx, other))).toBeGreaterThan(10);
+  });
+
+  test('маршрут АФК: точки «Идти» и дела у них; по кругу; без «Идти» — дела на месте', () => {
+    const targets = { 's:0': { q: 5, r: 1 }, 's:2': { q: -1, r: 8 } };
+    const sc = { id: 's', steps: [
+      { type: 'go', target: { kind: 'waypoint', id: 3 } },
+      { type: 'gather', resource: 'stone', until: { kind: 'full' } },
+      { type: 'go', target: { kind: 'building', id: 3 } },
+      { type: 'deliver' }, { type: 'build' }, { type: 'eat' }
+    ] };
+    const r = biomeMap.afkRoute(sc, targets, { q: 0, r: 0 });
+    expect(r.loop).toBe(true);
+    // «Сдать» и «строить» — один значок стройки; «поесть» значка не даёт.
+    expect(r.stops.map((st) => [st.q, st.r, st.acts.map((a) => a.asset)])).toEqual([
+      [5, 1, ['resources/stone']], [-1, 8, ['buildings/_site']]
+    ]);
+    // Дела до первого «Идти» — на последней точке (там закончился прошлый проход).
+    const pre = biomeMap.afkRoute({ id: 's', steps: [{ type: 'store', resource: 'all' }, ...sc.steps.slice(0, 2)] }, { 's:1': { q: 5, r: 1 } }, { q: 0, r: 0 });
+    expect(pre.stops).toEqual([{ q: 5, r: 1, acts: [{ type: 'gather', resource: 'stone', asset: 'resources/stone' }, { type: 'store', asset: 'buildings/storage' }] }]);
+    expect(pre.loop).toBe(false);
+    // Без «Идти» — одна точка там, где слайм начал; цель не нашлась — шаг пропущен.
+    const here = biomeMap.afkRoute({ id: 'h', steps: [{ type: 'hunt' }, { type: 'craft', recipe: 'fried_meat' }, { type: 'go', target: {} }] }, {}, { q: 2, r: 3 });
+    expect(here).toEqual({ stops: [{ q: 2, r: 3, acts: [
+      { type: 'hunt', asset: 'monsters/biter_hare' }, { type: 'craft', recipe: 'fried_meat', asset: 'buildings/tavern' }
+    ] }], loop: false });
+    // Последняя точка = первая — круг замыкается одной точкой.
+    const back = biomeMap.afkRoute({ id: 'b', steps: [
+      { type: 'go' }, { type: 'gather', resource: 'wood' }, { type: 'go' }, { type: 'sell' }, { type: 'go' }
+    ] }, { 'b:0': { q: 1, r: 1 }, 'b:2': { q: 4, r: 0 }, 'b:4': { q: 1, r: 1 } }, { q: 0, r: 0 });
+    expect(back.stops.map((st) => [st.q, st.r, st.acts.map((a) => a.type)])).toEqual([[1, 1, ['gather']], [4, 0, ['sell']]]);
+  });
+
+  testCanvas('маршруты АФК рисуются: линия и значки дел меняют картинку', () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const kit = renderer.drawingKit();
+    const L = biomeMap.buildBiomeLayout(biomeCells(), 'ru');
+    const base = biomeMap.drawBase(L, kit);
+    const [a, b] = [L.cells[0], L.cells[L.cells.length - 1]];
+    const draw = (routes) => {
+      const cv = kit.canvasLib.createCanvas(L.width, L.height);
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(base, 0, 0);
+      biomeMap.drawAfkRoutes(ctx, L, routes, kit);
+      return cv.toBuffer('raw');
+    };
+    const route = { color: '#0f7f86', loop: true, cells: [a, b].map((c) => ({ q: c.q, r: c.r })),
+      stops: [{ q: a.q, r: a.r, acts: [{ type: 'gather', asset: 'resources/stone' }] }, { q: b.q, r: b.r, acts: [] }] };
+    expect(draw([route]).equals(draw([]))).toBe(false);
+    expect(draw(null).equals(draw([]))).toBe(true);
   });
 
   test('маршрут «Идти к…»: оставшиеся клетки пути со следующего шага; не идёт — пусто', () => {

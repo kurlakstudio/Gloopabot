@@ -331,4 +331,54 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(n(['site'])).toBeGreaterThan(0);   // стройки рода из теста выше
     expect(caption).toContain(`Род на карте: постройки — ${n(['active', 'neglected'])}, стройки — ${n(['site'])}, слаймы — 0`);
   });
+
+  test('карта биома: маршруты АФК рода — точки «Идти», дела у них, путь по клеткам; чужой род не виден', async () => {
+    const me = await slimeOf(3001);
+    const other = await slimeOf(3002);
+    const { rows: [terr] } = await database.query('SELECT id FROM territories WHERE NOT is_starter_zone ORDER BY id LIMIT 1');
+    const behavior = { scenarios: [{ id: 's1', enabled: true, steps: [
+      { type: 'go', target: { kind: 'territory', id: terr.id } },
+      { type: 'gather', resource: 'berries', until: { kind: 'full' } },
+      { type: 'go', target: { kind: 'starter' } },
+      { type: 'hunt', until: { kind: 'wins', n: 1 } }
+    ] }] };
+    await database.query('UPDATE slimes SET afk = true, behavior = $2 WHERE id = ANY($1)', [[me.id, other.id], JSON.stringify(behavior)]);
+    try {
+      const service = createBiomeMapService();
+      const routes = await service.afkRoutes(database, await slimeOf(3001));
+      expect(routes).toHaveLength(1);   // только свой род
+      const [r] = routes;
+      const center = await world.getTerritoryCenterCell(database, terr.id);
+      const spawn = await world.getSpawnCell(database);
+      expect(r.name).toBe(me.name);
+      expect(r.loop).toBe(true);
+      expect(r.stops.map((st) => [st.q, st.r, st.acts.map((a) => a.asset)])).toEqual([
+        [center.q, center.r, ['resources/berries']], [spawn.q, spawn.r, ['monsters/biter_hare']]
+      ]);
+      // Путь — соседние клетки от первой точки через вторую и обратно.
+      expect(r.cells.length).toBeGreaterThan(2);
+      for (let i = 1; i < r.cells.length; i++) expect(hex.distance(r.cells[i - 1], r.cells[i])).toBe(1);
+      expect(r.cells[r.cells.length - 1]).toEqual({ q: center.q, r: center.r });
+
+      // Подпись под картинкой — строка о маршрутах; картинка другая, чем без АФК.
+      const ctx = createCtx(3001);
+      ctx.under({ photo: [{ file_id: 'map' }] });
+      await bot.sendCallback(ctx, 'bm:o');
+      const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
+      expect(e[0] === 'editMedia' ? e[2].caption : e[1]).toContain(translate('ru', 'map.biome_afk'));
+
+      // Для незрячих — словами: что делает и куда идти.
+      const a11y = createCtx(3001);
+      a11y.accessible = true;
+      a11y.under({ text: 'map' });
+      await bot.sendCallback(a11y, 'bm:o');
+      const text = a11y.out.log.filter((x) => x[0] === 'editText' || x[0] === 'reply').pop()[1];
+      expect(text).toContain(`🔁 ${me.name}: добывает ${translate('ru', 'item.berries')} — `);
+      expect(text).toContain(' → охотится — ');
+    } finally {
+      await database.query("UPDATE slimes SET afk = false, behavior = '{}'::jsonb WHERE id = ANY($1)", [[me.id, other.id]]);
+    }
+    // Без АФК — ни маршрутов, ни строки.
+    expect(await createBiomeMapService().afkRoutes(database, await slimeOf(3001))).toEqual([]);
+  });
 });
