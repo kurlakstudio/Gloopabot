@@ -194,6 +194,14 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `steppe_wolf` | Степной волк | луг (восток) | a lean grey-tan steppe wolf, low stance, yellow eyes |
 | `coin_golem` | Монетный голем | холм, предгорье | a small golem made of stacked tin, copper and bronze coins, glinting |
 
+### Самоиграйка (1)
+Безобидный «монстр» для занятий Задиры и Менестреля (GDD §3.5.7): на охоте не встречается
+(`where.terrains` пуст), на карте окрестности не появляется — картинка для боя и экранов.
+
+| key | Монстр | Где | Сюжет (en) |
+|---|---|---|---|
+| `stump` | Пень | — (самоиграйка) | a funny old tree stump with two big round googly eyes and a few mushrooms on top, small root-legs planted wide in a brave «fighting stance», a tiny twig arm raised like a fist, bark texture, harmless and silly |
+
 ### Рейд-боссы (5 + 5 молодых)
 Босс живёт на территории (`raid_bosses`), а не на клетке. На картинке он стоит на **постоянной**
 клетке территории, не зависящей от слайма (`mapScene.bossCell`): середина территории, если там
