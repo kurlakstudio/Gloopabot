@@ -224,6 +224,21 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(result.loot.length).toBeGreaterThan(0);
   });
 
+  test('освоил боевой навык в ручном бою — отдельное сообщение-поздравление (строку в экране боя стирает следующий раунд)', async () => {
+    const slime = await slimeAt(meadow);
+    await hunt(combat, slime.id);
+    const s = await players.getSlime(database, slime.id);
+    const habit = require('../../src/constants/monsters').MONSTERS[s.activity.monster].habit;
+    const counter = Object.keys(COMBAT.beats).find((a) => COMBAT.beats[a] === habit);
+    await database.query(`INSERT INTO slime_skills (slime_id, skill, practice, manual_successes) VALUES ($1, $2, 3, 4)
+      ON CONFLICT (slime_id, skill) DO UPDATE SET manual_successes = 4, mastered_at = NULL`, [slime.id, counter]);
+    await database.query('DELETE FROM outbox');
+    await combat.act(slime.id, counter);
+    const { rows } = await database.query("SELECT payload FROM outbox WHERE payload->>'key' = 'skill.mastered'");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].payload).toMatchObject({ slimeId: slime.id, keys: { skill: `skill.${counter}` } });
+  });
+
   async function winHunt(slime) {
     await hunt(combat, slime.id);
     let result;

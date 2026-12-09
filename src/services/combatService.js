@@ -266,7 +266,12 @@ function createCombatService({ database, clock, rng = null }) {
     const before = await items.getSkill(db, slime.id, skill);
     const after = skills.applyAction(before, { success, manual, now, multiplier: houseService.restMultiplier(slime, now) });
     await items.saveSkill(db, slime.id, skill, after, now);
-    if (after.justMastered) await worldFeed.onSkillMastered(db, slime, skill);
+    if (after.justMastered) {
+      await worldFeed.onSkillMastered(db, slime, skill);
+      // Отдельным сообщением: строку в экране боя стирает следующий раунд.
+      const owner = await players.getSlimeOwner(db, slime.id);
+      await events.enqueueMessage(db, { chatId: owner.user_id, payload: { key: 'skill.mastered', slimeId: slime.id, params: { name: slime.name }, keys: { skill: `skill.${skill}` } } });
+    }
     return after;
   }
 
