@@ -126,7 +126,6 @@ function buildMapScene(input) {
     });
   }
   const tileAt = new Map(tiles.map((t) => [hex.key(t.q, t.r), t]));
-  const nearestFirst = (a, b) => (a.distance - b.distance) || (a.r - b.r) || (a.q - b.q);
 
   function place(tile, slots, obj) {
     const slot = slots.find((s) => tile._free.has(s));
@@ -215,21 +214,17 @@ function buildMapScene(input) {
     });
   }
 
-  // Рейд-боссы и стражи руин живут на территории; рисуются на одной видимой клетке.
+  // Рейд-боссы и стражи руин живут на территории; рисуются на её постоянной клетке (bossCell) —
+  // не зависящей от того, где стоит слайм. Клетка вне острова — босса на этой картинке нет.
   const territories = input.territories || {};
   for (const [tid, info] of Object.entries(territories)) {
     for (const boss of info.bosses || []) {
-      const own = tiles.filter((t) => String(t.territoryId) === String(tid));
-      let candidates;
-      if (boss.resource === RUINS.resource) {
-        const ruins = new Set((input.buildings || []).filter((b) => b.status === 'abandoned').map((b) => hex.key(b.q, b.r)));
-        candidates = own.filter((t) => ruins.has(hex.key(t.q, t.r)));
-      } else {
-        const terrains = GATHERABLES[boss.resource]?.terrains || [];
-        candidates = own.filter((t) => terrains.includes(t.terrain));
-        if (!candidates.length) candidates = own;
-      }
-      const t = [...candidates].sort(nearestFirst)[0];
+      // Без info.cells/ruins (сервис их не дал) — только видимые клетки острова.
+      const fallbackCells = tiles.filter((t) => String(t.territoryId) === String(tid)).map((t) => ({ q: t.q, r: t.r, terrain: t.terrain }));
+      const ownKeys = new Set(fallbackCells.map((c) => hex.key(c.q, c.r)));
+      const fallbackRuins = (input.buildings || []).filter((b) => b.status === 'abandoned' && ownKeys.has(hex.key(b.q, b.r)));
+      const cell = bossCell(boss, info.cells || fallbackCells, info.ruins || fallbackRuins);
+      const t = cell && tileAt.get(hex.key(cell.q, cell.r));
       if (!t) continue;
       const key = boss.resource === RUINS.resource ? RUINS.boss : boss.boss_key;
       place(t, ['center', 'frontRight', 'right', 'left'], {
@@ -425,6 +420,28 @@ function buildMapScene(input) {
 }
 
 /**
+ * Постоянная клетка рейд-босса на карте (GDD §15.5): не зависит от положения слайма.
+ * Страж руин — первая по (q, r) клетка руин территории. Остальные — середина территории (клетка,
+ * ближайшая к среднему q, r, как world.getTerritoryCenterCell), если подходит по ландшафту ресурса
+ * босса; иначе первая подходящая по (q, r); подходящих нет — середина.
+ * @param {object} boss resource, boss_key
+ * @param {{q,r,terrain}[]} cells все клетки территории
+ * @param {{q,r}[]} ruins клетки руин территории
+ */
+function bossCell(boss, cells, ruins = []) {
+  const byQR = (a, b) => (a.q - b.q) || (a.r - b.r);
+  if (boss.resource === RUINS.resource) return [...ruins].sort(byQR)[0] || null;
+  if (!cells.length) return null;
+  const sorted = [...cells].sort(byQR);
+  const mq = sorted.reduce((s, c) => s + c.q, 0) / sorted.length;
+  const mr = sorted.reduce((s, c) => s + c.r, 0) / sorted.length;
+  const center = sorted.reduce((best, c) => (Math.hypot(c.q - mq, c.r - mr) < Math.hypot(best.q - mq, best.r - mr) ? c : best));
+  const terrains = GATHERABLES[boss.resource]?.terrains || [];
+  if (!terrains.length || terrains.includes(center.terrain)) return center;
+  return sorted.find((c) => terrains.includes(c.terrain)) || center;
+}
+
+/**
  * Постройки одной клетки: основная, кварталы ратуши, шалаши. Основная — ратуша, иначе первая
  * постройка не шалаш без quarter_of. Кварталы — с quarter_of; если колонку не выбрали, всё не-шалашное
  * рядом с ратушей — её кварталы (кварталы бывают только на клетке ратуши).
@@ -477,5 +494,5 @@ function sceneSignature(scene) {
 }
 
 module.exports = {
-  buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, splitCellBuildings, climateOf, moundLift
+  buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, splitCellBuildings, bossCell, climateOf, moundLift
 };

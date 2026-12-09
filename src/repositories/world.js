@@ -47,6 +47,12 @@ async function listTerritoriesOfDistrict(db, districtId) {
   return rows;
 }
 
+/** Все клетки территории с ландшафтом (карта: постоянная клетка рейд-босса). */
+async function listTerritoryCells(db, territoryId) {
+  const { rows } = await db.query('SELECT q, r, terrain FROM cells WHERE territory_id = $1 ORDER BY q, r', [territoryId]);
+  return rows;
+}
+
 /** Клетка территории, ближайшая к её середине, — цель для «Идти к…». */
 async function getTerritoryCenterCell(db, territoryId) {
   const { rows } = await db.query('SELECT q, r FROM cells WHERE territory_id = $1', [territoryId]);
@@ -110,5 +116,5 @@ async function listRealmOwnership(db) {
 
 module.exports = {
   loadTerrainMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
-  getTerritoryCenterCell, getSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
+  getTerritoryCenterCell, listTerritoryCells, getSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
 };

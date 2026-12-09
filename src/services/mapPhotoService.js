@@ -7,6 +7,8 @@
 const crypto = require('crypto');
 const { InputFile } = require('grammy');
 const neighbourhood = require('../repositories/neighbourhood');
+const world = require('../repositories/world');
+const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const mapScene = require('./mapScene');
 const defaultRenderer = require('./mapRenderer');
@@ -50,6 +52,13 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     const slimes = await neighbourhood.listSlimesAround(db, q, r, radius);
     const inner = cells.filter((c) => hex.distance({ q, r }, c) <= radius);
     const territories = await neighbourhood.territoriesInfo(db, inner.map((c) => c.territory_id));
+    // Рейд-босс стоит на постоянной клетке своей территории (не «ходит» за слаймом): сцене нужны
+    // все клетки территории и её руины, а не только видимые.
+    for (const [tid, info] of Object.entries(territories)) {
+      if (!info.bosses?.length) continue;
+      info.cells = await world.listTerritoryCells(db, tid);
+      info.ruins = (await land.listBuildings(db, tid)).filter((b) => b.status === 'abandoned').map((b) => ({ q: b.q, r: b.r }));
+    }
     const me = slimes.find((s) => s.id === slime.id);
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,

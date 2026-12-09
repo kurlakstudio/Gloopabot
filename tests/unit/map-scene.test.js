@@ -1,6 +1,6 @@
 // Сцена картинки «окрестность слайма» (GDD §15.5; docs/art/map-assets.md): чистая сборка.
 
-const { buildMapScene, sceneSignature, cellsInRadius, buildingAssets, splitCellBuildings } = require('../../src/services/mapScene');
+const { buildMapScene, sceneSignature, cellsInRadius, buildingAssets, splitCellBuildings, bossCell } = require('../../src/services/mapScene');
 const { MAP_RENDER, OBJECT_SIZE, TOWN_HALL_SCALE } = require('../../src/constants/map-render');
 const hex = require('../../src/sim/hex');
 
@@ -488,5 +488,33 @@ describe('mapScene', () => {
       { id: 8, q: 1, r: 0, kind: 'town_hall_town', status: 'site', upgrade_of: 7 }
     ] });
     expect(objectsAt(up, 1, 0).filter((o) => o.type === 'building')).toHaveLength(1);
+  });
+
+  test('рейд-босс — на постоянной клетке территории: слайм перешёл — босс на той же клетке', () => {
+    // Территория 1 — полоса q от -4 до 4, r от -1 до 1; вожак ходит по лугам — середина (0, 0).
+    const cells = world(() => 'meadow', (q, r) => (Math.abs(r) <= 1 ? 1 : 2));
+    const all = cells.filter((c) => c.territory_id === 1).map((c) => ({ q: c.q, r: c.r, terrain: c.terrain }));
+    const info = { counts: {}, reserves: [], bosses: [{ resource: 'game', boss_key: 'pack_leader', hp: 400, max_hp: 500 }], cells: all, ruins: [] };
+    const at = (center) => buildMapScene({ center, self: { id: 1, house_id: 10 }, lang: 'ru', now: NOW, cells, territories: { 1: info } })
+      .tiles.filter((t) => t.objects.some((o) => o.type === 'boss')).map((t) => [t.q, t.r]);
+    expect(at({ q: 0, r: 0 })).toEqual([[0, 0]]);
+    expect(at({ q: 1, r: 0 })).toEqual([[0, 0]]);
+    expect(at({ q: -1, r: 1 })).toEqual([[0, 0]]);
+    // Постоянная клетка вне острова — босса на этой картинке нет.
+    expect(at({ q: 4, r: 0 })).toEqual([]);
+  });
+
+  test('bossCell: середина, если подходит по ландшафту; иначе первая подходящая по (q, r); руины — первая по (q, r)', () => {
+    const cells = [
+      { q: -1, r: 0, terrain: 'meadow' }, { q: 0, r: 0, terrain: 'meadow' }, { q: 1, r: 0, terrain: 'grove' },
+      { q: 2, r: 0, terrain: 'grove' }
+    ];
+    expect(bossCell({ resource: 'game' }, cells)).toMatchObject({ q: 0, r: 0 });
+    const wood = 'wood';   // лес — роща (grove), не луг
+    expect(bossCell({ resource: wood }, cells)).toMatchObject({ q: 1, r: 0 });
+    // Порядок клеток на входе не важен.
+    expect(bossCell({ resource: wood }, [...cells].reverse())).toMatchObject({ q: 1, r: 0 });
+    expect(bossCell({ resource: 'ruins' }, cells, [{ q: 3, r: 1 }, { q: 2, r: 5 }])).toEqual({ q: 2, r: 5 });
+    expect(bossCell({ resource: 'ruins' }, cells, [])).toBeNull();
   });
 });
