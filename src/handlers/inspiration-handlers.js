@@ -9,6 +9,8 @@
 //   /refund <charge_id> <user_id>, /give_inspiration <user_id> <type_key> [n].
 
 const { InlineKeyboard } = require('grammy');
+const realm = require('../repositories/realm');
+const land = require('../repositories/land');
 const { SLIME_EMOJI, SLIME_EMOJI_ROWS } = require('../constants/slimes');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
@@ -69,6 +71,18 @@ async function slimesScreen(db, ctx, user, house, status) {
       territory: escapeHtml(pick(ctx.lang, cell?.territory_ru, cell?.territory_en) || '—'),
       terrain: ctx.t(`terrain.${cell?.terrain || 'field'}`), q: s.q, r: s.r
     }));
+    // Постройки на этой клетке и чьи они (кварталы ратуши и шалаш — тоже).
+    const here = (await land.buildingsAt(db, s.q, s.r)).filter((b) => b.status !== 'abandoned');
+    if (here.length) {
+      const labels = new Map();
+      const parts = [];
+      for (const b of here) {
+        if (!labels.has(b.house_id)) labels.set(b.house_id, b.house_id === s.house_id ? ctx.t('slimes.house_own') : escapeHtml(await realm.houseLabel(db, b.house_id)));
+        const site = b.status === 'site' ? ` ${ctx.t('slimes.building_site')}` : '';
+        parts.push(`${ctx.t(`building.${b.kind}`)}${site} (${labels.get(b.house_id)})`);
+      }
+      lines.push(ctx.t('slimes.buildings_here', { list: parts.join(', ') }));
+    }
     lines.push(`   ${await activityLine(db, ctx, s, cell)}`);
     lines.push(`   ${inspirationText(ctx.t, s)}`, '');
     kb.text(`${mark} ${icon}${s.name}`, `s:sel:${s.id}`).text(ctx.t('slimes.btn_emoji'), `s:em:${s.id}`).row();

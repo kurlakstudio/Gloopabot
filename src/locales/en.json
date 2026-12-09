@@ -1039,7 +1039,10 @@
     "house_named": "🏰 Your house is now called <b>{{name}}</b>.",
     "btn_emoji": "🎨",
     "btn_emoji_none": "✖️ No badge",
-    "emoji_title": "🎨 <b>Badge for {{name}}</b>\n\nPick an emoji — it makes your slimes easier to tell apart in the list and on screens."
+    "emoji_title": "🎨 <b>Badge for {{name}}</b>\n\nPick an emoji — it makes your slimes easier to tell apart in the list and on screens.",
+    "buildings_here": "   🏠 Here: {{list}}",
+    "house_own": "your house",
+    "building_site": "— construction"
   },
   "season": {
     "spring": "🌸 Spring",

@@ -235,6 +235,19 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     expect((await players.getSlime(database, slime.id)).emoji).toBe('🏹');
     await bot.sendCallback(ctx, `s:es:${slime.id}:-1`);
     expect((await players.getSlime(database, slime.id)).emoji).toBeNull();
+
+    // В списке — постройки на клетке слайма и чьи они.
+    const land = require('../../src/repositories/land');
+    const world = require('../../src/repositories/world');
+    const me = await players.getSlime(database, slime.id);
+    const cell = await world.getCellInfo(database, me.q, me.r);
+    const manor = await land.createBuilding(database, { territoryId: cell.territory_id, q: me.q, r: me.r, kind: 'manor', houseId: house.id });
+    const hut = await land.createBuilding(database, { territoryId: cell.territory_id, q: me.q, r: me.r, kind: 'hut', houseId: other.house.id });
+    await database.query("UPDATE houses SET name = 'Чужаки' WHERE id = $1", [other.house.id]);
+    await bot.sendCallback(ctx, 's:list');
+    const withBuildings = ctx.out.edits.at(-1).text;
+    expect(withBuildings).toContain('🏠 Здесь: Усадьба — стройка (твой род), Шалаш — стройка (Чужаки)');
+    await database.query('DELETE FROM buildings WHERE id = ANY($1::bigint[])', [[manor.id, hut.id]]);
   });
 
   test('АФК без вдохновения не включается', async () => {
