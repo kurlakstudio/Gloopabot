@@ -118,7 +118,9 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
     const label = ctx.accessible
       ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${trouble ? ` — ${ctx.t('slimes.switch_trouble')}` : ''}`
       : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${trouble ? '⚠️' : ''}`;
-    kb.text(label, `m:${section}@${s.id}`);
+    // Выбранный — зелёной кнопкой (Bot API 9.4, style: success); старые клиенты покажут без цвета.
+    if (s.id === slime.id) kb.add({ text: label, callback_data: `m:${section}@${s.id}`, style: 'success' });
+    else kb.text(label, `m:${section}@${s.id}`);
     if (ctx.accessible || i % 5 === 4 || i === all.length - 1) kb.row(); // ряд переключателя закрыт — дальше кнопки раздела
   });
 }

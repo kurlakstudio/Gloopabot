@@ -121,6 +121,8 @@ function templateKey(e) {
   if (e.type === 'food.poisoned' && e.params?.poison) return `poison_${e.params.poison}`; // у каждого отравления свои шутки
   if (e.type === 'farm.done' && e.params?.op) return `farm_${e.params.op}`;                // сев, полив, жатва — свои
   if (e.type === 'settlement.work' && e.params?.role) return `city_${e.params.role}`;      // дворник, лекарь, стражник
+  // Сбор: у каждого ресурса свои шутки (нет своих — общие, см. buildDigest).
+  if ((e.type === 'gather.success' || e.type === 'gather.fail') && e.params?.resource) return `${TEMPLATE_KEY[e.type]}_${e.params.resource}`;
   return TEMPLATE_KEY[e.type];
 }
 
@@ -253,8 +255,9 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       .filter((e) => (seen.has(e.type) ? false : seen.add(e.type)))
       .slice(0, DIGEST.highlights);
     for (const e of candidates) {
-      const key = templateKey(e);
-      const pool = variants(key);
+      let key = templateKey(e);
+      let pool = variants(key);
+      if ((!Array.isArray(pool) || !pool.length) && TEMPLATE_KEY[e.type]) { key = TEMPLATE_KEY[e.type]; pool = variants(key); } // нет своих — общие
       if (!Array.isArray(pool) || !pool.length) continue;
       recent[key] = recent[key] || [];
       const idx = pickVariant(pool, recent[key], random);

@@ -557,6 +557,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const top = (sw.out.edits.at(-1) || sw.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0];
     expect(top.map((x) => x.callback_data)).toEqual(expect.arrayContaining([`m:map@${a.id}`, `m:map@${b.id}`]));
     expect(top.find((x) => x.callback_data === `m:map@${a.id}`).text.startsWith('▸')).toBe(true);
+    // Выбранный — зелёной кнопкой (Bot API 9.4), остальные — обычные.
+    expect(top.find((x) => x.callback_data === `m:map@${a.id}`).style).toBe('success');
+    expect(top.find((x) => x.callback_data === `m:map@${b.id}`).style).toBeUndefined();
     expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toContain('🪵');
     await press(`m:map@${b.id}`);
     expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);

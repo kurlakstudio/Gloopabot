@@ -997,6 +997,138 @@
       "{{name}} attacked {{monster}}! Exactly once. Then — a strategic retreat.",
       "{{monster}} never understood what happened: {{name}} spat and vanished into the bushes.",
       "{{name}} challenged {{monster}} and changed its mind at once. Now gathering courage for an hour."
+    ],
+    "gather_success_berries": [
+      "{{name}} picked berries ×{{quantity}}. Suspiciously few made it home.",
+      "{{name}} is purple now. Calls it berry-patch camouflage.",
+      "The berry bush fought back. {{name}} was pricklier.",
+      "{{name}} swears it ate none. The evidence is all over its face."
+    ],
+    "gather_fail_berries": [
+      "{{name}} reached the bush to find birds having lunch. Now offended by all birds.",
+      "The berries ran out right under {{name}}’s nose. Coincidence? It thinks not.",
+      "{{name}} found only leaves. Tasted one. Not a berry."
+    ],
+    "gather_success_herbs": [
+      "{{name}} gathered herbs ×{{quantity}} and now smells like grandma’s tea.",
+      "{{name}} sniffed every blade of grass. Half of them twice.",
+      "Herbs gathered. {{name}} sneezed and scattered half. Gathered again.",
+      "{{name}} wove a herb wreath, then remembered herbs are for carrying, not wearing."
+    ],
+    "gather_fail_herbs": [
+      "{{name}} brought an armful of herbs. They were weeds.",
+      "{{name}} looked for a healing herb and found nettles. Cured only its curiosity.",
+      "{{name}} could not tell mint from burdock. The burdock did not mind."
+    ],
+    "gather_success_wild_grain": [
+      "{{name}} threshed wild grain ×{{quantity}}. Feels like a windmill.",
+      "The ears of grain bowed to {{name}}. It bowed back. That is how they harvested.",
+      "{{name}} gathered grain and is already counting flatbreads. Many. Dreamily many.",
+      "{{name}} rustles the grain and calls itself a farmer."
+    ],
+    "gather_fail_wild_grain": [
+      "The wind blew the grain right out of {{name}}’s hands. Wind 1, {{name}} 0.",
+      "{{name}} gathered grain, but the mice gathered faster.",
+      "{{name}} found a field of straw. Straw is not food. Tested."
+    ],
+    "gather_success_flax": [
+      "{{name}} pulled flax ×{{quantity}}. Dreams of a new shirt. Has no sleeves.",
+      "Flax gathered. {{name}} turned a little bluer — the flowers stick.",
+      "{{name}} fiddles with flax and feels like a weaver at heart.",
+      "{{name}}: “This flax will make a splendid cloak.” Tailors disagree so far."
+    ],
+    "gather_fail_flax": [
+      "{{name}} got tangled in the flax. The flax won on points.",
+      "The flax would not give: the stems were tougher than {{name}} thought.",
+      "{{name}} pulled the flax so long the flax pulled back."
+    ],
+    "gather_success_mushrooms": [
+      "{{name}} found mushrooms ×{{quantity}}. All edible. Almost sure.",
+      "{{name}} greeted every mushroom in a whisper while picking.",
+      "The mushrooms hid under leaves, but {{name}} sees everything. Especially caps.",
+      "{{name}} brought mushrooms and one very suspicious toadstool. Threw it away. Probably."
+    ],
+    "gather_fail_mushrooms": [
+      "{{name}} found a mushroom. It was a stump. The stump did not mind.",
+      "The mushrooms hid. {{name}} suspects a mycelium conspiracy.",
+      "{{name}} shouted “hello” in the woods for half a day. The mushrooms did not answer."
+    ],
+    "gather_success_reed": [
+      "{{name}} cut reeds ×{{quantity}} and whistles into every stalk.",
+      "Reeds gathered. {{name}} is knee-deep in silt and happy.",
+      "{{name}} rustles the reeds and imagines being a reed cat.",
+      "{{name}} tied the reeds into a bundle and almost sailed off on it."
+    ],
+    "gather_fail_reed": [
+      "{{name}} went for reeds and got stuck. The reeds looked down on it.",
+      "Frogs took all the reeds. {{name}} did not argue with the choir.",
+      "{{name}} grabbed a reed. It was a grass snake. They parted peacefully."
+    ],
+    "gather_success_clay": [
+      "{{name}} dug clay ×{{quantity}}. Clay is everywhere now. Especially on {{name}}.",
+      "{{name}} sculpted itself from clay. Good likeness. The clay is smarter.",
+      "Clay gathered. {{name}} squelches with every step and is proud of it.",
+      "{{name}} kneads the clay and already sees bricks in it. And a pot. And a vase."
+    ],
+    "gather_fail_clay": [
+      "{{name}} sank into the clay up to its ears. The only loot was mud.",
+      "The clay turned out to be sand. {{name}} patted it anyway.",
+      "{{name}} dug for clay and dug up a frog. The frog was not pleased."
+    ],
+    "gather_success_wood": [
+      "{{name}} chopped wood ×{{quantity}}. The tree took offence but kept quiet.",
+      "“Knock knock,” said {{name}} to the tree. The tree answered — with logs.",
+      "{{name}} chopped so well the woodpeckers came to learn.",
+      "{{name}} carries logs and looks like a small beaver with ambitions."
+    ],
+    "gather_fail_wood": [
+      "{{name}} knocked on wood for half an hour. The tree still stands. For luck.",
+      "The axe got stuck. So did {{name}}, a little.",
+      "{{name}} picked the toughest tree in the grove. A rookie mistake."
+    ],
+    "gather_success_fish": [
+      "{{name}} caught fish ×{{quantity}}. The fish thinks it caught {{name}}.",
+      "{{name}} fished as patiently as a stone. Stones catch no fish — it did.",
+      "A catch! {{name}} is already telling everyone the fish was THIS big.",
+      "{{name}} slapped the water — and the fish jumped out to see who was there."
+    ],
+    "gather_fail_fish": [
+      "The fish nibbled and nibbled and left. With the bait.",
+      "{{name}} caught only its reflection. Let it go.",
+      "{{name}} sat by the water for an hour. The fish sat under it for an hour too. A draw."
+    ],
+    "gather_success_stone": [
+      "{{name}} hauled stones ×{{quantity}}. The stones are heavy; {{name}} is stubborn.",
+      "{{name}} talked to the stones. The chattiest came along.",
+      "Stone by stone — {{name}} already sees the walls of a future house.",
+      "{{name}} lifted a stone and proudly said “Oof!” That is the whole technique."
+    ],
+    "gather_fail_stone": [
+      "{{name}} tried to lift a cliff. The cliff disagreed.",
+      "The stone slipped and rolled downhill. {{name}} followed.",
+      "{{name}} found a pretty pebble and admired it. Time ran out."
+    ],
+    "gather_success_tin_ore": [
+      "{{name}} mined tin ore ×{{quantity}}. Shiny. Clinky. Happy.",
+      "{{name}} tapped the rock until it gave up and handed over the tin.",
+      "Tin mined! {{name}} already sees coins, spoons and a toy soldier in it.",
+      "{{name}} hauls ore and feels like a real miner. A helmet would help."
+    ],
+    "gather_fail_tin_ore": [
+      "{{name}} pounded the rock, and the rock pounded back with an echo.",
+      "The tin vein ran deeper than {{name}} was willing to dig.",
+      "{{name}} mistook a shiny stone for tin. It was mica. Sad."
+    ],
+    "gather_success_copper_ore": [
+      "{{name}} mined copper ore ×{{quantity}}. Now has a reddish glow.",
+      "The copper gave in! {{name}} swings the pick to a victory march.",
+      "{{name}} carries copper and jingles like a bell on every bump.",
+      "{{name}}: “Copper is almost gold, just more honest.”"
+    ],
+    "gather_fail_copper_ore": [
+      "{{name}} found copper. It was someone’s pot. Gave it back.",
+      "The pick bounced off the rock and nearly hit {{name}}. The rock laughed in echoes.",
+      "{{name}} dug for copper and dug up only blisters."
     ]
   },
   "digest": {

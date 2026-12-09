@@ -167,5 +167,27 @@ describe('смешные записи журнала (GDD §8.1.3)', () => {
       }
     }
   });
+
+  test('у сбора каждого ресурса — свои шутки (удача и неудача, ru/en, ≥3); неизвестный ресурс — общие', () => {
+    const { GATHERABLES } = require('../../src/constants/gathering');
+    for (const lang of ['ru', 'en']) {
+      for (const res of Object.keys(GATHERABLES)) {
+        for (const kind of ['success', 'fail']) {
+          const pool = translate(lang, `journal.gather_${kind}_${res}`);
+          expect(Array.isArray(pool) && pool.length >= 3).toBe(true);
+        }
+      }
+    }
+    const first = (key, e) => digest.fill(translate('ru', `journal.${key}`)[0], digest.entryParams(t, { slime_id: 1, ...e }, 'Липкий Буль 4821'));
+    const one = (e) => digest.buildDigest({
+      t, variants, entries: [{ slime_id: 1, ...e }], slimes: [{ id: 1, name: 'Липкий Буль 4821' }], skillsNow: {}, skillsBefore: {},
+      since: new Date('2026-12-07T18:00:00Z'), now: new Date('2026-12-08T06:00:00Z'), offsetMin: 180, random: zero
+    }).text;
+    const berry = { type: 'gather.success', params: { resource: 'berries', quantity: 2 } };
+    expect(one(berry)).toContain(first('gather_success_berries', berry));
+    expect(digest.templateKey({ type: 'gather.fail', params: { resource: 'clay' } })).toBe('gather_fail_clay');
+    const dust = { type: 'gather.success', params: { resource: 'moon_dust', quantity: 1 } };
+    expect(one(dust)).toContain(first('gather_success', dust));
+  });
 });
 
