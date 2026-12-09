@@ -362,4 +362,18 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const { renderMessage } = require('../../src/worker/sender');
     expect(renderMessage(msgs[0].payload, 'ru')).toContain('развалился');
   });
+  test('миграция 0037: ресурсы из запаса рода — выбранному слайму (монеты и вдохновение остаются)', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const s = await slimeAt(cells[0]);
+    await database.query("UPDATE users SET selected_slime_id = $1 WHERE user_id = $2", [s.id, s.userId]);
+    await database.query(`INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES
+      ('stone', 4, 1, 'house_stock', $1), ('coin_copper', 3, 3, 'house_stock', $1)`, [s.house_id]);
+    await items.addToInventory(database, s.id, { typeKey: 'stone', quantity: 2, quality: 1 });
+    await database.query(fs.readFileSync(path.join(__dirname, '../../sql/migrations/0037_stock_to_slimes.sql'), 'utf8'));
+    const stone = (await items.listInventory(database, s.id)).filter((i) => i.type_key === 'stone');
+    expect(stone).toEqual([expect.objectContaining({ quantity: 6, quality: 1 })]); // слилось в одну стопку
+    const { rows } = await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1", [s.house_id]);
+    expect(rows).toEqual([{ type_key: 'coin_copper', quantity: 3 }]);
+  });
 });
