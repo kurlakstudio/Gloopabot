@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK
+  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK, COORDS
 } = require('../constants/map-render');
 const atmosphere = require('./mapAtmosphere');
 const { projectShadow } = require('./shadowProjection');
@@ -944,6 +944,22 @@ function drawMore(ctx, t) {
   ctx.fillText(text, x, y);
 }
 
+/** Координаты клетки (как в тексте бота: «q, r») — мелко, белым с тёмной обводкой, у заднего края клетки. */
+function drawCoords(ctx, t) {
+  const text = `${t.q}, ${t.r}`;
+  const x = t.x;
+  const y = t.y - S * SQ * COORDS.rise;
+  ctx.font = `bold ${COORDS.size}px ${FONT_FAMILY}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = COORDS.outline;
+  ctx.strokeStyle = COORDS.stroke;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = COORDS.fill;
+  ctx.fillText(text, x, y);
+}
+
 function drawLabel(ctx, l) {
   ctx.font = `italic bold 16px ${FONT_FAMILY}`;
   const w = ctx.measureText(l.text).width + 22;
@@ -983,6 +999,7 @@ function renderMapScene(scene) {
   atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
+  for (const t of scene.tiles) drawCoords(ctx, t);
   for (const l of scene.labels) drawLabel(ctx, l);
   atmosphere.drawClimateBadge(ctx, scene, { font: FONT_FAMILY, ink: INK });
   drawFrame(ctx, scene);
@@ -1003,4 +1020,4 @@ function drawingKit() {
   return { canvasLib, font: FONT_FAMILY, seededRandom, PARCHMENT, INK, TERRAIN_COLORS, loadAsset };
 }
 
-module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit, outlinedSprite, monsterLook };
+module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit, outlinedSprite, monsterLook, drawCoords };

@@ -48,6 +48,21 @@ describe('mapRenderer', () => {
     });
   });
 
+  test('координаты клетки — «q, r» с обводкой у заднего края клетки', () => {
+    const { drawCoords } = require('../../src/services/mapRenderer');
+    const { MAP_RENDER, COORDS } = require('../../src/constants/map-render');
+    const calls = [];
+    const ctx = {
+      strokeText: (text, x, y) => calls.push(['stroke', text, x, y]),
+      fillText: (text, x, y) => calls.push(['fill', text, x, y])
+    };
+    drawCoords(ctx, { q: -2, r: 9, x: 300, y: 400 });
+    const y = 400 - MAP_RENDER.hexSize * MAP_RENDER.squash * COORDS.rise;
+    // Сначала обводка, поверх — заливка, в одной точке.
+    expect(calls).toEqual([['stroke', '-2, 9', 300, y], ['fill', '-2, 9', 300, y]]);
+    expect(ctx.lineWidth).toBe(COORDS.outline);
+  });
+
   testCanvas('повторный кадр той же сцены такой же, как первый (узоры не портятся между кадрами)', async () => {
     // Регрессия: CanvasPattern из кеша между кадрами (после паузы) рисовал мусор — со второго кадра
     // клетки темнели, текстур не было. Теперь между кадрами кешируется холст, узор — заново.

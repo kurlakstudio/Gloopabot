@@ -82,6 +82,10 @@ const OBJECT_SIZE = Object.freeze({
   quarter: 54, hutBeside: 62        // квартал у ратуши; шалаш рядом с основной постройкой клетки
 });
 
+// Координаты клетки на карте окрестности: размер шрифта, обводка, подъём от центра к заднему краю
+// (доля высоты гекса после сжатия).
+const COORDS = Object.freeze({ size: 13, outline: 3.5, rise: 0.86, fill: '#ffffff', stroke: 'rgba(35, 25, 15, 0.9)' });
+
 // Ратуша крупнее с размером поселения (GDD §3.9.4): 1 посёлок … 4 столица — множитель OBJECT_SIZE.building.
 const TOWN_HALL_SCALE = Object.freeze({ 1: 1, 2: 1.12, 3: 1.24, 4: 1.36 });
 
@@ -131,5 +135,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS
 };
