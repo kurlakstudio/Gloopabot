@@ -38,6 +38,14 @@ function renderMessage(payload, language) {
       ? `${translate(lang, `item.${x.typeKey}`)} ${x.from} → ${x.to}`
       : `${translate(lang, `item.${x.typeKey}`)} ×${x.quantity}`)).join(', ');
   }
+  // Шутка (payload.joke = { key, fallback, i }): вариант i из массива шуток локали — те же, что в сводке.
+  if (!payload.joke && params.joke === undefined) params.joke = ''; // старые сообщения без шутки
+  if (payload.joke) {
+    let pool = translate(lang, payload.joke.key);
+    if (!Array.isArray(pool) && payload.joke.fallback) pool = translate(lang, payload.joke.fallback);
+    const line = Array.isArray(pool) && pool.length ? pool[(payload.joke.i || 0) % pool.length] : '';
+    params.joke = String(line).replace(/\{\{(\w+)\}\}/g, (w, n) => (params[n] === undefined ? w : String(params[n])));
+  }
   return translate(lang, payload.key, params);
 }
 

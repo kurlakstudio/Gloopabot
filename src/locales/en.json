@@ -155,8 +155,8 @@
     "error_no_target": "The library has no knowledge chosen."
   },
   "gather": {
-    "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>“A bit more and I'll be a master of this!”</i>",
-    "fail": "🧺 {{name}} found nothing ({{resource}}).\n<i>“It's not a failure, it's practice.”</i>",
+    "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>{{joke}}</i>",
+    "fail": "🧺 {{name}} found nothing ({{resource}}).\n<i>{{joke}}</i>",
     "inventory_full": "🎒 Inventory full — had to leave some behind.",
     "depleted": "🪫 {{name}}: the {{resource}} reserve on this territory has run out — a raid boss has awoken. See 🗺."
   },

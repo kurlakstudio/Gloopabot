@@ -95,6 +95,19 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
       "SELECT payload FROM outbox WHERE payload->>'key' = 'gather.success' ORDER BY id DESC LIMIT 1"
     );
     expect(rows[0].payload.buttons[0].data).toBe(`a:ga:berries@${slime.id}`); // кнопка помнит слайма (GDD §8.6)
+    // Шутка — своя у ресурса (те же, что в сводке), подставлена в текст.
+    expect(rows[0].payload.joke).toMatchObject({ key: 'journal.gather_success_berries' });
+    const { renderMessage } = require('../../src/worker/sender');
+    const { translate } = require('../../src/locales');
+    for (const lang of ['ru', 'en']) {
+      const text = renderMessage(rows[0].payload, lang);
+      const pool = translate(lang, 'journal.gather_success_berries');
+      const line = pool[rows[0].payload.joke.i % pool.length].replace(/\{\{(\w+)\}\}/g, (w, n) => ({ name: rows[0].payload.params.name, quantity: rows[0].payload.params.quantity, item: translate(lang, 'item.berries') }[n]));
+      expect(text).toContain(`<i>${line}</i>`);
+      expect(text).not.toContain('{{');
+    }
+    // Старое сообщение без шутки — без «{{joke}}» в тексте.
+    expect(renderMessage({ key: 'gather.fail', params: { name: 'X' }, keys: { resource: 'item.clay' } }, 'ru')).not.toContain('{{');
   });
 
   test(`освоение после ${MASTERY_SUCCESSES} удачных сборов — отдельное сообщение`, async () => {

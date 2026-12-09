@@ -574,8 +574,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         params: { resource: act.resource, quantity }
       });
       await finish(db, slime);
+      const kind = roll.success ? 'gather_success' : 'gather_fail';
       await notify(db, slime, roll.success ? 'gather.success' : 'gather.fail', { quantity }, {
-        keys: { resource: `item.${act.resource}`, skill: `skill.${g.skill}` },
+        keys: { resource: `item.${act.resource}`, item: `item.${act.resource}`, skill: `skill.${g.skill}` },
+        // Своя шутка у каждого ресурса — те же, что в сводке (journal.gather_*_<ресурс>).
+        joke: { key: `journal.${kind}_${act.resource}`, fallback: `journal.${kind}`, i: Math.floor(Math.random() * 100) },
         buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }, { key: 'slime.btn_open', data: 's:open' }]
       });
       await afterSkillNotes(db, slime, g.skill, after, { full });
