@@ -36,7 +36,7 @@ describe('справочник', () => {
   test('числа — из констант игры', async () => {
     const ctx = createCtx(1);
     await bot.sendCallback(ctx, 'g:s:hunt');
-    expect(ctx.out.edits.at(-1).text).toContain(`поиска зверя: ${HUNT_SEARCH.minutes} мин`);
+    expect(ctx.out.edits.at(-1).text).toContain(`ищет зря ${HUNT_SEARCH.minutes} мин`);
     await bot.sendCallback(ctx, 'g:s:bosses');
     expect(ctx.out.edits.at(-1).text).toContain(`шанс ${Math.round(BOSS_ENCOUNTER.chance * 100)} %`);
     await bot.sendCallback(ctx, 'g:s:skills');

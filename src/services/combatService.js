@@ -69,9 +69,11 @@ function createCombatService({ database, clock, rng = null }) {
   }
 
   /**
-   * Начать охоту — поиск зверя (GDD §3.6.1): занятие на HUNT_SEARCH.minutes игровых минут,
-   * при дефиците дичи дольше. Исход — в конце поиска (resolveSearch).
+   * Начать охоту (GDD §3.6.1). Исход решается сразу (resolveSearch): дичь нашлась (или босс) —
+   * бой начинается немедленно; дичи нет — поиск на HUNT_SEARCH.minutes игровых минут (при дефиците
+   * дольше), в конце — «не нашли». Вручную нашёл — одно сообщение боя (как раньше по окончании поиска).
    * @param {{afk?:boolean, tactic?:string}} opts afk — бой ведёт тактика, раунд в игровую минуту
+   * @returns {{found:true, activity, hp, hpMax, bossMet?, sneaked?}|{found:false, activity, minutes}}
    */
   async function startHunt(slimeId, { afk = false, tactic = 'block' } = {}) {
     return database.transaction(async (db) => {
@@ -88,12 +90,25 @@ function createCombatService({ database, clock, rng = null }) {
       const minutes = HUNT_SEARCH.minutes * worldSim.scarcity(game).time
         * needs.durationMultiplier(slime.food_slots, now) * worldSim.effectsAt(now).gatherMultiplier;
       if (slime.activity?.type === 'move') await events.cancelEvent(db, slime.activity_event_id);
+      const searching = { ...slime, activity: { type: 'hunt_search', afk, tactic, minutes } };
+      const r = await resolveSearch(db, searching, now);
+      if (!r.noGame) {
+        if (!afk) await announceSearch(db, searching, r);
+        return { found: true, ...r };
+      }
+      // Дичи точно нет — ищет зря положенное время; итог «не нашли» — в конце (handleSearchEvent).
       const dueAt = new Date(now.getTime() + minutesToMs(minutes));
       const eventId = await events.scheduleEvent(db, { type: SEARCH_EVENT, dueAt, payload: { slimeId: slime.id } });
-      const activity = { type: 'hunt_search', afk, tactic, minutes, started_at: now.toISOString() };
+      const activity = { type: 'hunt_search', afk, tactic, minutes, miss: r.noGame, ...(r.sneaked ? { sneaked: r.sneaked } : {}), started_at: now.toISOString() };
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
-      return { activity, minutes };
+      return { found: false, activity, minutes };
     });
+  }
+
+  /** Исход поиска, решённый при старте: «не нашли» (+ прокрался мимо босса). Занятие снимается. */
+  async function settleMiss(db, slime) {
+    await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+    return { noGame: slime.activity.miss, ...(slime.activity.sneaked ? { sneaked: slime.activity.sneaked } : {}) };
   }
 
   /** Начать бой (в транзакции): с монстром или с боссом территории. */
@@ -182,7 +197,7 @@ function createCombatService({ database, clock, rng = null }) {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       if (slime?.activity?.type !== 'hunt_search') throw new CombatError('not_searching');
       await events.cancelEvent(db, slime.activity_event_id);
-      return resolveSearch(db, slime, clock.now());
+      return slime.activity.miss ? settleMiss(db, slime) : resolveSearch(db, slime, clock.now());
     });
   }
 
@@ -196,7 +211,7 @@ function createCombatService({ database, clock, rng = null }) {
     const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
     if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.activity?.type !== 'hunt_search') return 'cancelled';
     const afk = slime.activity.afk;
-    const r = await resolveSearch(db, slime, now);
+    const r = slime.activity.miss ? await settleMiss(db, slime) : await resolveSearch(db, slime, now);
     if (afk) {
       if (r.noGame) {
         const st = slime.afk_state;
@@ -205,6 +220,12 @@ function createCombatService({ database, clock, rng = null }) {
       }
       return 'done';
     }
+    await announceSearch(db, slime, r);
+    return 'done';
+  }
+
+  /** Сообщение игроку об исходе поиска: нашёл (бой с кнопками ходов), босс или «не нашёл». */
+  async function announceSearch(db, slime, r) {
     const owner = await players.getSlimeOwner(db, slime.id);
     const sneakKeys = r.sneaked ? { boss: `monster.${r.sneaked}` } : {};
     if (r.noGame) {
@@ -216,7 +237,7 @@ function createCombatService({ database, clock, rng = null }) {
           buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
         }
       });
-      return 'done';
+      return;
     }
     const monster = r.activity.monster;
     await events.enqueueMessage(db, {
@@ -228,7 +249,6 @@ function createCombatService({ database, clock, rng = null }) {
         fight: { outcome: 'start', activity: r.activity, monster, hp: r.hp, hpMax: r.hpMax }
       }
     });
-    return 'done';
   }
 
   /**

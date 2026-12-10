@@ -1267,7 +1267,7 @@
     "title_morning": "☀️ <b>Morning house digest{{house}}</b> · since {{since}}",
     "title_day": "🌤 <b>Day house digest{{house}}</b> · since {{since}}",
     "title_evening": "🌙 <b>Evening house digest{{house}}</b> · since {{since}}",
-    "slime": "🟢 <b>{{name}}</b>",
+    "slime": "🟢 <b>{{name}}</b> · {{temperament}}",
     "gathered": "🧺 {{list}}",
     "crafted": "🔨 {{list}}",
     "wins": "🏹 wins: {{n}}",
@@ -1289,7 +1289,7 @@
     "ruins_win": "🏚 ruins: the guardian is defeated, loot taken",
     "of_house": " «{{house}}»",
     "hunt_miss": "🔍 no game found ×{{n}}",
-    "poisoned": "🤢 poisonings ×{{n}}",
+    "poisoned": "🤢 poisoned: {{list}}",
     "autoplay_glutton": "🌀 had nothing to do — wandered around and stuffed its belly",
     "autoplay_sleepy": "🌀 slept anywhere and snored for the whole neighbourhood",
     "autoplay_hamster": "🌀 hauled everything and overstrained itself",
@@ -1298,7 +1298,8 @@
     "autoplay_tourist": "🌀 wandered and pondered the mysteries of the Universe",
     "autoplay_inventor": "🌀 invented — the pot did not survive",
     "autoplay_minstrel": "🌀 sang serenades to anyone who could not run away",
-    "autoplay_coward": "🌀 attacked bravely and ran away even more bravely"
+    "autoplay_coward": "🌀 attacked bravely and ran away even more bravely",
+    "poison_other": "poisoning"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -2142,7 +2143,7 @@
   },
   "hunt": {
     "depleted": "🪫 {{name}}: the game in this territory is hunted out — the pack leader has woken. See 🗺.",
-    "searching": "🔍 Looking for game… I’ll message you what it finds.",
+    "searching": "🔍 No beast in sight — it will look around a little longer.",
     "found": "🐾 {{name}} tracked down a beast: {{monster}} — fight!",
     "found_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🐾 Tracked down a beast: {{monster}} — fight!",
     "found_boss": "⚠️ {{name}} ran into a boss while hunting: {{monster}}! The fight is shared by all hunters of the territory.",
@@ -2150,7 +2151,8 @@
     "miss_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🔍 Found no game: {{reason}}.",
     "reason_no_game_found": "game is scarce here — try again or hunt in another territory",
     "reason_depleted": "game here is wiped out — the pack leader woke up (see 🗺)",
-    "btn_again": "🏹 Search again"
+    "btn_again": "🏹 Search again",
+    "found_toast": "⚔️ A beast right away — to battle!"
   },
   "a11y": {
     "title": "👁 <b>Around you</b>",
@@ -2247,7 +2249,7 @@
     "title_work": "🧺 Gathering and crafting",
     "text_work": "• 🔨 Work shows what can be gathered on the cell. Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. Product quality grows with the maker’s practice.\n• The <b>bag</b> is limited by weight and slots. Without house storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of.",
     "title_hunt": "🏹 Hunting and fights",
-    "text_hunt": "• A <b>hunt</b> starts with looking for game: {{search}} min, longer when game is scarce. Found nothing — the time and effort are spent (miss chance {{midFail}}% at medium game, {{lowFail}}% at low).\n• Found — a round-based <b>fight</b>. Actions: lunge, spit, block. Lunge beats block, block beats spit, spit beats lunge: the winner deals ×{{win}} damage, the loser ×{{lose}}.\n• Every beast has a <b>habit</b> — a favourite action ({{habit}}% of rounds). Guess it and you win.\n• {{turn}} s per turn; no choice — the slime blocks. Fleeing works {{flee}}% of the time; a fight lasts at most {{rounds}} rounds.\n• A win gives loot and takes one unit of the territory’s game.\n• <b>Death</b>: {{lost}}% of carried resources are lost, gear −{{wear}}% durability; after {{revive}} min the slime revives in the starter zone with {{reviveHp}}% health.",
+    "text_hunt": "• <b>Hunting</b>: if there is game, the fight starts at once. No game — the slime searches in vain for {{search}} min (longer when game is scarce); the time and effort are spent (miss chance {{midFail}}% at medium game, {{lowFail}}% at low).\n• Found — a round-based <b>fight</b>. Actions: lunge, spit, block. Lunge beats block, block beats spit, spit beats lunge: the winner deals ×{{win}} damage, the loser ×{{lose}}.\n• Every beast has a <b>habit</b> — a favourite action ({{habit}}% of rounds). Guess it and you win.\n• {{turn}} s per turn; no choice — the slime blocks. Fleeing works {{flee}}% of the time; a fight lasts at most {{rounds}} rounds.\n• A win gives loot and takes one unit of the territory’s game.\n• <b>Death</b>: {{lost}}% of carried resources are lost, gear −{{wear}}% durability; after {{revive}} min the slime revives in the starter zone with {{reviveHp}}% health.",
     "title_bosses": "👹 Bosses and stealth",
     "text_bosses": "• When a resource reserve runs out, the territory’s <b>raid boss</b> wakes up. Game wiped out — the <b>pack leader</b> ({{packHp}} health). Bosses in the starter zone are weaker (×{{starter}}).\n• Boss health is <b>shared</b>: anyone can fight it. Victory restores the reserve; the reward is {{reward}}% of the restored amount by damage share. What does not fit in the bag goes to house storage.\n• Boss fights are in 🔨 Work.\n• Hunting on a territory with a living boss may lead right to it: {{chance}}% chance. The <b>Stealth</b> skill lowers it to {{minChance}}% and grows every time the slime sneaks past.\n• In AFK only slimes that have fought bosses before will engage.",
     "title_afk": "🧠 AFK and scenarios",

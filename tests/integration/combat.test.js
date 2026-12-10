@@ -68,7 +68,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
   });
 
   /** Охота целиком: поиск зверя и сразу его исход (без ожидания события). */
-  const hunt = async (svc, slimeId, opts) => { await svc.startHunt(slimeId, opts); return svc.finishSearch(slimeId); };
+  const hunt = async (svc, slimeId, opts) => { const s = await svc.startHunt(slimeId, opts); return s.found ? s : svc.finishSearch(slimeId); };
 
   let nextUser = 5000;
   async function slimeAt(cell) {
@@ -168,7 +168,10 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
       t: (k, p) => translate('ru', k, p), variants: (k) => translate('ru', `journal.${k}`),
       entries, slimes: [s], skillsNow: [], skillsBefore: [], since: new Date(0), now: clock.now(), offsetMin: 180, random: () => 0
     });
-    expect(out.text).toContain('🤢 отравлений ×2');
+    // По видам (GDD §3.5.2): «🤢 отравления: 🚽 Диарея, 🤮 Рвота»; в заголовке — характер слайма.
+    const { POISON_BY_KEY } = require('../../src/constants/needs');
+    expect(out.text).toContain(`🤢 отравления: ${POISON_BY_KEY.diarrhea.icon} Диарея, ${POISON_BY_KEY.vomit.icon} Рвота`);
+    expect(out.text).toContain(`<b>${s.name}</b> · ${translate('ru', `temperament.${s.temperament}`)}`);
     expect(out.text).toMatch(/куст|вернул|вернулся|выйти обратно|громко/); // одна шутка на вид события — про диарею или рвоту
   });
 
@@ -342,7 +345,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'berries'", [cell.territory_id]);
   });
 
-  test('поиск зверя: занятие 3 мин (дефицит ×1.6), «Стоп» прерывает; нашёл — бой одним сообщением, не нашёл — одно сообщение с «Искать снова»', async () => {
+  test('охота: дичь есть — бой сразу и одно сообщение; нет — поиск 3 мин (дефицит ×1.6), «Стоп» прерывает, в конце одно «не нашёл» с «Искать снова»', async () => {
     const reserves = require('../../src/repositories/reserves');
     const worldSim = require('../../src/sim/world');
     const { minutesToMs } = require('../../src/sim/time');
@@ -353,17 +356,10 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const base = HUNT_SEARCH.minutes * worldSim.effectsAt(clock.now()).gatherMultiplier;
 
     const slime = await slimeAt(meadow);
-    const first = await combat.startHunt(slime.id);
-    expect(first.minutes).toBeCloseTo(base);
-    expect((await players.getSlime(database, slime.id)).activity).toMatchObject({ type: 'hunt_search' });
-    expect(await activity.stop(slime.id)).toBe(true); // «Стоп» прерывает поиск
-    expect((await players.getSlime(database, slime.id)).activity).toBeNull();
-
-    // Нашёл: бой и одно сообщение «к бою!» с кнопками ходов; усталость за поиск — как у работы.
+    // Нашёл сразу: бой без ожидания и одно сообщение «к бою!» с кнопками ходов; усталость — как у работы.
     await database.query('DELETE FROM outbox');
-    const { minutes } = await combat.startHunt(slime.id);
-    clock.advance(minutesToMs(minutes) + 1);
-    await scheduler.runOnce();
+    const first = await combat.startHunt(slime.id);
+    expect(first.found).toBe(true);
     const fighting = await players.getSlime(database, slime.id);
     expect(fighting.activity).toMatchObject({ type: 'fight', round: 1 });
     expect(Number(fighting.fatigue)).toBeGreaterThan(0);
@@ -376,7 +372,13 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const b = await slimeAt(meadow);
     await database.query('DELETE FROM outbox');
     const scarce = await combat.startHunt(b.id);
+    expect(scarce.found).toBe(false);
     expect(scarce.minutes).toBeCloseTo(base * 1.6);
+    expect(await activity.stop(b.id)).toBe(true); // «Стоп» прерывает поиск
+    expect((await players.getSlime(database, b.id)).activity).toBeNull();
+    await database.query('DELETE FROM outbox');
+    await combat.startHunt(b.id);
+    expect((await players.getSlime(database, b.id)).activity).toMatchObject({ type: 'hunt_search', miss: 'no_game_found' });
     clock.advance(minutesToMs(scarce.minutes) + 1);
     await scheduler.runOnce();
     expect((await players.getSlime(database, b.id)).activity).toBeNull();
@@ -386,7 +388,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
       key: 'hunt.miss', keys: { reason: 'hunt.reason_no_game_found' }, buttons: [{ key: 'hunt.btn_again', data: `a:hunt@${b.id}` }]
     });
     const { rows: j } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'hunt.miss'", [b.id]);
-    expect(j).toHaveLength(1);
+    expect(j).toHaveLength(2); // два поиска (первый прерван «Стопом»)
     const { translate } = require('../../src/locales');
     expect(translate('ru', 'hunt.miss', { name: 'T', reason: translate('ru', 'hunt.reason_no_game_found') })).toContain('искал зверя — не нашёл: дичи здесь мало');
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);

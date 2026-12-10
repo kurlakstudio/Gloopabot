@@ -244,15 +244,17 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     return renderFight(ctx.t, { ...result, name: slime.name });
   }
 
-  // Охота (GDD §3.6.1): начинается поиск зверя; что нашёл — придёт сообщением.
+  // Охота (GDD §3.6.1): дичь есть — бой сразу (сообщение боя приходит тут же); нет — поиск
+  // положенное время и сообщение «не нашли».
   bot.callbackQuery('a:hunt', (ctx) => withSlime(ctx, async (slime) => {
+    let r;
     try {
-      await combat.startHunt(slime.id);
+      r = await combat.startHunt(slime.id);
     } catch (err) {
       if (!(err instanceof CombatError)) throw err;
       return ctx.answerCallbackQuery({ text: ctx.t(`fight.error_${err.code}`), show_alert: true });
     }
-    await ctx.answerCallbackQuery(ctx.t('hunt.searching'));
+    await ctx.answerCallbackQuery(r.found ? ctx.t('hunt.found_toast') : ctx.t('hunt.searching'));
     return showSection(ctx, 'work', { edit: true });
   }));
 

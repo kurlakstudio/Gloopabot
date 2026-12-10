@@ -322,7 +322,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await movement.stop(slime.id);
   });
 
-  test('на лугу в «Делах» есть охота: начинается поиск зверя (видно на «Делах», есть «Стоп»), нашёл — бой с ходами', async () => {
+  test('на лугу в «Делах» есть охота: дичь есть — бой сразу; «Дела» в бою — без кнопок других дел, статус в рамке', async () => {
     const ctx = createCtx(2001);
     const user = await players.getUser(database, 2001);
     const { rows: [m] } = await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
@@ -332,21 +332,42 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'a:menu');
     expect(buttons(ctx.out.edits.pop().extra)).toContain('a:hunt');
     await bot.sendCallback(ctx, 'a:hunt');
-    expect(ctx.out.answers.pop()).toContain('Ищет зверя');
+    expect(ctx.out.answers.pop()).toContain('Зверь нашёлся сразу');
     const work = ctx.out.edits.pop();
-    expect(work.text).toContain('🔍 Ищет зверя, ещё');
-    expect(buttons(work.extra).some((b) => b.startsWith('s:stop'))).toBe(true);
-    expect(ctx.out.replies.some((r) => r.text?.includes('раунд 1'))).toBe(false); // боя ещё нет
-
-    // Поиск окончен (как событие worker) — бой; кнопка «к бою» на «Делах» открывает ходы.
-    const r = await combat.finishSearch(user.selected_slime_id); // дичи вдоволь, босса нет — зверь найден
-    expect(r.activity).toMatchObject({ type: 'fight' });
+    expect(work.text).toMatch(/<blockquote><b>⚔️ В бою: .+<\/b><\/blockquote>/);
+    expect(buttons(work.extra)).toEqual(expect.arrayContaining(['f:view', 'm:work']));
+    expect(buttons(work.extra).some((b) => /^a:(g:|hunt|sleep|cook)/.test(b))).toBe(false); // других дел нет
+    expect((await players.getSlime(database, user.selected_slime_id)).activity).toMatchObject({ type: 'fight' });
     await bot.sendCallback(ctx, 'f:view');
     const fight = ctx.out.replies.pop() || ctx.out.edits.pop();
     expect(fight.text).toContain('раунд 1');
     expect(buttons(fight.extra)).toEqual(['f:melee', 'f:ranged', 'f:block', 'f:flee']);
     await bot.sendCallback(ctx, 'f:flee');
     expect(ctx.out.edits.length).toBeGreaterThan(0);
+  });
+
+  test('«Дела» во время сбора и перехода: статус в рамке, кнопок других дел нет — только «Стоп» и «Обновить»', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const id = user.selected_slime_id;
+    await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, state = 'alive', fatigue = 0 WHERE id = $1", [id]);
+    const screen = async () => { await bot.sendCallback(ctx, 'm:work'); return ctx.out.edits.pop() || ctx.out.replies.pop(); };
+    const idle = await screen();
+    expect(idle.text).not.toContain('<blockquote>');
+    expect(buttons(idle.extra).some((x) => x.startsWith('a:g:'))).toBe(true);
+    // Сбор идёт (часы тестового сервиса — зима, поэтому занятие задаём напрямую).
+    await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [id, JSON.stringify({ type: 'gather', resource: 'herbs', minutes: 5, started_at: new Date().toISOString() })]);
+    const busy = await screen();
+    expect(busy.text).toMatch(/<blockquote><b>🧺 Собирает: .+<\/b><\/blockquote>/);
+    expect(buttons(busy.extra).filter((b) => !b.startsWith('m:work@'))).toEqual(['s:stop:work', 'm:work']);
+    await bot.sendCallback(ctx, 's:stop:work');
+    // Переход — тоже в рамке.
+    const slime = await players.getSlime(database, id);
+    await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [id, JSON.stringify({ type: 'move', dir: 'e', path: [{ q: slime.q + 1, r: slime.r }], step: 0, next_at: new Date(Date.now() + 600000).toISOString() })]);
+    const moving = await screen();
+    expect(moving.text).toMatch(/<blockquote><b>🚶 .+<\/b><\/blockquote>/);
+    expect(buttons(moving.extra).some((b) => b.startsWith('a:g:'))).toBe(false);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [id]);
   });
 
   test('сообщение «не нашёл зверя»: причина, «Скрытность» и кнопка «Искать снова»', () => {

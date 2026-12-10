@@ -159,8 +159,16 @@ async function movingLine(db, ctx, slime, cell) {
   });
 }
 
-/** Что слайм делает сейчас. */
+/**
+ * Что слайм делает сейчас. Занят (дело, переход, бой) — строка выделена рамкой и жирным, чтобы
+ * её было видно сразу; стоит без дела — обычной строкой.
+ */
 async function activityLine(db, ctx, slime, cell) {
+  const text = await activityText(db, ctx, slime, cell);
+  return slime.activity ? `<blockquote><b>${text}</b></blockquote>` : text;
+}
+
+async function activityText(db, ctx, slime, cell) {
   const act = slime.activity;
   if (act?.type === 'move') return movingLine(db, ctx, slime, cell);
   if (act?.type === 'gather') return ctx.t('slime.gathering', { resource: ctx.t(`item.${act.resource}`), left: remainingText(act) });
@@ -446,6 +454,11 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'work');
   addCommonRows(kb, ctx, slime, 'work');
+  // Занят делом (или идёт, бьётся) — кнопок других дел нет: только «Стоп»/«К бою» и «Обновить».
+  if (slime.activity) {
+    kb.text(ctx.t('slime.btn_refresh'), 'm:work');
+    return { text: lines.join('\n'), keyboard: kb };
+  }
   const fx = worldSim.effectsAt(new Date());
   for (const res of resources) {
     const label = ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes });

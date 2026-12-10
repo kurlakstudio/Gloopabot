@@ -7,6 +7,7 @@ const coords = require('./coords');
 const { DIGEST_HOURS, DIGEST, HIGHLIGHT_WEIGHT, DEFAULT_SETTINGS, DEFAULT_TZ_BY_LANG } = require('../constants/digest');
 const { escapeHtml } = require('../utils/html');
 const { BUILDINGS } = require('../constants/buildings');
+const { POISON_BY_KEY } = require('../constants/needs');
 const { RECIPES } = require('../constants/recipes');
 
 const MINUTE = 60 * 1000;
@@ -189,11 +190,13 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       .filter((g) => g.to > g.from);
     if (!mine.length && !growth.length) continue;
 
-    const lines = [t('digest.slime', { name: escapeHtml(slime.name) })];
+    // Заголовок слайма — с характером (GDD §3.5.7): по нему понятно, откуда странности самоиграйки.
+    const lines = [t('digest.slime', { name: escapeHtml(slime.name), temperament: t(`temperament.${slime.temperament || 'glutton'}`) })];
     const gathered = {};
     const crafted = {};
     const cooked = {};
     const count = { win: 0, fled: 0, death: 0, walk: 0, sleep: 0, buildSteps: 0, miss: 0, poison: 0, autoplay: 0 };
+    const poisons = {};
     // Стройка: заложено, сдано на стройки, действия строителя, достроено.
     const laid = {};
     const delivered = {};
@@ -209,7 +212,11 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       if (e.type === 'fight.win') count.win++;
       if (e.type === 'fight.fled') count.fled++;
       if (e.type === 'hunt.miss') count.miss++;
-      if (e.type === 'food.poisoned') count.poison++;
+      if (e.type === 'food.poisoned') {
+        count.poison++;
+        const kind = e.params?.poison || 'other';
+        poisons[kind] = (poisons[kind] || 0) + 1; // по видам: диарея, рвота…
+      }
       if (e.type.startsWith('autoplay.')) count.autoplay++;
       if (e.type === 'death') count.death++;
       if (e.type === 'move.arrived') count.walk++;
@@ -229,7 +236,13 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (count.win) totals.push(t('digest.wins', { n: count.win }));
     if (count.fled) totals.push(t('digest.fled', { n: count.fled }));
     if (count.miss) totals.push(t('digest.hunt_miss', { n: count.miss }));
-    if (count.poison) totals.push(t('digest.poisoned', { n: count.poison }));
+    if (count.poison) {
+      const kinds = Object.entries(poisons).map(([k, n]) => {
+        const name = k === 'other' ? t('digest.poison_other') : `${POISON_BY_KEY[k]?.icon || '🤢'} ${t(`poison.${k}`)}`;
+        return n > 1 ? `${name} ×${n}` : name;
+      });
+      totals.push(t('digest.poisoned', { list: kinds.join(', ') }));
+    }
     if (count.autoplay) totals.push(t(`digest.autoplay_${slime.temperament || 'glutton'}`)); // самоиграйка по характеру (GDD §3.5.7)
     if (count.death) totals.push(t('digest.deaths', { n: count.death }));
     if (count.walk) totals.push(t('digest.walks', { n: count.walk }));

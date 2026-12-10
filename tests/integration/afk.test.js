@@ -280,11 +280,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await afk.toggleScenario(slime.id, id);
     await afk.setAfk(slime.id, true);
     await run(1);
-    // Сначала — поиск зверя (GDD §3.6.1), потом бой.
-    const searching = await players.getSlime(database, slime.id);
-    expect(searching.activity?.type).toBe('hunt_search');
-    const left = Math.ceil(searching.activity.minutes) + 1;
-    for (let i = 0; i < left && (await players.getSlime(database, slime.id)).activity?.type !== 'fight'; i++) await run(1);
+    // Дичь есть — бой сразу, без поиска (GDD §3.6.1).
     const fighting = await players.getSlime(database, slime.id);
     expect(fighting.activity?.type).toBe('fight');
     expect(fighting.activity.afk).toBe(true);
