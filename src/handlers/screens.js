@@ -75,13 +75,20 @@ function fmt1(n) {
   return Math.round(n * 10) / 10;
 }
 
-/** «м:сс» до момента iso. */
-function untilText(iso, now = new Date()) {
-  const sec = Math.max(0, Math.round((new Date(iso).getTime() - now.getTime()) / 1000));
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+/** «м:сс», с часа — «ч:мм:сс» (сон 5 ч — «4:59:49», а не «299:49»). */
+function clockText(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const ss = String(s % 60).padStart(2, '0');
+  if (s < 3600) return `${Math.floor(s / 60)}:${ss}`;
+  return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${ss}`;
 }
 
-/** Сколько реального времени осталось до конца таймерного занятия, «м:сс». */
+/** «м:сс» (с часа — «ч:мм:сс») до момента iso. */
+function untilText(iso, now = new Date()) {
+  return clockText((new Date(iso).getTime() - now.getTime()) / 1000);
+}
+
+/** Сколько реального времени осталось до конца таймерного занятия, «м:сс» или «ч:мм:сс». */
 function remainingText(activity, now = new Date()) {
   return untilText(new Date(new Date(activity.started_at).getTime() + minutesToMs(activity.minutes)), now);
 }
@@ -651,5 +658,5 @@ async function afkSection(db, ctx, slime) {
 const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, fmt1, pick, forecastScreen, seasonLine, repairLabel
+  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel
 };
