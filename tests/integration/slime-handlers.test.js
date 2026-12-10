@@ -349,6 +349,27 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(ctx.out.edits.length).toBeGreaterThan(0);
   });
 
+  test('что делает слайм — во всех пяти разделах с переключателем: занят — в рамке, без дела — строкой', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const id = user.selected_slime_id;
+    const shot = async (section) => {
+      await bot.sendCallback(ctx, `m:${section}`);
+      return (ctx.out.edits.pop() || ctx.out.replies.pop()).text;
+    };
+    await database.query('UPDATE slimes SET activity = $2, activity_event_id = NULL WHERE id = $1',
+      [id, JSON.stringify({ type: 'sleep', started_at: new Date().toISOString(), minutes: 300 })]);
+    for (const section of ['slime', 'map', 'work', 'items', 'afk']) {
+      expect([section, await shot(section)]).toEqual([section, expect.stringMatching(/<blockquote><b>💤 Спит — ещё (4:59:\d\d|5:00:00)<\/b><\/blockquote>/)]);
+    }
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [id]);
+    const idle = translate('ru', 'slime.idle');
+    for (const section of ['slime', 'map', 'work', 'items', 'afk']) {
+      const text = await shot(section);
+      expect([section, text.includes(idle), text.includes('<blockquote>')]).toEqual([section, true, false]);
+    }
+  });
+
   test('«Дела» во время сбора и перехода: статус в рамке, кнопок других дел нет — только «Стоп», «Земля» и «Обновить»', async () => {
     const ctx = createCtx(2001);
     const user = await players.getUser(database, 2001);

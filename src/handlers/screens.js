@@ -331,7 +331,7 @@ async function mapSection(db, ctx, slime) {
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
   else if (cell.territory_id) lines.push(ownerLine(ctx, cell, await land.ownerInfo(db, cell.territory_id)));
   lines.push(seasonLine(ctx, new Date()));
-  if (slime.activity?.type === 'move') lines.push('', await activityLine(db, ctx, slime, cell)); // в рамке, как в Делах
+  lines.push('', await activityLine(db, ctx, slime, cell)); // что делает сейчас — во всех пяти разделах; занят — в рамке
   const nature = await natureLines(db, ctx, cell);
   if (nature.lines.length) lines.push('', ...nature.lines);
   lines.push('');
@@ -567,6 +567,8 @@ async function itemsSection(db, ctx, slime) {
   if (load.weight > limits.baseWeightKg + 1e-9) {
     lines.push(ctx.t('inventory.overload', { weight: fmt1(load.weight), max: limits.baseWeightKg, n: OVERLOAD.stepMultiplier }));
   }
+  // Что делает сейчас — как в остальных разделах (занят — в рамке и жирным).
+  lines.push('', await activityLine(db, ctx, slime, await world.getCellInfo(db, slime.q, slime.r)), '');
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'items');
   if (!inv.length) lines.push(ctx.t('inventory.empty'));
