@@ -8,6 +8,11 @@ const FATIGUE = Object.freeze({
   sleepRecoveryPerHour: 20          // сон «где придётся»; убежище — слой 7
 });
 
+// Переутомление (GDD §3.14.5): на смене спать нельзя — усталость растёт выше 100, до max.
+// Пока усталость > 100: дела смены медленнее (slowdown), провал круга (failChance), здоровье не
+// восстанавливается. На max — слайм валится с ног: смена прервана, сон где стоит.
+const OVERWORK = Object.freeze({ max: 150, slowdown: 0.25, failChance: 0.1 });
+
 const FOOD = Object.freeze({
   slots: 3,
   durationMinutes: 60,              // GDD §3.5.2; реальные минуты — без ускорения SIM_TIME_SCALE
@@ -55,4 +60,4 @@ const FOOD_POISON = Object.freeze({
 // Отравление по его виду (diarrhea, vomit…): эффект слота ищется по виду, а не по еде.
 const POISON_BY_KEY = Object.freeze(Object.fromEntries(Object.values(FOOD_POISON.kinds).map((k) => [k.key, k])));
 
-module.exports = { FATIGUE, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY, FOOD_POISON, POISON_BY_KEY };
+module.exports = { FATIGUE, OVERWORK, FOOD, BASE_STATS, STAMINA, FOOD_QUALITY, FOOD_POISON, POISON_BY_KEY };

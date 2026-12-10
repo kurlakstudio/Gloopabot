@@ -75,6 +75,7 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'autoplay.souvenir': 48,
   'autoplay.invent': 47,
   'autoplay.sang_stump': 46,
+  'autoplay.work': 45,
   'autoplay.wander': 6,
   'item.dropped': 5
 });

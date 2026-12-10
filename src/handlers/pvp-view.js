@@ -5,6 +5,7 @@
 const { InlineKeyboard } = require('grammy');
 const { COMBAT } = require('../constants/monsters');
 const { escapeHtml } = require('../utils/html');
+const { outcomeJoke } = require('./fight-view');
 
 const EMOJI = { melee: '💥', ranged: '💦', block: '🛡', flee: '🏃' };
 
@@ -20,7 +21,7 @@ function keyboard(t) {
  * @param {function} t перевод
  * @param {object} s снимок боя (pvpService.snapshot): me, them, myHp, myMax, theirHp, theirMax, round, last, side, outcome
  */
-function renderPvp(t, s) {
+function renderPvp(t, s, random = Math.random) {
   const lines = [t('pvp.title', { me: escapeHtml(s.me), them: escapeHtml(s.them) })];
   lines.push(t('pvp.bars', { hp: s.myHp, hpMax: s.myMax, thp: s.theirHp, thpMax: s.theirMax }));
   if (s.last) {
@@ -36,6 +37,10 @@ function renderPvp(t, s) {
     const won = (s.outcome === 'a_won' && s.side === 'a') || (s.outcome === 'b_won' && s.side === 'b');
     const key = ['fled', 'draw'].includes(s.outcome) ? `pvp.outcome_${s.outcome}` : won ? 'pvp.outcome_won' : 'pvp.outcome_lost';
     lines.push(t(key, { them: escapeHtml(s.them) }));
+    // Шутка исхода — из тех же, что в сводке: победа — «ПК», поражение — гибель, бегство — бегство.
+    const pool = s.outcome === 'fled' ? 'journal.fight_fled' : s.outcome === 'draw' ? null : won ? 'journal.pvp_kill' : 'journal.death';
+    const joke = pool && outcomeJoke(t, [pool], { name: escapeHtml(s.me), victim: escapeHtml(s.them), monster: escapeHtml(s.them) }, random);
+    if (joke) lines.push(joke);
     return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('slime.btn_open'), 's:open') };
   }
   lines.push(t('pvp.choose', { round: s.round, seconds: COMBAT.manualTurnSeconds }));

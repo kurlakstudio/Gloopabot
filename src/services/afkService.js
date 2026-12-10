@@ -19,6 +19,7 @@ const houseService = require('./houseService');
 const marketService = require('./marketService');
 const questService = require('./questService');
 const warService = require('./warService');
+const jobService = require('./jobService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const { FOODS, ITEM_TYPES } = require('../constants/items');
@@ -317,6 +318,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       here: await hereInfo(database, slime),
       shelter: await shelterCell(database, slime, clock.now()),
       stock: await stockOf(database, slime, behavior),
+      work: await jobService.workPlan(database, slime.id, now),
       now
     });
 
@@ -350,6 +352,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       else if (a.type === 'siege') await activity.startSiege(slime.id);
       else if (a.type === 'research') await activity.startResearch(slime.id);
       else if (a.type === 'city') await activity.startCityWork(slime.id, a.role);
+      else if (a.type === 'shift') await activity.startShift(slime.id);
       else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
         await logistics(slime, a, now);
         await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
@@ -425,10 +428,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       loadRatio: gathering.inventoryLoad(inventory).weight / limits.baseWeightKg,
       monstersHere: combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
     };
+    w.work = await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
     if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr) => GATHERABLES.fish.terrains.includes(tr), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
     if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
     const decision = autoplaySim.decide(kind, w);
-    const nextState = { ...state, origin };
+    // На работе — прогулки от постройки, а не от места, где самоиграйка началась.
+    const nextState = { ...state, origin: decision.work ? { q: w.work.q, r: w.work.r } : origin };
     if (decision.nextWanderAt) nextState.next_wander_at = decision.nextWanderAt;
     if (decision.lastNap !== undefined) nextState.last_nap = decision.lastNap;
     if (decision.braveAt) nextState.brave_at = decision.braveAt;
@@ -437,7 +442,10 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const journal = (type, params = {}) => events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type, params });
     try {
       if (a.type === 'sleep') await activity.startSleep(slime.id);
-      else if (a.type === 'nap') {
+      else if (a.type === 'shift') {
+        await activity.startShift(slime.id);
+        await journal('autoplay.work', { temperament: kind, kind: w.work.kind }); // шутка характера на смене
+      } else if (a.type === 'nap') {
         // Соня: храп вне убежища будит зверя клетки — бой спросонья.
         const sleepy = TEMPERAMENTS.sleepy;
         const pool = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });

@@ -11,6 +11,7 @@ const worldSim = require('../sim/world');
 const gathering = require('../sim/gathering');
 const { createRng } = require('../sim/rng');
 const worldFeed = require('./worldFeedService');
+const digestSim = require('../sim/digest');
 const { RAID, GAME } = require('../constants/world');
 
 /** Названия территории клетки для ленты и сообщений. */
@@ -101,7 +102,9 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
       payload: {
         key: stored > 0 ? 'raid.victory_stored' : overloaded ? 'raid.victory_overload' : 'raid.victory', slimeId: slime.id,
         params: { name: slime.name, quantity: reward.quantity, bag: q, stored }, localized: { territory },
-        keys: { boss: `monster.${boss.boss_key}`, resource: `item.${rewardItem}` }
+        keys: { boss: `monster.${boss.boss_key}`, monster: `monster.${boss.boss_key}`, resource: `item.${rewardItem}` },
+        // Шутка победы над этим боссом — та же, что в бою и в сводке.
+        joke: { key: `journal.fight_win_${digestSim.monsterJokeKind(boss.boss_key)}`, fallback: 'journal.fight_win', i: Math.floor(Math.random() * 100) }
       }
     });
   }

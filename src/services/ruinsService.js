@@ -122,7 +122,10 @@ async function defeat(db, boss, now) {
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId, type: 'ruins.win', params: { loot } });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key: 'ruins.victory', slimeId: slime.id, params: { name: slime.name }, localized: names(t), lists: { loot } }
+      payload: {
+        key: 'ruins.victory', slimeId: slime.id, params: { name: slime.name }, localized: names(t), lists: { loot },
+        joke: { key: 'journal.fight_win_ruin_guardian', fallback: 'journal.ruins_win', i: Math.floor(Math.random() * 100) }
+      }
     });
   }
   await worldFeed.publish(db, { key: 'feed.ruins_cleared', localized: names(t), params: {} });

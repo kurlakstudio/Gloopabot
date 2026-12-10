@@ -148,8 +148,14 @@ function currentHp({ hp, hpAt, max, now, sleeping = false, sickUntil = null }) {
 }
 
 /** Усталость после занятия вида kind длиной minutes. */
-function fatigueAfter(fatigue, kind, minutes) {
-  return Math.min(FATIGUE.max, Number(fatigue) + FATIGUE.perMinute[kind] * minutes);
+/** cap — потолок: обычно 100, на смене — до переутомления (GDD §3.14.5). */
+function fatigueAfter(fatigue, kind, minutes, cap = FATIGUE.max) {
+  return Math.min(cap, Number(fatigue) + FATIGUE.perMinute[kind] * minutes);
+}
+
+/** Переутомление (GDD §3.14.5): усталость выше обычного предела. */
+function isOverworked(fatigue) {
+  return Number(fatigue) > FATIGUE.max;
 }
 
 function isExhausted(fatigue) {
@@ -164,5 +170,5 @@ function sleepMinutes(fatigue) {
 module.exports = {
   poisonedBy,
   foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
-  currentStamina, currentHp, fatigueAfter, isExhausted, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
+  currentStamina, currentHp, fatigueAfter, isOverworked, isExhausted, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
 };

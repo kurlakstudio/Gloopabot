@@ -1,7 +1,8 @@
 'use strict';
 
-// Работа и наём (GDD §3.14.1): должность в постройке, заявки, наём и увольнение. Смены, норма
-// и оклад — слой 2. Функции работают внутри транзакции вызывающего.
+// Работа и наём (GDD §3.14): должность в постройке, заявки, наём и увольнение (§3.14.1); сутки,
+// норма, прогулы, оклад и долг (§3.14.2, §3.14.4). Смену как занятие ведёт activityService.
+// Функции работают внутри транзакции вызывающего.
 
 const jobs = require('../repositories/jobs');
 const land = require('../repositories/land');
@@ -10,14 +11,16 @@ const players = require('../repositories/players');
 const events = require('../repositories/events');
 const inspirationSim = require('../sim/inspiration');
 const { JOB_POSTS, JOBS } = require('../constants/jobs');
+const { INSPIRATION } = require('../constants/inspiration');
 
 const HOUR = 60 * 60 * 1000;
+const CHECK_EVENT = 'world.jobs_check';
 
 class JobError extends Error {
   constructor(code, details = {}) {
     super(code);
     // not_owner | no_post | inactive | exists | no_job | taken | not_vacant | not_here | own_house | employed
-    // | applied | no_inspiration | skill | perk | dead | no_application | other_house
+    // | applied | no_inspiration | skill | perk | dead | no_application | other_house | debt
     this.code = code;
     this.details = details;
   }
@@ -70,6 +73,18 @@ async function liveJob(db, job, now = new Date()) {
 async function jobOf(db, slimeId, now = new Date()) {
   const job = await jobs.jobOfSlime(db, slimeId);
   return (await liveJob(db, job, now)) ? job : null;
+}
+
+/**
+ * Что АФК и самоиграйке нужно знать о работе (GDD §3.14.6): клетка постройки и сколько минут
+ * нормы суток осталось. Сутки прошли — новые, норма целиком. Не нанят — null.
+ */
+async function workPlan(db, slimeId, now = new Date()) {
+  const job = await jobOf(db, slimeId, now);
+  if (!job) return null;
+  const start = job.day_started_at ? new Date(job.day_started_at).getTime() : null;
+  const done = start != null && new Date(now).getTime() < start + DAY_MS ? Number(job.day_minutes) : 0;
+  return { jobId: Number(job.id), q: Number(job.q), r: Number(job.r), kind: job.kind, left: Math.max(0, JOBS.quotaMinutes - done) };
 }
 
 /** Почему слайм не подходит на должность (код) — или null (GDD §3.14.1). */
@@ -200,6 +215,7 @@ async function decide(db, owner, applicationId, accept, now = new Date()) {
     return { accepted: false, slime };
   }
   if (job.slime_id) throw new JobError('taken');
+  if (Number(job.debt) > 0) throw new JobError('debt'); // долг по окладу — новый наём закрыт (§3.14.4)
   if (await jobs.jobOfSlime(db, slime.id)) throw new JobError('employed');
   const reason = await unfitReason(db, slime, job, now);
   if (reason) throw new JobError(reason, { min: job.min_practice });
@@ -217,6 +233,7 @@ async function decide(db, owner, applicationId, accept, now = new Date()) {
 async function hireOwn(db, owner, jobId, slimeId, now = new Date()) {
   const job = await ownerJob(db, owner, jobId, now);
   if (job.slime_id) throw new JobError('taken');
+  if (Number(job.debt) > 0) throw new JobError('debt');
   const slime = await players.getSlime(db, slimeId);
   if (!slime || Number(slime.house_id) !== Number(owner.house_id)) throw new JobError('other_house');
   if (await jobs.jobOfSlime(db, slime.id)) throw new JobError('employed');
@@ -253,7 +270,213 @@ async function fire(db, owner, jobId, now = new Date()) {
   return slime;
 }
 
+// ── Сутки, норма, прогулы (GDD §3.14.2) ───────────────────────────────────────
+
+const DAY_MS = JOBS.dayHours * HOUR;
+
+/**
+ * Закрыть прошедшие рабочие сутки: норма не выполнена — прогул (работнику сообщение), выполнена —
+ * счёт прогулов с нуля. Прогулов подряд absenceLimit — увольнение, обоим по сообщению.
+ * @returns {{ job: object|null, fired: boolean }} job — с новыми сутками (null — уволен)
+ */
+async function rollDay(db, job, now = new Date()) {
+  if (!job?.slime_id || !job.day_started_at) return { job, fired: false };
+  let start = new Date(job.day_started_at).getTime();
+  let minutes = Number(job.day_minutes);
+  let absences = Number(job.absences);
+  let changed = false;
+  const slime = await players.getSlime(db, job.slime_id);
+  const worker = await players.getSlimeOwner(db, job.slime_id);
+  const b = await land.getBuilding(db, job.building_id);
+  while (new Date(now).getTime() >= start + DAY_MS) {
+    changed = true;
+    if (minutes < JOBS.quotaMinutes) {
+      absences += 1;
+      if (absences >= JOBS.absenceLimit) {
+        await jobs.setWorker(db, job.id, null, now);
+        await tell(db, worker?.user_id, { key: 'job.absent_fired', slimeId: Number(slime.id), params: { name: slime.name, n: absences }, keys: jobKeys(job, b.kind) });
+        if (Number(slime.house_id) !== Number(job.house_id)) {
+          await tell(db, await userOfHouse(db, job.house_id), { key: 'job.absent_fired_owner', params: { name: slime.name, n: absences }, keys: jobKeys(job, b.kind) });
+        }
+        return { job: null, fired: true };
+      }
+      await tell(db, worker?.user_id, {
+        key: 'job.absence', slimeId: Number(slime.id),
+        params: { name: slime.name, hours: Math.floor(minutes / 60), quota: JOBS.quotaMinutes / 60, left: JOBS.absenceLimit - absences },
+        keys: jobKeys(job, b.kind)
+      });
+    } else {
+      absences = 0;
+    }
+    start += DAY_MS;
+    minutes = 0;
+  }
+  if (!changed) return { job, fired: false };
+  await db.query('UPDATE jobs SET day_started_at = $2, day_minutes = $3, absences = $4 WHERE id = $1', [job.id, new Date(start), minutes, absences]);
+  return { job: { ...job, day_started_at: new Date(start), day_minutes: minutes, absences }, fired: false };
+}
+
+/** Засчитать отработанные минуты в норму текущих суток. */
+async function credit(db, job, minutes, now = new Date()) {
+  const r = await rollDay(db, job, now);
+  if (!r.job) return null;
+  await db.query('UPDATE jobs SET day_minutes = day_minutes + $2 WHERE id = $1', [job.id, minutes]);
+  return { ...r.job, day_minutes: Number(r.job.day_minutes) + Number(minutes) };
+}
+
+// ── Оклад и долг (GDD §3.14.4) ─────────────────────────────────────────────────
+
+/** Взять n монет у рода: со складов рода (сначала склада территории), иначе из запаса рода. */
+async function takeCoins(db, houseId, territoryId, coin, n) {
+  if (n <= 0) return true;
+  if (await require('./houseService').takeFromStorages(db, houseId, territoryId, { [coin]: n })) return true;
+  const { rows: [st] } = await db.query(
+    'SELECT id, quantity FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 FOR UPDATE',
+    [INSPIRATION.stockContainer, houseId, coin]
+  );
+  if (!st || Number(st.quantity) < n) return false;
+  if (Number(st.quantity) === n) await db.query('DELETE FROM items WHERE id = $1', [st.id]);
+  else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [st.id, n]);
+  return true;
+}
+
+/**
+ * Погасить долг по окладу (GDD §3.14.4) — тому слайму, кому он причитается, из первых монет рода.
+ * notify — сообщить ему (вне смены). @returns {number} сколько выплачено
+ */
+async function settleDebt(db, job, { notify = false } = {}) {
+  const debt = Number(job.debt);
+  if (debt <= 0 || !job.debt_slime_id) return 0;
+  const b = await land.getBuilding(db, job.building_id);
+  if (!(await takeCoins(db, job.house_id, b.territory_id, job.salary_coin, debt))) return 0;
+  await items.addToInventory(db, job.debt_slime_id, { typeKey: job.salary_coin, quantity: debt });
+  await db.query('UPDATE jobs SET debt = 0, debt_slime_id = NULL WHERE id = $1', [job.id]);
+  if (notify) {
+    const s = await players.getSlime(db, job.debt_slime_id);
+    const owner = await players.getSlimeOwner(db, s.id);
+    await tell(db, owner?.user_id, {
+      key: 'job.debt_paid', slimeId: Number(s.id), params: { name: s.name, n: debt }, keys: { ...jobKeys(job, b.kind), coin: `item.${job.salary_coin}` }
+    });
+  }
+  return debt;
+}
+
+/**
+ * Оклад за отработанные минуты; сначала — старый долг. Нечем платить — в долг этому работнику;
+ * при появлении долга — сообщение хозяину. @returns {{ paid, debt }}
+ */
+async function pay(db, job, slime, minutes) {
+  const fresh = await jobs.getJob(db, job.id);
+  const wasDebt = Number(fresh.debt);
+  const paidDebt = await settleDebt(db, fresh);
+  const due = Math.floor(Number(fresh.salary_amount) * minutes / 60);
+  const debtLeft = paidDebt ? 0 : wasDebt;
+  if (due <= 0) return { paid: paidDebt, debt: debtLeft };
+  const b = await land.getBuilding(db, job.building_id);
+  if (!debtLeft && await takeCoins(db, fresh.house_id, b.territory_id, fresh.salary_coin, due)) {
+    await items.addToInventory(db, slime.id, { typeKey: fresh.salary_coin, quantity: due });
+    return { paid: paidDebt + due, debt: 0 };
+  }
+  const debt = debtLeft + due;
+  await db.query('UPDATE jobs SET debt = $2, debt_slime_id = $3 WHERE id = $1', [job.id, debt, slime.id]);
+  if (!wasDebt) {
+    await tell(db, await userOfHouse(db, fresh.house_id), {
+      key: 'job.debt_owner', params: { name: slime.name, debt }, keys: { ...jobKeys(fresh, b.kind), coin: `item.${fresh.salary_coin}` }
+    });
+  }
+  return { paid: paidDebt, debt };
+}
+
+// ── Заказ ремесленнику и склад хозяина (GDD §3.14.3) ──────────────────────────
+
+/** Рецепты, которые может заказать хозяин: навык должности, без выключенных. */
+function orderRecipes(post) {
+  const def = Object.values(JOB_POSTS).find((p) => p.post === post);
+  if (!def?.craft) return [];
+  const { RECIPES } = require('../constants/recipes');
+  return Object.entries(RECIPES).filter(([, r]) => r.skill === def.skill).map(([k]) => k);
+}
+
+/** Сменить заказ по кругу: field 'recipe' — следующий рецепт; 'count' — сколько (5…50, потом 0 — снять). */
+async function cycleOrder(db, owner, jobId, field, now = new Date()) {
+  const job = await ownerJob(db, owner, jobId, now);
+  const recipes = orderRecipes(job.post);
+  if (!recipes.length) throw new JobError('no_post');
+  let recipe = job.order_recipe && recipes.includes(job.order_recipe) ? job.order_recipe : null;
+  let left = Number(job.order_left) || 0;
+  if (field === 'recipe') {
+    recipe = recipes[(recipes.indexOf(recipe) + 1) % recipes.length];
+    if (!left) left = JOBS.orderCounts[0];
+  } else {
+    const steps = [...JOBS.orderCounts, 0];
+    left = steps[(steps.indexOf(left) + 1) % steps.length] ?? JOBS.orderCounts[0];
+    if (!recipe) recipe = recipes[0];
+  }
+  await db.query('UPDATE jobs SET order_recipe = $2, order_left = $3 WHERE id = $1', [job.id, recipe, left]);
+  return { ...job, order_recipe: recipe, order_left: left };
+}
+
+/** Склады рода (постройки «склад»): склад территории — первым. */
+async function houseStorages(db, houseId, territoryId) {
+  const { rows } = await db.query(
+    `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active' ORDER BY (territory_id = $2) DESC, id`,
+    [houseId, territoryId]
+  );
+  return rows.map((r) => r.id);
+}
+
+/** Сколько предметов типа на складах рода. */
+async function storagesCount(db, houseId, territoryId, typeKey) {
+  const ids = await houseStorages(db, houseId, territoryId);
+  if (!ids.length) return 0;
+  const { rows: [r] } = await db.query(
+    "SELECT COALESCE(sum(quantity), 0)::int AS n FROM items WHERE container_type = 'storage' AND container_id = ANY($1::bigint[]) AND type_key = $2",
+    [ids, typeKey]
+  );
+  return r.n;
+}
+
+/** Изделие работника — на склад рода (склад территории первым): с качеством, редкостью и подписью мастера. */
+async function deposit(db, houseId, territoryId, product) {
+  const [storageId] = await houseStorages(db, houseId, territoryId);
+  if (!storageId) return false;
+  await db.query(
+    `INSERT INTO items (type_key, quantity, quality, rarity, maker_slime_id, maker_name, durability, container_type, container_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'storage', $8)`,
+    [product.typeKey, product.quantity || 1, product.quality ?? 3, product.rarity || 1, product.makerSlimeId || null, product.makerName || null, product.durability ?? null, storageId]
+  );
+  return true;
+}
+
+// ── Проверка воркером: сутки и закрытые места ─────────────────────────────────
+
+async function checkJobs(db, now = new Date()) {
+  const { rows } = await db.query('SELECT * FROM jobs ORDER BY id');
+  let n = 0;
+  for (const job of rows) {
+    const live = await liveJob(db, job, now);
+    if (live && Number(live.debt) > 0) await settleDebt(db, live, { notify: true }); // монеты появились — долг гасится сам
+    if (live?.slime_id && (await rollDay(db, live, now)).fired) n++;
+  }
+  return n;
+}
+
+async function scheduleCheck(db, now) {
+  const { rows } = await db.query("SELECT 1 FROM scheduled_events WHERE type = $1 AND status = 'pending' LIMIT 1", [CHECK_EVENT]);
+  if (rows.length) return false;
+  await events.scheduleEvent(db, { type: CHECK_EVENT, dueAt: new Date(new Date(now).getTime() + JOBS.checkMinutes * 60000), payload: {} });
+  return true;
+}
+
+async function handleCheckEvent(db, event, now) {
+  await checkJobs(db, now);
+  await events.scheduleEvent(db, { type: CHECK_EVENT, dueAt: new Date(new Date(now).getTime() + JOBS.checkMinutes * 60000), payload: {} });
+  return 'done';
+}
+
 module.exports = {
+  workPlan,
   JobError, postOf, usable, liveJob, jobOf, unfitReason, openVacancy, cycleTerm, closeVacancy,
-  apply, decide, hireOwn, quit, fire, applicationsSince: since
+  apply, decide, hireOwn, quit, fire, applicationsSince: since,
+  rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, scheduleCheck, handleCheckEvent, CHECK_EVENT
 };

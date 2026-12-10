@@ -83,7 +83,7 @@ registerInspirationHandlers(bot, { database, inspiration, ...screen });
 registerTradeHandlers(bot, { database, trade: createTradeService({ database, clock: systemClock }), ...screen });
 registerLandHandlers(bot, { database, activity, ...screen });
 registerBuildingHandlers(bot, { database, activity, ...screen });
-registerJobHandlers(bot, { database, ...screen });
+registerJobHandlers(bot, { database, activity, ...screen });
 registerMarketHandlers(bot, { database, ...screen });
 registerBookHandlers(bot, { database, activity, ...screen });
 registerQuestHandlers(bot, { database, ...screen });

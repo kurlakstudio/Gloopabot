@@ -40,7 +40,11 @@ const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { QUALITY_CAP } = require('../constants/items');
-const { FOOD_POISON, FATIGUE } = require('../constants/needs');
+const { FOOD_POISON, FATIGUE, OVERWORK, FOOD } = require('../constants/needs');
+const behaviorSim = require('../sim/behavior');
+const jobService = require('./jobService');
+const inspirationSim = require('../sim/inspiration');
+const { JOBS } = require('../constants/jobs');
 const { isAuto } = require('../sim/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
@@ -321,6 +325,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const b = await land.getBuilding(db, buildingId);
       if (!b || !banditryContainer(b) || b.q !== slime.q || b.r !== slime.r) throw new ActivityError('not_here');
       if (b.house_id === slime.house_id) throw new ActivityError('own_building');
+      // Работник на смене сторожит склад (GDD §3.14.3): сначала победить его в бою.
+      const { rows: [guard] } = await db.query(
+        "SELECT s.id FROM jobs j JOIN slimes s ON s.id = j.slime_id WHERE j.building_id = $1 AND s.activity->>'type' = 'shift'", [b.id]
+      );
+      if (guard) throw new ActivityError('guarded');
       await db.query('INSERT INTO casus_belli (house_id, against_house_id, reason) VALUES ($1, $2, $3)', [b.house_id, slime.house_id, 'banditry']);
       const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
       await events.enqueueMessage(db, {
@@ -378,6 +387,214 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   /** Лечь спать «где придётся» (убежища — слой 7). */
   /** opts.napMinutes — Соня в самоиграйке спит и без усталости (GDD §3.5.7). */
+  // ── Смена (GDD §3.14.2): работа на клетке постройки кругами по часу ────────────
+
+  /** Начать смену: слайм нанят, стоит на клетке постройки, вдохновлён; усталость — до переутомления. */
+  async function startShift(slimeId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
+      if (Number(slime.fatigue) >= OVERWORK.max) throw new ActivityError('exhausted');
+      let job = await jobService.jobOf(db, slime.id, now);
+      if (job) job = (await jobService.rollDay(db, job, now)).job && job;
+      if (!job) throw new ActivityError('no_job');
+      if (Number(job.q) !== Number(slime.q) || Number(job.r) !== Number(slime.r)) throw new ActivityError('shift_not_here');
+      if (!inspirationSim.isActive(slime, now)) throw new ActivityError('shift_no_inspiration');
+      const rounds = Math.round(JOBS.shiftMinutes / JOBS.roundMinutes);
+      return schedule(db, slime, {
+        type: 'shift', jobId: Number(job.id), buildingId: Number(job.building_id), post: job.post, kind: job.kind,
+        round: 0, rounds, worked: 0, paid: 0, debt: 0, failed: 0, done: {}
+      }, JOBS.roundMinutes);
+    });
+  }
+
+  /**
+   * Обязанность одного круга (GDD §3.14.3): смотритель — городское дело по худшему показателю,
+   * библиотекарь — очки науки хозяину, ремесленник — заказ хозяина, батрак — поле по сезону;
+   * нечего делать — сторожит. k — доля сделанного (переутомление замедляет).
+   * @returns {{ skill, success, done }}
+   */
+  async function dutyRound(db, slime, job, k, rng) {
+    const b = await land.getBuilding(db, job.building_id);
+    const post = jobService.postOf(b);
+    const guard = (extra = {}) => ({ skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, ...extra } });
+    if (post?.craft) {
+      const recipe = RECIPES[job.order_recipe];
+      if (!recipe || Number(job.order_left) <= 0) return guard({ noOrder: 1 });
+      if (recipe.knowledge && !(await knowledgeService.has(db, b.house_id, recipe.knowledge))) return guard({ noOrder: 1 });
+      const workshop = BUILDINGS[b.kind].workshop?.skill === recipe.skill ? BUILDINGS[b.kind].workshop : null;
+      const L = await settlementService.sizeOf(db, b.territory_id);
+      const per = recipe.minutes * (workshop?.speed || 1) * (1 - SETTLEMENT.bonus.craftSpeed * L);
+      let n = Math.min(Number(job.order_left), Math.max(1, Math.floor((JOBS.roundMinutes * k) / per)));
+      const need = (m) => Object.fromEntries(Object.entries(recipe.inputs).map(([t, q]) => [t, q * m]));
+      while (n > 0 && !(await houseService.takeFromStorages(db, b.house_id, b.territory_id, need(n)))) n--;
+      if (!n) return guard({ noMaterials: 1 });
+      const skill = await items.getSkill(db, slime.id, recipe.skill);
+      const bonus = workshop ? ((await knowledgeService.has(db, b.house_id, 'mastery')) ? SCIENCE.effects.masteryQuality : workshop.quality) : 0;
+      for (let i = 0; i < n; i++) {
+        await jobService.deposit(db, b.house_id, b.territory_id, {
+          typeKey: recipe.output, quantity: recipe.quantity || 1, rarity: crafting.rollRarity(rng),
+          quality: Math.min(QUALITY_CAP, crafting.rollQuality(rng, skill.practice) + bonus),
+          makerSlimeId: slime.id, makerName: slime.name, durability: GEAR[recipe.output]?.durability ?? null
+        });
+      }
+      await db.query('UPDATE jobs SET order_left = GREATEST(0, order_left - $2) WHERE id = $1', [job.id, n]);
+      return { skill: recipe.skill, success: true, done: { crafted: { [recipe.output]: n * (recipe.quantity || 1) } } };
+    }
+    if (post?.farm) {
+      const def = BUILDINGS.farm.farm;
+      const { season, field } = houseService.fieldNow(b, clock.now());
+      const next = { ...field };
+      const done = {};
+      if (season === 'spring' && field.sown < def.plots) {
+        const most = Math.floor((JOBS.roundMinutes * k) / FARMING.minutes) * FARMING.sowPerAction;
+        const n = Math.min(most, def.plots - field.sown, await jobService.storagesCount(db, b.house_id, b.territory_id, def.seed));
+        if (n > 0 && await houseService.takeFromStorages(db, b.house_id, b.territory_id, { [def.seed]: n })) { next.sown += n; done.sown = n; }
+      } else if (season === 'summer' && field.sown > 0 && !field.watered) {
+        next.watered = true;
+        done.watered = 1;
+      } else if (season === 'autumn') {
+        const left = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1)) - field.harvested;
+        if (left > 0) {
+          for (const p of gathering.rollNaturalQuality(rng, left)) {
+            if (!(await jobService.deposit(db, b.house_id, b.territory_id, { typeKey: def.seed, quantity: p.quantity, quality: p.quality }))) {
+              await houseService.income(db, b.house_id, b.territory_id, def.seed, p.quantity, p.quality);
+            }
+          }
+          next.harvested += left;
+          done.harvested = left;
+        }
+      }
+      if (!Object.keys(done).length) return guard(season === 'spring' ? { noSeeds: 1 } : {});
+      await db.query("UPDATE buildings SET state = jsonb_set(COALESCE(state, '{}'::jsonb), '{field}', $2::jsonb) WHERE id = $1", [b.id, JSON.stringify(next)]);
+      return { skill: 'farming', success: true, done };
+    }
+    if (job.post === 'warden') {
+      const state = b.state || {};
+      const role = Object.entries(SETTLEMENT.roles)
+        .sort(([, x], [, y]) => (Number(state[y.metric]) || 0) - (Number(state[x.metric]) || 0))[0][0];
+      const { skill } = SETTLEMENT.roles[role];
+      const row = await items.getSkill(db, slime.id, skill);
+      const res = await settlementService.work(db, b.id, role, Number(row.practice) * k);
+      return { skill, success: Boolean(res), done: res ? { [res.metric]: res.cut } : {} };
+    }
+    if (job.post === 'librarian' && b.state?.target) {
+      const skill = await items.getSkill(db, slime.id, 'scholarship');
+      const L = await settlementService.sizeOf(db, b.territory_id);
+      const points = Math.floor((SCIENCE.research.base + Math.floor(skill.practice * SCIENCE.research.perPractice) + SETTLEMENT.bonus.research * L) * k);
+      const res = points > 0 ? await knowledgeService.addPoints(db, b.house_id, b.state.target, points, clock.now()) : null;
+      return { skill: 'scholarship', success: Boolean(res), done: res ? { science: points } : {} };
+    }
+    return { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes } };
+  }
+
+  /** Итог смены — одним сообщением (GDD §3.14.7): что сделано, оклад или долг, норма суток. */
+  async function shiftSummary(db, slime, act, { key, job }) {
+    const lines = [];
+    const d = act.done || {};
+    if (d.filth || d.disease || d.crime) lines.push({ key: 'job.line_warden', params: { filth: d.filth || 0, disease: d.disease || 0, crime: d.crime || 0 } });
+    if (d.science) lines.push({ key: 'job.line_science', params: { points: d.science } });
+    if (d.crafted) lines.push({ key: 'job.line_crafted', lists: { list: Object.entries(d.crafted).map(([typeKey, quantity]) => ({ typeKey, quantity })) } });
+    if (d.sown) lines.push({ key: 'job.line_sown', params: { n: d.sown } });
+    if (d.watered) lines.push({ key: 'job.line_watered' });
+    if (d.harvested) lines.push({ key: 'job.line_harvested', params: { n: d.harvested } });
+    if (d.noOrder) lines.push({ key: 'job.line_no_order' });
+    if (d.noMaterials) lines.push({ key: 'job.line_no_materials' });
+    if (d.noSeeds) lines.push({ key: 'job.line_no_seeds' });
+    if (d.guarded) lines.push({ key: 'job.line_guarded', params: { hours: Math.round(d.guarded / 60) } });
+    if (act.failed) lines.push({ key: 'job.line_failed', params: { n: act.failed } });
+    if (act.paid) lines.push({ key: 'job.line_paid', params: { n: act.paid }, keys: { coin: `item.${job?.salary_coin || 'coin_copper'}` } });
+    if (act.debt) lines.push({ key: 'job.line_debt', params: { n: act.debt }, keys: { coin: `item.${job?.salary_coin || 'coin_copper'}` } });
+    const fresh = job && await require('../repositories/jobs').getJob(db, job.id);
+    if (fresh) lines.push({ key: 'job.line_quota', params: { day: Math.floor(Number(fresh.day_minutes) / 60), quota: JOBS.quotaMinutes / 60 } });
+    // Самоиграйка: шутка характера на смене — та же, что в сводке (GDD §3.14.6).
+    const temperament = slime.temperament || 'glutton';
+    const joke = slime.autoplay_since && !slime.afk
+      ? { key: `journal.autoplay_work_${temperament}`, fallback: 'journal.autoplay_work', i: Math.floor(Math.random() * 100) } : undefined;
+    if (joke) lines.push({ key: 'job.line_joke' });
+    await notify(db, slime, key, { hours: Math.round(act.worked / 60 * 10) / 10 }, {
+      keys: { post: `job.post_${act.post}`, building: `building.${act.kind}`, kind: `building.${act.kind}` }, lines, joke,
+      buttons: key === 'job.shift_done' ? [{ key: 'job.btn_shift_again', data: 'j:shift' }] : undefined
+    });
+    // Хозяину — в сводку рода (GDD §3.14.7): кто, сколько отработал, что сделал, сколько оплачено.
+    if (job && act.worked > 0) {
+      await events.addJournalEntry(db, {
+        houseId: job.house_id, slimeId: slime.id, type: 'job.worked',
+        params: {
+          name: slime.name, post: act.post, minutes: act.worked, paid: act.paid || 0, debt: act.debt || 0,
+          coin: job.salary_coin || 'coin_copper', crafted: act.done?.crafted || {}, collapsed: key === 'job.shift_collapsed'
+        }
+      });
+    }
+  }
+
+  /** Засчитать отработанное (норма и оклад) — круг или его часть при «Стопе». */
+  async function creditShift(db, slime, job, act, minutes) {
+    if (!job || minutes <= 0) return act;
+    await jobService.credit(db, job, minutes, clock.now());
+    const pay = await jobService.pay(db, job, slime, minutes);
+    return { ...act, worked: act.worked + minutes, paid: act.paid + pay.paid, debt: pay.debt };
+  }
+
+  /** Поесть между кругами смены: пустой слот сытости и есть что съесть — лучшее (реакция «Несвежая еда»). */
+  async function eatBetweenRounds(db, slime, now) {
+    if (needs.activeSlots(slime.food_slots, now).length >= FOOD.slots) return null;
+    const reactions = behaviorSim.normalizeBehavior(slime.behavior).reactions;
+    const food = behaviorSim.bestFood(await items.listInventory(db, slime.id), slime.food_slots, now, reactions);
+    return food ? eatItem(db, slime, food, now) : null;
+  }
+
+  async function shiftRound(db, slime, act) {
+    const now = clock.now();
+    const job = await jobService.jobOf(db, slime.id, now);
+    const here = job && Number(job.id) === act.jobId && Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r);
+    if (!here || !inspirationSim.isActive(slime, now)) {
+      await finish(db, slime);
+      await shiftSummary(db, slime, act, { key: 'job.shift_lost', job });
+      return 'done';
+    }
+    // Переутомление (GDD §3.14.5): медленнее, провал круга, здоровье не восстанавливается.
+    const over = needs.isOverworked(slime.fatigue);
+    let next = { ...act };
+    if (over && rngFor(slime.activity_event_id).next() < OVERWORK.failChance) {
+      next.failed = (next.failed || 0) + 1;
+    } else {
+      const r = await dutyRound(db, slime, job, over ? 1 / (1 + OVERWORK.slowdown) : 1, rngFor(slime.activity_event_id));
+      await applySkill(db, slime, r.skill, r.success, now);
+      const done = { ...next.done };
+      for (const [k, v] of Object.entries(r.done)) {
+        if (v && typeof v === 'object') {
+          done[k] = { ...(done[k] || {}) };
+          for (const [t, n] of Object.entries(v)) done[k][t] = (done[k][t] || 0) + n;
+        } else {
+          done[k] = (done[k] || 0) + v;
+        }
+      }
+      next.done = done;
+    }
+    const fatigue = needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier, OVERWORK.max);
+    await players.updateSlimeNeeds(db, slime.id, { fatigue, ...(over ? { hp: slime.hp, hp_at: now } : {}) });
+    next = await creditShift(db, slime, job, next, act.minutes);
+    slime = { ...slime, fatigue };
+    // Усталость на пределе — валится с ног: смена прервана, сон где стоит, без отдыха.
+    if (fatigue >= OVERWORK.max) {
+      await shiftSummary(db, slime, next, { key: 'job.shift_collapsed', job });
+      const v = vitalsAt(slime, now);
+      await players.updateSlimeNeeds(db, slime.id, { hp: over ? slime.hp : v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
+      await schedule(db, slime, { type: 'sleep', shelter: false }, needs.sleepMinutes(fatigue));
+      return 'done';
+    }
+    if (next.round + 1 < next.rounds) {
+      // Между кругами АФК и самоиграйка едят из сумки, если слот пуст (GDD §3.14.6).
+      if (isAuto(slime)) await eatBetweenRounds(db, slime, now);
+      await schedule(db, slime, { ...next, round: next.round + 1 }, JOBS.roundMinutes);
+      return 'done';
+    }
+    await finish(db, slime);
+    await shiftSummary(db, slime, next, { key: 'job.shift_done', job });
+    return 'done';
+  }
+
   async function startSleep(slimeId, { napMinutes = 0 } = {}) {
     return database.transaction(async (db) => {
       const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
@@ -402,6 +619,13 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const inv = await items.listInventory(db, slime.id);
       const item = inv.find((i) => String(i.id) === String(itemId));
       if (!item) throw new ActivityError('not_food');
+      return eatItem(db, slime, item, now);
+    });
+  }
+
+  /** Съесть предмет (в транзакции вызывающего, слайм заблокирован): сытость или отравление. */
+  async function eatItem(db, slime, item, now) {
+    {
       const refusal = needs.eatRefusal(slime.food_slots, item.type_key, now);
       if (refusal) throw new ActivityError(refusal);
       await items.takeOneById(db, slime.id, item.id);
@@ -436,7 +660,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         houseId: owner.house_id, slimeId: slime.id, type: 'food.poisoned', params: { food: item.type_key, poison: kind.key }
       });
       return { food: item.type_key, poison: kind.key };
-    });
+    }
   }
 
   /** Прервать текущее занятие (не путь — путь останавливает movementService). */
@@ -471,6 +695,13 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       if (slime.activity.type === 'repair') {
         await items.giveBack(db, slime.id, slime.activity.material, slime.activity.taken, slime.activity.cost);
+      }
+      if (slime.activity.type === 'shift') {
+        // Ушёл со смены — засчитано отработанное в этом круге (норма и оклад), итог — одним сообщением.
+        const part = Math.max(0, Math.floor((clock.now() - new Date(slime.activity.started_at)) / minutesToMs(1)));
+        const job = await jobService.jobOf(db, slime.id, clock.now());
+        const act = await creditShift(db, slime, job, slime.activity, Math.min(part, slime.activity.minutes));
+        if (act.worked > 0) await shiftSummary(db, slime, act, { key: 'job.shift_stopped', job });
       }
       if (slime.activity.type === 'sleep') {
         // Прерванный сон снимает усталость пропорционально проспанному.
@@ -698,6 +929,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'shift') return shiftRound(db, slime, act);
+
     if (act.type === 'city') {
       const { skill } = SETTLEMENT.roles[act.role];
       const row = await items.getSkill(db, slime.id, skill);
@@ -882,7 +1115,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, startCityWork, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, startCityWork, startShift, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

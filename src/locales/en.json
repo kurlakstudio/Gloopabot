@@ -77,7 +77,8 @@
     "poison_slot": "   {{icon}} {{poison}} ({{item}}): slot taken for {{left}} · {{effect}}",
     "food_title_slow": "🍽 Fed: tasks {{speed}}% slower",
     "temperament": "🎭 Temperament: {{t}}",
-    "autoplay_on": "🌀 on its own for {{left}}"
+    "autoplay_on": "🌀 on its own for {{left}}",
+    "shift": "💼 On shift: {{post}} · round {{round}}/{{rounds}} · ends in {{left}}"
   },
   "move": {
     "started": "Let's go!",
@@ -152,7 +153,11 @@
     "error_no_manor": "No manor here.",
     "error_defenders": "Defenders on the territory — fight first.",
     "error_need_knowledge": "Requires realm knowledge: {{knowledge}}.",
-    "error_no_target": "The library has no knowledge chosen."
+    "error_no_target": "The library has no knowledge chosen.",
+    "error_no_job": "The slime has no job.",
+    "error_shift_not_here": "A shift is only on your building's cell.",
+    "error_shift_no_inspiration": "Only a slime with active inspiration can work.",
+    "error_guarded": "A worker on shift guards the storage — beat them first (⚔️ Attack)."
   },
   "gather": {
     "success": "🧺 {{name}} gathered: {{resource}} ×{{quantity}}.\n<i>{{joke}}</i>",
@@ -312,7 +317,7 @@
     "fled": "🏃 {{name}} got away from the {{monster}}.",
     "dead": "💀 {{name}} fell in battle: {{monster}}. Revives in 30 minutes at the starter zone centre.",
     "timeout": "⏰ {{name}} got no order and blocked on its own.",
-    "revived": "✨ {{name}} is alive again — at the starter zone center.\n<i>“That was… educational.”</i>",
+    "revived": "✨ {{name}} is alive again — at the starter zone center.\n<i>{{joke}}</i>",
     "started": "To battle!",
     "btn_back": "⚔️ Back to the fight",
     "error_not_found": "Slime not found.",
@@ -321,7 +326,7 @@
     "error_exhausted": "Worn out — sleep first.",
     "error_no_monsters": "Nothing to hunt here.",
     "error_not_fighting": "The fight is already over.",
-    "dead_afk": "💀 {{name}} fell to the {{monster}} while in AFK. Revives in 30 minutes at the starter zone center.",
+    "dead_afk": "💀 {{name}} fell to the {{monster}} while in AFK. Revives in 30 minutes at the starter zone center.\n<i>{{joke}}</i>",
     "error_no_boss": "The boss has already fallen.",
     "error_not_here": "The boss is on another territory.",
     "act_block": "Block",
@@ -330,9 +335,9 @@
     "dead_lost": "🎒 Lost: {{list}}",
     "dead_nothing_lost": "🎒 No resources lost.",
     "dead_worn": "🛡 Gear wear: {{list}}",
-    "dead_afk_lost": "💀 {{name}} fell to «{{monster}}» in AFK. Lost: {{lost}}. Revives in 30 minutes at the starter zone centre.",
-    "dead_afk_worn": "💀 {{name}} fell to «{{monster}}» in AFK. Gear wear: {{worn}}. Revives in 30 minutes at the starter zone centre.",
-    "dead_afk_both": "💀 {{name}} fell to «{{monster}}» in AFK. Lost: {{lost}}. Gear wear: {{worn}}. Revives in 30 minutes at the starter zone centre."
+    "dead_afk_lost": "💀 {{name}} fell to «{{monster}}» in AFK. Lost: {{lost}}. Revives in 30 minutes at the starter zone centre.\n<i>{{joke}}</i>",
+    "dead_afk_worn": "💀 {{name}} fell to «{{monster}}» in AFK. Gear wear: {{worn}}. Revives in 30 minutes at the starter zone centre.\n<i>{{joke}}</i>",
+    "dead_afk_both": "💀 {{name}} fell to «{{monster}}» in AFK. Lost: {{lost}}. Gear wear: {{worn}}. Revives in 30 minutes at the starter zone centre.\n<i>{{joke}}</i>"
   },
   "monster": {
     "slug_beetle": "Slug beetle",
@@ -1263,6 +1268,126 @@
       "The town hall is ready! The mayor’s first decree: a holiday in its honour.",
       "The town hall is done. The tower clock does not tick yet, but looks important.",
       "The town hall bell rang. So far only by accident."
+    ],
+    "autoplay_work": [
+      "{{name}} showed up for a shift at “{{kind}}” all by itself. The owner checked it for fever.",
+      "{{name}} clocked in at “{{kind}}”: arrived, gurgled, got to work.",
+      "{{name}} worked at “{{kind}}” without reminders. The owner suspects a trick."
+    ],
+    "autoplay_work_glutton": [
+      "🍽 {{name}} ate everything in the “{{kind}}” storage during the shift… no wait — just its own berries.",
+      "🍽 {{name}} works at “{{kind}}” with its mouth full. The work is fine; the supplies are not.",
+      "🍽 {{name}} declared a lunch break at “{{kind}}”. Three times per round."
+    ],
+    "autoplay_work_sleepy": [
+      "😴 {{name}} came to a shift at “{{kind}}” and honestly did not fall asleep. Almost.",
+      "😴 {{name}} yawned at “{{kind}}” so hard it blew the dust off every shelf. The owner calls it cleaning.",
+      "😴 {{name}} works at “{{kind}}” with its eyes closed. Says it helps focus."
+    ],
+    "autoplay_work_hamster": [
+      "🐹 {{name}} tried to take a nail home from “{{kind}}”. The nail was confiscated.",
+      "🐹 {{name}} sorted everything at “{{kind}}” into piles. Its own piles. Just in case.",
+      "🐹 {{name}} stuffed its cheeks with wood shavings at “{{kind}}”. Won’t say why."
+    ],
+    "autoplay_work_fisher": [
+      "🎣 {{name}} cast a line into the water barrel at “{{kind}}”. Not biting.",
+      "🎣 {{name}} told everyone at “{{kind}}” about a fish THIS big. Only a stump listened.",
+      "🎣 {{name}} waits for a bite at “{{kind}}” with a bucket. The bucket is waiting too."
+    ],
+    "autoplay_work_brawler": [
+      "⚔️ {{name}} challenged a wall at “{{kind}}” to a duel. A draw.",
+      "⚔️ {{name}} guards “{{kind}}” so fiercely even flies take a detour.",
+      "⚔️ {{name}} picked a fight with a broom at “{{kind}}”. The broom won on points."
+    ],
+    "autoplay_work_tourist": [
+      "🧭 {{name}} pondered on shift: if work is a path, where does it lead? Answer: back to “{{kind}}”.",
+      "🧭 {{name}} called “{{kind}}” the most fascinating place in the world. For the first half hour.",
+      "🧭 {{name}} drew a map of its workplace at “{{kind}}”. Got lost in it."
+    ],
+    "autoplay_work_inventor": [
+      "🧪 {{name}} invented a new way to work at “{{kind}}”. The old one was better.",
+      "🧪 {{name}} at “{{kind}}”: no kaboom today. The owner calls it the shift’s main achievement.",
+      "🧪 {{name}} fitted a bell to the door at “{{kind}}”. Now everything rings except the bell."
+    ],
+    "autoplay_work_minstrel": [
+      "🎵 {{name}} sang a work song at “{{kind}}”. The work kept the rhythm, just slower.",
+      "🎵 {{name}} composed a ballad about the 12-hour quota at “{{kind}}”. Listeners wept.",
+      "🎵 {{name}} kept the beat with a hammer at “{{kind}}”. The neighbours applauded. On the wall."
+    ],
+    "autoplay_work_coward": [
+      "🐰 {{name}} jumped at every creak of the door at “{{kind}}”. A very… alert guard.",
+      "🐰 {{name}} hid at “{{kind}}” when someone walked in. The visitor got scared too.",
+      "🐰 {{name}} guards “{{kind}}” from under the table. Poor view, but safe."
+    ],
+    "fight_win_slug_beetle": [
+      "The slug beetle wanted a slime for lunch. {{name}} disagreed with the menu.",
+      "{{name}} cracked the slug beetle’s shell. Inside: chitin and a very disappointed beetle.",
+      "The slug beetle blocked till the end. {{name}} outlasted it."
+    ],
+    "fight_win_biter_hare": [
+      "The biter hare bit {{name}} on the side. {{name}} bit its pride.",
+      "{{name}} caught up with the biter hare. The hare still can’t believe it — slimes are slow!",
+      "The biter hare hopped, bit, hopped again. {{name}} just waited for it to get tired."
+    ],
+    "fight_win_marsh_toad": [
+      "The marsh toad spat accurately, but {{name}} is wet anyway. Not impressed.",
+      "{{name}} out-croaked the marsh toad. Won on points and on volume.",
+      "The marsh toad thought it ruled the swamp. {{name}} quietly corrected it."
+    ],
+    "fight_win_stone_crab": [
+      "The stone crab hid in its block all fight. {{name}} knocked — and came in.",
+      "{{name}} beat the stone crab. Didn’t keep the claws — too heavy.",
+      "The stone crab retreated sideways, attacked sideways and lost sideways."
+    ],
+    "fight_win_steppe_wolf": [
+      "The steppe wolf howled at the moon. {{name}} howled at the wolf. The wolf became loot.",
+      "{{name}} beat the steppe wolf. The rest of the pack pretended not to know it.",
+      "The steppe wolf counted on slime for dinner. Dinner fought back."
+    ],
+    "fight_win_coin_golem": [
+      "The coin golem jingled to the end. {{name}} broke it into small change.",
+      "{{name}} beat the coin golem and finally understood “easy money”.",
+      "The coin golem offered a bribe. {{name}} took everything, no negotiations."
+    ],
+    "fight_win_thorn_giant": [
+      "The Thistle Giant pricked everyone. {{name}} now knows where its roots are.",
+      "{{name}} weeded the Thistle Giant. The territory’s gardens say thanks.",
+      "The Thistle Giant fell. {{name}} is covered in prickles, but proud."
+    ],
+    "fight_win_clay_golem": [
+      "The Clay Golem crumbled into shards. {{name}} tried to make a mug of them — failed.",
+      "{{name}} soaked the Clay Golem. The rain helped, but the slime took the glory.",
+      "The Clay Golem was solid until {{name}} found the crack."
+    ],
+    "fight_win_old_oak": [
+      "The Old Oak creaked for three hundred years. {{name}} felled it in a couple of rounds.",
+      "{{name}} beat the Old Oak. The squirrels stayed — they’re fine either way.",
+      "The Old Oak held on by its roots. {{name}} by its character. Character is stronger."
+    ],
+    "fight_win_river_pike": [
+      "The River Pike spat from the water. {{name}} dove in — the pike didn’t expect that.",
+      "{{name}} caught the River Pike without a rod. Fishermen are shocked.",
+      "The River Pike grabbed everyone by the tail. Slimes have no tail. Awkward."
+    ],
+    "fight_win_ore_golem": [
+      "The Ore Golem rang with ore and ego. Only the ore remains.",
+      "{{name}} took the Ore Golem apart for parts. The smiths applaud.",
+      "The Ore Golem was slow to rise and loud to fall. The next territory heard it."
+    ],
+    "fight_win_pack_leader": [
+      "The pack leader howled loudest — and lost loudest. The game is back.",
+      "{{name}} beat the pack leader. The pack accepted a new leader. It gurgles.",
+      "The pack leader thought the pack had its back. The pack thought otherwise."
+    ],
+    "fight_win_ruin_guardian": [
+      "The ruin guardian stood watch for ages. {{name}} relieved it in a couple of rounds.",
+      "{{name}} beat the ruin guardian. The ruins sighed out a cloud of dust.",
+      "The ruin guardian asked for the password. {{name}} answered with a charge. Password accepted."
+    ],
+    "fight_win_stump": [
+      "The stump stood its ground. So did {{name}}. Won on points.",
+      "{{name}} beat the stump. The stump didn’t resist, but a win is a win.",
+      "The stump accepted defeat silently. As always."
     ]
   },
   "digest": {
@@ -1301,7 +1426,13 @@
     "autoplay_inventor": "🌀 invented — the pot did not survive",
     "autoplay_minstrel": "🌀 sang serenades to anyone who could not run away",
     "autoplay_coward": "🌀 attacked bravely and ran away even more bravely",
-    "poison_other": "poisoning"
+    "poison_other": "poisoning",
+    "workers": "💼 workers:\n{{list}}",
+    "worker": "{{post}} {{name}} — {{hours}} h",
+    "worker_crafted": "made: {{list}}",
+    "worker_paid": "paid: {{list}}",
+    "worker_debt": "house owes: {{n}}",
+    "worker_collapsed": "😵 collapsed"
   },
   "notify": {
     "btn_digest": "📜 Digest",
@@ -1457,9 +1588,9 @@
     "boss_line": "👹 <b>{{boss}}</b> guards {{resource}} · ❤️ {{hp}}/{{max}}",
     "started": "Into battle with the raid boss!",
     "over": "🏁 {{monster}} has already fallen — {{name}} missed the final blow.",
-    "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}.",
-    "victory_stored": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}} — ×{{bag}} into the bag, ×{{stored}} did not fit and went to the house storage.",
-    "victory_overload": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}. No house storage — all into the bag beyond its limit: 🐌 overloaded, walks at half speed until unloaded."
+    "victory": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}.\n<i>{{joke}}</i>",
+    "victory_stored": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}} — ×{{bag}} into the bag, ×{{stored}} did not fit and went to the house storage.\n<i>{{joke}}</i>",
+    "victory_overload": "🏆 {{boss}} in “{{territory}}” is defeated! {{resource}} reserve restored. {{name}} receives: {{resource}} ×{{quantity}}. No house storage — all into the bag beyond its limit: 🐌 overloaded, walks at half speed until unloaded.\n<i>{{joke}}</i>"
   },
   "repair": {
     "btn": "🔧 Repair: {{item}} ({{material}} ×{{n}})",
@@ -2141,7 +2272,7 @@
   "ruins": {
     "btn_fight": "⚔️ Into the ruins",
     "boss_line": "🏚 Ruin dungeon: ruin guardian {{hp}}/{{max}} — loot from the ruins' storages is split by damage.",
-    "victory": "🏚 {{name}}: the ruin guardian in «{{territory}}» is defeated! Loot: {{loot}}. The land is free."
+    "victory": "🏚 {{name}}: the ruin guardian in «{{territory}}» is defeated! Loot: {{loot}}. The land is free.\n<i>{{joke}}</i>"
   },
   "hunt": {
     "depleted": "🪫 {{name}}: the game in this territory is hunted out — the pack leader has woken. See 🗺.",
@@ -2149,8 +2280,8 @@
     "found": "🐾 {{name}} tracked down a beast: {{monster}} — fight!",
     "found_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🐾 Tracked down a beast: {{monster}} — fight!",
     "found_boss": "⚠️ {{name}} ran into a boss while hunting: {{monster}}! The fight is shared by all hunters of the territory.",
-    "miss": "🔍 {{name}} looked for game and found none: {{reason}}.",
-    "miss_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🔍 Found no game: {{reason}}.",
+    "miss": "🔍 {{name}} looked for game and found none: {{reason}}.\n<i>{{joke}}</i>",
+    "miss_sneaked": "🤫 {{name}} sneaked past {{boss}} — Stealth grows.\n🔍 Found no game: {{reason}}.\n<i>{{joke}}</i>",
     "reason_no_game_found": "game is scarce here — try again or hunt in another territory",
     "reason_depleted": "game here is wiped out — the pack leader woke up (see 🗺)",
     "btn_again": "🏹 Search again",
@@ -2271,7 +2402,7 @@
     "title_buildings": "🏛 Buildings",
     "text_buildings": "What you can build and what it gives. A manor goes on unowned land, a hut anywhere (even the starter zone), the rest on your territory (up to three; with a town hall — no limit, plus quarters).\n\n{{list}}\n\n<i>Not buildable for now: {{off}}.</i>",
     "title_jobs": "💼 Jobs and hiring",
-    "text_jobs": "• In any building but a hut the owner can hire a <b>worker</b> — one, of their own house or another. Only a slime with <b>active inspiration</b> can work.\n• The owner opens a <b>vacancy</b> on the building screen (🏰 Land → building → «💼 Worker»): a skill threshold and a <b>salary</b> — coins per shift hour, 0 to {{salaryMax}}.\n• Another house's slime on the building's cell <b>applies</b> — the owner gets a «Hire / Decline» message. An application lasts {{apply}} h, one at a time. The owner hires their own slimes at once.\n• A slime has one job; quit in 🟢 Slime, the owner can fire at any time.\n• A worker's <b>quota</b> is {{quota}} h of shifts per {{day}} h.\n\n<b>Who works where:</b>\n{{posts}}",
+    "text_jobs": "• In any building but a hut the owner can hire a <b>worker</b> — one, of their own house or another. Only a slime with <b>active inspiration</b> can work.\n• The owner opens a <b>vacancy</b> on the building screen (🏰 Land → building → «💼 Worker»): a skill threshold and a <b>salary</b> — coins per shift hour, 0 to {{salaryMax}}.\n• Another house's slime on the building's cell <b>applies</b> — the owner gets a «Hire / Decline» message. An application lasts {{apply}} h, one at a time. The owner hires their own slimes at once.\n• A slime has one job; quit in 🟢 Slime, the owner can fire at any time.\n• A <b>shift</b> — «💼 Start a shift» in 🔨 Work on the building's cell: {{shift}} h, duties in rounds of {{round}} min, one message at the end. «Stop» counts what was worked.\n• The <b>quota</b> is {{quota}} h of shifts per {{day}} h. Missed — an <b>absence</b>; {{absences}} in a row — fired. Left a shift by hand — AFK makes up the rest.\n• The <b>salary</b> is paid every hour from the house storage (no storage — from the house stock). No coins — the owner's debt, no new hires until it's paid.\n• <b>Overwork</b>: no sleeping on shift — fatigue grows past 100, up to {{overMax}}. While above 100 — rounds {{slow}}% slower, {{fail}}% of rounds wasted, no health regen. At {{overMax}} the slime collapses and sleeps where it fell.\n• <b>AFK and autoplay</b>: work is a step of the ladder after sleep and food, before scenarios and temperament. Until the quota is met, the slime walks to the building and starts a shift on its own; at fatigue {{sleepAt}} or more it sleeps first. Between rounds it eats from its bag if a food slot is empty. The owner gets a “💼 workers” line in the digest.\n• <b>Guard</b>: while a worker is on shift, their building's storage can't be robbed without beating them.\n\n<b>Who works where:</b>\n{{posts}}",
     "b_cost": "build: {{cost}}, builder from {{min}}",
     "b_upkeep": "weekly upkeep: {{list}}",
     "b_shelter": "beds for {{n}} (rest +{{rest}}%)",
@@ -2335,10 +2466,10 @@
     "post_warden": "Warden",
     "duty_keeper": "Guards the storage and beds: while on shift, the storage can't be robbed without beating them.",
     "duty_storekeeper": "Guards the storage: while on shift, it can't be robbed without beating them.",
-    "duty_smith": "Forges the owner's order from the storage materials, then repairs.",
-    "duty_tanner": "Tans hides from the storage on the owner's order.",
-    "duty_weaver": "Weaves cloth and shirts from the storage flax on the owner's order.",
-    "duty_farmhand": "Sows, waters and harvests by season; guards in winter.",
+    "duty_smith": "Forges the owner's order from the house storage materials; goods go to the storage.",
+    "duty_tanner": "Makes the owner's order from the house storage hides; goods go to the storage.",
+    "duty_weaver": "Weaves the owner's order from the house storage flax and cloth; goods go to the storage.",
+    "duty_farmhand": "Sows grain from the house storage in spring, waters in summer, harvests to the storage in autumn; guards in winter.",
     "duty_clerk": "Guards the market; trading for the owner comes later.",
     "duty_scribe": "Guards the board; the owner's quests come later.",
     "duty_librarian": "Researches the owner's realm science, then copies books.",
@@ -2382,7 +2513,6 @@
     "btn_building": "💼 Worker: {{post}}",
     "btn_my": "💼 {{post}}",
     "btn_quit": "🚪 Quit",
-    "slime_line": "💼 Job: {{post}} · {{building}} (cell {{x}}, {{y}})",
     "application_new": "📨 Application: {{name}} wants to work — {{post}} at «{{building}}» (cell {{x}}, {{y}}). {{skill}}: {{practice}}.",
     "application_new_noskill": "📨 Application: {{name}} wants to work — {{post}} at «{{building}}» (cell {{x}}, {{y}}).",
     "hired": "💼 {{name}} is hired: {{post}} at «{{building}}» (cell {{x}}, {{y}}). Quota — {{quota}} h of shifts a day, salary {{coin}} ×{{salary}} per hour.",
@@ -2406,6 +2536,38 @@
     "error_perk": "The «Literacy» perk is needed.",
     "error_dead": "The slime is unconscious.",
     "error_no_application": "The application is no longer valid.",
-    "error_other_house": "That slime is from another house."
+    "error_other_house": "That slime is from another house.",
+    "status_line": "💼 Job: {{post}} · {{building}} (cell {{x}}, {{y}}) · quota {{day}}/{{quota}} h · day ends in {{left}}",
+    "btn_shift": "💼 Start a shift",
+    "btn_shift_again": "💼 Another shift",
+    "shift_done": "💼 {{name}} finished a shift — {{post}} at «{{building}}», {{hours}} h.",
+    "shift_stopped": "💼 {{name}} left the shift — {{post}} at «{{building}}», worked {{hours}} h. The rest — later (AFK or autoplay).",
+    "shift_lost": "💼 {{name}}: the shift was cut short — {{post}} at «{{building}}» (job closed, left the cell or inspiration ran out). Worked {{hours}} h.",
+    "shift_collapsed": "😵 {{name}} collapsed right on the shift — {{post}} at «{{building}}», {{hours}} h. Sleeping where they fell, no rest bonus.",
+    "line_warden": "🧹 filth −{{filth}} · 🩺 disease −{{disease}} · 🛡 crime −{{crime}}",
+    "line_science": "📚 science points for the owner: {{points}}",
+    "line_guarded": "🛡 guarded {{hours}} h — the storage was safe",
+    "line_failed": "😵 overwork: wasted rounds — {{n}}",
+    "line_paid": "🪙 salary: {{coin}} ×{{n}}",
+    "line_debt": "🧾 salary unpaid — the owner owes {{coin}} ×{{n}}",
+    "line_quota": "📋 daily quota: {{day}}/{{quota}} h",
+    "absence": "📋 {{name}}: absence — {{post}} at «{{building}}», {{hours}}/{{quota}} h this day. Absences left before dismissal: {{left}}.",
+    "absent_fired": "🚪 {{name}} was fired for absences ({{n}} in a row): {{post}} at «{{building}}».",
+    "absent_fired_owner": "🚪 {{name}} was fired for absences ({{n}} in a row): {{post}} at «{{building}}». The place is free again.",
+    "debt_owner": "🧾 No coins for the salary: {{name}} ({{post}}, «{{building}}») — debt {{coin}} ×{{debt}}. Until it's paid, you can't hire a new worker.",
+    "error_debt": "Pay off the salary debt first — put coins in the house storage.",
+    "debt_paid": "🪙 {{name}}: the owner paid off the salary debt — {{coin}} ×{{n}} ({{post}}, «{{building}}»).",
+    "order_line": "📜 Order: {{item}} — {{n}} more (each: {{inputs}}; from the house storage)",
+    "order_none": "📜 No order — the worker guards.",
+    "btn_order_recipe": "📜 {{item}}",
+    "btn_order_count": "🔢 ×{{n}}",
+    "line_crafted": "🔨 made for the owner (to the house storage): {{list}}",
+    "line_sown": "🌱 sown: {{n}}",
+    "line_watered": "💧 the field is watered",
+    "line_harvested": "🌾 harvested to the house storage: {{n}}",
+    "line_no_order": "📜 no order — guarded",
+    "line_no_materials": "📦 not enough materials in the house storage — guarded",
+    "line_no_seeds": "📦 no grain in the house storage to sow — guarded",
+    "line_joke": "<i>{{joke}}</i>"
   }
 }

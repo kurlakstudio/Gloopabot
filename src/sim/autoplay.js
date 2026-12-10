@@ -5,7 +5,7 @@
 
 const needs = require('./needs');
 const crafting = require('./crafting');
-const { bestFood } = require('./behavior');
+const { bestFood, workAction } = require('./behavior');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { FOOD } = require('../constants/needs');
@@ -206,8 +206,19 @@ const DECIDERS = Object.freeze({
   brawler: decideBrawler, tourist: decideTourist, inventor: decideInventor, minstrel: decideMinstrel, coward: decideCoward
 });
 
-/** Решение самоиграйки по характеру слайма (неизвестный — как «Обжора»). */
+/**
+ * Решение самоиграйки по характеру слайма (неизвестный — как «Обжора»). Нанятый слайм с
+ * невыполненной нормой после сна и еды идёт на смену — до характера (GDD §3.14.6).
+ */
 function decide(temperament, w) {
+  if (w.work?.left > 0) {
+    const b = basics(w);
+    if (b.action) return b;
+    const meal = eatIfHungry(b);
+    if (meal) return meal;
+    const work = workAction(w.work, w.here);
+    if (work) return { action: work, work: true };
+  }
   return (DECIDERS[temperament] || decideGlutton)(w);
 }
 

@@ -271,7 +271,8 @@ function evalStep(step, i, state, w) {
  *   targets {'<scenarioId>:<stepIndex>': {q,r}} — клетки шагов «Идти», now,
  *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть,
  *   limits — лимиты сумки, shelter {q,r}|null — убежище,
- *   here { storage: {counts}|null, market: {money}|null, site: {id, hasStock}|null } — что на клетке
+ *   here { storage: {counts}|null, market: {money}|null, site: {id, hasStock}|null } — что на клетке,
+ *   work {q, r, left}|null — должность слайма (GDD §3.14.6)
  * @returns {{ action: object, state: object|null, note: {key, params}|null }}
  */
 function decide(w) {
@@ -310,6 +311,11 @@ function decide(w) {
     const food = bestFood(w.inventory, w.foodSlots, w.now, behavior.reactions);
     if (food) return { action: { type: 'eat', itemId: food.id }, state, note };
   }
+
+  // 3½. Работа (GDD §3.14.6): потребность, как сон и еда — до сценариев. Сценарий начнётся
+  // заново, когда норма суток выполнена.
+  const work = workAction(w.work, w);
+  if (work) return { action: work, state: null, note };
 
   // 4. Сценарии по приоритету.
   const enabled = behavior.scenarios.filter((s) => s.enabled && !missingMastery(s, w.mastered).length);
@@ -359,6 +365,16 @@ function decide(w) {
   return { action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, note };
 }
 
+/**
+ * Ступень «Работа» (GDD §3.14.6): нанят и норма суток не выполнена — на клетке постройки
+ * начать смену, иначе идти к ней. work — {q, r, left} (left — минут нормы осталось) или null.
+ */
+function workAction(work, here) {
+  if (!work || !(work.left > 0)) return null;
+  if (Number(work.q) === Number(here.q) && Number(work.r) === Number(here.r)) return { type: 'shift' };
+  return { type: 'move', to: { q: Number(work.q), r: Number(work.r) }, toWork: true };
+}
+
 /** Действие боя в АФК по тактике (GDD §3.12, техдизайн слоя 3, §6). */
 function tacticAction(tactic, monsterHabit, beats) {
   if (tactic === 'counter') return Object.keys(beats).find((a) => beats[a] === monsterHabit) || 'block';
@@ -366,5 +382,5 @@ function tacticAction(tactic, monsterHabit, beats) {
 }
 
 module.exports = {
-  decide, normalizeBehavior, missingMastery, behaviorLimits, stepSkill, checkCondition, tacticAction, bestFood
+  decide, workAction, normalizeBehavior, missingMastery, behaviorLimits, stepSkill, checkCondition, tacticAction, bestFood
 };

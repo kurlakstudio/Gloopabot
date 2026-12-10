@@ -117,3 +117,18 @@ describe('характеры второй волны (GDD §3.5.7)', () => {
   });
 });
 
+
+describe('самоиграйка на работе (GDD §3.14.6)', () => {
+  const { decide } = require('../../src/sim/autoplay');
+  const work = { q: 2, r: 0, left: 240, kind: 'smithy' };
+  test('нанят, норма не выполнена — к постройке и на смену, до характера', () => {
+    expect(decide('brawler', w({ foodSlots: fed, work }))).toMatchObject({ action: { type: 'move', to: { q: 2, r: 0 }, toWork: true }, work: true });
+    expect(decide('sleepy', w({ foodSlots: fed, work, here: { q: 2, r: 0 } }))).toMatchObject({ action: { type: 'shift' }, work: true });
+  });
+
+  test('сон и еда — раньше смены; норма выполнена — по характеру', () => {
+    expect(decide('glutton', w({ work, fatigue: AFK.sleepAtFatigue })).action).toEqual({ type: 'sleep' });
+    expect(decide('glutton', w({ work, inventory: [{ id: 3, type_key: 'berries', quantity: 1, quality: 3 }] })).action).toEqual({ type: 'eat', itemId: 3 });
+    expect(decide('brawler', w({ foodSlots: fed, work: { ...work, left: 0 } })).action.type).toBe('stump');
+  });
+});

@@ -114,7 +114,8 @@ const TEMPLATE_KEY = {
   'autoplay.souvenir': 'autoplay_souvenir',
   'autoplay.sang': 'autoplay_sang',
   'autoplay.sang_stump': 'autoplay_sang_stump',
-  'autoplay.fled': 'autoplay_fled'
+  'autoplay.fled': 'autoplay_fled',
+  'autoplay.work': 'autoplay_work'
 };
 
 /** Ключ шаблонов записи: готовка еды — свои шаблоны («приготовил», а не «смастерил»). */
@@ -123,11 +124,18 @@ function buildJokeKind(kind) {
   return BUILDINGS[kind]?.upgradeOf || kind;
 }
 
+/** Монстр для шуток: детёныш босса шутит как взрослый. */
+function monsterJokeKind(monster) {
+  return String(monster || '').replace(/_young$/, '');
+}
+
 function templateKey(e) {
+  if (e.type === 'fight.win' && e.params?.monster) return `fight_win_${monsterJokeKind(e.params.monster)}`; // у каждого монстра свои
   if (e.type === 'craft.done' && RECIPES[e.params?.recipe]?.skill === 'cooking') return 'cook';
   if (e.type === 'food.poisoned' && e.params?.poison) return `poison_${e.params.poison}`; // у каждого отравления свои шутки
   if (e.type === 'farm.done' && e.params?.op) return `farm_${e.params.op}`;                // сев, полив, жатва — свои
   if (e.type === 'settlement.work' && e.params?.role) return `city_${e.params.role}`;      // дворник, лекарь, стражник
+  if (e.type === 'autoplay.work') return `autoplay_work_${e.params?.temperament || 'glutton'}`; // характер на смене
   // Сбор: у каждого ресурса свои шутки (нет своих — общие, см. buildDigest).
   if ((e.type === 'gather.success' || e.type === 'gather.fail') && e.params?.resource) return `${TEMPLATE_KEY[e.type]}_${e.params.resource}`;
   // Стройка: у каждого здания свои шутки (улучшения ратуши — как ратуша).
@@ -181,10 +189,42 @@ function pickVariant(variants, recent, random) {
  * @param {Object<string, number[]>} p.recent недавние варианты шаблонов (изменяется)
  * @returns {{ text: string|null, recent: object }}
  */
+/**
+ * Работники рода (GDD §3.14.7): «💼 работники: Кузнец Буль — 12 ч, выковано: …; оплачено 🪙 ×24».
+ * Записи `job.worked` пишутся в журнал хозяина постройки — и свои, и чужие работники.
+ */
+function workersLine(t, entries) {
+  const by = new Map();
+  for (const e of entries) {
+    if (e.type !== 'job.worked') continue;
+    const p = e.params || {};
+    const w = by.get(e.slime_id) || { name: p.name, post: p.post, minutes: 0, paid: {}, debt: 0, crafted: {}, collapsed: 0 };
+    w.minutes += Number(p.minutes) || 0;
+    if (p.paid) w.paid[p.coin] = (w.paid[p.coin] || 0) + Number(p.paid);
+    w.debt = Number(p.debt) || 0; // долг — на конец последней смены
+    for (const [k, n] of Object.entries(p.crafted || {})) w.crafted[k] = (w.crafted[k] || 0) + n;
+    if (p.collapsed) w.collapsed++;
+    by.set(e.slime_id, w);
+  }
+  if (!by.size) return null;
+  const list = (o) => Object.entries(o).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+  const parts = [...by.values()].map((w) => {
+    const bits = [t('digest.worker', { post: t(`job.post_${w.post}`), name: escapeHtml(w.name || ''), hours: Math.round(w.minutes / 6) / 10 })];
+    if (Object.keys(w.crafted).length) bits.push(t('digest.worker_crafted', { list: list(w.crafted) }));
+    if (Object.keys(w.paid).length) bits.push(t('digest.worker_paid', { list: list(w.paid) }));
+    if (w.debt) bits.push(t('digest.worker_debt', { n: w.debt }));
+    if (w.collapsed) bits.push(t('digest.worker_collapsed'));
+    return bits.join('; ');
+  });
+  return t('digest.workers', { list: parts.join('\n') });
+}
+
 function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, since, now, offsetMin, recent = {}, random = Math.random, houseName = null }) {
   const blocks = [];
+  const workers = workersLine(t, entries);
+  if (workers) blocks.push(workers);
   for (const slime of slimes) {
-    const mine = entries.filter((e) => e.slime_id === slime.id);
+    const mine = entries.filter((e) => e.slime_id === slime.id && e.type !== 'job.worked');
     const growth = (skillsNow[slime.id] || [])
       .map((s) => ({ skill: s.skill, from: Math.floor(skillsBefore[slime.id]?.[s.skill] ?? 0), to: Math.floor(s.practice) }))
       .filter((g) => g.to > g.from);
@@ -296,5 +336,5 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
 }
 
 module.exports = {
-  buildJokeKind, normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
+  buildJokeKind, monsterJokeKind, workersLine, normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
 };

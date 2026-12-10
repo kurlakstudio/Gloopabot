@@ -299,3 +299,25 @@ describe('«пока сумка не заполнится»', () => {
   });
 });
 
+
+describe('ступень «Работа» (GDD §3.14.6)', () => {
+  const work = { q: 3, r: -1, left: 480 };
+  test('норма не выполнена: далеко — идти к постройке, на клетке — смена; выполнена — к сценариям', () => {
+    expect(behavior.decide(world({ work })).action).toEqual({ type: 'move', to: { q: 3, r: -1 }, toWork: true });
+    expect(behavior.decide(world({ work, q: 3, r: -1 })).action).toEqual({ type: 'shift' });
+    expect(behavior.decide(world({ work: { ...work, left: 0 } })).action.type).toBe('wait');
+    expect(behavior.workAction(null, { q: 0, r: 0 })).toBeNull();
+  });
+
+  test('сон и еда — выше работы: усталость 90 — спать, пустой слот — поесть', () => {
+    expect(behavior.decide(world({ work, fatigue: AFK.sleepAtFatigue })).action.type).toBe('sleep');
+    const hungry = world({ work, foodSlots: [], inventory: [{ id: 5, type_key: 'berries', quantity: 1 }] });
+    expect(behavior.decide(hungry).action).toEqual({ type: 'eat', itemId: 5 });
+  });
+
+  test('работа — выше сценария: начатый сценарий сброшен (начнётся заново после нормы)', () => {
+    const sc = scenario([{ type: 'gather', resource: 'berries', until: { kind: 'times', n: 5 } }]);
+    const w = world({ work, behavior: { scenarios: [sc] }, afkState: { scenario_id: 's1', step: 0, started: 2 } });
+    expect(behavior.decide(w)).toMatchObject({ action: { type: 'move', toWork: true }, state: null });
+  });
+});

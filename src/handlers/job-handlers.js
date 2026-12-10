@@ -6,7 +6,8 @@
 //   j:mp:<jobId> / j:sa:<jobId> — порог практики / оклад по кругу; j:x:<jobId> — закрыть вакансию;
 //   j:ap:<jobId> — подать заявку; j:ok:<appId> / j:no:<appId> — нанять / отказать;
 //   j:own:<jobId> — выбрать своего слайма; j:ho:<jobId>:<slimeId> — нанять своего;
-//   j:fire:<jobId> — уволить; j:quit — уволиться (слайм).
+//   j:fire:<jobId> — уволить; j:quit — уволиться (слайм); j:shift — на смену;
+//   j:or:<jobId> / j:oc:<jobId> — заказ ремесленнику: рецепт / сколько (по кругу).
 
 const { InlineKeyboard } = require('grammy');
 const coords = require('../sim/coords');
@@ -15,9 +16,11 @@ const jobs = require('../repositories/jobs');
 const items = require('../repositories/items');
 const players = require('../repositories/players');
 const jobService = require('../services/jobService');
+const { ActivityError } = require('../services/activityService');
 const { escapeHtml } = require('../utils/html');
+const { RECIPES } = require('../constants/recipes');
 
-function registerJobHandlers(bot, { database, showSection, currentSlime }) {
+function registerJobHandlers(bot, { database, activity, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
     try {
       await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
@@ -73,6 +76,17 @@ function registerJobHandlers(bot, { database, showSection, currentSlime }) {
       if (mine && b.status === 'active') kb.text(ctx.t('job.btn_open'), `j:new:${b.id}`).row();
     } else {
       lines.push(ctx.t('job.requirements', { list: requirementText(ctx, def, job) }), ctx.t('job.salary_line', { salary: salaryText(ctx, job) }));
+      // Заказ ремесленнику (GDD §3.14.3): что и сколько сделать из материалов склада рода.
+      if (def.craft) {
+        const recipe = RECIPES[job.order_recipe];
+        lines.push(recipe && Number(job.order_left) > 0
+          ? ctx.t('job.order_line', { item: ctx.t(`item.${recipe.output}`), n: job.order_left, inputs: Object.entries(recipe.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') })
+          : ctx.t('job.order_none'));
+        if (mine) {
+          kb.text(ctx.t('job.btn_order_recipe', { item: recipe ? ctx.t(`item.${recipe.output}`) : '—' }), `j:or:${job.id}`)
+            .text(ctx.t('job.btn_order_count', { n: Number(job.order_left) || 0 }), `j:oc:${job.id}`).row();
+        }
+      }
       if (job.slime_id) {
         const w = await players.getSlime(database, job.slime_id);
         lines.push(ctx.t('job.worker_line', { name: escapeHtml(w.name) }));
@@ -127,6 +141,10 @@ function registerJobHandlers(bot, { database, showSection, currentSlime }) {
     (db) => jobService.cycleTerm(db, slime, Number(ctx.match[1]), 'practice'), 'notify.saved')));
   bot.callbackQuery(/^j:sa:(\d+)$/, (ctx) => withSlime(ctx, (slime) => onJob(ctx, slime, Number(ctx.match[1]),
     (db) => jobService.cycleTerm(db, slime, Number(ctx.match[1]), 'salary'), 'notify.saved')));
+  bot.callbackQuery(/^j:or:(\d+)$/, (ctx) => withSlime(ctx, (slime) => onJob(ctx, slime, Number(ctx.match[1]),
+    (db) => jobService.cycleOrder(db, slime, Number(ctx.match[1]), 'recipe'), 'notify.saved')));
+  bot.callbackQuery(/^j:oc:(\d+)$/, (ctx) => withSlime(ctx, (slime) => onJob(ctx, slime, Number(ctx.match[1]),
+    (db) => jobService.cycleOrder(db, slime, Number(ctx.match[1]), 'count'), 'notify.saved')));
   bot.callbackQuery(/^j:x:(\d+)$/, (ctx) => withSlime(ctx, (slime) => onJob(ctx, slime, Number(ctx.match[1]),
     (db) => jobService.closeVacancy(db, slime, Number(ctx.match[1])), 'job.closed_toast')));
   bot.callbackQuery(/^j:ap:(\d+)$/, (ctx) => withSlime(ctx, (slime) => onJob(ctx, slime, Number(ctx.match[1]),
@@ -162,6 +180,18 @@ function registerJobHandlers(bot, { database, showSection, currentSlime }) {
 
   bot.callbackQuery(/^j:ho:(\d+):(\d+)$/, (ctx) => withSlime(ctx, (slime) => onJob(ctx, slime, Number(ctx.match[1]),
     (db) => jobService.hireOwn(db, slime, Number(ctx.match[1]), Number(ctx.match[2])), 'job.hired_toast', (s) => ({ name: s.name }))));
+
+  // На смену (GDD §3.14.2) — из Дел или «Ещё смену» из итога.
+  bot.callbackQuery('j:shift', (ctx) => withSlime(ctx, async (slime) => {
+    try {
+      await activity.startShift(slime.id);
+    } catch (err) {
+      if (!(err instanceof ActivityError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`activity.error_${err.code}`, { type: err.details?.type }), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('action.started'));
+    return showSection(ctx, 'work', { edit: true });
+  }));
 
   // Уволиться — с экрана слайма.
   bot.callbackQuery('j:quit', (ctx) => withSlime(ctx, async (slime) => {

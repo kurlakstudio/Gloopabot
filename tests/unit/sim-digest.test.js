@@ -220,3 +220,111 @@ describe('смешные записи журнала (GDD §8.1.3)', () => {
   });
 });
 
+
+describe('работа в сводке (GDD §3.14.6–§3.14.7)', () => {
+  const { TEMPERAMENTS } = require('../../src/constants/autoplay');
+  const { renderMessage } = require('../../src/worker/sender');
+  const base = (entries, slimes = [{ id: 1, name: 'Буль', temperament: 'hamster' }]) => ({
+    t, variants, entries, slimes, skillsNow: {}, skillsBefore: {},
+    since: new Date('2026-12-07T18:00:00Z'), now: new Date('2026-12-08T06:00:00Z'), offsetMin: 180, random: zero
+  });
+
+  test('хозяину — строка «💼 работники»: чужой работник, сделано, оплачено, долг, свалился', () => {
+    const w = { coin: 'coin_copper', post: 'smith', name: 'Чужак <i>' };
+    const { text } = digest.buildDigest(base([
+      { slime_id: 77, type: 'job.worked', params: { ...w, minutes: 240, paid: 8, debt: 0, crafted: { copper_pickaxe: 3 } } },
+      { slime_id: 77, type: 'job.worked', params: { ...w, minutes: 90, paid: 3, debt: 4, crafted: { copper_pickaxe: 1 }, collapsed: true } }
+    ], []));
+    expect(text).toContain('💼 работники:');
+    expect(text).toContain('Кузнец Чужак &lt;i&gt; — 5.5 ч');
+    expect(text).toContain(`сделано: ${translate('ru', 'item.copper_pickaxe')} ×4`);
+    expect(text).toContain(`оплачено: ${translate('ru', 'item.coin_copper')} ×11`);
+    expect(text).toContain('долг рода: 4');
+    expect(text).toContain('😵 валился с ног');
+    expect(telegramHtmlError(text)).toBeNull();
+  });
+
+  test('самоиграйка на смене — шутка своего характера (в сводке и в итоге смены)', () => {
+    for (const lang of ['ru', 'en']) {
+      expect(translate(lang, 'journal.autoplay_work').length).toBeGreaterThanOrEqual(3);
+      for (const k of Object.keys(TEMPERAMENTS)) expect(translate(lang, `journal.autoplay_work_${k}`).length).toBeGreaterThanOrEqual(3);
+    }
+    const e = { slime_id: 1, type: 'autoplay.work', params: { temperament: 'hamster', kind: 'smithy' } };
+    expect(digest.templateKey(e)).toBe('autoplay_work_hamster');
+    const { text } = digest.buildDigest(base([e]));
+    expect(text).toContain(translate('ru', 'digest.autoplay_hamster'));
+    expect(text).toContain('Кузница');
+    const msg = renderMessage({
+      key: 'job.shift_done', params: { name: 'Буль', hours: 4 }, keys: { post: 'job.post_smith', building: 'building.smithy', kind: 'building.smithy' },
+      joke: { key: 'journal.autoplay_work_hamster', fallback: 'journal.autoplay_work', i: 0 }, lines: [{ key: 'job.line_joke' }]
+    }, 'ru');
+    expect(msg).toContain(translate('ru', 'journal.autoplay_work_hamster')[0].replace('{{name}}', 'Буль').replace('{{kind}}', 'Кузница'));
+    expect(msg).not.toContain('{{');
+  });
+});
+
+describe('шутки боя (GDD §8.1.3): победа — своя у каждого монстра, исходы боя — с шуткой', () => {
+  const { MONSTERS } = require('../../src/constants/monsters');
+  const { renderFight } = require('../../src/handlers/fight-view');
+  const { renderPvp } = require('../../src/handlers/pvp-view');
+  const { renderMessage } = require('../../src/worker/sender');
+  const first = () => 0;
+
+  test('у каждого монстра — 3+ шутки победы (ru/en), без незаполненных подстановок; детёныш — как взрослый', () => {
+    for (const lang of ['ru', 'en']) {
+      for (const m of Object.keys(MONSTERS)) {
+        const pool = translate(lang, `journal.fight_win_${digest.monsterJokeKind(m)}`);
+        expect(Array.isArray(pool) && pool.length >= 3).toBe(true);
+        for (const tpl of pool) expect(digest.fill(tpl, { name: 'Буль', monster: 'X' })).not.toMatch(/\{\{|\}\}/);
+      }
+    }
+    expect(digest.monsterJokeKind('old_oak_young')).toBe('old_oak');
+    expect(digest.templateKey({ type: 'fight.win', params: { monster: 'slug_beetle' } })).toBe('fight_win_slug_beetle');
+  });
+
+  test('итог боя: победа — шутка этого монстра; бегство и гибель — свои шутки', () => {
+    const round = { slimeAction: 'melee', monsterAction: 'block', damageToMonster: 8, damageToSlime: 2 };
+    const win = renderFight(t, { name: 'Воинк', monster: 'slug_beetle', outcome: 'win', round, loot: [{ typeKey: 'chitin', quantity: 1 }] }, first).text;
+    expect(win).toContain('🏆 Воинк победил: Жук-слизнеед!');
+    expect(win).toContain(`<i>${translate('ru', 'journal.fight_win_slug_beetle')[0].replace('{{name}}', 'Воинк')}</i>`);
+    const young = renderFight(t, { name: 'Б', monster: 'old_oak_young', outcome: 'win', loot: [] }, first).text;
+    expect(young).toContain(translate('ru', 'journal.fight_win_old_oak')[0].replace('{{name}}', 'Б'));
+    const fled = renderFight(t, { name: 'Б', monster: 'steppe_wolf', outcome: 'fled' }, first).text;
+    expect(fled.split('\n').pop()).toMatch(/^<i>.+<\/i>$/);
+    const dead = renderFight(t, { name: 'Б', monster: 'steppe_wolf', outcome: 'dead', lost: [], worn: [] }, first).text;
+    expect(dead).toContain('<i>');
+    for (const text of [win, young, fled, dead]) {
+      expect(text).not.toMatch(/\{\{|\}\}/);
+      expect(telegramHtmlError(text)).toBeNull();
+    }
+  });
+
+  test('ПК: победа, поражение, бегство — с шуткой; ничья — без', () => {
+    const s = { me: 'Буль', them: 'Чужак', myHp: 5, myMax: 50, theirHp: 0, theirMax: 50, round: 3, side: 'a' };
+    for (const outcome of ['a_won', 'b_won', 'fled']) {
+      const text = renderPvp(t, { ...s, outcome }, first).text;
+      expect(text.split('\n').pop()).toMatch(/^<i>.+<\/i>$/);
+      expect(text).not.toMatch(/\{\{|\}\}/);
+    }
+    expect(renderPvp(t, { ...s, outcome: 'draw' }, first).text).not.toContain('<i>');
+  });
+
+  test('мгновенные сообщения: гибель в АФК, «не нашёл зверя», воскрешение, рейд, руины — с шуткой; старые без шутки — без пустой строки', () => {
+    const msgs = [
+      { key: 'fight.dead_afk', params: { name: 'Б' }, keys: { monster: 'monster.steppe_wolf' }, joke: { key: 'journal.death', i: 1 } },
+      { key: 'hunt.miss', params: { name: 'Б' }, keys: { reason: 'hunt.reason_no_game_found' }, joke: { key: 'journal.hunt_miss', i: 2 } },
+      { key: 'fight.revived', params: { name: 'Б' }, joke: { key: 'journal.revive', i: 0 } },
+      { key: 'raid.victory', params: { name: 'Б', quantity: 3 }, localized: { territory: { ru: 'Луг' } }, keys: { boss: 'monster.pack_leader', monster: 'monster.pack_leader', resource: 'item.meat' }, joke: { key: 'journal.fight_win_pack_leader', fallback: 'journal.fight_win', i: 0 } },
+      { key: 'ruins.victory', params: { name: 'Б' }, localized: { territory: { ru: 'Луг' } }, lists: { loot: [] }, joke: { key: 'journal.fight_win_ruin_guardian', i: 0 } }
+    ];
+    for (const lang of ['ru', 'en']) {
+      for (const m of msgs) {
+        const text = renderMessage(m, lang);
+        expect(text.split('\n').pop()).toMatch(/^<i>.+<\/i>$/);
+        expect(text).not.toMatch(/\{\{|\}\}/);
+        const old = renderMessage({ ...m, joke: undefined }, lang);
+        expect(old).not.toContain('<i></i>');
+      }
+    }
+  });
+});

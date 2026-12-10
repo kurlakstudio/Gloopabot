@@ -18,6 +18,7 @@ const { createDigestService } = require('./src/services/digestService');
 const { createInspirationService } = require('./src/services/inspirationService');
 const worldService = require('./src/services/worldService');
 const landService = require('./src/services/landService');
+const jobService = require('./src/services/jobService');
 const houseService = require('./src/services/houseService');
 const settlementService = require('./src/services/settlementService');
 const questService = require('./src/services/questService');
@@ -69,6 +70,7 @@ async function main() {
       [houseService.UPKEEP_EVENT]: (db, event) => houseService.handleUpkeepEvent(db, event, systemClock.now()),
       [settlementService.TICK_EVENT]: (db, event) => settlementService.handleTickEvent(db, event, systemClock.now()),
       [landService.LAND_CHECK_EVENT]: (db, event) => landService.handleLandCheckEvent(db, event, systemClock.now()),
+      [jobService.CHECK_EVENT]: (db, event) => jobService.handleCheckEvent(db, event, systemClock.now()),
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }
   });
@@ -80,6 +82,7 @@ async function main() {
   await digest.cleanupJournal();
   await database.transaction((db) => worldService.scheduleNextSeason(db, systemClock.now()));
   await database.transaction((db) => landService.scheduleLandCheck(db, systemClock.now()));
+  await database.transaction((db) => jobService.scheduleCheck(db, systemClock.now())); // сутки работников (GDD §3.14.2)
   // Самоиграйка (GDD §3.5.7): поиск простаивающих слаймов — одно отложенное событие на мир.
   await database.transaction(async (db) => {
     const { rows } = await db.query("SELECT 1 FROM scheduled_events WHERE type = $1 AND status = 'pending' LIMIT 1", [afk.AUTOPLAY_TICK]);

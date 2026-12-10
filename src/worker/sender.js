@@ -21,7 +21,8 @@ const digestSim = require('../sim/digest');
  * - key, params — ключ локали и параметры;
  * - localized — значения на двух языках (названия мест из БД): берётся язык игрока;
  * - keys — параметры, которые сами являются ключами локали (ландшафт и т. п.);
- * - lists — параметры-списки предметов [{ typeKey, quantity }] → «Ягоды ×3, Мясо ×1».
+ * - lists — параметры-списки предметов [{ typeKey, quantity }] → «Ягоды ×3, Мясо ×1»;
+ * - lines — доп. строки [{ key, params, keys }] под основным текстом (итог смены, GDD §3.14.7).
  */
 function renderMessage(payload, language) {
   const lang = normalizeLanguage(language);
@@ -46,7 +47,9 @@ function renderMessage(payload, language) {
     const line = Array.isArray(pool) && pool.length ? pool[(payload.joke.i || 0) % pool.length] : '';
     params.joke = String(line).replace(/\{\{(\w+)\}\}/g, (w, n) => (params[n] === undefined ? w : String(params[n])));
   }
-  return String(translate(lang, payload.key, params)).replace(/\n<i><\/i>/g, ''); // шутки нет — без пустой строки
+  const text = String(translate(lang, payload.key, params)).replace(/\n<i><\/i>/g, ''); // шутки нет — без пустой строки
+  const lines = (payload.lines || []).map((l) => renderMessage({ key: l.key, params: { ...params, ...(l.params || {}) }, keys: l.keys, lists: l.lists }, language));
+  return [text, ...lines].join('\n');
 }
 
 /** Ходы боя и ПК — с меткой слайма (GDD §8.6): ход уйдёт тому, о ком сообщение. */

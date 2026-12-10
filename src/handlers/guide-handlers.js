@@ -5,7 +5,7 @@
 // Callback-данные: g:o — список разделов; g:s:<key> — раздел. Команда /help.
 
 const { InlineKeyboard } = require('grammy');
-const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON } = require('../constants/needs');
+const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS } = require('../constants/buildings');
 const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID } = require('../constants/world');
@@ -75,7 +75,9 @@ const SECTIONS = Object.freeze({
   // Работа и наём (GDD §3.14): должности по постройкам — из JOB_POSTS.
   jobs: (t) => ({
     posts: jobLines(t), apply: JOBS.applicationHours, quota: JOBS.quotaMinutes / 60, day: JOBS.dayHours,
-    salaryMax: Math.max(...JOBS.salaryAmounts)
+    salaryMax: Math.max(...JOBS.salaryAmounts), shift: JOBS.shiftMinutes / 60, round: JOBS.roundMinutes,
+    absences: JOBS.absenceLimit, overMax: OVERWORK.max, slow: pct(OVERWORK.slowdown), fail: pct(OVERWORK.failChance),
+    sleepAt: AFK.sleepAtFatigue
   }),
   // Страна и титулы (GDD §3.8.3–3.8.5): числа — из констант налога, войны и науки.
   realm: () => ({

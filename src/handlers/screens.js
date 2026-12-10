@@ -39,6 +39,7 @@ const { bookLine } = require('./book-view');
 const houseService = require('../services/houseService');
 const warService = require('../services/warService');
 const jobService = require('../services/jobService');
+const { JOBS } = require('../constants/jobs');
 
 const ARROWS = { nw: '↖️', ne: '↗️', w: '⬅️', e: '➡️', sw: '↙️', se: '↘️' };
 
@@ -181,6 +182,9 @@ async function activityText(db, ctx, slime, cell) {
   if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
   if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
   if (act?.type === 'city') return ctx.t(`slime.city_${act.role}`, { left: remainingText(act) });
+  if (act?.type === 'shift') {
+    return ctx.t('slime.shift', { post: ctx.t(`job.post_${act.post}`), round: act.round + 1, rounds: act.rounds, left: shiftLeft(act) });
+  }
   if (act?.type === 'research') return ctx.t('slime.research', { knowledge: ctx.t(`science.k_${act.target}`), left: remainingText(act) });
   if (act?.type === 'pvp') return ctx.t('slime.pvp', { them: escapeHtml(act.opponent) });
   if (act?.type === 'banditry') return ctx.t('slime.banditry', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
@@ -193,6 +197,21 @@ async function activityText(db, ctx, slime, cell) {
   if (act?.type === 'dead') return ctx.t('slime.dead', { left: untilText(act.revive_at) });
   if (needs.isExhausted(slime.fatigue)) return ctx.t('slime.exhausted');
   return ctx.t('slime.idle');
+}
+
+/** Сколько осталось до конца смены: текущий круг и оставшиеся. */
+function shiftLeft(act) {
+  const end = new Date(new Date(act.started_at).getTime() + minutesToMs(act.minutes) * (act.rounds - act.round));
+  return untilText(end);
+}
+
+/** «💼 Кузнец · Кузница (3, 4) · норма 4/12 ч · сутки ещё 9:20» (GDD §3.14.2). */
+function jobLine(ctx, job, now = new Date()) {
+  const dayEnd = new Date(new Date(job.day_started_at).getTime() + JOBS.dayHours * 3600 * 1000);
+  return ctx.t('job.status_line', {
+    post: ctx.t(`job.post_${job.post}`), building: ctx.t(`building.${job.kind}`), ...coords.params(job),
+    day: Math.floor(Number(job.day_minutes) / 60), quota: JOBS.quotaMinutes / 60, left: leftText(ctx.t, dayEnd, now)
+  });
 }
 
 /** Можно ли остановить занятие кнопкой «Стоп» (бой и гибель — нельзя). */
@@ -267,7 +286,7 @@ async function slimeSection(db, ctx, slime) {
     await shelterLine(db, ctx, slime),
     ...(await outlawLine(db, ctx, slime)),
     temperamentLine(ctx, slime),
-    ...(job ? [ctx.t('job.slime_line', { post: ctx.t(`job.post_${job.post}`), building: ctx.t(`building.${job.kind}`), ...coords.params(job) })] : []),
+    ...(job ? [jobLine(ctx, job)] : []),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
@@ -448,6 +467,7 @@ function forecastScreen(ctx, now = new Date()) {
 // ── 🔨 Дела ───────────────────────────────────────────────────────────────────
 async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const job = await jobService.jobOf(db, slime.id);
   const resources = gathering.gatherablesAt(cell.terrain, { town: cell.is_town });
   const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now: new Date() });
   const lines = [
@@ -457,6 +477,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     ...restLines(ctx, slime),
     ...(await overloadLines(db, ctx, slime)),
     await gearLine(db, ctx, slime),
+    ...(job ? [jobLine(ctx, job)] : []),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
@@ -473,6 +494,8 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   for (const site of await buildableSites(db, slime)) {
     kb.text(ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct }), `l:b:${site.id}`).row();
   }
+  // Смена — первой кнопкой, если слайм нанят и стоит у своей постройки (GDD §3.14.6).
+  if (job && Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r)) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
   const fx = worldSim.effectsAt(new Date());
   for (const res of resources) {
     const label = ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes });

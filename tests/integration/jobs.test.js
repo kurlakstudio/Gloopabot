@@ -7,6 +7,14 @@ const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { createFakeClock } = require('../../src/sim/clock');
 const { createActivityService } = require('../../src/services/activityService');
 const { createMovementService } = require('../../src/services/movementService');
+const { createScheduler } = require('../../src/worker/scheduler');
+const { createCombatService } = require('../../src/services/combatService');
+const { createAfkService } = require('../../src/services/afkService');
+const { createDigestService } = require('../../src/services/digestService');
+const { BACKGROUND_NOOP } = require('../utils/background-events');
+const houseService = require('../../src/services/houseService');
+const items = require('../../src/repositories/items');
+const { OVERWORK } = require('../../src/constants/needs');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
 const { registerJobHandlers } = require('../../src/handlers/job-handlers');
@@ -42,7 +50,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
     world.resetTerrainCache();
     const { rows } = await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
-      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 6`);
+      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 16`);
     cells = rows;
     const clock = createFakeClock(NEUTRAL_TIME);
     bot = createFakeBot();
@@ -133,6 +141,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await bot.sendCallback(wctx, 'm:slime');
     const scr = wctx.out.edits.at(-1) || wctx.out.replies.at(-1);
     expect(scr.text).toContain('💼 Работа: Кузнец · Кузница');
+    expect(scr.text).toContain('норма 0/12 ч');
     expect(buttons(scr.extra)).toEqual(expect.arrayContaining([`j:o:${smithy.id}`, 'j:quit']));
     await bot.sendCallback(wctx, 'j:quit');
     expect((await jobsRepo.getJob(database, job.id)).slime_id).toBeNull();
@@ -204,5 +213,294 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await bot.sendCallback(octx, `j:ap:${job.id}`);
     expect(octx.out.answers.at(-1)).toContain('Заявка отправлена');
     expect(octx.out.edits.at(-1).text).toContain('Твоя заявка у хозяина');
+  });
+  describe('смена (GDD §3.14.2–§3.14.5)', () => {
+    let clock;
+    let activity;
+    let scheduler;
+    function setup(at) {
+      clock = createFakeClock(at);
+      activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0.99 }) }); // без провалов кругов
+      scheduler = createScheduler({
+        database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+        handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, 'slime.think': async () => 'done' }
+      });
+    }
+    beforeEach(() => setup(new Date()));
+
+    /** Чужой работник на постройке kind (cell) у хозяина, у которого склад рода на storeCell. */
+    async function hireAt(kind, cell, storeCell, { practice = {} } = {}) {
+      const owner = await newSlime(cell);
+      const b = await building(owner, kind, cell);
+      const store = await building(owner, 'storage', storeCell);
+      const job = await tx((db) => jobService.openVacancy(db, owner, b.id));
+      const w = await newSlime(cell);
+      for (const [k, v] of Object.entries(practice)) await skill(w, k, v);
+      await database.query('UPDATE slimes SET inspired_until = $2 WHERE id = $1', [w.id, new Date(clock.now().getTime() + 48 * HOUR)]);
+      const app = await tx((db) => jobService.apply(db, { ...w, inspired_until: new Date(clock.now().getTime() + 48 * HOUR) }, job.id, clock.now()));
+      await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
+      await database.query('DELETE FROM outbox');
+      return { owner, b, store, job, w };
+    }
+    const putIn = (store, typeKey, quantity) => database.query(
+      "INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, 3, 'storage', $3)", [typeKey, quantity, store.id]
+    );
+    const runFor = async (minutes) => {
+      for (let m = 0; m < minutes; m += 60) {
+        clock.advance(Math.min(60, minutes - m) * 60000);
+        while (await scheduler.runOnce()) { /* события */ }
+      }
+    };
+
+    /** Склад рода с монетами, чужой работник с окладом 2 в час. */
+    async function storeWithWorker(cell, coins) {
+      const owner = await newSlime(cell);
+      const store = await building(owner, 'storage', cell);
+      if (coins) await houseService.income(database, owner.house_id, cell.territory_id, 'coin_copper', coins);
+      const job = await tx((db) => jobService.openVacancy(db, owner, store.id));
+      await tx((db) => jobService.cycleTerm(db, owner, job.id, 'salary'));
+      await tx((db) => jobService.cycleTerm(db, owner, job.id, 'salary'));
+      const w = await newSlime(cell);
+      const app = await tx((db) => jobService.apply(db, w, job.id, clock.now()));
+      await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
+      await database.query('DELETE FROM outbox');
+      return { owner, store, job, w };
+    }
+
+    test('4 круга — одно сообщение: сторожил, оклад, долг хозяина; разбой при стороже нельзя; норма засчитана', async () => {
+      const { owner, store, job, w } = await storeWithWorker(cells[5], 3);
+      await activity.startShift(w.id);
+      expect((await players.getSlime(database, w.id)).activity).toMatchObject({ type: 'shift', round: 0, rounds: 4 });
+      // Сторож на смене — склад не разграбить.
+      const thief = await newSlime(cells[5]);
+      await expect(activity.startBanditry(thief.id, store.id)).rejects.toMatchObject({ code: 'guarded' });
+      await runFor(JOBS.shiftMinutes);
+      expect((await players.getSlime(database, w.id)).activity).toBeNull();
+      const toWorker = await outbox(w.userId);
+      expect(toWorker).toHaveLength(1); // спам-тест: за смену — одно сообщение
+      expect(toWorker[0]).toMatchObject({ key: 'job.shift_done', params: { hours: 4 }, buttons: [{ data: `j:shift@${w.id}` }] });
+      const lines = Object.fromEntries(toWorker[0].lines.map((l) => [l.key, l.params]));
+      expect(lines['job.line_guarded']).toEqual({ hours: 4 });
+      expect(lines['job.line_paid']).toEqual({ n: 2 });    // первый час оплачен (на складе было 3)
+      expect(lines['job.line_debt']).toEqual({ n: 6 });    // дальше — долг: 2 + 2 + 2
+      expect(lines['job.line_quota']).toEqual({ day: 4, quota: 12 });
+      expect((await items.countByType(database, w.id)).coin_copper).toBe(2);
+      expect((await outbox(owner.userId)).map((p) => p.key)).toEqual(['job.debt_owner']); // один раз, когда долг появился
+      const after = await jobsRepo.getJob(database, job.id);
+      expect(Number(after.day_minutes)).toBe(240);
+      expect(Number(after.debt)).toBe(6);
+      // Долг: новый наём закрыт; монеты на складе — долг гасится со следующей смены.
+      await tx((db) => jobService.fire(db, owner, job.id, clock.now()));
+      const next = await newSlime(cells[5]);
+      const app = await tx((db) => jobService.apply(db, next, job.id, clock.now()));
+      await expect(tx((db) => jobService.decide(db, owner, app.id, true, clock.now()))).rejects.toMatchObject({ code: 'debt' });
+      // Монеты появились — проверка воркера гасит долг уволенному работнику, ему — сообщение.
+      await houseService.income(database, owner.house_id, cells[5].territory_id, 'coin_copper', 10);
+      await database.query('DELETE FROM outbox');
+      await tx((db) => jobService.checkJobs(db, clock.now()));
+      expect((await items.countByType(database, w.id)).coin_copper).toBe(8);
+      expect((await outbox(w.userId)).map((p) => p.key)).toEqual(['job.debt_paid']);
+      await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
+      expect((await jobsRepo.getJob(database, job.id)).slime_id).toBe(String(next.id));
+    });
+
+    test('«Стоп» на середине круга — засчитано отработанное, одно сообщение; рендер итога — со строками', async () => {
+      const { job, w } = await storeWithWorker(cells[6], 100);
+      await activity.startShift(w.id);
+      await runFor(90); // круг + полкруга
+      expect(await activity.stop(w.id)).toBe(true);
+      const msgs = await outbox(w.userId);
+      expect(msgs.map((p) => p.key)).toEqual(['job.shift_stopped']);
+      expect(Number((await jobsRepo.getJob(database, job.id)).day_minutes)).toBe(90);
+      expect((await items.countByType(database, w.id)).coin_copper).toBe(2 + 1); // час + полчаса (2 × 30/60)
+      const { renderMessage } = require('../../src/worker/sender');
+      const text = renderMessage(msgs[0], 'ru');
+      expect(text).toContain('ушёл со смены');
+      expect(text).toContain('🛡 сторожил 1 ч');
+      expect(text).toContain('📋 норма за сутки: 1/12 ч');
+    });
+
+    test('переутомление: усталость выше 100 до 150, на 150 — свалился и спит где стоит', async () => {
+      const { w } = await storeWithWorker(cells[7], 100);
+      await database.query('UPDATE slimes SET fatigue = 140 WHERE id = $1', [w.id]);
+      await activity.startShift(w.id);
+      await runFor(60);
+      const s = await players.getSlime(database, w.id);
+      expect(Number(s.fatigue)).toBe(OVERWORK.max);
+      expect(s.activity).toMatchObject({ type: 'sleep', shelter: false });
+      expect((await outbox(w.userId)).map((p) => p.key)).toEqual(['job.shift_collapsed']);
+      // Со 150 смену не начать.
+      await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1", [w.id]);
+      await expect(activity.startShift(w.id)).rejects.toMatchObject({ code: 'exhausted' });
+    });
+
+    test('прогулы: сутки без нормы — сообщение; два подряд — увольнение, сообщения обоим', async () => {
+      const { owner, job, w } = await storeWithWorker(cells[8], 0);
+      await database.query('UPDATE jobs SET debt = 0, day_minutes = 0 WHERE id = $1', [job.id]);
+      const start = new Date((await jobsRepo.getJob(database, job.id)).day_started_at).getTime();
+      const day = JOBS.dayHours * HOUR;
+      await tx((db) => jobService.checkJobs(db, new Date(start + day + 1000)));
+      expect((await outbox(w.userId)).map((p) => p.key)).toEqual(['job.absence']);
+      expect((await jobsRepo.getJob(database, job.id)).absences).toBe(1);
+      await tx((db) => jobService.checkJobs(db, new Date(start + 2 * day + 1000)));
+      expect((await jobsRepo.getJob(database, job.id)).slime_id).toBeNull();
+      expect((await outbox(w.userId)).map((p) => p.key)).toEqual(['job.absence', 'job.absent_fired']);
+      expect((await outbox(owner.userId)).map((p) => p.key)).toEqual(['job.absent_fired_owner']);
+    });
+    test('кузнец по заказу: материалы со склада рода, кирки — на склад с подписью работника; не хватило — сторожит', async () => {
+      const { owner, store, job, w } = await hireAt('smithy', cells[9], cells[10], { practice: { smithing: 30 } });
+      const recipes = jobService.orderRecipes('smith');
+      expect(recipes).toContain('copper_pick');
+      // Заказ — с экрана должности: рецепт по кругу до кирки, количество 5.
+      const ctx = createCtx(owner.userId);
+      await bot.sendCallback(ctx, `j:o:${job.building_id}`);
+      expect(ctx.out.edits.at(-1).text).toContain('Заказа нет');
+      while ((await jobsRepo.getJob(database, job.id)).order_recipe !== 'copper_pick') await bot.sendCallback(ctx, `j:or:${job.id}`);
+      expect((await jobsRepo.getJob(database, job.id)).order_left).toBe(5);
+      expect(ctx.out.edits.at(-1).text).toContain('ещё 5 шт.');
+      await putIn(store, 'copper_ore', 12);
+      await putIn(store, 'wood', 3);
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      const [msg] = await outbox(w.userId);
+      expect(msg.key).toBe('job.shift_done');
+      const keys = msg.lines.map((l) => l.key);
+      expect(keys).toEqual(expect.arrayContaining(['job.line_crafted', 'job.line_no_materials']));
+      expect(msg.lines.find((l) => l.key === 'job.line_crafted').lists.list).toEqual([{ typeKey: 'copper_pick', quantity: 3 }]); // 25 мин × 0,75 → 3 за круг
+      const { rows: picks } = await database.query(
+        "SELECT maker_slime_id, durability FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = 'copper_pick'", [store.id]
+      );
+      expect(picks).toHaveLength(3);
+      expect(picks.every((p) => String(p.maker_slime_id) === String(w.id) && p.durability != null)).toBe(true);
+      expect((await jobsRepo.getJob(database, job.id)).order_left).toBe(2);
+      const { renderMessage } = require('../../src/worker/sender');
+      expect(renderMessage(msg, 'ru')).toContain('сделано хозяину (на склад рода): ⛏️ Медная кирка ×3');
+    });
+
+    test('батрак весной сеет зерно со склада рода; зерна нет — сторожит', async () => {
+      const worldSim = require('../../src/sim/world');
+      let t = Date.now();
+      while (worldSim.seasonAt(new Date(t)).key !== 'spring') t += HOUR;
+      setup(new Date(t + HOUR));
+      const { b, store, w } = await hireAt('farm', cells[11], cells[12], { practice: {} });
+      await putIn(store, 'wild_grain', 15);
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      const [msg] = await outbox(w.userId);
+      const lines = Object.fromEntries(msg.lines.map((l) => [l.key, l.params]));
+      expect(lines['job.line_sown']).toEqual({ n: 15 });
+      expect(lines).toHaveProperty(['job.line_no_seeds']);
+      expect((await land.getBuilding(database, b.id)).state.field).toMatchObject({ sown: 15 });
+      expect(await jobService.storagesCount(database, b.house_id, b.territory_id, 'wild_grain')).toBe(0);
+    });
+  });
+  describe('работа в АФК и самоиграйке (GDD §3.14.6–§3.14.7)', () => {
+    let clock;
+    let activity;
+    let afk;
+    let scheduler;
+    const sure = { next: () => 0.99 }; // без провалов кругов и отравлений
+    function setup(at) {
+      clock = createFakeClock(at);
+      const movement = createMovementService({ database, clock, random: () => 0.99 });
+      activity = createActivityService({ database, clock, rngFor: () => sure });
+      const combat = createCombatService({ database, clock, rng: sure });
+      afk = createAfkService({ database, clock, movement, activity, combat, random: () => 0.99 });
+      scheduler = createScheduler({
+        database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+        handlers: {
+          ...BACKGROUND_NOOP,
+          [movement.STEP_EVENT]: movement.handleStepEvent,
+          [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
+          [combat.TURN_EVENT]: combat.handleTurnEvent,
+          [combat.REVIVE_EVENT]: combat.handleReviveEvent,
+          [combat.SEARCH_EVENT]: combat.handleSearchEvent,
+          [afk.THINK_EVENT]: afk.handleThinkEvent
+        }
+      });
+    }
+    const runFor = async (minutes) => {
+      for (let m = 0; m < minutes; m += 10) {
+        clock.advance(Math.min(10, minutes - m) * 60000);
+        while (await scheduler.runOnce()) { /* события */ }
+      }
+    };
+    const fed = () => JSON.stringify(['berries', 'fried_fish', 'flatbread'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() })));
+
+    /** Кладовщик (свой оклад 0) у чужого хозяина: нанят на cell, потом стоит на workerCell. */
+    async function hired(cell, workerCell) {
+      const owner = await newSlime(cell);
+      const b = await building(owner, 'storage', cell);
+      const job = await tx((db) => jobService.openVacancy(db, owner, b.id));
+      const until = new Date(clock.now().getTime() + 48 * HOUR);
+      const w = await newSlime(cell);
+      await database.query('UPDATE slimes SET inspired_until = $2 WHERE id = $1', [w.id, until]);
+      const app = await tx((db) => jobService.apply(db, { ...w, inspired_until: until }, job.id, clock.now()));
+      await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
+      await database.query('UPDATE slimes SET q = $2, r = $3, fatigue = 0, food_slots = $4 WHERE id = $1', [w.id, workerCell.q, workerCell.r, fed()]);
+      await database.query('DELETE FROM outbox');
+      return { owner, b, job, w };
+    }
+
+    test('АФК: сам идёт к постройке и работает до нормы, с усталостью 90 — сперва спит; по сообщению на смену', async () => {
+      setup(new Date());
+      const { job, w } = await hired(cells[13], cells[14]);
+      await database.query('UPDATE slimes SET afk = true WHERE id = $1', [w.id]);
+      expect(await afk.think(w.id)).toBe('move');
+      await runFor(60);
+      expect((await players.getSlime(database, w.id)).activity).toMatchObject({ type: 'shift' });
+      await runFor(22 * 60);
+      expect(Number((await jobsRepo.getJob(database, job.id)).day_minutes)).toBe(JOBS.quotaMinutes);
+      const keys = (await outbox(w.userId)).map((p) => p.key);
+      expect(keys.filter((k) => k === 'job.shift_done')).toHaveLength(JOBS.quotaMinutes / JOBS.shiftMinutes); // спам-тест: одно на смену
+      expect(keys.filter((k) => k !== 'job.shift_done')).toEqual([]);
+      const { rows: slept } = await database.query("SELECT 1 FROM journal_entries WHERE slime_id = $1 AND type = 'sleep.done'", [w.id]);
+      expect(slept.length).toBeGreaterThanOrEqual(1); // после двух смен усталость ≥ 90 — спал до третьей
+      // Норма выполнена — больше не на смене.
+      const s = await players.getSlime(database, w.id);
+      expect(s.activity?.type).not.toBe('shift');
+    });
+
+    test('между кругами АФК ест из сумки, если слот сытости пуст', async () => {
+      setup(new Date());
+      const { w } = await hired(cells[15], cells[15]);
+      await database.query("UPDATE slimes SET afk = true, food_slots = '[]' WHERE id = $1", [w.id]);
+      await activity.startShift(w.id);
+      await tx((db) => items.addToInventory(db, w.id, { typeKey: 'berries', quantity: 2 }));
+      await runFor(60);
+      expect((await players.getSlime(database, w.id)).food_slots.map((f) => f.food)).toEqual(['berries']);
+      expect((await items.countByType(database, w.id)).berries).toBe(1);
+      expect((await players.getSlime(database, w.id)).activity).toMatchObject({ type: 'shift', round: 1 });
+    });
+
+    test('самоиграйка: смена до характера, шутка характера в итоге и в журнале; хозяину — «💼 работники» в сводке', async () => {
+      setup(new Date());
+      const o = await newSlime(cells[14]);
+      const b = await building(o, 'smithy', cells[14]);
+      const job = await tx((db) => jobService.openVacancy(db, o, b.id));
+      const until = new Date(clock.now().getTime() + 48 * HOUR);
+      const s = await newSlime(cells[14]);
+      await skill(s, JOB_POSTS.smithy.skill, JOB_POSTS.smithy.minPractice);
+      await database.query('UPDATE slimes SET inspired_until = $2, temperament = $3, fatigue = 0, food_slots = $4, autoplay_since = $5 WHERE id = $1',
+        [s.id, until, 'hamster', fed(), clock.now()]);
+      const app = await tx((db) => jobService.apply(db, { ...s, inspired_until: until }, job.id, clock.now()));
+      await tx((db) => jobService.decide(db, o, app.id, true, clock.now()));
+      await database.query('DELETE FROM outbox');
+      expect(await afk.autoplayThink(await players.getSlime(database, s.id), clock.now())).toBe('autoplay:shift');
+      const { rows: [joke] } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'autoplay.work'", [s.id]);
+      expect(joke.params).toEqual({ temperament: 'hamster', kind: 'smithy' });
+      await runFor(JOBS.shiftMinutes);
+      const [done] = (await outbox(s.userId)).filter((p) => p.key === 'job.shift_done');
+      expect(done.joke).toMatchObject({ key: 'journal.autoplay_work_hamster' });
+      const { renderMessage } = require('../../src/worker/sender');
+      const text = renderMessage(done, 'ru');
+      expect(require('../../src/locales').translate('ru', 'journal.autoplay_work_hamster').some((j) => text.includes(j.replace('{{name}}', s.name).replace('{{kind}}', 'Кузница')))).toBe(true);
+      // Сводка хозяина: строка о работнике (запись — в журнале рода-владельца).
+      await database.query('UPDATE users SET last_digest_at = $2 WHERE user_id = $1', [o.userId, new Date(Date.now() - HOUR)]);
+      const digest = createDigestService({ database, clock: { now: () => new Date(Date.now() + 60000) }, random: () => 0 });
+      const dtext = await tx((db) => digest.sendDigest(db, o.userId, { enqueue: false }));
+      expect(dtext).toContain('💼 работники:');
+      expect(dtext).toContain(`Кузнец ${s.name} — 4 ч`);
+    });
   });
 });
