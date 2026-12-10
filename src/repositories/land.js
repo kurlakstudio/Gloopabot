@@ -173,7 +173,23 @@ async function listContributions(db, buildingId) {
   return rows;
 }
 
+/**
+ * «Владения рода» (GDD §8.7): все постройки и стройки рода по всему миру с территорией —
+ * без разрушенных, отменённых и улучшений (улучшение показывается своей ратушей).
+ */
+async function listHoldings(db, houseId) {
+  const { rows } = await db.query(
+    `SELECT b.*, t.name_ru AS territory_ru, t.name_en AS territory_en,
+            (SELECT COALESCE(SUM(i.quantity), 0)::int FROM items i WHERE i.container_type = $2 AND i.container_id = b.id) AS site_units
+       FROM buildings b JOIN territories t ON t.id = b.territory_id
+      WHERE b.house_id = $1 AND b.status IN ('site', 'active', 'neglected', 'abandoned') AND b.upgrade_of IS NULL
+      ORDER BY b.territory_id, b.id`,
+    [houseId, SITE]
+  );
+  return rows;
+}
+
 module.exports = {
   getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
-  listBuildings, listHouseBuildings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
+  listBuildings, listHouseBuildings, listHoldings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
 };

@@ -1,0 +1,184 @@
+'use strict';
+
+// «🏘 Владения рода» (GDD §8.7): обзор построек рода издалека, склад издалека, «Назад» и
+// «Идти сюда» на карточке. Нужна DATABASE_URL_TEST.
+
+const database = require('../../src/services/database');
+const { applyMigrations } = require('../../scripts/migrate');
+const { writeWorld } = require('../../scripts/generate-world');
+const { generateMezhdurechye } = require('../../src/worldgen/generate');
+const { createFakeClock } = require('../../src/sim/clock');
+const { createActivityService } = require('../../src/services/activityService');
+const { createMovementService } = require('../../src/services/movementService');
+const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
+const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
+const { registerLandHandlers } = require('../../src/handlers/land-handlers');
+const { registerHoldingsHandlers } = require('../../src/handlers/holdings-handlers');
+const { ensurePlayer } = require('../../src/services/playerService');
+const jobService = require('../../src/services/jobService');
+const jobsRepo = require('../../src/repositories/jobs');
+const inspirationRepo = require('../../src/repositories/inspiration');
+const land = require('../../src/repositories/land');
+const players = require('../../src/repositories/players');
+const world = require('../../src/repositories/world');
+const { NEUTRAL_TIME } = require('../utils/world-time');
+const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
+
+const TEST_DB = process.env.DATABASE_URL_TEST;
+const describeDb = TEST_DB ? describe : describe.skip;
+const HOUR = 60 * 60 * 1000;
+
+describeDb('владения рода (PostgreSQL)', () => {
+  let cells; // по клетке с разных территорий
+  let bot;
+  let nextUser = 41000;
+
+  beforeAll(async () => {
+    process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
+    await database.init(TEST_DB);
+    await applyMigrations(database, { log: () => {} });
+    await database.query(`TRUNCATE items, slime_skills, slime_perks, outbox, journal_entries, buildings, slimes, houses,
+      scheduled_events, cells, territories, districts, regions, biomes RESTART IDENTITY CASCADE`);
+    await database.query('DELETE FROM users');
+    await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
+    world.resetTerrainCache();
+    const { rows } = await database.query(`SELECT DISTINCT ON (c.territory_id) c.q, c.r, c.territory_id
+      FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 4`);
+    cells = rows;
+    const clock = createFakeClock(NEUTRAL_TIME);
+    bot = createFakeBot();
+    const activity = createActivityService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    registerHoldingsHandlers(bot, { database, ...screen });
+  });
+
+  // Одна постройка на клетке: у каждого теста — чистая земля.
+  beforeEach(async () => {
+    await database.query('TRUNCATE jobs, job_applications, buildings RESTART IDENTITY CASCADE');
+  });
+
+  afterAll(async () => {
+    await database.close();
+  });
+
+  async function newSlime(cell) {
+    const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3, inspired_until = $4 WHERE id = $1',
+      [slime.id, cell.q, cell.r, new Date(Date.now() + 24 * HOUR)]);
+    return { ...(await players.getSlime(database, slime.id)), userId: nextUser };
+  }
+  const put = (storageId, typeKey, quantity) => database.query(
+    "INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, 3, 'storage', $3)", [typeKey, quantity, storageId]
+  );
+  async function building(owner, kind, cell, status = 'active') {
+    const b = await land.createBuilding(database, { territoryId: cell.territory_id, q: cell.q, r: cell.r, kind, houseId: owner.house_id });
+    if (status !== 'site') await land.setStatus(database, b.id, status, { completedAt: new Date(), durability: 300 });
+    return land.getBuilding(database, b.id);
+  }
+
+  test('обзор: постройки по территориям, что требует внимания, работники, склады, запас рода', async () => {
+    const owner = await newSlime(cells[0]);
+    const smithy = await building(owner, 'smithy', cells[0]);
+    const storage = await building(owner, 'storage', cells[1]);
+    const site = await building(owner, 'tavern', cells[2], 'site');
+    const farm = await building(owner, 'farm', cells[3], 'neglected');
+    await put(storage.id, 'wood', 7);
+    await inspirationRepo.addStock(database, owner.house_id, 'coin_copper', 30);
+    const job = await database.transaction((db) => jobService.openVacancy(db, owner, smithy.id));
+    const other = await newSlime(cells[0]);
+    await jobsRepo.createApplication(database, { jobId: job.id, slimeId: other.id, now: new Date() });
+
+    // Кнопка — в 🟢 Слайме.
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, 'm:slime');
+    const scr = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
+    expect(buttons(scr.extra)).toContain('ho:o');
+
+    await bot.sendCallback(ctx, 'ho:o');
+    const { text, extra } = ctx.out.edits.at(-1);
+    expect(text).toContain('🏘 <b>Владения рода');
+    expect(text).toContain('🏚 запустение — 1');
+    expect(text).toContain('🧱 стройки без материалов — 1');
+    expect(text).toContain('📋 заявки на работу — 1');
+    expect(text).toContain('🏠 Кузница');
+    expect(text).toContain('здесь');
+    expect(text).toContain('📋 Кузнец: вакансия · заявок 1');
+    expect(text).toMatch(/🏗 Таверна — стройка 0 % .* · 🧱 нет материалов/);
+    expect(text).toContain('🏚 Ферма — запустение');
+    expect(text).toContain('• Склад рода');
+    expect(text).toContain('1/60 видов');
+    expect(text).toContain('🏦 Запас рода: 🪙 Медная монета ×30');
+    expect(buttons(extra)).toEqual(expect.arrayContaining([
+      `h:bd:${smithy.id}`, `h:bd:${storage.id}`, `h:bd:${farm.id}`, `l:s:${site.id}`, `ho:s:${storage.id}`, 'm:slime'
+    ]));
+  });
+
+  test('склад издалека — только смотреть и «Идти сюда»; на месте — «Взять / положить»; чужой — нельзя', async () => {
+    const owner = await newSlime(cells[0]);
+    const storage = await building(owner, 'storage', cells[1]);
+    await put(storage.id, 'stone', 4);
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, `ho:s:${storage.id}`);
+    let scr = ctx.out.edits.at(-1);
+    expect(scr.text).toContain('Камень');
+    expect(scr.text).toContain('×4');
+    expect(scr.text).toContain('только на месте');
+    expect(buttons(scr.extra)).toEqual([`s:goto:b:${storage.id}`, 'ho:o']);
+
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cells[1].q, cells[1].r]);
+    await bot.sendCallback(ctx, `ho:s:${storage.id}`);
+    scr = ctx.out.edits.at(-1);
+    expect(buttons(scr.extra)).toEqual(['h:st', 'ho:o']);
+
+    const stranger = await newSlime(cells[1]);
+    const sctx = createCtx(stranger.userId);
+    await bot.sendCallback(sctx, `ho:s:${storage.id}`);
+    expect(sctx.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    expect(sctx.out.edits).toHaveLength(0);
+  });
+
+  test('карточка своей постройки издалека: «Что на складе», «Идти сюда», «Назад» — во «Владения»; рядом — в «Землю»', async () => {
+    const owner = await newSlime(cells[0]);
+    const storage = await building(owner, 'storage', cells[1]);
+    const smithy = await building(owner, 'smithy', cells[0]);
+    const site = await building(owner, 'tavern', cells[2], 'site');
+    const ctx = createCtx(owner.userId);
+
+    await bot.sendCallback(ctx, `h:bd:${storage.id}`);
+    let kb = buttons(ctx.out.edits.at(-1).extra);
+    expect(kb).toEqual(expect.arrayContaining([`ho:s:${storage.id}`, `s:goto:b:${storage.id}`]));
+    expect(kb).not.toContain('h:st');
+    expect(kb.at(-1)).toBe('ho:o');
+
+    await bot.sendCallback(ctx, `l:s:${site.id}`);
+    kb = buttons(ctx.out.edits.at(-1).extra);
+    expect(kb).toContain(`s:goto:b:${site.id}`);
+    expect(kb).not.toContain(`l:dl:${site.id}`); // сдать — только на месте
+    expect(kb.at(-1)).toBe('ho:o');
+
+    // Регрессия: постройка на территории слайма — «Назад» в «Землю», без «Идти сюда».
+    await bot.sendCallback(ctx, `h:bd:${smithy.id}`);
+    kb = buttons(ctx.out.edits.at(-1).extra);
+    expect(kb).not.toContain(`s:goto:b:${smithy.id}`);
+    expect(kb.at(-1)).toBe('l:open');
+
+    // На месте склада — прежняя кнопка «Склад рода» (h:st).
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cells[1].q, cells[1].r]);
+    await bot.sendCallback(ctx, `h:bd:${storage.id}`);
+    kb = buttons(ctx.out.edits.at(-1).extra);
+    expect(kb).toContain('h:st');
+    expect(kb.at(-1)).toBe('l:open');
+  });
+
+  test('род без построек — подсказка, куда идти строить', async () => {
+    const owner = await newSlime(cells[0]);
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, 'ho:o');
+    const { text, extra } = ctx.out.edits.at(-1);
+    expect(text).toContain('У рода пока нет построек');
+    expect(buttons(extra)).toEqual(['m:slime']);
+  });
+});

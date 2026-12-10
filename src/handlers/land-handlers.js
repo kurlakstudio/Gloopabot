@@ -21,6 +21,7 @@ const { escapeHtml } = require('../utils/html');
 const { ownerLine, accessText } = require('./land-view');
 const { pick } = require('./screens');
 const { BUILDINGS, LAND } = require('../constants/buildings');
+const { backTarget } = require('./holdings-handlers');
 
 function registerLandHandlers(bot, { database, activity, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
@@ -156,7 +157,8 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     }
     if (b.house_id === slime.house_id) kb.text(ctx.t('land.btn_cancel'), `l:x:${b.id}`).row();
     else if (b.q === slime.q && b.r === slime.r) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
-    kb.text(ctx.t('common.back'), 'l:open');
+    if (b.house_id === slime.house_id && (b.q !== slime.q || b.r !== slime.r)) kb.text(ctx.t('holdings.btn_goto'), `s:goto:b:${b.id}`).row();
+    kb.text(ctx.t('common.back'), await backTarget(database, slime, b));
     return edit(ctx, lines.join('\n'), kb);
   }
 

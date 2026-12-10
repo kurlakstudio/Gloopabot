@@ -26,6 +26,7 @@ const { UPGRADE_KIND } = require('../constants/settlement');
 const landService = require('../services/landService');
 const buildingSim = require('../sim/building');
 const jobService = require('../services/jobService');
+const { backTarget } = require('./holdings-handlers');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -103,9 +104,15 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         if (mine) kb.text(ctx.t('house.btn_coin', { coin: ctx.t(`item.${coin}`) }), `h:tc:${b.id}`).text(ctx.t('house.btn_price', { price }), `h:tp:${b.id}`).row();
       }
     }
-    if (b.kind === 'storage' && mine) kb.text(ctx.t('house.btn_storage'), 'h:st').row();
-    if (b.kind === 'hut' && mine && here && active) kb.text(ctx.t('house.btn_hut_storage'), 'h:st').row(); // склад шалаша — на клетке
-    if (b.kind === 'manor' && mine && here && active) kb.text(ctx.t('house.btn_manor_storage'), 'h:st').row(); // склад усадьбы — на клетке
+    // Склад рода, шалаша, усадьбы: на месте — взять/положить; издалека — посмотреть (GDD §8.7).
+    if (['storage', 'hut', 'manor'].includes(b.kind) && mine && active) {
+      const st = await houseService.storageHere(database, slime);
+      if (st && Number(st.id) === Number(b.id)) {
+        kb.text(ctx.t(b.kind === 'hut' ? 'house.btn_hut_storage' : b.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();
+      } else {
+        kb.text(ctx.t('holdings.btn_view_storage'), `ho:s:${b.id}`).row();
+      }
+    }
     if (['storage', 'hut', 'manor'].includes(b.kind) && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
@@ -169,7 +176,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const post = jobService.postOf(b);
     if (post) kb.text(ctx.t('job.btn_building', { post: ctx.t(`job.post_${post.post}`) }), `j:o:${b.id}`).row();
     if (!here) lines.push('', `<i>${ctx.t('house.go_there')}</i>`);
-    kb.text(ctx.t('common.back'), 'l:open');
+    if (!here && mine) kb.text(ctx.t('holdings.btn_goto'), `s:goto:b:${b.id}`).row(); // путь к своей постройке
+    kb.text(ctx.t('common.back'), await backTarget(database, slime, b));
     return edit(ctx, lines.join('\n'), kb);
   }
 

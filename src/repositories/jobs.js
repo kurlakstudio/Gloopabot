@@ -100,8 +100,19 @@ async function withdrawOfSlime(db, slimeId) {
   await db.query("UPDATE job_applications SET status = 'withdrawn' WHERE slime_id = $1 AND status = 'pending'", [slimeId]);
 }
 
+/** Должности рода (GDD §8.7) с именем работника и числом живых заявок (не старше since). */
+async function listOfHouse(db, houseId, since) {
+  const { rows } = await db.query(
+    `SELECT j.*, s.name AS worker_name,
+            (SELECT COUNT(*)::int FROM job_applications a WHERE a.job_id = j.id AND a.status = 'pending' AND a.created_at > $2) AS apps
+       FROM jobs j LEFT JOIN slimes s ON s.id = j.slime_id WHERE j.house_id = $1 ORDER BY j.id`,
+    [houseId, since]
+  );
+  return rows;
+}
+
 module.exports = {
   getJob, jobOfBuilding, jobOfSlime, createJob, deleteJob, setTerms, setWorker,
   pendingApplications, pendingOfSlime, expireOfSlime, createApplication, getApplication, setApplicationStatus,
-  closeApplications, withdrawOfSlime
+  closeApplications, withdrawOfSlime, listOfHouse
 };

@@ -31,6 +31,7 @@ const { registerTradeHandlers } = require('./src/handlers/trade-handlers');
 const { registerLandHandlers } = require('./src/handlers/land-handlers');
 const { registerBuildingHandlers } = require('./src/handlers/building-handlers');
 const { registerJobHandlers } = require('./src/handlers/job-handlers');
+const { registerHoldingsHandlers } = require('./src/handlers/holdings-handlers');
 const { registerMarketHandlers } = require('./src/handlers/market-handlers');
 const { registerBookHandlers } = require('./src/handlers/book-handlers');
 const { registerQuestHandlers } = require('./src/handlers/quest-handlers');
@@ -84,6 +85,7 @@ registerTradeHandlers(bot, { database, trade: createTradeService({ database, clo
 registerLandHandlers(bot, { database, activity, ...screen });
 registerBuildingHandlers(bot, { database, activity, ...screen });
 registerJobHandlers(bot, { database, activity, ...screen });
+registerHoldingsHandlers(bot, { database, ...screen });
 registerMarketHandlers(bot, { database, ...screen });
 registerBookHandlers(bot, { database, activity, ...screen });
 registerQuestHandlers(bot, { database, ...screen });
