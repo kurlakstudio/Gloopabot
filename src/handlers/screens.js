@@ -38,6 +38,7 @@ const { ownerLine } = require('./land-view');
 const { bookLine } = require('./book-view');
 const houseService = require('../services/houseService');
 const warService = require('../services/warService');
+const jobService = require('../services/jobService');
 
 const ARROWS = { nw: '↖️', ne: '↗️', w: '⬅️', e: '➡️', sw: '↙️', se: '↘️' };
 
@@ -256,6 +257,7 @@ async function overloadLines(db, ctx, slime) {
 
 async function slimeSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const job = await jobService.jobOf(db, slime.id);
   const lines = [
     ctx.t('slime.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
@@ -265,12 +267,15 @@ async function slimeSection(db, ctx, slime) {
     await shelterLine(db, ctx, slime),
     ...(await outlawLine(db, ctx, slime)),
     temperamentLine(ctx, slime),
+    ...(job ? [ctx.t('job.slime_line', { post: ctx.t(`job.post_${job.post}`), building: ctx.t(`building.${job.kind}`), ...coords.params(job) })] : []),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'slime');
   addCommonRows(kb, ctx, slime, 'slime');
+  // Должность (GDD §3.14): к постройке и «Уволиться».
+  if (job) kb.text(ctx.t('job.btn_my', { post: ctx.t(`job.post_${job.post}`) }), `j:o:${job.building_id}`).text(ctx.t('job.btn_quit'), 'j:quit').row();
   kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
     .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
     .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
@@ -591,6 +596,9 @@ async function afkSection(db, ctx, slime) {
     ctx.t('afk.title', { name: escapeHtml(slime.name) }),
     ctx.t(slime.afk ? 'afk.status_on' : 'afk.status_off'),
     inspirationText(ctx.t, slime),
+    '',
+    // Что делает сейчас — как в Делах: занят — в рамке и жирным.
+    await activityLine(db, ctx, slime, await world.getCellInfo(db, slime.q, slime.r)),
     ''
   ];
   const active = behavior.scenarios.find((sc) => sc.id === slime.afk_state?.scenario_id);

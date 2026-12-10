@@ -19,6 +19,7 @@ const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD } = require('../constants/recipes');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
+const { JOB_POSTS, JOBS } = require('../constants/jobs');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -71,6 +72,11 @@ const SECTIONS = Object.freeze({
   }),
   // Постройки: список собирается из BUILDINGS — цена, строитель, содержание, ночлег, склад (GDD §3.9).
   buildings: (t) => ({ list: buildingLines(t), off: offLines(t) }),
+  // Работа и наём (GDD §3.14): должности по постройкам — из JOB_POSTS.
+  jobs: (t) => ({
+    posts: jobLines(t), apply: JOBS.applicationHours, quota: JOBS.quotaMinutes / 60, day: JOBS.dayHours,
+    salaryMax: Math.max(...JOBS.salaryAmounts)
+  }),
   // Страна и титулы (GDD §3.8.3–3.8.5): числа — из констант налога, войны и науки.
   realm: () => ({
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
@@ -97,6 +103,15 @@ function buildingLines(t) {
     .map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
   out.push(t('guide.b_upgrades', { list: ups.join('; ') }));
   return out.join('\n');
+}
+
+/** Должность каждой постройки: кто, что делает, порог навыка (числа — из JOB_POSTS). */
+function jobLines(t) {
+  return Object.entries(JOB_POSTS).map(([kind, p]) => {
+    const req = p.skill ? t('job.req_skill', { skill: t(`skill.${p.skill}`), min: p.minPractice }) : t('job.req_none');
+    const perk = p.perk ? ` · ${t('job.req_perk', { perk: t(`job.perk_${p.perk}`) })}` : '';
+    return `• <b>${t(`building.${kind}`)}</b> — ${t(`job.post_${p.post}`)} (${req}${perk}): ${t(`job.duty_${p.post}`)}`;
+  }).join('\n');
 }
 
 /** Постройки, которые пока не закладываются. */

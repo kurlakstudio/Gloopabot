@@ -63,7 +63,8 @@ function renderFight(t, p) {
     if (worn) lines.push(t('fight.dead_worn', { list: worn }));
   }
   for (const skill of p.mastered || []) lines.push(t('skill.mastered', { name: escapeHtml(p.name), skill: t(`skill.${skill}`) }));
-  return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('slime.btn_open'), 's:open') };
+  // Итог охоты — сразу «Охотиться ещё» (вместо «Открыть экран»).
+  return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('fight.btn_hunt_again'), 'a:hunt') };
 }
 
 module.exports = { renderFight, fightKeyboard };

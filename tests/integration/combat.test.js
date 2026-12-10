@@ -382,7 +382,8 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     clock.advance(minutesToMs(scarce.minutes) + 1);
     await scheduler.runOnce();
     expect((await players.getSlime(database, b.id)).activity).toBeNull();
-    const miss = (await database.query('SELECT payload FROM outbox')).rows;
+    // Только сообщения этого слайма: у незаконченных боёв прошлых тестов свои таймеры ходов.
+    const miss = (await database.query("SELECT payload FROM outbox WHERE payload->>'slimeId' = $1", [String(b.id)])).rows;
     expect(miss).toHaveLength(1);
     expect(miss[0].payload).toMatchObject({
       key: 'hunt.miss', keys: { reason: 'hunt.reason_no_game_found' }, buttons: [{ key: 'hunt.btn_again', data: `a:hunt@${b.id}` }]
@@ -428,6 +429,9 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const { translate } = require('../../src/locales');
     const view = renderFight((k, p) => translate('ru', k, p), { ...res, name: 'T' });
     expect(view.text).toContain('🎒 Потеряно: 🫐 Ягоды ×2');
+    // Итог охоты — кнопка «Охотиться ещё», а не «Открыть экран».
+    expect(view.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['a:hunt']);
+    expect(view.keyboard.inline_keyboard[0][0].text).toBe('🏹 Охотиться ещё');
 
     const dead = await players.getSlime(database, slime.id);
     expect(dead.state).toBe('dead');

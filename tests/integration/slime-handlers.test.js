@@ -363,6 +363,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const busy = await screen();
     expect(busy.text).toMatch(/<blockquote><b>🧺 Собирает: .+<\/b><\/blockquote>/);
     expect(buttons(busy.extra).filter((b) => !b.startsWith('m:work@'))).toEqual(['s:stop:work', 'l:open', 'm:work']);
+    // И на экране АФК — тот же статус в рамке.
+    await bot.sendCallback(ctx, 'm:afk');
+    expect((ctx.out.edits.pop() || ctx.out.replies.pop()).text).toMatch(/<blockquote><b>🧺 Собирает: .+<\/b><\/blockquote>/);
     await bot.sendCallback(ctx, 's:stop:work');
     // Переход — тоже в рамке.
     const slime = await players.getSlime(database, id);

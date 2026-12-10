@@ -25,6 +25,7 @@ const settlementService = require('../services/settlementService');
 const { UPGRADE_KIND } = require('../constants/settlement');
 const landService = require('../services/landService');
 const buildingSim = require('../sim/building');
+const jobService = require('../services/jobService');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -164,6 +165,9 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
           .text(ctx.t('house.btn_harvest'), `h:f:${b.id}:harvest`).row();
       }
     }
+    // Работник постройки (GDD §3.14): одна должность, кроме шалаша.
+    const post = jobService.postOf(b);
+    if (post) kb.text(ctx.t('job.btn_building', { post: ctx.t(`job.post_${post.post}`) }), `j:o:${b.id}`).row();
     if (!here) lines.push('', `<i>${ctx.t('house.go_there')}</i>`);
     kb.text(ctx.t('common.back'), 'l:open');
     return edit(ctx, lines.join('\n'), kb);
