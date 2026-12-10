@@ -137,7 +137,7 @@ describeDb('слой 1: перемещение через планировщик
     sent.length = 0;
     await createSender({ database, api, mapPhoto, logger: { error: () => {} } }).runOnce();
     const plain = sent.find((m) => Number(m.chatId) === 1003);
-    expect(data(plain)).toEqual([`s:open@${slime.id}`]); // кнопка помнит слайма (GDD §8.6)
+    expect(plain.extra?.reply_markup).toBeUndefined(); // без кнопки «Открыть экран» — она больше не нужна
     expect((await players2.getSlime(database, slime.id)).activity).toBeNull();
   });
 

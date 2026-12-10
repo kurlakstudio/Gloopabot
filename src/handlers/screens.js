@@ -22,7 +22,8 @@ const { isPassable } = require('../sim/terrain');
 const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
 const { FOOD, FOOD_POISON, POISON_BY_KEY } = require('../constants/needs');
-const { REST } = require('../constants/buildings');
+const { REST, BUILDINGS } = require('../constants/buildings');
+const buildingSim = require('../sim/building');
 const { RECIPES, INVENTORY, OVERLOAD } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
 const { FOODS } = require('../constants/items');
@@ -299,7 +300,7 @@ async function mapSection(db, ctx, slime) {
   if (cell.is_starter_zone) lines.push(ctx.t('slime.starter_zone'));
   else if (cell.territory_id) lines.push(ownerLine(ctx, cell, await land.ownerInfo(db, cell.territory_id)));
   lines.push(seasonLine(ctx, new Date()));
-  if (slime.activity?.type === 'move') lines.push('', await movingLine(db, ctx, slime, cell));
+  if (slime.activity?.type === 'move') lines.push('', await activityLine(db, ctx, slime, cell)); // в рамке, как в Делах
   const nature = await natureLines(db, ctx, cell);
   if (nature.lines.length) lines.push('', ...nature.lines);
   lines.push('');
@@ -336,14 +337,18 @@ async function mapSection(db, ctx, slime) {
   const arrow = {};
   const load = await items.overloadOf(db, slime.id); // перегруз — шаг дольше (GDD §3.13.2)
   if (load.over) lines.push(ctx.t('inventory.overload', { weight: fmt1(load.weight), max: load.max, n: OVERLOAD.stepMultiplier }));
-  for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir, new Date(), load.over ? OVERLOAD.stepMultiplier : 1);
-  kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
-    .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
-    .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();
-  if (moving) kb.text(ctx.t(ctx.accessible ? 'a11y.btn_stop' : 'slime.btn_stop'), 's:stop:map').row();
+  // В пути стрелок нет — только «Стоп» (как в Делах: занят — кнопок других дел нет).
+  if (moving) {
+    kb.text(ctx.t(ctx.accessible ? 'a11y.btn_stop' : 'slime.btn_stop'), 's:stop:map').row();
+  } else {
+    for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir, new Date(), load.over ? OVERLOAD.stepMultiplier : 1);
+    kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
+      .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
+      .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();
+  }
   kb
     .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
-    .text(ctx.t('map.btn_biome'), 'bm:o').text(ctx.t('land.btn_open'), 'l:open').row()
+    .text(ctx.t('map.btn_biome'), 'bm:o').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
 }
@@ -456,8 +461,12 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   addCommonRows(kb, ctx, slime, 'work');
   // Занят делом (или идёт, бьётся) — кнопок других дел нет: только «Стоп»/«К бою» и «Обновить».
   if (slime.activity) {
-    kb.text(ctx.t('slime.btn_refresh'), 'm:work');
+    kb.text(ctx.t('land.btn_open'), 'l:open').text(ctx.t('slime.btn_refresh'), 'm:work');
     return { text: lines.join('\n'), keyboard: kb };
+  }
+  // Стройка на этой клетке, где слайм может строить прямо сейчас (GDD §3.9) — кнопка сразу.
+  for (const site of await buildableSites(db, slime)) {
+    kb.text(ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct }), `l:b:${site.id}`).row();
   }
   const fx = worldSim.effectsAt(new Date());
   for (const res of resources) {
@@ -478,8 +487,26 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     }
   }
   kb.text(ctx.t('action.sleep'), 'a:sleep').text(ctx.t('action.btn_cook'), 'a:cook').row()
-    .text(ctx.t('slime.btn_refresh'), 'm:work');
+    .text(ctx.t('land.btn_open'), 'l:open').text(ctx.t('slime.btn_refresh'), 'm:work');
   return { text: lines.join('\n'), keyboard: kb };
+}
+
+/**
+ * Стройки на клетке слайма, где он может сделать шаг прямо сейчас: хватает навыка строителя
+ * и на площадке есть сданные материалы (те же проверки, что у activity.startBuild).
+ */
+async function buildableSites(db, slime) {
+  const sites = (await land.buildingsAt(db, slime.q, slime.r)).filter((b) => b.status === 'site');
+  if (!sites.length) return [];
+  const skill = await items.getSkill(db, slime.id, 'construction');
+  const out = [];
+  for (const b of sites) {
+    if (skill.practice < BUILDINGS[b.kind].builder) continue;
+    const step = buildingSim.buildStep(b.kind, b.used, await land.siteStock(db, b.id), skill.practice);
+    if (!Object.keys(step.take).length) continue;
+    out.push({ id: b.id, kind: b.kind, pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100) });
+  }
+  return out;
 }
 
 async function depleted(db, cell, res) {

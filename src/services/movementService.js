@@ -155,7 +155,6 @@ function createMovementService({ database, clock, random = Math.random }) {
           params: { name: slime.name, ...coords.params(result.position) },
           localized: { territory: { ru: cell?.territory_ru, en: cell?.territory_en } },
           keys: { terrain: `terrain.${cell?.terrain}` },
-          buttons: [{ key: 'slime.btn_open', data: 's:open' }],
           mapOf: Number(slime.id),  // прикрепить карту окрестности (GDD §15.5)
           mapScreen: true           // выбранный слайм — сразу экран карты со стрелками, идти дальше (GDD §15.5)
         }

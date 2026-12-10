@@ -263,7 +263,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     // Остановка по здоровью — с мини-сводкой: сколько убил и что добыл с прошлой такой (до записи).
     const summary = note.key === 'afk.stopped_hp' ? await sinceLastHpStop(db, slime.id) : null;
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'afk.note', params: note });
-    const payload = { key: note.key, slimeId: slime.id, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }, { key: 'slime.btn_open', data: 's:open' }] };
+    const payload = { key: note.key, slimeId: slime.id, params: { name: slime.name, ...(note.params || {}) }, buttons: [{ key: 'afk.btn_open', data: 'm:afk' }] };
     if (note.params?.item) payload.keys = { item: `item.${note.params.item}` }; // название предмета — на языке игрока
     if (summary) {
       payload.key = summary.loot.length ? 'afk.stopped_hp_summary' : 'afk.stopped_hp_kills';
@@ -603,8 +603,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
           payload: {
             key: `autoplay.news_${top.type.split('.')[1]}`, slimeId: slime.id,
             params: { name: slime.name, n: rows.filter((r) => r.type === top.type).length, to: p.to_name || '' },
-            keys: { ...(p.monster ? { monster: `monster.${p.monster}` } : {}), ...(p.item ? { item: `item.${p.item}` } : {}) },
-            buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+            keys: { ...(p.monster ? { monster: `monster.${p.monster}` } : {}), ...(p.item ? { item: `item.${p.item}` } : {}) }
           }
         });
         await db.query('UPDATE users SET autoplay_news_at = $2 WHERE user_id = $1', [u.user_id, now]);

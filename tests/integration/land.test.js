@@ -99,6 +99,25 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     const siteA = await database.transaction((db) => landService.startSite(db, a, 'manor'));
     const siteB = await database.transaction((db) => landService.startSite(db, b, 'manor'));
     await expect(database.transaction((db) => landService.startSite(db, a, 'manor'))).rejects.toMatchObject({ code: 'already_site' });
+    // На экране земли (свободная клетка той же территории): своему роду кнопки второй усадьбы нет,
+    // другому роду — есть.
+    {
+      const { rows: [free] } = await database.query(`SELECT q, r FROM cells WHERE territory_id = $1
+        AND terrain NOT IN ('river', 'sea', 'lake', 'mountain') AND NOT (q = $2 AND r = $3) AND NOT (q = $4 AND r = $5) LIMIT 1`,
+      [cells[0].territory_id, cells[0].q, cells[0].r, cells[1].q, cells[1].r]);
+      const bot = createFakeBot();
+      const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+      registerLandHandlers(bot, { database, activity, ...screen });
+      const c = await slimeAt(free);
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [a.id, free.q, free.r]);
+      const own = createCtx(a.userId);
+      await bot.sendCallback(own, 'l:open');
+      expect(buttons(own.out.edits[0].extra)).not.toContain('l:new:manor');
+      const other = createCtx(c.userId);
+      await bot.sendCallback(other, 'l:open');
+      expect(buttons(other.out.edits[0].extra)).toContain('l:new:manor');
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [a.id, cells[0].q, cells[0].r]);
+    }
 
     await give(b, 'wood', 7);
     expect(await database.transaction((db) => landService.deliver(db, b, siteB.id))).toEqual({ wood: 7 });
@@ -172,7 +191,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     expect(await keys()).toContain('land.lost');
   });
 
-  test('экраны: 🗺 → 🏰 Земля, заложить усадьбу, отнести, строить', async () => {
+  test('экраны: 🔨 Дела → 🏰 Земля, заложить усадьбу, отнести, строить', async () => {
     // Свободная клетка той же (снова ничьей) территории: клетка второй стройки освободилась.
     const s = await slimeAt(cells[1], { builder: 1000 });
     await give(s, 'wood', 10);
@@ -184,14 +203,21 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
 
     await bot.sendCallback(ctx, 'm:map');
     expect(ctx.out.edits[0].text).toContain('Ничья земля');
-    expect(buttons(ctx.out.edits[0].extra)).toContain('l:open');
+    expect(buttons(ctx.out.edits[0].extra)).not.toContain('l:open'); // Земля — в Делах, не на карте
+    await bot.sendCallback(ctx, 'm:work');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('l:open');
     await bot.sendCallback(ctx, 'l:open');
-    expect(ctx.out.edits[1].text).toContain('заброшена');
-    expect(buttons(ctx.out.edits[1].extra)).toContain('l:new:manor');
+    const landScreen = ctx.out.edits.at(-1);
+    expect(landScreen.text).toContain('заброшена');
+    expect(buttons(landScreen.extra)).toContain('l:new:manor');
+    expect(buttons(landScreen.extra)).toContain('m:work'); // «Назад» — в Дела
     await bot.sendCallback(ctx, 'l:new:manor');
-    const site = ctx.out.edits[2];
+    const site = ctx.out.edits.at(-1);
     expect(site.text).toContain('Усадьба');
     const siteId = buttons(site.extra).find((d) => d.startsWith('l:dl:')).split(':')[2];
+    // Материалов на площадке нет — строить нечего, кнопки стройки в Делах нет.
+    await bot.sendCallback(ctx, 'm:work');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`l:b:${siteId}`);
     await bot.sendCallback(ctx, `l:dl:${siteId}`);
     const deliver = ctx.out.edits.at(-1);
     expect(deliver.text).toContain('Сдать материалы');
@@ -205,7 +231,16 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     expect(ctx.out.replies.at(-1).text).toContain('Древесина ×3');
     await bot.sendCallback(ctx, `l:dla:${siteId}`);
     expect(ctx.out.answers.pop()).toContain('Древесина ×7');
+    // Материалы сданы — «🔨 Строить» прямо в Делах.
+    await bot.sendCallback(ctx, 'm:work');
+    const work = ctx.out.edits.at(-1);
+    expect(buttons(work.extra)).toContain(`l:b:${siteId}`);
+    expect(work.extra.reply_markup.inline_keyboard.flat().map((b) => b.text)).toContain('🔨 Строить: Усадьба — 0%');
     await bot.sendCallback(ctx, `l:b:${siteId}`);
     expect((await players.getSlime(database, s.id)).activity.type).toBe('build');
+    // Занят стройкой — кнопки стройки нет, а «🏰 Земля» осталась.
+    await bot.sendCallback(ctx, 'm:work');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`l:b:${siteId}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('l:open');
   });
 });

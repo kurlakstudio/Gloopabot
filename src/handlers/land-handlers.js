@@ -72,12 +72,16 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     // Шалаш — и в стартовой зоне (GDD §3.9.4).
     // Шалаш клетку не занимает (GDD §3.9.4) — его можно поставить и рядом с постройкой.
     const occupied = await land.cellOccupied(database, slime.q, slime.r);
-    if (cell.is_starter_zone && cell.territory_id) kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row();
+    // Шалаш своего рода на этой клетке уже есть (или строится) — второй не предлагаем (GDD §3.9.4).
+    const ownHut = buildings.some((b) => b.kind === 'hut' && b.house_id === slime.house_id && b.q === slime.q && b.r === slime.r);
+    if (cell.is_starter_zone && cell.territory_id && !ownHut) kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row();
     if (!cell.is_starter_zone && cell.territory_id) {
       if (!info.owner_house_id) lines.push('', ctx.t('land.hint_free'));
       if (!info.owner_house_id) {
-        if (!occupied) kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
-        kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row(); // шалаш — без претензии на землю
+        // Свой род уже закладывает здесь усадьбу — вторую нельзя; другой род — может (гонка, GDD §3.8.1).
+        const ownManorSite = buildings.some((b) => b.kind === 'manor' && b.status === 'site' && b.house_id === slime.house_id);
+        if (!occupied && !ownManorSite) kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
+        if (!ownHut) kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row(); // шалаш — без претензии на землю
       }
       if (mine) {
         // Клетка своей ратуши — постройка в квартал города; иначе — на свободную клетку.
@@ -91,7 +95,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         }
       }
     }
-    kb.text(ctx.t('common.back'), 'm:map');
+    kb.text(ctx.t('common.back'), 'm:work');
     return edit(ctx, lines.join('\n'), kb);
   }
 

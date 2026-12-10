@@ -580,7 +580,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         keys: { resource: `item.${act.resource}`, item: `item.${act.resource}`, skill: `skill.${g.skill}` },
         // Своя шутка у каждого ресурса — те же, что в сводке (journal.gather_*_<ресурс>).
         joke: { key: `journal.${kind}_${act.resource}`, fallback: `journal.${kind}`, i: Math.floor(Math.random() * 100) },
-        buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }, { key: 'slime.btn_open', data: 's:open' }]
+        buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }]
       });
       await afterSkillNotes(db, slime, g.skill, after, { full });
       if (exhausted?.depleted) {
@@ -624,8 +624,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await finish(db, slime);
       // Готовка — «приготовил», остальное ремесло — «смастерил».
       await notify(db, slime, recipe.skill === 'cooking' ? 'craft.done' : 'craft.made', {}, {
-        keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` },
-        buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+        keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` }
       });
       await afterSkillNotes(db, slime, recipe.skill, after, {});
       return 'done';
@@ -657,7 +656,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           keys: { kind: `building.${act.kind}` },
           // Своя шутка у каждого здания — те же, что в сводке (journal.build_step_<здание>).
           joke: { key: `journal.build_step_${digestSim.buildJokeKind(act.kind)}`, fallback: 'journal.build_step', i: Math.floor(Math.random() * 100) },
-          buttons: [{ key: 'build.btn_again', data: `l:b:${act.buildingId}` }, { key: 'slime.btn_open', data: 's:open' }]
+          buttons: [{ key: 'build.btn_again', data: `l:b:${act.buildingId}` }]
         });
       }
       await afterSkillNotes(db, slime, 'construction', after, {});
@@ -693,7 +692,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'farm.done', params: { op: act.op, seeds: act.seeds, quantity } });
       await finish(db, slime);
       await notify(db, slime, 'farm.done', { quantity, seeds: act.seeds }, {
-        keys: { op: `farm.op_${act.op}` }, buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+        keys: { op: `farm.op_${act.op}` }
       });
       await afterSkillNotes(db, slime, 'farming', after, {});
       return 'done';
@@ -790,7 +789,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       await finish(db, slime);
       await notify(db, slime, 'banditry.done', { n: taken.reduce((s, x) => s + x.quantity, 0) }, {
-        keys: { kind: `building.${act.kind}` }, buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+        keys: { kind: `building.${act.kind}` }
       });
       await afterSkillNotes(db, slime, 'ambush', after, {});
       return 'done';
@@ -809,7 +808,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       });
       await finish(db, slime);
       await notify(db, slime, `book.done_${act.op}`, { milestone: MILESTONES[act.milestone] }, {
-        keys: { skill: `skill.${act.skill}` }, buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+        keys: { skill: `skill.${act.skill}` }
       });
       await afterSkillNotes(db, slime, 'scholarship', after, {});
       return 'done';
@@ -838,8 +837,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       });
       await finish(db, slime);
       await notify(db, slime, 'repair.done', { cost: act.cost, max: plan?.newMax ?? 0 }, {
-        keys: { item: `item.${act.typeKey}`, material: `item.${act.material}` },
-        buttons: [{ key: 'slime.btn_open', data: 's:open' }]
+        keys: { item: `item.${act.typeKey}`, material: `item.${act.material}` }
       });
       await afterSkillNotes(db, slime, skill, after, {});
       return 'done';
@@ -861,7 +859,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, hp, hp_at: now, stamina, stamina_at: now, ...rested });
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter) } });
       await finish(db, slime);
-      await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) }, { buttons: [{ key: 'slime.btn_open', data: 's:open' }] });
+      await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) });
       return 'done';
     }
 

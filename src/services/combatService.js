@@ -527,7 +527,7 @@ function createCombatService({ database, clock, rng = null }) {
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'revive' });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name }, buttons: [{ key: 'slime.btn_open', data: 's:open' }] }
+      payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name } }
     });
     if (isAuto(slime)) await scheduleThink(db, slime.id, now);
     return 'done';

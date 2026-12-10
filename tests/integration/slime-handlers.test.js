@@ -165,6 +165,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     // Шаг стрелкой: направление и таймер, а не имя территории, в которой слайм и так стоит.
     expect(moving.text).toMatch(/Шаг на [а-я-]+ . — ещё \d+:\d\d/);
     expect(buttons(moving.extra)).toContain('s:stop:map');
+    // В пути: статус в рамке, как в Делах; стрелок нет.
+    expect(moving.text).toMatch(/<blockquote><b>🚶 Шаг на [^<]+<\/b><\/blockquote>/);
+    expect(buttons(moving.extra).some((b) => b.startsWith('s:mv:'))).toBe(false);
 
     await bot.sendCallback(ctx, 's:stop');
     expect(ctx.out.edits[1].text).toContain('Стоит на месте');
@@ -346,7 +349,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(ctx.out.edits.length).toBeGreaterThan(0);
   });
 
-  test('«Дела» во время сбора и перехода: статус в рамке, кнопок других дел нет — только «Стоп» и «Обновить»', async () => {
+  test('«Дела» во время сбора и перехода: статус в рамке, кнопок других дел нет — только «Стоп», «Земля» и «Обновить»', async () => {
     const ctx = createCtx(2001);
     const user = await players.getUser(database, 2001);
     const id = user.selected_slime_id;
@@ -359,7 +362,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [id, JSON.stringify({ type: 'gather', resource: 'herbs', minutes: 5, started_at: new Date().toISOString() })]);
     const busy = await screen();
     expect(busy.text).toMatch(/<blockquote><b>🧺 Собирает: .+<\/b><\/blockquote>/);
-    expect(buttons(busy.extra).filter((b) => !b.startsWith('m:work@'))).toEqual(['s:stop:work', 'm:work']);
+    expect(buttons(busy.extra).filter((b) => !b.startsWith('m:work@'))).toEqual(['s:stop:work', 'l:open', 'm:work']);
     await bot.sendCallback(ctx, 's:stop:work');
     // Переход — тоже в рамке.
     const slime = await players.getSlime(database, id);

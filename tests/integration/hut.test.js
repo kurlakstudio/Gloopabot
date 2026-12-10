@@ -82,12 +82,20 @@ describeDb('шалаш (PostgreSQL)', () => {
     return land.getBuilding(database, site.id);
   }
 
-  test('ставится на ничьей земле, земля остаётся ничьей; до 3 у рода, один на территорию; чужая земля — нельзя', async () => {
+  test('ставится на ничьей земле, земля остаётся ничьей; до 3 у рода, один на клетку; чужая земля — нельзя', async () => {
     A = await newHouse(spots[0][0]);
     hut = await buildHut(A.slime);
     expect(hut).toMatchObject({ kind: 'hut', status: 'active', house_id: A.houseId });
     expect((await land.getTerritory(database, spots[0][0].territory_id)).owner_house_id).toBeNull();
-    await expect(tx(async (db) => landService.startSite(db, await moveTo(A.slime, spots[0][1]), 'hut'))).rejects.toMatchObject({ code: 'hut_here' });
+    await expect(tx(async (db) => landService.startSite(db, await moveTo(A.slime, spots[0][0]), 'hut'))).rejects.toMatchObject({ code: 'hut_here' });
+    // Соседняя клетка той же территории — можно (правило — на клетку, не на территорию).
+    const second = await buildHut(await moveTo(A.slime, spots[0][1]));
+    expect(second.territory_id).toBe(hut.territory_id);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [second.id]);
+    // Другой род на клетке чужого шалаша — свой поставить может.
+    const E = await newHouse(spots[0][0]);
+    const other = await buildHut(E.slime);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [other.id]);
     await buildHut(await moveTo(A.slime, spots[1][0]));
     await buildHut(await moveTo(A.slime, spots[2][0]));
     await expect(tx(async (db) => landService.startSite(db, await moveTo(A.slime, spots[3][0]), 'hut')))
@@ -169,6 +177,9 @@ describeDb('шалаш (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [A.slime.id]);
     await moveTo(A.slime, hut);
     const a = createCtx(A.userId);
+    // Шалаш своего рода здесь уже стоит — кнопки второго нет.
+    await bot.sendCallback(a, 'l:open');
+    expect(buttons(a.out.edits.at(-1).extra)).not.toContain('l:new:hut');
     await bot.sendCallback(a, `h:bd:${hut.id}`);
     const out = a.out.edits.at(-1);
     expect(out.text).toContain('Шалаш');

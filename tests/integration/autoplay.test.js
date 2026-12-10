@@ -234,7 +234,8 @@ describeDb('самоиграйка: характеры второй волны (
     }
     const news = await outboxOf(s.userId);
     expect(news).toHaveLength(1);
-    expect(news[0]).toMatchObject({ key: 'autoplay.news_snore', buttons: [{ data: `s:open@${s.id}` }] });
+    expect(news[0]).toMatchObject({ key: 'autoplay.news_snore' });
+    expect(news[0].buttons).toBeUndefined(); // без кнопки «Открыть экран»
     const { renderMessage } = require('../../src/worker/sender');
     expect(renderMessage(news[0], 'ru')).toContain('храпел');
     // Через сутки и с новым провалом — ещё одна.
