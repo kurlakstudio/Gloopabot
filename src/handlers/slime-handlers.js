@@ -11,7 +11,7 @@ const { ensurePlayer, normalizeSlimeName } = require('../services/playerService'
 const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
 const { bearing } = require('./map-describe');
-const { gotoTargets } = require('./goto-targets');
+const { gotoTargets, wayTo } = require('./goto-targets');
 const { starterExit } = require('../services/starterExitService');
 const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
@@ -377,7 +377,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const kb = new InlineKeyboard();
     // Пока слайм в стартовой зоне — первым пунктом ближайший выход из неё (GDD §15.5); в АФК его нет.
     const exit = await starterExit(database, slime);
-    if (exit) kb.text(ctx.t('slime.goto_exit', coords.params(exit)), 's:goto:exit').row();
+    if (exit) kb.text(ctx.t('slime.goto_exit', coords.params(exit)) + wayTo(ctx, slime, exit), 's:goto:exit').row();
     for (const g of await gotoTargets(database, ctx, slime)) {
       kb.text(g.label, g.key === 'start' ? 's:goto:start' : `s:goto:${g.key[0]}:${g.key.slice(1)}`).row();
     }

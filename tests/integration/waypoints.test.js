@@ -14,6 +14,11 @@ const land = require('../../src/repositories/land');
 const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
 const world = require('../../src/repositories/world');
+const { createCombatService } = require('../../src/services/combatService');
+const { createAfkService } = require('../../src/services/afkService');
+const { registerAfkHandlers } = require('../../src/handlers/afk-handlers');
+const { bearing } = require('../../src/handlers/map-describe');
+const { translate } = require('../../src/locales');
 const { NEUTRAL_TIME } = require('../utils/world-time');
 const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
 
@@ -168,5 +173,43 @@ describeDb('«Идти к…»: постройки и метки (PostgreSQL)', 
     await items.saveSkill(database, first.id, 'travel', { practice: 250, manual_successes: 5, mastered_at: new Date() }, new Date());
     expect(await waypoints.limitOf(database, first.house_id)).toBe(5);
     await database.query('UPDATE users SET selected_slime_id = $2 WHERE user_id = $1', [16001, first.id]);
+  });
+
+  test('режим для незрячих (GDD §8.4): в «Идти к…» на карте и в АФК — направление и шаги; у зрячих — нет', async () => {
+    const { slime } = await ensurePlayer(database, { userId: 16002, firstName: 'A', language: 'ru' });
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cells[0].q, cells[0].r]);
+    const st = await land.createBuilding(database, { territoryId: cells[5].territory_id, q: cells[5].q, r: cells[5].r, kind: 'storage', houseId: slime.house_id });
+    await land.setStatus(database, st.id, 'active', { completedAt: new Date(), durability: 300 });
+    const way = ` — ${bearing((k, p) => translate('ru', k, p), cells[0], cells[5])}`;
+    expect(way).toMatch(/шагов: \d+/);
+
+    const clock = createFakeClock(NEUTRAL_TIME);
+    const movement = createMovementService({ database, clock });
+    const activity = createActivityService({ database, clock });
+    const afk = createAfkService({ database, clock, movement, activity, combat: createCombatService({ database, clock }) });
+    const b2 = createFakeBot();
+    const screen = registerSlimeHandlers(b2, { database, movement, activity });
+    registerAfkHandlers(b2, { database, afk, ...screen });
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Путь');
+
+    const blind = createCtx(16002);
+    blind.accessible = true;
+    await b2.sendCallback(blind, 's:goto');
+    const mapBtn = kbOf(blind).find((b) => b.callback_data === `s:goto:b:${st.id}`).text;
+    expect(mapBtn.endsWith(way)).toBe(true);
+    expect(kbOf(blind).find((b) => b.callback_data === 's:goto:start').text).toMatch(/шагов: \d+$/);
+    await b2.sendCallback(blind, `k:at:${id}:go`);
+    const afkKb = kbOf(blind);
+    expect(afkKb.find((b) => b.callback_data === `k:ag:${id}:b${st.id}`).text.endsWith(way)).toBe(true);
+    expect(afkKb.find((b) => b.callback_data === `k:ag:${id}:start`).text).toMatch(/шагов: \d+$/);
+    // У «откуда начал» и убежища клетка заранее неизвестна — без направления.
+    expect(afkKb.find((b) => b.callback_data === `k:ag:${id}:shelter`).text).not.toContain('шагов');
+
+    // Регрессия: у зрячих подписи прежние — без направления.
+    const sighted = createCtx(16002);
+    await b2.sendCallback(sighted, 's:goto');
+    expect(kbOf(sighted).every((b) => !b.text.includes('шагов:'))).toBe(true);
+    await b2.sendCallback(sighted, `k:at:${id}:go`);
+    expect(kbOf(sighted).every((b) => !b.text.includes('шагов:'))).toBe(true);
   });
 });

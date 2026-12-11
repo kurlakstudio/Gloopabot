@@ -13,7 +13,7 @@ const players = require('../repositories/players');
 const items = require('../repositories/items');
 const world = require('../repositories/world');
 const waypoints = require('../services/waypointService');
-const { gotoTargets, placeName } = require('./goto-targets');
+const { gotoTargets, placeName, wayTo } = require('./goto-targets');
 const behaviorSim = require('../sim/behavior');
 const { AfkError } = require('../services/afkService');
 const { stepText, scenarioMark } = require('./afk-view');
@@ -386,7 +386,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
           WHERE t.district_id = $1 AND b.kind = 'market' AND b.status = 'active' AND b.house_id <> $2 ORDER BY b.id LIMIT 6`,
         [cell.district_id, slime.house_id]
       );
-      for (const b of markets) kb.text(ctx.t('afk.target_building', { name: `${ctx.t('building.market')} (${coords.text(b)})` }), `k:ag:${id}:b${b.id}`).row();
+      for (const b of markets) kb.text(ctx.t('afk.target_building', { name: `${ctx.t('building.market')} (${coords.text(b)})` }) + wayTo(ctx, slime, b), `k:ag:${id}:b${b.id}`).row();
     } else if (type === 'gather') {
       title = ctx.t('afk.wizard_gather');
       choiceButtons(kb, Object.keys(GATHERABLES).map((res) => ({
