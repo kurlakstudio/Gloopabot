@@ -211,6 +211,30 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendText(ctx, 'Тягучик');
   });
 
+  test('ждём имя — текст игрока в группе не берётся, имя приходит только из лички (баг 2026-12-11)', async () => {
+    const { privateTextMiddleware } = require('../../src/middlewares/privateText');
+    const ctx = createCtx(2001);
+    await bot.sendCallback(ctx, 's:rename');
+    const sendVia = async (chatType, text) => {
+      ctx.chat = { id: chatType === 'private' ? 2001 : -100, type: chatType };
+      ctx.message = { text };
+      await privateTextMiddleware(ctx, () => bot.sendText(ctx, text));
+    };
+    const repliesBefore = ctx.out.replies.length;
+    await sendVia('supergroup', 'нифига экранный чтец спасибо');
+    expect(ctx.out.replies.length).toBe(repliesBefore);
+    let mine = await players.getSlime(database, (await players.getUser(database, 2001)).selected_slime_id);
+    expect(mine.name).toBe('Тягучик');
+
+    await sendVia('private', 'Липучка');
+    expect(ctx.out.replies.pop().text).toContain('Липучка');
+    mine = await players.getSlime(database, (await players.getUser(database, 2001)).selected_slime_id);
+    expect(mine.name).toBe('Липучка');
+    await bot.sendCallback(ctx, 's:rename');
+    await sendVia('private', 'Тягучик');
+    delete ctx.chat;
+  });
+
   test('пять разделов главного меню: у каждого свой экран и подменю', async () => {
     const ctx = createCtx(2001);
     await bot.sendHears(ctx, '🟢');

@@ -45,6 +45,7 @@ const { registerWarHandlers } = require('./src/handlers/war-handlers');
 const { registerPartyHandlers } = require('./src/handlers/party-handlers');
 const { systemClock } = require('./src/sim/clock');
 const { photoMessageMiddleware } = require('./src/middlewares/photoMessage');
+const { privateTextMiddleware } = require('./src/middlewares/privateText');
 const { createMapPhotoService } = require('./src/services/mapPhotoService');
 const { createBiomeMapService } = require('./src/services/biomeMapService');
 
@@ -62,6 +63,8 @@ bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
 // Апдейты одного чата обрабатываются строго по очереди.
 bot.use(sequentialize((ctx) => ctx.chat?.id.toString()));
 bot.use(localeMiddleware);
+// Текст из групп (не команды) — мимо обработчиков: ожидание ввода только из лички.
+bot.use(privateTextMiddleware);
 // Режим для незрячих (GDD §8.4): ctx.accessible из настройки игрока.
 bot.use(accessibleMiddleware({ database }));
 // Карта — фото с подписью: переходы с неё на текстовые экраны (GDD §15.5).
