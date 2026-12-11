@@ -19,7 +19,7 @@ const inspirationRepo = require('../repositories/inspiration');
 const landService = require('../services/landService');
 const { ActivityError } = require('../services/activityService');
 const { escapeHtml } = require('../utils/html');
-const { ownerLine, accessText } = require('./land-view');
+const { ownerLine, accessText, whose } = require('./land-view');
 const { pick } = require('./screens');
 const { BUILDINGS, LAND } = require('../constants/buildings');
 const { backTarget } = require('./holdings-handlers');
@@ -63,17 +63,14 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     for (const b of buildings) {
       const kind = ctx.t(`building.${b.kind}`);
       // Чей это (шалаши в стартовой зоне стоят у разных родов рядом — баг 2026-12-11).
-      // В тексте имя экранируется (HTML), на кнопке — как есть.
-      const owner = b.house_name || b.first_slime || '?';
-      const mineB = b.house_id === slime.house_id;
-      const whose = mineB ? ctx.t('land.whose_mine') : ctx.t('land.whose', { house: escapeHtml(owner) });
-      const whoseBtn = mineB ? ctx.t('land.whose_mine') : ctx.t('land.whose', { house: owner });
+      const whoseText = await whose(database, ctx, b, slime.house_id);
+      const whoseBtn = await whose(database, ctx, b, slime.house_id, { html: false });
       if (b.status === 'site') {
         const pct = Math.floor(buildingSim.progress(b.kind, b.used) * 100);
-        lines.push(`${ctx.t('land.site_line', { kind, pct, ...coords.params(b) })} · ${whose}`);
+        lines.push(`${ctx.t('land.site_line', { kind, pct, ...coords.params(b) })} · ${whoseText}`);
         kb.text(`${ctx.t('land.btn_site', { kind, pct })} · ${whoseBtn}`, `l:s:${b.id}`).row();
       } else {
-        lines.push(`${ctx.t(`land.building_${b.status}`, { kind, ...coords.params(b) })} · ${whose}`);
+        lines.push(`${ctx.t(`land.building_${b.status}`, { kind, ...coords.params(b) })} · ${whoseText}`);
         if (['active', 'neglected'].includes(b.status)) kb.text(`${ctx.t('land.btn_building', { kind })} · ${whoseBtn}`, `h:bd:${b.id}`).row();
       }
     }
@@ -207,6 +204,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     const stock = await land.siteStock(database, b.id);
     const lines = [
       ctx.t('land.site_title', { kind: ctx.t(`building.${b.kind}`), pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100) }),
+      ctx.t('land.owner_of', { whose: await whose(database, ctx, b, slime.house_id) }),
       ctx.t('land.site_where', { ...coords.params(b), min: BUILDINGS[b.kind].builder }),
       ''
     ];

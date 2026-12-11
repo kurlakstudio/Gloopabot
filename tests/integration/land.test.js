@@ -235,7 +235,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'm:work');
     const work = ctx.out.edits.at(-1);
     expect(buttons(work.extra)).toContain(`l:b:${siteId}`);
-    expect(work.extra.reply_markup.inline_keyboard.flat().map((b) => b.text)).toContain('🔨 Строить: Усадьба — 0%');
+    expect(work.extra.reply_markup.inline_keyboard.flat().map((b) => b.text)).toContain('🔨 Строить: Усадьба — 0% · твой род');
     await bot.sendCallback(ctx, `l:b:${siteId}`);
     expect((await players.getSlime(database, s.id)).activity.type).toBe('build');
     // Занят стройкой — кнопки стройки нет, а «🏰 Земля» осталась.

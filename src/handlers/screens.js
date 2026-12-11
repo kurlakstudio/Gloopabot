@@ -34,7 +34,7 @@ const worldSim = require('../sim/world');
 const equipment = require('../sim/equipment');
 const reserves = require('../repositories/reserves');
 const land = require('../repositories/land');
-const { ownerLine } = require('./land-view');
+const { ownerLine, whose } = require('./land-view');
 const { bookLine } = require('./book-view');
 const houseService = require('../services/houseService');
 const warService = require('../services/warService');
@@ -499,7 +499,9 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   }
   // Стройка на этой клетке, где слайм может строить прямо сейчас (GDD §3.9) — кнопка сразу.
   for (const site of await buildableSites(db, slime)) {
-    kb.text(ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct }), `l:b:${site.id}`).row();
+    // Чья стройка — на кнопке: в стартовой зоне рядом стоят чужие шалаши (баг 2026-12-11).
+    const owner = await whose(db, ctx, site, slime.house_id, { html: false });
+    kb.text(`${ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct })} · ${owner}`, `l:b:${site.id}`).row();
   }
   // Смена — первой кнопкой, если слайм нанят и стоит у своей постройки (GDD §3.14.6).
   if (job && Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r)) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
@@ -539,7 +541,7 @@ async function buildableSites(db, slime) {
     if (skill.practice < BUILDINGS[b.kind].builder) continue;
     const step = buildingSim.buildStep(b.kind, b.used, await land.siteStock(db, b.id), skill.practice);
     if (!Object.keys(step.take).length) continue;
-    out.push({ id: b.id, kind: b.kind, pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100) });
+    out.push({ id: b.id, kind: b.kind, house_id: b.house_id, pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100) });
   }
   return out;
 }

@@ -3,6 +3,7 @@
 // Строки о земле для 🗺 и экрана «🏰 Земля» (GDD §3.8.1; техдизайн слоя 7, §3).
 
 const { escapeHtml } = require('../utils/html');
+const realm = require('../repositories/realm');
 
 /** «род Липкого Буля 4821» — у рода пока нет своего имени. */
 function houseName(ctx, info) {
@@ -22,4 +23,14 @@ function accessText(ctx, info) {
   return ctx.t(`land.access_${info.access}`);
 }
 
-module.exports = { houseName, ownerLine, accessText };
+/**
+ * Чья постройка или стройка: «твой род» / «род «имя»» (баг 2026-12-11: в стартовой зоне рядом
+ * стоят одинаковые шалаши разных родов). html — экранировать имя (текст), иначе как есть (кнопка).
+ */
+async function whose(db, ctx, b, houseId, { html = true } = {}) {
+  if (b.house_id === houseId) return ctx.t('land.whose_mine');
+  const label = b.house_name || b.first_slime || await realm.houseLabel(db, b.house_id);
+  return ctx.t('land.whose', { house: html ? escapeHtml(label) : label });
+}
+
+module.exports = { houseName, ownerLine, accessText, whose };

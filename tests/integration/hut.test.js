@@ -206,6 +206,7 @@ describeDb('шалаш (PostgreSQL)', () => {
     const bot = createFakeBot();
     const movement = createMovementService({ database, clock });
     const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
     require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [A.slime.id]);
     await moveTo(A.slime, hut);
@@ -225,7 +226,30 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(theirs.text).toContain('· род «Липкие &lt;Б&gt;»');
     expect(theirs.text).not.toContain('твой род');
     expect(btn(theirs).text).toBe('🏠 Шалаш · род «Липкие <Б>»');
+    // Карточка шалаша — тоже «Чья».
+    await bot.sendCallback(other, `h:bd:${hut.id}`);
+    expect(other.out.edits.at(-1).text).toContain('👤 Чья: род «Липкие &lt;Б&gt;»');
+    await bot.sendCallback(own, `h:bd:${hut.id}`);
+    expect(own.out.edits.at(-1).text).toContain('👤 Чья: твой род');
     await database.query('UPDATE houses SET name = NULL WHERE id = $1', [A.houseId]);
+
+    // Чужая стройка шалаша в стартовой зоне: «🔨 Строить» в «Делах» и экран стройки говорят, чья она.
+    const { rows: [start] } = await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone AND c.terrain IN ('field', 'meadow')
+        AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) ORDER BY c.q DESC, c.r LIMIT 1`);
+    const G = await newHouse(start);
+    const site = await tx((db) => landService.startSite(db, G.slime, 'hut'));
+    await tx(async (db) => {
+      await land.addSiteStock(db, site.id, 'herbs', 5);
+    });
+    expect((await land.siteStock(database, site.id)).herbs).toBe(5);
+    await moveTo(F.slime, start);
+    await bot.sendCallback(other, 'm:work');
+    const work = other.out.edits.at(-1) || other.out.replies.at(-1);
+    const build = work.extra.reply_markup.inline_keyboard.flat().find((b) => b.callback_data === `l:b:${site.id}`);
+    expect(build.text).toBe(`🔨 Строить: Шалаш — 0% · род «${G.slime.name}»`);
+    await bot.sendCallback(other, `l:s:${site.id}`);
+    expect(other.out.edits.at(-1).text).toContain(`👤 Чья: род «${G.slime.name}»`);
   });
 
   test('шалаш строится — «Поставить шалаш» на другой клетке сначала спрашивает: к стройке, отменить, всё равно новый (баг 2026-12-11)', async () => {

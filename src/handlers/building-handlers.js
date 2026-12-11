@@ -28,6 +28,7 @@ const landService = require('../services/landService');
 const buildingSim = require('../sim/building');
 const jobService = require('../services/jobService');
 const { backTarget } = require('./holdings-handlers');
+const { whose } = require('./land-view');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -76,6 +77,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const now = new Date();
     const lines = [
       ctx.t('house.building_title', { kind: ctx.t(`building.${b.kind}`), ...coords.params(b) }),
+      ctx.t('land.owner_of', { whose: await whose(database, ctx, b, slime.house_id) }),
       ctx.t(`building.desc_${b.kind}`),
       ctx.t('house.durability', { dur: b.durability ?? def.durability, max: def.durability }),
       def.upkeep
