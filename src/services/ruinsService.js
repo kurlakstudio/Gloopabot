@@ -124,7 +124,7 @@ async function defeat(db, boss, now) {
       chatId: owner.user_id,
       payload: {
         key: 'ruins.victory', slimeId: slime.id, params: { name: slime.name }, localized: names(t), lists: { loot },
-        joke: { key: 'journal.fight_win_ruin_guardian', fallback: 'journal.ruins_win', i: Math.floor(Math.random() * 100) }
+        joke: { key: 'journal.fight_win_ruin_guardian', fallback: 'journal.ruins_win', i: Math.floor(Math.random() * 1e6) }
       }
     });
   }

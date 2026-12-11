@@ -233,7 +233,7 @@ function createCombatService({ database, clock, rng = null }) {
         chatId: owner.user_id,
         payload: {
           key: r.sneaked ? 'hunt.miss_sneaked' : 'hunt.miss', slimeId: slime.id, params: { name: slime.name },
-          joke: { key: 'journal.hunt_miss', i: Math.floor(Math.random() * 100) },
+          joke: { key: 'journal.hunt_miss', i: Math.floor(Math.random() * 1e6) },
           keys: { reason: `hunt.reason_${r.noGame}`, ...sneakKeys },
           buttons: [{ key: 'hunt.btn_again', data: 'a:hunt' }]
         }
@@ -499,7 +499,7 @@ function createCombatService({ database, clock, rng = null }) {
           chatId: owner.user_id,
           payload: {
             key: deathKey(result), slimeId: slime.id, params: { name: slime.name },
-            joke: { key: 'journal.death', i: Math.floor(Math.random() * 100) },
+            joke: { key: 'journal.death', i: Math.floor(Math.random() * 1e6) },
             keys: { monster: `monster.${monster}` }, lists: { lost: result.lost || [], worn: result.worn || [] }
           }
         });
@@ -516,12 +516,12 @@ function createCombatService({ database, clock, rng = null }) {
     return 'done';
   }
 
-  /** Воскрешение (worker): центр стартовой зоны, половина здоровья. */
+  /** Воскрешение (worker): случайная клетка стартовой зоны, половина здоровья. */
   async function handleReviveEvent(db, event) {
     const now = clock.now();
     const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
     if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.state !== 'dead') return 'cancelled';
-    const spawn = await world.getSpawnCell(db);
+    const spawn = await world.getRandomSpawnCell(db);
     const max = needs.maxStats(slime.food_slots, now);
     await players.updateSlimeNeeds(db, slime.id, {
       state: 'alive', revive_at: null, hp: max.hp * DEATH.reviveHpShare, hp_at: now
@@ -531,7 +531,7 @@ function createCombatService({ database, clock, rng = null }) {
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'revive' });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name }, joke: { key: 'journal.revive', i: Math.floor(Math.random() * 100) } }
+      payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name }, joke: { key: 'journal.revive', i: Math.floor(Math.random() * 1e6) } }
     });
     if (isAuto(slime)) await scheduleThink(db, slime.id, now);
     return 'done';

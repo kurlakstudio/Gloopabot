@@ -512,7 +512,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     // Самоиграйка: шутка характера на смене — та же, что в сводке (GDD §3.14.6).
     const temperament = slime.temperament || 'glutton';
     const joke = slime.autoplay_since && !slime.afk
-      ? { key: `journal.autoplay_work_${temperament}`, fallback: 'journal.autoplay_work', i: Math.floor(Math.random() * 100) } : undefined;
+      ? { key: `journal.autoplay_work_${temperament}`, fallback: 'journal.autoplay_work', i: Math.floor(Math.random() * 1e6) } : undefined;
     if (joke) lines.push({ key: 'job.line_joke' });
     await notify(db, slime, key, { hours: Math.round(act.worked / 60 * 10) / 10 }, {
       keys: { post: `job.post_${act.post}`, building: `building.${act.kind}`, kind: `building.${act.kind}` }, lines, joke,
@@ -813,7 +813,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await notify(db, slime, roll.success ? 'gather.success' : 'gather.fail', { quantity }, {
         keys: { resource: `item.${act.resource}`, item: `item.${act.resource}`, skill: `skill.${g.skill}` },
         // Своя шутка у каждого ресурса — те же, что в сводке (journal.gather_*_<ресурс>).
-        joke: { key: `journal.${kind}_${act.resource}`, fallback: `journal.${kind}`, i: Math.floor(Math.random() * 100) },
+        joke: { key: `journal.${kind}_${act.resource}`, fallback: `journal.${kind}`, i: Math.floor(Math.random() * 1e6) },
         buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }]
       });
       await afterSkillNotes(db, slime, g.skill, after, { full });
@@ -892,7 +892,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         await notify(db, slime, 'build.progress', { pct }, {
           keys: { kind: `building.${act.kind}` },
           // Своя шутка у каждого здания — те же, что в сводке (journal.build_step_<здание>).
-          joke: { key: `journal.build_step_${digestSim.buildJokeKind(act.kind)}`, fallback: 'journal.build_step', i: Math.floor(Math.random() * 100) },
+          joke: { key: `journal.build_step_${digestSim.buildJokeKind(act.kind)}`, fallback: 'journal.build_step', i: Math.floor(Math.random() * 1e6) },
           buttons: [{ key: 'build.btn_again', data: `l:b:${act.buildingId}` }]
         });
       }

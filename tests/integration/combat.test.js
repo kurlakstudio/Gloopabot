@@ -412,7 +412,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(rows[0].payload.key).toBe('fight.timeout');
   });
 
-  test('гибель: штраф ресурсов, состояние dead, воскрешение в центре стартовой зоны', async () => {
+  test('гибель: штраф ресурсов, состояние dead, воскрешение в случайной клетке стартовой зоны', async () => {
     const slime = await slimeAt(meadow);
     await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 10 });
     await hunt(combat, slime.id);
@@ -438,12 +438,20 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect((await items.countByType(database, slime.id)).berries).toBe(8);
     await expect(activity.startGather(slime.id, 'berries')).rejects.toMatchObject({ code: 'dead' });
 
-    clock.advance(HOUR);
-    await scheduler.runOnce();
+    // Воскрешение — в клетке, которую выбрал getRandomSpawnCell (случайная клетка зоны, GDD §3.6).
+    const far = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) + abs(c.q + c.r) DESC, c.q, c.r LIMIT 1`)).rows[0];
+    const stub = world.getRandomSpawnCell;
+    world.getRandomSpawnCell = async () => far;
+    try {
+      clock.advance(HOUR);
+      await scheduler.runOnce();
+    } finally {
+      world.getRandomSpawnCell = stub;
+    }
     const alive = await players.getSlime(database, slime.id);
     expect(alive.state).toBe('alive');
-    const spawn = await world.getSpawnCell(database);
-    expect({ q: alive.q, r: alive.r }).toEqual(spawn);
+    expect({ q: alive.q, r: alive.r }).toEqual(far);
     expect(Number(alive.hp)).toBeGreaterThan(0);
   });
 

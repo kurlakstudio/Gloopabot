@@ -102,7 +102,7 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
         params: { name: slime.name, quantity: reward.quantity, bag: q, stored }, localized: { territory },
         keys: { boss: `monster.${boss.boss_key}`, monster: `monster.${boss.boss_key}`, resource: `item.${rewardItem}` },
         // Шутка победы над этим боссом — та же, что в бою и в сводке.
-        joke: { key: `journal.fight_win_${digestSim.monsterJokeKind(boss.boss_key)}`, fallback: 'journal.fight_win', i: Math.floor(Math.random() * 100) }
+        joke: { key: `journal.fight_win_${digestSim.monsterJokeKind(boss.boss_key)}`, fallback: 'journal.fight_win', i: Math.floor(Math.random() * 1e6) }
       }
     });
   }

@@ -191,7 +191,7 @@ function createInspirationService({ database, clock }) {
       await db.query('SELECT id FROM houses WHERE id = $1 FOR UPDATE', [house.id]); // два нажатия — один слайм
       const status = await nextSlimeStatus(db, house.id);
       if (!status.ok) throw new InspirationError('threshold', status);
-      const spawn = await world.getSpawnCell(db);
+      const spawn = await world.getRandomSpawnCell(db);
       const slime = await players.createSlime(db, { houseId: house.id, name: await nameFn(db), q: spawn.q, r: spawn.r });
       await players.setSelectedSlime(db, userId, slime.id);
       await require('./worldFeedService').onNewSlime(db, slime); // летопись: пополнение в роду

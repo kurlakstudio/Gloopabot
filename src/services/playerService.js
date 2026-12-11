@@ -45,7 +45,7 @@ async function ensurePlayer(database, { userId, username, firstName, language, r
       return { user, house, slime, created: false };
     }
     house = await players.createHouse(db, userId);
-    const spawn = await world.getSpawnCell(db);
+    const spawn = await world.getRandomSpawnCell(db, random);
     const slime = await players.createSlime(db, {
       houseId: house.id,
       name: await uniqueRandomName(db, language, random),

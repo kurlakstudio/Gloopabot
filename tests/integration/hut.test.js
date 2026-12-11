@@ -202,6 +202,32 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(a.out.edits.at(-1).text).toContain('Древесина');
   });
 
+  test('«🏰 Земля»: у каждой постройки — чья она: «твой род» или «род «имя»» (баг 2026-12-11)', async () => {
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [A.slime.id]);
+    await moveTo(A.slime, hut);
+    const own = createCtx(A.userId);
+    await bot.sendCallback(own, 'l:open');
+    const mine = own.out.edits.at(-1);
+    expect(mine.text).toMatch(/Шалаш \(клетка [^)]+\) · твой род/);
+    const btn = (out) => out.extra.reply_markup.inline_keyboard.flat().find((b) => b.callback_data === `h:bd:${hut.id}`);
+    expect(btn(mine).text).toBe('🏠 Шалаш · твой род');
+
+    // Чужой род на той же клетке видит, чей шалаш; имя рода с HTML экранируется в тексте, на кнопке — как есть.
+    await database.query("UPDATE houses SET name = 'Липкие <Б>' WHERE id = $1", [A.houseId]);
+    const F = await newHouse(hut);
+    const other = createCtx(F.userId);
+    await bot.sendCallback(other, 'l:open');
+    const theirs = other.out.edits.at(-1);
+    expect(theirs.text).toContain('· род «Липкие &lt;Б&gt;»');
+    expect(theirs.text).not.toContain('твой род');
+    expect(btn(theirs).text).toBe('🏠 Шалаш · род «Липкие <Б>»');
+    await database.query('UPDATE houses SET name = NULL WHERE id = $1', [A.houseId]);
+  });
+
   test('шалаш строится — «Поставить шалаш» на другой клетке сначала спрашивает: к стройке, отменить, всё равно новый (баг 2026-12-11)', async () => {
     const bot = createFakeBot();
     const movement = createMovementService({ database, clock });

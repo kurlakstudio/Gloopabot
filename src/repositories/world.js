@@ -3,6 +3,9 @@
 // Мир (клетки, территории, районы, регионы). db — пул (database) или клиент транзакции.
 
 const hex = require('../sim/hex');
+const { TERRAINS } = require('../constants/terrain');
+
+const PASSABLE = Object.keys(TERRAINS).filter((k) => TERRAINS[k].passable);
 
 // Мир в слое 1 статичен: ландшафт кэшируется в памяти процесса (≈1 300 клеток).
 let terrainCache = null;
@@ -73,6 +76,21 @@ async function getSpawnCell(db) {
   return rows[0];
 }
 
+/**
+ * Клетка появления нового слайма и воскрешения (GDD §15.4, §3.6): случайная проходимая клетка
+ * стартовой зоны — чтобы новички не стояли все на одной клетке.
+ * @param {function} random () → [0, 1)
+ */
+async function getRandomSpawnCell(db, random = Math.random) {
+  const { rows } = await db.query(
+    `SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone AND c.terrain = ANY($1) ORDER BY c.q, c.r`,
+    [PASSABLE]
+  );
+  if (!rows.length) return getSpawnCell(db);
+  return rows[Math.min(rows.length - 1, Math.floor(random() * rows.length))];
+}
+
 async function getStarterTerritory(db) {
   const spawn = await getSpawnCell(db);
   const { rows } = await db.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [spawn.q, spawn.r]);
@@ -116,5 +134,5 @@ async function listRealmOwnership(db) {
 
 module.exports = {
   loadTerrainMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
-  getTerritoryCenterCell, listTerritoryCells, getSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
+  getTerritoryCenterCell, listTerritoryCells, getSpawnCell, getRandomSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
 };

@@ -62,13 +62,19 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     const kb = new InlineKeyboard();
     for (const b of buildings) {
       const kind = ctx.t(`building.${b.kind}`);
+      // Чей это (шалаши в стартовой зоне стоят у разных родов рядом — баг 2026-12-11).
+      // В тексте имя экранируется (HTML), на кнопке — как есть.
+      const owner = b.house_name || b.first_slime || '?';
+      const mineB = b.house_id === slime.house_id;
+      const whose = mineB ? ctx.t('land.whose_mine') : ctx.t('land.whose', { house: escapeHtml(owner) });
+      const whoseBtn = mineB ? ctx.t('land.whose_mine') : ctx.t('land.whose', { house: owner });
       if (b.status === 'site') {
         const pct = Math.floor(buildingSim.progress(b.kind, b.used) * 100);
-        lines.push(ctx.t('land.site_line', { kind, pct, ...coords.params(b) }));
-        kb.text(ctx.t('land.btn_site', { kind, pct }), `l:s:${b.id}`).row();
+        lines.push(`${ctx.t('land.site_line', { kind, pct, ...coords.params(b) })} · ${whose}`);
+        kb.text(`${ctx.t('land.btn_site', { kind, pct })} · ${whoseBtn}`, `l:s:${b.id}`).row();
       } else {
-        lines.push(ctx.t(`land.building_${b.status}`, { kind, ...coords.params(b) }));
-        if (['active', 'neglected'].includes(b.status)) kb.text(ctx.t('land.btn_building', { kind }), `h:bd:${b.id}`).row();
+        lines.push(`${ctx.t(`land.building_${b.status}`, { kind, ...coords.params(b) })} · ${whose}`);
+        if (['active', 'neglected'].includes(b.status)) kb.text(`${ctx.t('land.btn_building', { kind })} · ${whoseBtn}`, `h:bd:${b.id}`).row();
       }
     }
     // Шалаш — и в стартовой зоне (GDD §3.9.4).

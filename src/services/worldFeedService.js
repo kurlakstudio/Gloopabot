@@ -18,7 +18,7 @@ const { BUILDINGS } = require('../constants/buildings');
 const SECTIONS = Object.freeze(['births', 'mastery', 'bosses', 'hunt', 'build', 'land', 'politics', 'war', 'crime', 'work', 'science', 'records', 'world']);
 
 /** Сколько последних шуток события не повторять. */
-const JOKE_NO_REPEAT = 3;
+const JOKE_NO_REPEAT = 10;
 
 function feedTargets() {
   const raw = String(process.env.WORLD_FEED_CHAT_ID || '').trim();

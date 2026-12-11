@@ -86,7 +86,10 @@ async function cellOccupied(db, q, r) {
 
 async function listBuildings(db, territoryId) {
   const { rows } = await db.query(
-    "SELECT * FROM buildings WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') ORDER BY id",
+    `SELECT b.*, h.name AS house_name,
+            (SELECT s.name FROM slimes s WHERE s.house_id = b.house_id ORDER BY s.ordinal LIMIT 1) AS first_slime
+       FROM buildings b LEFT JOIN houses h ON h.id = b.house_id
+      WHERE b.territory_id = $1 AND b.status NOT IN ('ruined', 'cancelled') ORDER BY b.id`,
     [territoryId]
   );
   return rows;
