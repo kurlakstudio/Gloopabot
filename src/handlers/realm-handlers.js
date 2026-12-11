@@ -42,6 +42,19 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     const h = await realm.getHouse(database, house.id);
     const chain = await realm.liegeChain(database, house.id);
     const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id)) })];
+    // Страна начинается с земли (GDD §3.8.4): у безземельного независимого рода — только
+    // подсказка, присяга и ответ на приглашения.
+    if (!(await realm.hasRealm(database, house.id))) {
+      lines.push('', ctx.t('realm.no_realm'));
+      const kb = new InlineKeyboard();
+      for (const inv of await realmService.pendingFor(database, house.id)) {
+        if (inv.kind !== 'invite') continue;
+        lines.push('', ctx.t('realm.pending_invite', { house: escapeHtml(await realm.houseLabel(database, inv.liege_house_id)) }));
+        kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
+      }
+      kb.text(ctx.t('realm.btn_oath'), 'rl:oath').row().text(ctx.t('common.back'), 'm:slime');
+      return edit(ctx, lines.join('\n'), kb, opts);
+    }
     // Название страны (GDD §3.8.3): задаёт правитель, видят все роды страны.
     const country = await realm.realmName(database, house.id);
     lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t(chain.length ? 'realm.country_unnamed' : 'realm.country_unnamed_ruler'), '');
@@ -103,6 +116,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     await ctx.answerCallbackQuery();
     const house = await players.getHouseByUser(database, ctx.from.id);
     if (!house) return ctx.reply(ctx.t('start.need_start'));
+    if (!(await realm.hasRealm(database, house.id))) return show(ctx);
     const known = await knowledgeService.knownOf(database, house.id);
     const progress = await knowledgeService.progressOf(database, house.id);
     const lines = [ctx.t('science.title'), '', ctx.t('science.known')];
@@ -134,6 +148,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     const house = await players.getHouseByUser(database, ctx.from.id);
     if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
     if ((await realm.getHouse(database, house.id)).liege_house_id) return ctx.answerCallbackQuery({ text: ctx.t('realm.country_only_ruler'), show_alert: true });
+    if (!(await realm.hasRealm(database, house.id))) return ctx.answerCallbackQuery({ text: ctx.t('realm.error_no_realm'), show_alert: true });
     await ctx.answerCallbackQuery();
     await awaitingCountry.set(ctx.from.id, { houseId: house.id });
     return ctx.reply(ctx.t('realm.country_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
@@ -144,6 +159,10 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!w || ctx.message.text.startsWith('/')) return next();
     const name = normalizeSlimeName(ctx.message.text);
     if (!name) return ctx.reply(ctx.t('realm.country_invalid', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+    if (!(await realm.hasRealm(database, w.houseId))) {
+      await awaitingCountry.delete(ctx.from.id);
+      return ctx.reply(ctx.t('realm.error_no_realm'));
+    }
     if (!(await realm.setRealmName(database, w.houseId, name))) {
       return ctx.reply(ctx.t('realm.country_taken', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     }
@@ -154,8 +173,13 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
   });
 
   bot.callbackQuery(/^rl:(oath|inv|al)$/, async (ctx) => {
-    await ctx.answerCallbackQuery();
     const kind = { oath: 'oath', inv: 'invite', al: 'alliance' }[ctx.match[1]];
+    if (kind !== 'oath') {
+      const house = await players.getHouseByUser(database, ctx.from.id);
+      if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+      if (!(await realm.hasRealm(database, house.id))) return ctx.answerCallbackQuery({ text: ctx.t('realm.error_no_realm'), show_alert: true });
+    }
+    await ctx.answerCallbackQuery();
     await awaiting.set(ctx.from.id, { kind, until: Date.now() + NAME_TTL_MS });
     await ctx.reply(ctx.t(`realm.prompt_${kind}`));
   });

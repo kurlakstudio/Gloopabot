@@ -2091,6 +2091,9 @@
     "country_invalid": "That name will not do. It needs {{min}}–{{max}} characters: letters, digits, space, hyphen.",
     "country_taken": "The name <b>{{name}}</b> belongs to another realm. Pick another.",
     "country_named": "🏳️ Your realm is now called <b>{{name}}</b>.",
+    "no_realm": "🏳️ Your house has no country yet: a country starts with land. Build a manor on unclaimed territory — or swear an oath to a house that holds land and become its vassal.",
+    "error_no_realm": "Your house has no country yet — you need land first: build a manor or swear an oath to a house with land.",
+    "error_target_no_realm": "That house has no country (no land) — you can't swear to it or ally with it.",
     "title_barony": "🏡 Baron: {{name}}"
   },
   "auction": {
@@ -2434,7 +2437,7 @@
     "b_builder": "builder from {{min}}",
     "b_upgrades": "• <b>Town hall upgrades</b> (built on its cell, need a title): {{list}}",
     "title_realm": "👑 Country and titles",
-    "text_realm": "• <b>Titles</b> are held only by controlling land — your own and your vassals’: your territory — <b>baron</b>; more than half the territories of a district — <b>count</b>, of a region — <b>duke</b>, of the whole biome — <b>king</b>. The starter zone does not count. Lose control — lose the title.\n• A <b>vassal</b> is a house sworn to a liege. Ask yourself (oath) or accept an invitation — in 🟢 → “👑 Country”. A vassal’s land counts toward the liege’s titles.\n• <b>Tax</b>: a share of the vassal’s gathering on their land goes to the liege; the liege sets the rate — up to {{taxBase}}%, with “📜 Tax law” knowledge up to {{taxMax}}%.\n• <b>Military service</b>: when the liege calls to war, the vassal must join within {{callHours}} h.\n• A <b>country</b> is the whole pyramid: on top is the ruler who swore to nobody. The ruler names the country (shown on the biome map); the country’s science is shared by all its houses.\n• The country’s title unlocks settlement size: county — town, duchy — city, kingdom — capital.\n• You can leave a country only by <b>rebellion</b> — war. If the ruler loses land, their direct vassals are free.\n• <b>War</b> needs a cause: banditry against you, a vassal refusing service, rebellion against the liege, a title dispute with its holder, refusal to recognise your title; with “⚔️ Conquest” — neighbours on the country border. Capture = destroying the manor; captured land must be secured with your building within {{holdDays}} days. War costs the attacker {{warBase}} 🪙 a day, {{warGrowth}}% more each day; no attacker slimes on the target for {{knocked}} h — the defender wins."
+    "text_realm": "• <b>Titles</b> are held only by controlling land — your own and your vassals’: your territory — <b>baron</b>; more than half the territories of a district — <b>count</b>, of a region — <b>duke</b>, of the whole biome — <b>king</b>. The starter zone does not count. Lose control — lose the title.\n• A <b>vassal</b> is a house sworn to a liege. Ask yourself (oath) or accept an invitation — in 🟢 → “👑 Country”. A vassal’s land counts toward the liege’s titles.\n• <b>Tax</b>: a share of the vassal’s gathering on their land goes to the liege; the liege sets the rate — up to {{taxBase}}%, with “📜 Tax law” knowledge up to {{taxMax}}%.\n• <b>Military service</b>: when the liege calls to war, the vassal must join within {{callHours}} h.\n• A <b>country</b> is the whole pyramid: on top is the ruler who swore to nobody. The ruler names the country (shown on the biome map); the country’s science is shared by all its houses. A country starts with land: a house with no land and no liege has no country — build a manor or swear to a house with land; until then you can’t name it, invite vassals, make alliances or wage war.\n• The country’s title unlocks settlement size: county — town, duchy — city, kingdom — capital.\n• You can leave a country only by <b>rebellion</b> — war. If the ruler loses land, their direct vassals are free.\n• <b>War</b> needs a cause: banditry against you, a vassal refusing service, rebellion against the liege, a title dispute with its holder, refusal to recognise your title; with “⚔️ Conquest” — neighbours on the country border. Capture = destroying the manor; captured land must be secured with your building within {{holdDays}} days. War costs the attacker {{warBase}} 🪙 a day, {{warGrowth}}% more each day; no attacker slimes on the target for {{knocked}} h — the defender wins."
   },
   "poison": {
     "diarrhea": "Diarrhea",
@@ -2631,6 +2634,13 @@
   "admin": {
     "reroll_name_usage": "Usage: /admin_reroll_name [ru|en] — without an argument the Telegram client language is used.",
     "reroll_name_done": "The selected slime got a new random name ({{language}}): <b>{{name}}</b>",
+    "land_usage": "Usage: /admin_land off — take all land from your house (buildings abandoned, sites cancelled with refund) and drop its liege; /admin_land on [territory id] — give your house an unclaimed territory (no id — the first unclaimed outside the starter zone).",
+    "land_off_done": "Land taken from your house (territories: {{count}}), no liege. The house has no country.",
+    "land_off_already": "Your house already has no land and no liege.",
+    "land_on_done": "Your house got territory <b>{{name}}</b> (id {{id}}).",
+    "land_on_already": "Your house already holds land: <b>{{name}}</b> (id {{id}}).",
+    "land_on_none": "No unclaimed territories outside the starter zone.",
+    "land_on_bad": "Territory {{id}} won't do: it doesn't exist, is owned, or is in the starter zone.",
     "no_slime": "You don't have a slime yet. Tap /start."
   },
   "bot": {

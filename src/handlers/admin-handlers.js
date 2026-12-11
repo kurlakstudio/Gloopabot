@@ -8,6 +8,8 @@ const { rerollSlimeName } = require('../services/playerService');
 const { normalizeLanguage } = require('../locales');
 const { isAdmin } = require('../utils/admin');
 const { escapeHtml } = require('../utils/html');
+const { pick } = require('./screens');
+const adminLand = require('../services/adminLandService');
 
 function adminOnly(handler) {
   return async (ctx) => {
@@ -30,7 +32,46 @@ function parseNameLanguage(arg, clientLanguage) {
   return a === 'ru' || a === 'en' ? a : null;
 }
 
+/**
+ * Аргументы /admin_land: «off» | «on» | «on <id территории>».
+ * @returns {{ mode: 'off' } | { mode: 'on', territoryId: number|null } | null}
+ */
+function parseLandArgs(arg) {
+  const parts = String(arg || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (parts.length === 1 && parts[0] === 'off') return { mode: 'off' };
+  if (parts[0] !== 'on' || parts.length > 2) return null;
+  if (parts.length === 1) return { mode: 'on', territoryId: null };
+  return /^\d+$/.test(parts[1]) ? { mode: 'on', territoryId: Number(parts[1]) } : null;
+}
+
 function registerAdminHandlers(bot, { database }) {
+  // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
+  // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
+  bot.command('admin_land', adminOnly(async (ctx) => {
+    const args = parseLandArgs(ctx.match);
+    if (!args) {
+      await ctx.reply(ctx.t('admin.land_usage'));
+      return;
+    }
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const now = new Date();
+    if (args.mode === 'off') {
+      const r = await database.transaction((db) => adminLand.releaseLand(db, house.id, now));
+      logAdminAction(ctx, 'land_off', { houseId: house.id, ...r });
+      await ctx.reply(ctx.t(r.territories || r.leftLiege ? 'admin.land_off_done' : 'admin.land_off_already', { count: r.territories }));
+      return;
+    }
+    const r = await database.transaction((db) => adminLand.grantLand(db, house.id, args.territoryId, now));
+    logAdminAction(ctx, 'land_on', { houseId: house.id, territoryId: r.territory?.id ?? args.territoryId, status: r.status });
+    const name = r.territory ? escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en)) : '';
+    await ctx.reply(ctx.t(`admin.land_on_${r.status}`, { name, id: r.territory?.id ?? args.territoryId }), { parse_mode: 'HTML' });
+  }));
+
+
   // /admin_reroll_name [ru|en] — выбранному слайму новое случайное стартовое имя.
   bot.command('admin_reroll_name', adminOnly(async (ctx) => {
     const language = parseNameLanguage(ctx.match, ctx.from.language_code);
@@ -49,4 +90,4 @@ function registerAdminHandlers(bot, { database }) {
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, adminOnly };

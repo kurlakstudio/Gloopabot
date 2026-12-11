@@ -67,8 +67,10 @@ function registerWarHandlers(bot, { database, activity, showSection, currentSlim
   });
 
   bot.callbackQuery('wr:d', async (ctx) => {
-    await ctx.answerCallbackQuery();
     const house = await players.getHouseByUser(database, ctx.from.id);
+    // Войны — у страны, а страна начинается с земли (GDD §3.8.4).
+    if (!house || !(await realm.hasRealm(database, house.id))) return ctx.answerCallbackQuery({ text: ctx.t('realm.error_no_realm'), show_alert: true });
+    await ctx.answerCallbackQuery();
     const options = await war.availableCasus(database, house.id);
     const kb = new InlineKeyboard();
     for (const o of options.slice(0, 15)) {
@@ -91,6 +93,7 @@ function registerWarHandlers(bot, { database, activity, showSection, currentSlim
   bot.callbackQuery(/^wr:dt:([a-z_]+):(\d+):(\d+)$/, async (ctx) => {
     const house = await players.getHouseByUser(database, ctx.from.id);
     const [, casus, defender, territory] = ctx.match;
+    if (!house || !(await realm.hasRealm(database, house.id))) return ctx.answerCallbackQuery({ text: ctx.t('realm.error_no_realm'), show_alert: true });
     try {
       await database.transaction((db) => war.declare(db, house.id, { casus, defenderId: Number(defender), territoryId: Number(territory) }, new Date()));
     } catch (err) {

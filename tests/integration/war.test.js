@@ -286,6 +286,14 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     const ctx = createCtx(atk.userId);
     await bot.sendCallback(ctx, 'wr:o');
     expect(ctx.out.edits[0].text).toContain('Войн нет');
+    // Без земли страны нет — и войны тоже (GDD §3.8.4).
+    await bot.sendCallback(ctx, 'wr:d');
+    expect(ctx.out.answers.pop()).toMatchObject({ show_alert: true });
+    await bot.sendCallback(ctx, `wr:dt:banditry:${def.houseId}:${other.territory_id}`);
+    expect(ctx.out.answers.pop()).toMatchObject({ show_alert: true });
+    expect(ctx.out.edits).toHaveLength(1);
+    const mine = (await database.query('SELECT territory_id FROM cells WHERE territory_id NOT IN ($1, $2) LIMIT 1 OFFSET 80', [target, other.territory_id])).rows[0];
+    await land.setOwner(database, mine.territory_id, atk.houseId, clock.now());
     await bot.sendCallback(ctx, 'wr:d');
     expect(buttons(ctx.out.edits[1].extra)).toContain(`wr:dc:banditry:${def.houseId}`);
     await bot.sendCallback(ctx, `wr:dc:banditry:${def.houseId}`);

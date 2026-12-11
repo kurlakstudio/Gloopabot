@@ -10,6 +10,7 @@ const { createActivityService } = require('../../src/services/activityService');
 const { createScheduler } = require('../../src/worker/scheduler');
 const { registerRealmHandlers } = require('../../src/handlers/realm-handlers');
 const { registerAuctionHandlers } = require('../../src/handlers/auction-handlers');
+const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
 const { ensurePlayer } = require('../../src/services/playerService');
 const realmService = require('../../src/services/realmService');
 const landService = require('../../src/services/landService');
@@ -35,6 +36,7 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
   let activity;
   let scheduler;
   let district; // территории одного района вне стартовой зоны
+  let outside; // территории вне этого района — чтобы дать роду страну, не трогая титулы района
   const prevMode = process.env.INSPIRATION_MODE;
 
   beforeAll(async () => {
@@ -53,6 +55,8 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
       (SELECT district_id FROM territories WHERE NOT is_starter_zone GROUP BY district_id HAVING count(*) >= 5 ORDER BY district_id LIMIT 1)
       ORDER BY id`);
     district = rows;
+    ({ rows: outside } = await database.query(`SELECT id FROM territories WHERE NOT is_starter_zone AND district_id <> $1 ORDER BY id LIMIT 4`,
+      [district[0].district_id]));
   });
 
   afterAll(async () => {
@@ -83,6 +87,10 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
 
   test('присяга и приглашение; круг присяг и второй господин — нельзя', async () => {
     A = await newHouse(); B = await newHouse(); C = await newHouse();
+    // Страна начинается с земли (GDD §3.8.4): безземельному присягнуть нельзя.
+    await expect(tx((db) => realmService.propose(db, A.houseId, B.houseId, 'oath'))).rejects.toMatchObject({ code: 'target_no_realm' });
+    await expect(tx((db) => realmService.propose(db, B.houseId, C.houseId, 'invite'))).rejects.toMatchObject({ code: 'no_realm' });
+    await own(outside[0].id, B.houseId);
     const inv = await tx((db) => realmService.propose(db, A.houseId, B.houseId, 'oath'));
     await expect(tx((db) => realmService.respond(db, A.houseId, inv.id, true))).rejects.toMatchObject({ code: 'not_yours' });
     await tx((db) => realmService.respond(db, B.houseId, inv.id, true));
@@ -191,9 +199,16 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     registerRealmHandlers(bot, { database, currentSlime: async () => null });
     registerAuctionHandlers(bot, { database });
     // После распада страны (конфискация у правителя) A и C независимы: A зовёт C к себе.
+    // A потерял землю при конфискации: страны нет — только подсказка и присяга.
     const d = createCtx(A.userId);
     await bot.sendCallback(d, 'rl:o');
-    expect(d.out.edits[0].text).toContain('правитель');
+    expect(d.out.edits[0].text).toContain('нет страны');
+    expect(buttons(d.out.edits[0].extra)).toEqual(['rl:oath', 'm:slime']);
+    await bot.sendCallback(d, 'rl:inv');
+    expect(d.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    await own(outside[1].id, A.houseId);
+    await bot.sendCallback(d, 'rl:o');
+    expect(d.out.edits.at(-1).text).toContain('правитель');
     await bot.sendCallback(d, 'rl:inv');
     await bot.sendText(d, C.slime.name);
     expect(d.out.replies.map((r) => r.text).join('\n')).toContain('Предложение отправлено');
@@ -201,7 +216,7 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'rl:o');
     const inv = buttons(ctx.out.edits[0].extra).find((b) => b.startsWith('rl:y:'));
     await bot.sendCallback(ctx, inv);
-    expect(ctx.out.edits[1].text).toContain('Господин');
+    expect(ctx.out.edits.at(-1).text).toContain('Господин');
 
     const seller = await newHouse();
     await own(district[1].id, seller.houseId);
@@ -222,6 +237,16 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     registerRealmHandlers(bot, { database, currentSlime: async () => null });
     const ruler = await newHouse();
     const vassal = await newHouse();
+    // Без земли назвать страну нельзя (баг 2026-12-11: новичок назвал «страну» без усадьбы).
+    const r0 = createCtx(ruler.userId);
+    await bot.sendCallback(r0, 'rl:o');
+    expect(buttons(r0.out.edits.at(-1).extra)).not.toContain('rl:rn');
+    await bot.sendCallback(r0, 'rl:rn');
+    expect(r0.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    await bot.sendText(r0, 'Улей');
+    expect((await realm.getHouse(database, ruler.houseId)).realm_name).toBeNull();
+    // Земля у вассала — у страны правителя есть земля, имя дать можно.
+    await own(outside[2].id, vassal.houseId);
     await database.query('UPDATE houses SET liege_house_id = $2 WHERE id = $1', [vassal.houseId, ruler.houseId]);
     const r = createCtx(ruler.userId);
     await bot.sendCallback(r, 'rl:o');
@@ -245,9 +270,50 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     expect(info.realm_name).toBe('Слизистая Империя');
     // Занятое название — нельзя.
     const other = await newHouse();
+    await own(outside[3].id, other.houseId);
     const o = createCtx(other.userId);
     await bot.sendCallback(o, 'rl:rn');
     await bot.sendText(o, 'слизистая империя');
     expect(o.out.replies.at(-1).text).toContain('уже у другой страны');
+  });
+
+  test('/admin_land: off снимает землю и господина, on даёт ничью; идемпотентно; не админу — тишина', async () => {
+    const bot = createFakeBot();
+    registerAdminHandlers(bot, { database });
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const prevAdmins = process.env.ADMIN_IDS;
+    const me = await newHouse();
+    const liege = await newHouse();
+    process.env.ADMIN_IDS = String(me.userId);
+    await own(outside[0].id, liege.houseId);
+    await database.query('UPDATE houses SET liege_house_id = $2 WHERE id = $1', [me.houseId, liege.houseId]);
+    const st = await land.createBuilding(database, { territoryId: district[2].id, q: 7, r: -7, kind: 'storage', houseId: me.houseId });
+    await land.setStatus(database, st.id, 'active', { durability: BUILDINGS.storage.durability });
+    await own(district[2].id, me.houseId);
+    const c = createCtx(me.userId);
+    const send = async (arg) => { c.match = arg; await bot.sendCommand(c, 'admin_land'); return c.out.replies.at(-1).text; };
+
+    expect(await send('nonsense')).toContain('/admin_land off');
+    expect(await send('off')).toContain('территорий: 1');
+    expect((await land.getTerritory(database, district[2].id)).owner_house_id).toBeNull();
+    expect((await land.getBuilding(database, st.id)).status).toBe('abandoned');
+    expect((await realm.getHouse(database, me.houseId)).liege_house_id).toBeNull();
+    expect(await send('off')).toContain('и так нет');
+    await bot.sendCallback(c, 'rl:o');
+    expect(c.out.edits.at(-1).text).toContain('нет страны');
+
+    expect(await send(`on ${outside[0].id}`)).toContain('не подходит');
+    expect(await send('on')).toContain('Роду дана территория');
+    expect(await realm.hasRealm(database, me.houseId)).toBe(true);
+    expect(await send('on')).toContain('уже есть земля');
+    await bot.sendCallback(c, 'rl:o');
+    expect(buttons(c.out.edits.at(-1).extra)).toContain('rl:rn');
+
+    const stranger = createCtx(liege.userId);
+    stranger.match = 'off';
+    await bot.sendCommand(stranger, 'admin_land');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await land.getTerritory(database, outside[0].id)).owner_house_id).toBe(liege.houseId);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 });

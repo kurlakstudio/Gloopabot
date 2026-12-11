@@ -1,4 +1,4 @@
-const { parseNameLanguage, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseNameLanguage, parseLandArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -7,6 +7,13 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseNameLanguage(' EN ', 'ru')).toBe('en');
     expect(parseNameLanguage('ru', 'en')).toBe('ru');
     expect(parseNameLanguage('de', 'en')).toBeNull();
+  });
+
+  test('/admin_land: off | on | on <id>; прочее — синтаксис', () => {
+    expect(parseLandArgs('off')).toEqual({ mode: 'off' });
+    expect(parseLandArgs(' ON ')).toEqual({ mode: 'on', territoryId: null });
+    expect(parseLandArgs('on 42')).toEqual({ mode: 'on', territoryId: 42 });
+    for (const bad of ['', undefined, 'on x', 'off 3', 'on 1 2', 'take']) expect(parseLandArgs(bad)).toBeNull();
   });
 
   test('adminOnly: только ID из ADMIN_IDS', async () => {

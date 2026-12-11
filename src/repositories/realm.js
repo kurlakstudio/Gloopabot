@@ -136,6 +136,23 @@ async function realmName(db, houseId) {
   return r?.realm_name || null;
 }
 
+/**
+ * Есть ли у рода страна (GDD §3.8.4: страна начинается с земли): род — вассал или у его
+ * пирамиды (сам и вассалы вниз) есть хоть одна территория. Безземельный независимый род — нет.
+ */
+async function hasRealm(db, houseId) {
+  const { rows: [r] } = await db.query(
+    `WITH RECURSIVE tree AS (
+       SELECT id FROM houses WHERE id = $1
+       UNION SELECT h.id FROM houses h JOIN tree ON h.liege_house_id = tree.id
+     )
+     SELECT (SELECT liege_house_id IS NOT NULL FROM houses WHERE id = $1)
+         OR EXISTS (SELECT 1 FROM territories WHERE owner_house_id IN (SELECT id FROM tree)) AS ok`,
+    [houseId]
+  );
+  return Boolean(r?.ok);
+}
+
 /** Назвать страну (правитель). @returns {boolean} false — название занято */
 async function setRealmName(db, houseId, name) {
   try {
@@ -147,4 +164,4 @@ async function setRealmName(db, houseId, name) {
   }
 }
 
-module.exports = { realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };
+module.exports = { hasRealm, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };

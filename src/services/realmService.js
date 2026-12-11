@@ -12,7 +12,7 @@ const { SCIENCE } = require('../constants/science');
 class RealmError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // not_found | self | has_liege | cycle | not_pending | not_yours | not_vassal | bad_rate
+    this.code = code; // not_found | self | has_liege | cycle | not_pending | not_yours | not_vassal | bad_rate | no_realm | target_no_realm
   }
 }
 
@@ -37,6 +37,10 @@ async function propose(db, fromHouseId, toHouseId, kind) {
   const liege = kind === 'oath' ? toHouseId : fromHouseId;
   // Союз (слой 9b) — не вассалитет: проверки пирамиды не нужны.
   if (kind !== 'alliance') await check(db, vassal, liege);
+  // Страна начинается с земли (GDD §3.8.4): звать в вассалы и в союз — только со страной,
+  // присягать — только роду со страной.
+  if (kind !== 'oath' && !(await realm.hasRealm(db, fromHouseId))) throw new RealmError('no_realm');
+  if (kind !== 'invite' && !(await realm.hasRealm(db, toHouseId))) throw new RealmError('target_no_realm');
   const { rows: [inv] } = await db.query(
     'INSERT INTO realm_invites (vassal_house_id, liege_house_id, kind) VALUES ($1, $2, $3) RETURNING *',
     [vassal, liege, kind]
@@ -73,6 +77,10 @@ async function respond(db, houseId, inviteId, accept) {
     return true;
   }
   await check(db, inv.vassal_house_id, inv.liege_house_id);
+  // Пока ждали ответа, господин мог потерять землю — без страны вассалом не стать.
+  if (!(await realm.hasRealm(db, inv.liege_house_id))) {
+    throw new RealmError(inv.kind === 'oath' ? 'no_realm' : 'target_no_realm');
+  }
   await db.query('UPDATE houses SET liege_house_id = $2, tax_rate = 0 WHERE id = $1', [inv.vassal_house_id, inv.liege_house_id]);
   // Знания рода добавляются стране (слой 9c): вассал был правителем своей «страны».
   const knowledge = require('./knowledgeService');
