@@ -124,6 +124,8 @@ describeDb('режим для незрячих (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'bm:o');
     const biome = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
     expect(biome.text).toContain('стартовой зоне');
+    // В зоне — и где её край (GDD §8.4): направление, шаги, клетка.
+    expect(biome.text).toMatch(/До края: [а-яё -]+, шагов: \d+ — клетка -?\d+, -?\d+\./);
   });
 
   test('«дошёл» — текстом с описанием, без фото; /access выключает', async () => {

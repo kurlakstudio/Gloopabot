@@ -25,6 +25,8 @@ const { ownerLine, accessText, whose } = require('./land-view');
 const { pick } = require('./screens');
 const { BUILDINGS, LAND } = require('../constants/buildings');
 const { backTarget } = require('./holdings-handlers');
+const { bearing } = require('./map-describe');
+const { starterExit } = require('../services/starterExitService');
 
 function registerLandHandlers(bot, { database, activity, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
@@ -82,6 +84,12 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     // Шалаш своего рода на этой клетке уже есть (или строится) — второй не предлагаем (GDD §3.9.4).
     const ownHut = buildings.some((b) => b.kind === 'hut' && b.house_id === slime.house_id && b.q === slime.q && b.r === slime.r);
     if (cell.is_starter_zone && cell.territory_id && !ownHut) kb.text(ctx.t('land.btn_new_hut'), 'l:new:hut').row();
+    // Усадьба и прочие постройки — только за стартовой зоной: где ближайший выход (GDD §3.8.1, §15.5).
+    const exit = cell.is_starter_zone ? await starterExit(database, slime) : null;
+    if (exit) {
+      lines.push('', ctx.t('land.starter_exit', { way: bearing(ctx.t, slime, exit), ...coords.params(exit) }));
+      kb.text(ctx.t('land.btn_starter_exit'), 's:goto:exit').row();
+    }
     if (!cell.is_starter_zone && cell.territory_id) {
       if (!info.owner_house_id) lines.push('', ctx.t('land.hint_free'));
       if (!info.owner_house_id) {

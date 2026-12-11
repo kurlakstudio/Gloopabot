@@ -12,6 +12,7 @@ const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
 const { bearing } = require('./map-describe');
 const { gotoTargets } = require('./goto-targets');
+const { starterExit } = require('../services/starterExitService');
 const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
@@ -257,7 +258,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const out = [''];
     const spawn = await world.getSpawnCell(database);
     const zone = (await world.getCellInfo(database, slime.q, slime.r))?.is_starter_zone;
-    out.push(zone ? `🛡 ${ctx.t('a11y.in_starter')}` : `🛡 ${ctx.t('a11y.to_starter', { way: bearing(ctx.t, slime, spawn) })}`);
+    // В стартовой зоне — и где её край (GDD §8.4): игроку нужно выйти, чтобы строить усадьбу.
+    const exit = zone ? await starterExit(database, slime) : null;
+    if (exit) out.push(`🛡 ${ctx.t('a11y.in_starter_exit', { way: bearing(ctx.t, slime, exit), ...coords.params(exit) })}`);
+    else out.push(zone ? `🛡 ${ctx.t('a11y.in_starter')}` : `🛡 ${ctx.t('a11y.to_starter', { way: bearing(ctx.t, slime, spawn) })}`);
     if (slime.activity?.type === 'move' && slime.activity.target) {
       out.push(`🧭 ${ctx.t('a11y.to_target', { way: bearing(ctx.t, slime, slime.activity.target) })}`);
     }
@@ -371,6 +375,9 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     if (!slime) return;
     // Тот же список, что у шага «Идти» в АФК (goto-targets.js).
     const kb = new InlineKeyboard();
+    // Пока слайм в стартовой зоне — первым пунктом ближайший выход из неё (GDD §15.5); в АФК его нет.
+    const exit = await starterExit(database, slime);
+    if (exit) kb.text(ctx.t('slime.goto_exit', coords.params(exit)), 's:goto:exit').row();
     for (const g of await gotoTargets(database, ctx, slime)) {
       kb.text(g.label, g.key === 'start' ? 's:goto:start' : `s:goto:${g.key[0]}:${g.key.slice(1)}`).row();
     }
@@ -448,13 +455,19 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   bot.callbackQuery(/^s:wp:a:(-?\d+):(-?\d+)$/, (ctx) => wpAttempt(ctx, (db, slime) => waypoints.add(db, slime, { q: Number(ctx.match[1]), r: Number(ctx.match[2]) })));
   bot.callbackQuery(/^s:wp:x:(\d+)$/, (ctx) => wpAttempt(ctx, (db, slime) => waypoints.remove(db, slime, Number(ctx.match[1]))));
 
-  bot.callbackQuery(/^s:goto:(start|t:\d+|b:\d+|m:\d+)$/, async (ctx) => {
+  bot.callbackQuery(/^s:goto:(start|exit|t:\d+|b:\d+|m:\d+)$/, async (ctx) => {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery();
     const [kind, idText] = ctx.match[1].split(':');
     let target = null;
     if (kind === 'start') target = await world.getSpawnCell(database);
-    else if (kind === 't') target = await world.getTerritoryCenterCell(database, Number(idText));
+    else if (kind === 'exit') {
+      target = await starterExit(database, slime);
+      if (!target) { // уже вышел (или выхода нет) — просто карта
+        await ctx.answerCallbackQuery(ctx.t('slime.goto_exit_outside'));
+        return showSection(ctx, 'map', { edit: true });
+      }
+    } else if (kind === 't') target = await world.getTerritoryCenterCell(database, Number(idText));
     else if (kind === 'b') {
       const b = (await waypoints.houseBuildings(database, slime.house_id)).find((x) => Number(x.id) === Number(idText));
       target = b ? { q: b.q, r: b.r } : null;

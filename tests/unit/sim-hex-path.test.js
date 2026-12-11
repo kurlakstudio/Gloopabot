@@ -1,5 +1,5 @@
 const hex = require('../../src/sim/hex');
-const { findPath } = require('../../src/sim/pathfind');
+const { findPath, nearestWhere } = require('../../src/sim/pathfind');
 const { stepMinutes, isPassable } = require('../../src/sim/terrain');
 const { createRng } = require('../../src/sim/rng');
 const { createFakeClock } = require('../../src/sim/clock');
@@ -119,5 +119,31 @@ describe('rng и часы', () => {
     const clock = createFakeClock('2026-01-01T00:00:00Z');
     clock.advance(10 * 60 * 1000);
     expect(clock.now().toISOString()).toBe('2026-01-01T00:10:00.000Z');
+  });
+});
+
+describe('nearestWhere (выход из стартовой зоны, GDD §15.5)', () => {
+  // Полоса луга q ∈ [-5, 5], r = 0..2; на q = 2 — стена гор, кроме прохода в r = 2.
+  const terrainAt = (q, r) => {
+    if (q < -5 || q > 5 || r < 0 || r > 2) return null;
+    if (q === 2 && r !== 2) return 'mountain';
+    return 'meadow';
+  };
+  test('ищет по числу шагов, в обход непроходимого', () => {
+    const goal = (q) => q >= 3;
+    const found = nearestWhere({ q: 0, r: 0 }, terrainAt, goal);
+    expect(found).toEqual(expect.objectContaining({ steps: expect.any(Number) }));
+    expect(found.q).toBeGreaterThanOrEqual(3);
+    const path = findPath({ q: 0, r: 0 }, found, terrainAt);
+    expect(path.path.length).toBe(found.steps); // клетка достижима ровно за столько шагов
+    expect(isPassable(terrainAt(found.q, found.r))).toBe(true);
+  });
+  test('рядом — 1 шаг; недостижимо — null; стартовая клетка целью не считается', () => {
+    expect(nearestWhere({ q: 0, r: 0 }, terrainAt, (q, r) => q === 1 && r === 0)).toEqual({ q: 1, r: 0, steps: 1 });
+    expect(nearestWhere({ q: 0, r: 0 }, terrainAt, (q) => q > 10)).toBeNull();
+    expect(nearestWhere({ q: 0, r: 0 }, terrainAt, () => true).steps).toBe(1);
+  });
+  test('непроходимая клетка-цель не подходит', () => {
+    expect(nearestWhere({ q: 0, r: 1 }, terrainAt, (q, r) => q === 2 && r === 1)).toBeNull();
   });
 });

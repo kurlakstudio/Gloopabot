@@ -18,8 +18,23 @@ async function loadTerrainMap(db) {
   return terrainCache;
 }
 
+// Территории стартовой зоны не меняются — кэш, как у ландшафта.
+let zoneCache = null;
+
+/** (q, r) → 'starter' | 'land' (территория вне стартовой зоны) | null (без территории, вне карты). */
+async function loadZoneMap(db) {
+  if (zoneCache) return zoneCache;
+  const { rows } = await db.query(
+    `SELECT c.q, c.r, t.is_starter_zone FROM cells c JOIN territories t ON t.id = c.territory_id`
+  );
+  const map = new Map(rows.map((c) => [hex.key(c.q, c.r), c.is_starter_zone ? 'starter' : 'land']));
+  zoneCache = (q, r) => map.get(hex.key(q, r)) || null;
+  return zoneCache;
+}
+
 function resetTerrainCache() {
   terrainCache = null;
+  zoneCache = null;
 }
 
 /** Клетка с адресом «регион › район › территория». */
@@ -133,6 +148,6 @@ async function listRealmOwnership(db) {
 }
 
 module.exports = {
-  loadTerrainMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
+  loadTerrainMap, loadZoneMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
   getTerritoryCenterCell, listTerritoryCells, getSpawnCell, getRandomSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
 };

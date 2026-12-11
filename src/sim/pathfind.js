@@ -95,4 +95,30 @@ function findPath(from, to, terrainAt, { maxNodes = DEFAULT_MAX_NODES } = {}) {
   return null;
 }
 
-module.exports = { findPath };
+/**
+ * Ближайшая по числу шагов проходимая клетка, где isGoal(q, r) истинно (поиск в ширину по
+ * проходимым клеткам). Нужен выход из стартовой зоны (GDD §15.5).
+ * @returns {{q, r, steps}|null} null — такой клетки не достать
+ */
+function nearestWhere(from, terrainAt, isGoal, { maxNodes = DEFAULT_MAX_NODES } = {}) {
+  const seen = new Set([hex.key(from.q, from.r)]);
+  let frontier = [{ q: from.q, r: from.r }];
+  for (let steps = 1; frontier.length && seen.size <= maxNodes; steps += 1) {
+    const next = [];
+    for (const cur of frontier) {
+      for (const n of hex.neighbors(cur.q, cur.r)) {
+        const k = hex.key(n.q, n.r);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const terrain = terrainAt(n.q, n.r);
+        if (!terrain || !isPassable(terrain)) continue;
+        if (isGoal(n.q, n.r)) return { q: n.q, r: n.r, steps };
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
+module.exports = { findPath, nearestWhere };

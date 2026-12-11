@@ -12,6 +12,7 @@ const { pick } = require('./screens');
 const adminLand = require('../services/adminLandService');
 const adminBandit = require('../services/adminBanditService');
 const adminHut = require('../services/adminHutService');
+const adminStarter = require('../services/adminStarterService');
 const coords = require('../sim/coords');
 
 function adminOnly(handler) {
@@ -135,6 +136,27 @@ function registerAdminHandlers(bot, { database }) {
     const r = await database.transaction((db) => adminHut.resetHuts(db, slime.house_id, slime.id, herbs));
     logAdminAction(ctx, 'huts_reset', { houseId: slime.house_id, slimeId: slime.id, ...r });
     await ctx.reply(ctx.t('admin.huts_reset_done', { huts: r.huts, n: r.herbs, item: ctx.t('item.herbs') }));
+  }));
+
+  // /admin_starter — выбранный (свободный) слайм встаёт в центр стартовой зоны: проверить
+  // «🌾 Выйти из стартовой зоны» (GDD §15.5). Аргументов нет.
+  bot.command('admin_starter', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.starter_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminStarter.moveToStarter(db, user.selected_slime_id));
+    logAdminAction(ctx, 'starter', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.starter_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.starter_done', coords.params(r.cell)));
   }));
 
   // /admin_reroll_name [ru|en] — выбранному слайму новое случайное стартовое имя.

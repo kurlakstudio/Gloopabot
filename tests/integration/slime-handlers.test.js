@@ -20,6 +20,7 @@ const { translate, localeMiddleware } = require('../../src/locales');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
 const behaviorSim = require('../../src/sim/behavior');
+const coords = require('../../src/sim/coords');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -187,6 +188,34 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
 
     await bot.sendCallback(ctx, 's:goto:start');
     expect(ctx.out.answers.pop()).toBe('Мы уже здесь.');
+  });
+
+  test('выход из стартовой зоны (GDD §15.5): в зоне — первый пункт «Идти к…», ведёт за край; вне зоны пункта нет', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const spawn = await world.getSpawnCell(database);
+    await database.query("UPDATE slimes SET q = $2, r = $3, activity = NULL, activity_event_id = NULL WHERE id = $1", [user.selected_slime_id, spawn.q, spawn.r]);
+    await bot.sendCallback(ctx, 's:goto');
+    const kb = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
+    expect(kb[0].callback_data).toBe('s:goto:exit');
+    expect(kb[0].text).toMatch(/^🌾 Выйти из стартовой зоны \(-?\d+, -?\d+\)$/);
+
+    await bot.sendCallback(ctx, 's:goto:exit');
+    expect(ctx.out.answers.pop()).toBe(ctx.t('move.started'));
+    const slime = await players.getSlime(database, user.selected_slime_id);
+    expect(slime.activity.type).toBe('move');
+    const target = await world.getCellInfo(database, slime.activity.target.q, slime.activity.target.r);
+    expect(target.is_starter_zone).toBe(false);
+    expect(target.territory_id).toBeTruthy();
+    expect(ctx.t('slime.goto_exit', coords.params(target))).toBe(kb[0].text);
+
+    // Вне зоны — пункта нет; старая кнопка просто открывает карту.
+    await database.query("UPDATE slimes SET q = $2, r = $3, activity = NULL, activity_event_id = NULL WHERE id = $1", [slime.id, target.q, target.r]);
+    await bot.sendCallback(ctx, 's:goto');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain('s:goto:exit');
+    await bot.sendCallback(ctx, 's:goto:exit');
+    expect(ctx.out.answers.pop()).toBe('Ты уже вне стартовой зоны.');
+    await database.query("UPDATE slimes SET q = $2, r = $3, activity = NULL, activity_event_id = NULL WHERE id = $1", [slime.id, spawn.q, spawn.r]);
   });
 
   test('чужой слайм на той же клетке виден в «Рядом»', async () => {
@@ -570,7 +599,8 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const afkGo = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
     await bot.sendCallback(ctx, 's:goto');
     const mapGo = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
-    const shared = mapGo.filter((b) => b.callback_data.startsWith('s:goto:')).map((b) => b.text);
+    // «Выйти из стартовой зоны» — только в ручном «Идти к…», в АФК его нет (GDD §15.5).
+    const shared = mapGo.filter((b) => b.callback_data.startsWith('s:goto:') && b.callback_data !== 's:goto:exit').map((b) => b.text);
     expect(afkGo.map((b) => b.text)).toEqual(expect.arrayContaining(shared));
     expect(afkGo.find((b) => b.callback_data === `k:ag:${own}:b${site.id}`).text).toContain(`(${require('../../src/sim/coords').text(site)})`);
     for (const label of shared) expect(label).toMatch(/\(-?\d+, -?\d+\)/);
@@ -700,6 +730,45 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const slime = await players.getSlime(database, (await players.getUser(database, 2005)).selected_slime_id);
     expect(slime.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}$/);
     expect(ctx.out.replies[0].text).toContain(`the slime <b>${slime.name}</b> appeared`);
+  });
+
+  test('/admin_starter: свободный слайм — в центр стартовой зоны (повтор — то же); занятый — отказ; аргумент — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    const spawn = await world.getSpawnCell(database);
+    const far = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE NOT t.is_starter_zone AND c.terrain = 'meadow' LIMIT 1`)).rows[0];
+    await database.query('UPDATE slimes SET q = $2, r = $3, activity = NULL, activity_event_id = NULL WHERE id = $1', [id, far.q, far.r]);
+
+    admin.match = '';
+    for (let i = 0; i < 2; i++) {
+      await bot.sendCommand(admin, 'admin_starter');
+      expect(admin.out.replies.pop().text).toBe(`🛡 Слайм в центре стартовой зоны — клетка ${coords.text(spawn)}.`);
+      const s = await players.getSlime(database, id);
+      expect([s.q, s.r]).toEqual([spawn.q, spawn.r]);
+    }
+
+    admin.match = 'x';
+    await bot.sendCommand(admin, 'admin_starter');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_starter');
+
+    await database.query(`UPDATE slimes SET q = $2, r = $3, activity = '{"type":"sleep","started_at":"2026-01-01T00:00:00Z","minutes":60}' WHERE id = $1`, [id, far.q, far.r]);
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_starter');
+    expect(admin.out.replies.pop().text).toContain('Слайм занят');
+    expect((await players.getSlime(database, id)).q).toBe(far.q);
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [id]);
+
+    const stranger = createCtx(2001);
+    const before = await players.getSlime(database, (await players.getUser(database, 2001)).selected_slime_id);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_starter');
+    expect(stranger.out.replies).toHaveLength(0);
+    const after = await players.getSlime(database, before.id);
+    expect([after.q, after.r]).toEqual([before.q, before.r]);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
   test('/admin_reroll_name: админу — новое имя на языке клиента или указанном; не админу — тишина; плохой аргумент — синтаксис', async () => {

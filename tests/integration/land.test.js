@@ -191,6 +191,27 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     expect(await keys()).toContain('land.lost');
   });
 
+  test('🏰 Земля в стартовой зоне: усадьба — только за зоной, ближайший выход и «🌾 Идти туда» (GDD §15.5); вне зоны строки нет', async () => {
+    const spawn = await world.getSpawnCell(database);
+    const s = await slimeAt(spawn);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(s.userId);
+    await bot.sendCallback(ctx, 'l:open');
+    const scr = ctx.out.edits.at(-1);
+    expect(scr.text).toMatch(/Усадьба и другие постройки — только за стартовой зоной \(здесь — шалаш\)\. Ближайший выход: [а-яё -]+, шагов: \d+ — клетка -?\d+, -?\d+\./);
+    expect(buttons(scr.extra)).toContain('s:goto:exit');
+    expect(buttons(scr.extra)).not.toContain('l:new:manor');
+
+    const out = await slimeAt(cells[0]);
+    const ctx2 = createCtx(out.userId);
+    await bot.sendCallback(ctx2, 'l:open');
+    expect(ctx2.out.edits.at(-1).text).not.toContain('Ближайший выход');
+    expect(buttons(ctx2.out.edits.at(-1).extra)).not.toContain('s:goto:exit');
+  });
+
   test('экраны: 🔨 Дела → 🏰 Земля, заложить усадьбу, отнести, строить', async () => {
     // Свободная клетка той же (снова ничьей) территории: клетка второй стройки освободилась.
     const s = await slimeAt(cells[1], { builder: 1000 });
