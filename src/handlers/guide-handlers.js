@@ -6,7 +6,7 @@
 
 const { InlineKeyboard } = require('grammy');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK } = require('../constants/needs');
-const { REST, MARKET, LAND, BUILDINGS } = require('../constants/buildings');
+const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION } = require('../constants/buildings');
 const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
@@ -38,7 +38,8 @@ const SECTIONS = Object.freeze({
     midTime: SCARCITY.medium.time, midFail: pct(SCARCITY.medium.fail), lowTime: SCARCITY.low.time, lowFail: pct(SCARCITY.low.fail),
     q1: pct(NATURAL_QUALITY[0][1]), q2: pct(NATURAL_QUALITY[1][1]), q3: pct(NATURAL_QUALITY[2][1]),
     i1: QUALITY_ICON[1], i2: QUALITY_ICON[2], i3: QUALITY_ICON[3], cap: QUALITY_ICON[QUALITY_CAP],
-    overload: OVERLOAD.stepMultiplier
+    overload: OVERLOAD.stepMultiplier,
+    helpHours: CONSTRUCTION.helpNotifyHours
   }),
   hunt: () => ({
     search: HUNT_SEARCH.minutes, midFail: pct(SCARCITY.medium.fail * 2), lowFail: pct(SCARCITY.low.fail * 2),

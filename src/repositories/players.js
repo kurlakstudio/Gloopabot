@@ -171,7 +171,14 @@ async function getSlimeOwner(db, slimeId) {
   return rows[0] || null;
 }
 
+/** Хозяин рода (user_id) — для сообщений роду. */
+async function getHouseUser(db, houseId) {
+  const { rows } = await db.query('SELECT user_id FROM houses WHERE id = $1', [houseId]);
+  return rows[0]?.user_id ?? null;
+}
+
 module.exports = {
+  getHouseUser,
   renameHouse,
   setNotificationSettings, setTimezoneOffset,
   upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,

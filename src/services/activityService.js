@@ -879,6 +879,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         pct = Math.floor(buildingSim.progress(b.kind, step.used) * 100);
         complete = step.complete;
         if (complete) await landService.completeBuilding(db, { ...b, used: step.used }, now);
+        // Чужая стройка — хозяину «тебе помогли» (GDD §3.9.2, не чаще раза в N ч).
+        await require('./buildHelpService').notifyHelp(db, b, slime, 'step', { pct, now });
       }
       const after = await applySkill(db, slime, 'construction', pct !== null, now);
       await players.updateSlimeNeeds(db, slime.id, {
@@ -893,7 +895,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           keys: { kind: `building.${act.kind}` },
           // Своя шутка у каждого здания — те же, что в сводке (journal.build_step_<здание>).
           joke: { key: `journal.build_step_${digestSim.buildJokeKind(act.kind)}`, fallback: 'journal.build_step', i: Math.floor(Math.random() * 1e6) },
-          buttons: [{ key: 'build.btn_again', data: `l:b:${act.buildingId}` }]
+          // Чужая стройка — «ещё» без повторного вопроса «точно помочь?» (уже согласился).
+          buttons: [{ key: 'build.btn_again', data: `${b && Number(b.house_id) !== Number(slime.house_id) ? 'l:bf' : 'l:b'}:${act.buildingId}` }]
         });
       }
       await afterSkillNotes(db, slime, 'construction', after, {});

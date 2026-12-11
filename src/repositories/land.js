@@ -201,7 +201,23 @@ async function listHoldings(db, houseId) {
   return rows;
 }
 
+/**
+ * Отметить уведомление хозяину о помощи (GDD §3.9.2), если прошлое было раньше since.
+ * @returns {boolean} true — можно сообщать (отметка поставлена)
+ */
+async function claimHelpNotice(db, { buildingId, helperSlimeId, kind, now, since }) {
+  const { rows } = await db.query(
+    `INSERT INTO build_help_notices (building_id, helper_slime_id, kind, notified_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (building_id, helper_slime_id, kind) DO UPDATE SET notified_at = EXCLUDED.notified_at
+       WHERE build_help_notices.notified_at < $5
+     RETURNING 1`,
+    [buildingId, helperSlimeId, kind, now, since]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
+  claimHelpNotice,
   getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
   listBuildings, listHouseBuildings, listHouseHuts, listHoldings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
 };

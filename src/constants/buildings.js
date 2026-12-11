@@ -89,6 +89,7 @@ const LAND = Object.freeze({
 
 // Стройка: одно действие строителя — 10 игровых минут, вкладывает 5 единиц + 1 за каждые
 // 20 практики «Строительства».
-const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20 });
+// helpNotifyHours — хозяину чужой стройки: «тебе помогли» не чаще раза в N ч на пару стройка + помощник (GDD §3.9.2).
+const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20, helpNotifyHours: 6 });
 
 module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET, QUESTS };

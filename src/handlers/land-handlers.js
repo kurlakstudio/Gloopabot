@@ -5,6 +5,7 @@
 // Callback-данные: l:open — земля территории, где стоит слайм; l:new:<kind> — заложить на этой
 //   клетке (шалаш — сначала вопрос, если у рода уже строится шалаш); l:nh — шалаш без вопроса;
 //   l:hx:<id> — отменить стройку шалаша из вопроса; l:s:<id> — стройплощадка; l:dl:<id> — снести ресурсы; l:b:<id> — строить;
+//   l:bf:<id> / l:dlf:<id> — строить / сдать на чужой стройке после вопроса «точно помочь?»;
 //   l:x:<id> — отменить стройку (свой род); l:acc — доступ; l:am:<mode> — режим;
 //   l:tc — металл пошлины; l:ta — размер пошлины.
 
@@ -13,6 +14,7 @@ const { InlineKeyboard } = require('grammy');
 const { pendingInput } = require('../services/pendingInput');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
+const realm = require('../repositories/realm');
 const items = require('../repositories/items');
 const buildingSim = require('../sim/building');
 const inspirationRepo = require('../repositories/inspiration');
@@ -270,10 +272,37 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       await ctx.answerCallbackQuery(ctx.t('land.delivered', { list }));
       return showDeliver(ctx, slime, id);
     }
-    return ctx.reply(ctx.t('land.delivered', { list }), { reply_markup: new InlineKeyboard().text(ctx.t('land.btn_back_site'), `l:dl:${id}`) });
+    return ctx.reply(ctx.t('land.delivered', { list }), { reply_markup: new InlineKeyboard().text(ctx.t('land.btn_back_site'), `l:dlf:${id}`) });
+  }
+
+  // Чужая стройка — сначала вопрос «точно помочь роду …?» (GDD §3.9.2); l:dlf / l:bf — уже согласился.
+  async function foreignSite(slime, id) {
+    const b = await land.getBuilding(database, id);
+    return b && b.status === 'site' && Number(b.house_id) !== Number(slime.house_id) ? b : null;
+  }
+
+  async function showHelpConfirm(ctx, slime, b, what) {
+    const lines = [
+      ctx.t(`land.help_confirm_${what}`, {
+        house: escapeHtml(await realm.houseLabel(database, b.house_id)), kind: ctx.t(`building.${b.kind}`),
+        pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100), ...coords.params(b)
+      })
+    ];
+    const jokes = ctx.t('land.help_confirm_joke');
+    if (Array.isArray(jokes) && jokes.length) lines.push('', `<i>${jokes[Math.floor(Math.random() * jokes.length)]}</i>`);
+    const kb = new InlineKeyboard()
+      .text(ctx.t('land.btn_help_yes'), what === 'build' ? `l:bf:${b.id}` : `l:dlf:${b.id}`).row()
+      .text(ctx.t('common.back'), `l:s:${b.id}`);
+    return edit(ctx, lines.join('\n'), kb);
   }
 
   bot.callbackQuery(/^l:dl:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const foreign = await foreignSite(slime, Number(ctx.match[1]));
+    if (foreign) return showHelpConfirm(ctx, slime, foreign, 'deliver');
+    return showDeliver(ctx, slime, Number(ctx.match[1]));
+  }));
+  bot.callbackQuery(/^l:dlf:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     return showDeliver(ctx, slime, Number(ctx.match[1]));
   }));
@@ -297,6 +326,16 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   });
 
   bot.callbackQuery(/^l:b:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const foreign = await foreignSite(slime, Number(ctx.match[1]));
+    if (foreign) {
+      await ctx.answerCallbackQuery();
+      return showHelpConfirm(ctx, slime, foreign, 'build');
+    }
+    return startBuild(ctx, slime);
+  }));
+  bot.callbackQuery(/^l:bf:(\d+)$/, (ctx) => withSlime(ctx, (slime) => startBuild(ctx, slime)));
+
+  async function startBuild(ctx, slime) {
     try {
       await activity.startBuild(slime.id, Number(ctx.match[1]));
     } catch (err) {
@@ -305,7 +344,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     await ctx.answerCallbackQuery(ctx.t('action.started'));
     // И со стройплощадки, и из уведомления «Ещё раз» — нажатое сообщение становится «Делами».
     return showSection(ctx, 'work', { edit: true });
-  }));
+  }
 
   bot.callbackQuery(/^l:x:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await cancelOwnSite(slime, Number(ctx.match[1]));

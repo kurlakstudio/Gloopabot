@@ -130,6 +130,8 @@ async function deliver(db, slime, buildingId, only = null) {
   if (!Object.keys(moved).length) throw new LandError('nothing_needed');
   const owner = await players.getSlimeOwner(db, slime.id);
   await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'build.delivered', params: { kind: b.kind, moved } });
+  // Чужая стройка — хозяину «тебе сдали материалы» (GDD §3.9.2, не чаще раза в N ч).
+  await require('./buildHelpService').notifyHelp(db, b, slime, 'delivered', { moved, now: new Date() });
   return moved;
 }
 

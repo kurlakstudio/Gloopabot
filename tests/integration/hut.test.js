@@ -252,6 +252,80 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(other.out.edits.at(-1).text).toContain(`👤 Чья: род «${G.slime.name}»`);
   });
 
+  test('чужая стройка: вопрос «точно помочь?», хозяину — «тебе помог» с шуткой, не чаще раза в 6 ч', async () => {
+    const { renderMessage } = require('../../src/worker/sender');
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+    const { rows: [start] } = await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.is_starter_zone AND c.terrain IN ('field', 'meadow')
+        AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) ORDER BY c.q, c.r LIMIT 1`);
+    const owner = await newHouse(start);
+    const helper = await newHouse(start);
+    const site = await tx((db) => landService.startSite(db, owner.slime, 'hut'));
+    await database.query('DELETE FROM outbox');
+    const ctx = createCtx(helper.userId);
+
+    // «Строить» на чужой стройке — сначала вопрос, дело не началось.
+    await bot.sendCallback(ctx, `l:dl:${site.id}`);
+    let out = ctx.out.edits.at(-1);
+    expect(out.text).toContain(`Сдать материалы роду «${owner.slime.name}»`);
+    expect(out.text).toMatch(/<i>.+<\/i>/);
+    expect(buttons(out.extra)).toEqual([`l:dlf:${site.id}`, `l:s:${site.id}`]);
+    await bot.sendCallback(ctx, `l:dlf:${site.id}`);
+    expect(ctx.out.edits.at(-1).text).toContain('Травы');
+    await items.addToInventory(database, helper.slime.id, { typeKey: 'herbs', quantity: 10 });
+    await bot.sendCallback(ctx, `l:dla:${site.id}`);
+    expect((await land.siteStock(database, site.id)).herbs).toBe(10);
+
+    await bot.sendCallback(ctx, `l:b:${site.id}`);
+    out = ctx.out.edits.at(-1);
+    expect(out.text).toContain(`Помочь роду «${owner.slime.name}» строить?`);
+    expect(buttons(out.extra)).toEqual([`l:bf:${site.id}`, `l:s:${site.id}`]);
+    expect((await players.getSlime(database, helper.slime.id)).activity).toBeNull();
+    await bot.sendCallback(ctx, `l:bf:${site.id}`);
+    expect((await players.getSlime(database, helper.slime.id)).activity.type).toBe('build');
+
+    const help = async () => (await database.query(
+      "SELECT chat_id, payload FROM outbox WHERE payload->>'key' LIKE 'build.helped%' ORDER BY id"
+    )).rows;
+    const step = async () => {
+      await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [helper.slime.id]);
+      await activity.startBuild(helper.slime.id, site.id);
+      clock.advance(60 * 60 * 1000);
+      await scheduler.runOnce();
+    };
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [helper.slime.id]);
+    await step();
+    let msgs = await help();
+    expect(msgs.map((m) => m.payload.key)).toEqual(['build.helped_delivered', 'build.helped']);
+    expect(msgs.every((m) => Number(m.chat_id) === owner.userId)).toBe(true);
+    const text = renderMessage(msgs[1].payload, 'ru');
+    expect(text).toContain(`🤝 ${helper.slime.name} из рода «${helper.slime.name}» помог строить твой «Шалаш»`);
+    expect(text).toMatch(/<i>[^{}]+<\/i>$/);
+    expect(renderMessage(msgs[0].payload, 'ru')).toContain('🌿 Травы ×10');
+    // «Строить ещё» у помощника — без повторного вопроса.
+    const again = (await database.query(
+      "SELECT payload FROM outbox WHERE payload->>'key' = 'build.progress' ORDER BY id DESC LIMIT 1"
+    )).rows[0];
+    expect(again.payload.buttons[0].data).toMatch(new RegExp(`^l:bf:${site.id}`));
+
+    await step(); // через час — молчим
+    expect((await help()).length).toBe(2);
+    await tx((db) => land.addSiteStock(db, site.id, 'herbs', 10));
+    clock.advance(6 * 60 * 60 * 1000);
+    await step(); // прошло больше 6 ч — снова
+    msgs = await help();
+    expect(msgs.map((m) => m.payload.key)).toEqual(['build.helped_delivered', 'build.helped', 'build.helped']);
+
+    // Своя стройка — без вопроса и без уведомлений себе.
+    const ownCtx = createCtx(owner.userId);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [owner.slime.id]);
+    await bot.sendCallback(ownCtx, `l:b:${site.id}`);
+    expect((await players.getSlime(database, owner.slime.id)).activity.type).toBe('build');
+  });
+
   test('шалаш строится — «Поставить шалаш» на другой клетке сначала спрашивает: к стройке, отменить, всё равно новый (баг 2026-12-11)', async () => {
     const bot = createFakeBot();
     const movement = createMovementService({ database, clock });
