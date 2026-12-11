@@ -6,12 +6,17 @@ const players = require('../repositories/players');
 const world = require('../repositories/world');
 const { SLIME_NAME } = require('../constants/sim');
 const { SLIME_NAME_PARTS, NAME_NUMBER } = require('../constants/slime-names');
+const { normalizeLanguage } = require('../locales');
 
 const NAME_ATTEMPTS = 20;
 
-/** Случайное имя «Прилагательное Существительное 1234» на языке игрока. */
+/**
+ * Случайное имя «Прилагательное Существительное 1234» на языке игрока.
+ * Язык — по тому же правилу, что и интерфейс бота (как в Farm-tg): «en-US», «de» → английское,
+ * «ru», «uk», «kk»… и пустой код → русское.
+ */
 function randomSlimeName(language, random = Math.random) {
-  const parts = SLIME_NAME_PARTS[language] || SLIME_NAME_PARTS.ru;
+  const parts = SLIME_NAME_PARTS[normalizeLanguage(language)];
   const pick = (arr) => arr[Math.floor(random() * arr.length)];
   const number = NAME_NUMBER.min + Math.floor(random() * (NAME_NUMBER.max - NAME_NUMBER.min + 1));
   return `${pick(parts.adjectives)} ${pick(parts.nouns)} ${number}`;

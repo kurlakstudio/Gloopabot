@@ -15,7 +15,7 @@ const { createAfkService } = require('../../src/services/afkService');
 const { registerAfkHandlers } = require('../../src/handlers/afk-handlers');
 const items = require('../../src/repositories/items');
 const { assertTelegramHtml } = require('../utils/telegram-html');
-const { translate } = require('../../src/locales');
+const { translate, localeMiddleware } = require('../../src/locales');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
 const behaviorSim = require('../../src/sim/behavior');
@@ -660,5 +660,16 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(await shown('m:slime')).toContain('🐌 <b>Перегруз</b>');
     expect(await shown('m:work')).toContain('🐌 <b>Перегруз</b>');
     await database.query("DELETE FROM items WHERE container_id = $1 AND type_key = 'stone'", [slime.id]);
+  });
+
+  test('англоязычный клиент Telegram (en-US): слайм рождается с английским именем, приветствие на английском', async () => {
+    const ctx = createCtx(2005);
+    ctx.from.language_code = 'en-US';
+    await localeMiddleware(ctx, async () => {});
+    expect(ctx.lang).toBe('en');
+    await bot.sendCommand(ctx, 'start');
+    const slime = await players.getSlime(database, (await players.getUser(database, 2005)).selected_slime_id);
+    expect(slime.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}$/);
+    expect(ctx.out.replies[0].text).toContain(`the slime <b>${slime.name}</b> appeared`);
   });
 });

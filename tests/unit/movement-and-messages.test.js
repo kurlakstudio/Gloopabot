@@ -111,4 +111,11 @@ describe('случайное стартовое имя', () => {
       expect(normalizeSlimeName(en)).toBe(en);
     }
   });
+
+  test('язык имени — как язык интерфейса: англоязычным и прочим — английское, ru/uk/пустой — русское', () => {
+    const EN = /^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}$/;
+    const RU = /^[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+ [1-9]\d{3}$/;
+    for (const code of ['en', 'en-US', 'en-gb', 'de', 'pt-br']) expect(randomSlimeName(code)).toMatch(EN);
+    for (const code of ['ru', 'ru-RU', 'uk', 'kk', undefined, null, '']) expect(randomSlimeName(code)).toMatch(RU);
+  });
 });
