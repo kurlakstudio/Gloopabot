@@ -13,6 +13,10 @@ const { createPvpService } = require('../../src/services/pvpService');
 const { createScheduler } = require('../../src/worker/scheduler');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerPvpHandlers } = require('../../src/handlers/pvp-handlers');
+const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
+const { registerLandHandlers } = require('../../src/handlers/land-handlers');
+const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+const events = require('../../src/repositories/events');
 const { ensurePlayer } = require('../../src/services/playerService');
 const questService = require('../../src/services/questService');
 const land = require('../../src/repositories/land');
@@ -227,6 +231,95 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await scheduler.runOnce();
     expect(await count(thief, 'stone')).toBe(3);
     await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [manor.id]);
+  });
+
+  test('разбой в стартовой зоне невозможен: ни склад шалаша, ни стройка, ни кнопки (баг 2026-12-11)', async () => {
+    const owner = await slimeAt(starter);
+    const terr = (await world.getCellInfo(database, starter.q, starter.r)).territory_id;
+    const hut = await land.createBuilding(database, { territoryId: terr, q: starter.q, r: starter.r, kind: 'hut', houseId: owner.house_id });
+    await land.setStatus(database, hut.id, 'active', { durability: BUILDINGS.hut.durability });
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('herbs', 20, 'storage', $1)", [hut.id]);
+    const site = await land.createBuilding(database, { territoryId: terr, q: starter.q, r: starter.r, kind: 'hut', houseId: owner.house_id });
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('herbs', 10, 'site', $1)", [site.id]);
+    const thief = await slimeAt(starter);
+    await expect(activity.startBanditry(thief.id, hut.id)).rejects.toMatchObject({ code: 'starter_zone' });
+    await expect(activity.startBanditry(thief.id, site.id)).rejects.toMatchObject({ code: 'starter_zone' });
+    expect((await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k)).not.toContain('banditry.alarm');
+    expect((await database.query('SELECT count(*)::int AS n FROM casus_belli WHERE against_house_id = $1', [thief.house_id])).rows[0].n).toBe(0);
+
+    // Разбой, начатый до исправления, при завершении ничего не уносит.
+    const eventId = await events.scheduleEvent(database, { type: activity.ACTIVITY_EVENT, dueAt: new Date(clock.now().getTime() + 30 * MIN), payload: { slimeId: thief.id } });
+    await players.updateSlimeState(database, thief.id, {
+      q: starter.q, r: starter.r, activity: { type: 'banditry', buildingId: Number(hut.id), kind: 'hut', minutes: 30, started_at: clock.now().toISOString() }, activityEventId: eventId
+    });
+    clock.advance(31 * MIN);
+    await scheduler.runOnce();
+    expect(await count(thief, 'herbs')).toBe(0);
+    expect(Number((await database.query("SELECT sum(quantity) AS n FROM items WHERE container_type = 'storage' AND container_id = $1", [hut.id])).rows[0].n)).toBe(20);
+
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+    const ctx = createCtx(thief.userId);
+    await bot.sendCallback(ctx, `h:bd:${hut.id}`);
+    expect(ctx.out.edits.at(-1).text).toContain('Шалаш');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`p:pl:${hut.id}`);
+    await bot.sendCallback(ctx, `l:s:${site.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`p:pl:${site.id}`);
+    await bot.sendCallback(ctx, `p:pl:${hut.id}`);
+    expect(ctx.out.answers.at(-1)).toMatchObject({ text: 'Стартовая зона безопасна: здесь нельзя грабить.' });
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id IN ($1, $2)", [hut.id, site.id]);
+  });
+
+  test('/admin_bandit_target: чужой шалаш-мишень на клетке слайма; одна на админа; кнопка «Разграбить» только вне стартовой зоны', async () => {
+    const me = await slimeAt(starter);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+    registerAdminHandlers(bot, { database });
+    const c = createCtx(me.userId);
+    const send = async (arg) => { c.match = arg; await bot.sendCommand(c, 'admin_bandit_target'); return c.out.replies.at(-1).text; };
+    const targets = async () => (await database.query(
+      "SELECT b.* FROM buildings b JOIN houses h ON h.id = b.house_id WHERE h.user_id = $1 AND b.status NOT IN ('ruined', 'cancelled')", [-me.userId]
+    )).rows;
+
+    expect(await send('nonsense')).toContain('/admin_bandit_target site');
+    expect(await send('')).toContain('стартовая зона — «🗡 Разграбить» быть не должно');
+    const [hut] = await targets();
+    expect(hut).toMatchObject({ kind: 'hut', status: 'active', q: starter.q, r: starter.r });
+    await bot.sendCallback(c, `h:bd:${hut.id}`);
+    expect(buttons(c.out.edits.at(-1).extra)).not.toContain(`p:pl:${hut.id}`);
+
+    expect(await send('site')).toContain('Стройка чужого шалаша');
+    const [site] = await targets();
+    expect(site).toMatchObject({ status: 'site' });
+    expect((await land.getBuilding(database, hut.id)).status).toBe('ruined');
+    await bot.sendCallback(c, `l:s:${site.id}`);
+    expect(buttons(c.out.edits.at(-1).extra)).not.toContain(`p:pl:${site.id}`);
+
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, cell.q, cell.r]);
+    expect(await send('')).toContain('вне стартовой зоны');
+    const open = await targets();
+    expect(open).toHaveLength(1);
+    await bot.sendCallback(c, `h:bd:${open[0].id}`);
+    expect(buttons(c.out.edits.at(-1).extra)).toContain(`p:pl:${open[0].id}`);
+    await bot.sendCallback(c, `p:pl:${open[0].id}`);
+    clock.advance(31 * MIN);
+    await scheduler.runOnce();
+    expect(await count(me, 'herbs')).toBe(1);
+
+    const stranger = createCtx(me.userId + 1);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_bandit_target');
+    expect(stranger.out.replies).toHaveLength(0);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [open[0].id]);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
   test('экраны: «Напасть» в 🗺, бой кнопками; запрет ПК в доступе земли', async () => {

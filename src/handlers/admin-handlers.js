@@ -10,6 +10,8 @@ const { isAdmin } = require('../utils/admin');
 const { escapeHtml } = require('../utils/html');
 const { pick } = require('./screens');
 const adminLand = require('../services/adminLandService');
+const adminBandit = require('../services/adminBanditService');
+const coords = require('../sim/coords');
 
 function adminOnly(handler) {
   return async (ctx) => {
@@ -44,6 +46,16 @@ function parseLandArgs(arg) {
   return /^\d+$/.test(parts[1]) ? { mode: 'on', territoryId: Number(parts[1]) } : null;
 }
 
+/**
+ * Аргумент /admin_bandit_target: пусто — готовый шалаш, «site» — стройка шалаша.
+ * @returns {{ site: boolean } | null}
+ */
+function parseBanditTargetArgs(arg) {
+  const a = String(arg || '').trim().toLowerCase();
+  if (!a) return { site: false };
+  return a === 'site' ? { site: true } : null;
+}
+
 function registerAdminHandlers(bot, { database }) {
   // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
   // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
@@ -71,6 +83,27 @@ function registerAdminHandlers(bot, { database }) {
     await ctx.reply(ctx.t(`admin.land_on_${r.status}`, { name, id: r.territory?.id ?? args.territoryId }), { parse_mode: 'HTML' });
   }));
 
+  // /admin_bandit_target [site] — чужой шалаш (или его стройка) с травой ×10 на клетке выбранного
+  // слайма: проверить «🗡 Разграбить» в стартовой зоне и вне её (GDD §6.3.2). Мишень у админа одна.
+  bot.command('admin_bandit_target', adminOnly(async (ctx) => {
+    const args = parseBanditTargetArgs(ctx.match);
+    if (!args) {
+      await ctx.reply(ctx.t('admin.bandit_target_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminBandit.placeTarget(db, ctx.from.id, slime, args));
+    logAdminAction(ctx, 'bandit_target', { buildingId: r.building.id, q: slime.q, r: slime.r, site: args.site, starter: r.starter });
+    await ctx.reply(ctx.t(args.site ? 'admin.bandit_target_site' : 'admin.bandit_target_hut', {
+      ...coords.params(r.building), item: ctx.t(`item.${adminBandit.TARGET_ITEM}`), n: adminBandit.TARGET_QUANTITY,
+      zone: ctx.t(r.starter ? 'admin.bandit_target_starter' : 'admin.bandit_target_open')
+    }));
+  }));
 
   // /admin_reroll_name [ru|en] — выбранному слайму новое случайное стартовое имя.
   bot.command('admin_reroll_name', adminOnly(async (ctx) => {
@@ -90,4 +123,4 @@ function registerAdminHandlers(bot, { database }) {
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, adminOnly };

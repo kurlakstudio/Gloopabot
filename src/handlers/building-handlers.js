@@ -13,6 +13,7 @@ const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark } = require('./item-view');
 const land = require('../repositories/land');
+const world = require('../repositories/world');
 const items = require('../repositories/items');
 const houseService = require('../services/houseService');
 const { ActivityError } = require('../services/activityService');
@@ -113,7 +114,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         kb.text(ctx.t('holdings.btn_view_storage'), `ho:s:${b.id}`).row();
       }
     }
-    if (['storage', 'hut', 'manor'].includes(b.kind) && !mine && here) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
+    if (['storage', 'hut', 'manor'].includes(b.kind) && !mine && here && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
     if (def.townHall) {

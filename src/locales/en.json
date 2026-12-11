@@ -158,6 +158,7 @@
     "error_no_job": "The slime has no job.",
     "error_shift_not_here": "A shift is only on your building's cell.",
     "error_shift_no_inspiration": "Only a slime with active inspiration can work.",
+    "error_starter_zone": "The starter zone is safe: no banditry here.",
     "error_guarded": "A worker on shift guards the storage — beat them first (⚔️ Attack)."
   },
   "gather": {
@@ -2425,7 +2426,7 @@
     "title_economy": "🪙 Money and trade",
     "text_economy": "• For now there is one coin — <b>🪙 copper</b>. Coins drop from the coin golem (hills and foothills outside the starter zone); there are no other sources — no NPC buyers in this world.\n• <b>No minting yet</b>: the mint cannot be built; tin, bronze and other coins will come with updates.\n• A <b>market</b> is a player building. A lot stays {{lotDays}} days; the {{fee}}% listing fee burns, the market owner’s commission is their choice (usually {{commission}}%).\n• <b>Quest board</b>: player quests with coin rewards (deliver, gather, craft, hunt…).\n• <b>Toll</b>: a land owner may charge coins for every gathering by strangers.\n• Metal gear is repaired with coins, which are destroyed.\n• Trade between players is in 🗺 Map when slimes are close.",
     "title_conflict": "⚔️ Attacks and war",
-    "text_conflict": "• Outside the starter zone you can attack a slime of another house. The winner takes {{loot}}% of the loser’s carried resources and coins.\n• A land owner may forbid attacks there. Attack on such land and you become an <b>outlaw</b> for {{outlaw}} days: everyone sees it, anyone may attack you freely and put a bounty on you. Fighting in a war or attacking an outlaw is not a crime.\n• <b>Banditry</b> — looting storages and damaging buildings on foreign land; each act gives the victim a cause for war.\n• <b>War</b> between houses and countries: seizing territories (destroying manors) and sieging buildings.\n• In AFK the slime answers an attack with its reaction: fight or flee.",
+    "text_conflict": "• Outside the starter zone you can attack a slime of another house. The winner takes {{loot}}% of the loser’s carried resources and coins.\n• A land owner may forbid attacks there. Attack on such land and you become an <b>outlaw</b> for {{outlaw}} days: everyone sees it, anyone may attack you freely and put a bounty on you. Fighting in a war or attacking an outlaw is not a crime.\n• <b>Banditry</b> — looting storages and construction sites and damaging buildings on foreign land, except in the starter zone; each act gives the victim a cause for war.\n• <b>War</b> between houses and countries: seizing territories (destroying manors) and sieging buildings.\n• In AFK the slime answers an attack with its reaction: fight or flee.",
     "title_buildings": "🏛 Buildings",
     "text_buildings": "What you can build and what it gives. A manor goes on unowned land, a hut anywhere (even the starter zone), the rest on your territory (up to three; with a town hall — no limit, plus quarters).\n\n{{list}}\n\n<i>Not buildable for now: {{off}}.</i>",
     "title_jobs": "💼 Jobs and hiring",
@@ -2634,6 +2635,11 @@
   "admin": {
     "reroll_name_usage": "Usage: /admin_reroll_name [ru|en] — without an argument the Telegram client language is used.",
     "reroll_name_done": "The selected slime got a new random name ({{language}}): <b>{{name}}</b>",
+    "bandit_target_usage": "Usage: /admin_bandit_target — a foreign hut of the house “🎯 Target” with herbs ×10 on your selected slime’s cell; /admin_bandit_target site — the same, but a hut construction site. The previous target is removed.",
+    "bandit_target_hut": "🎯 A foreign hut of the house “Target” is placed at ({{x}}, {{y}}), in storage: {{item}} ×{{n}}. {{zone}}",
+    "bandit_target_site": "🎯 A foreign hut site of the house “Target” is laid at ({{x}}, {{y}}), delivered: {{item}} ×{{n}}. {{zone}}",
+    "bandit_target_starter": "This is the starter zone — there must be no “🗡 Plunder”.",
+    "bandit_target_open": "This is outside the starter zone — “🗡 Plunder” must be there.",
     "land_usage": "Usage: /admin_land off — take all land from your house (buildings abandoned, sites cancelled with refund) and drop its liege; /admin_land on [territory id] — give your house an unclaimed territory (no id — the first unclaimed outside the starter zone).",
     "land_off_done": "Land taken from your house (territories: {{count}}), no liege. The house has no country.",
     "land_off_already": "Your house already has no land and no liege.",

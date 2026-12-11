@@ -325,6 +325,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const b = await land.getBuilding(db, buildingId);
       if (!b || !banditryContainer(b) || b.q !== slime.q || b.r !== slime.r) throw new ActivityError('not_here');
       if (b.house_id === slime.house_id) throw new ActivityError('own_building');
+      // Стартовая зона — абсолютная защита: ни ПК, ни разбоя (GDD §6.3, §15.4).
+      if ((await world.getCellInfo(db, b.q, b.r))?.is_starter_zone) throw new ActivityError('starter_zone');
       // Работник на смене сторожит склад (GDD §3.14.3): сначала победить его в бою.
       const { rows: [guard] } = await db.query(
         "SELECT s.id FROM jobs j JOIN slimes s ON s.id = j.slime_id WHERE j.building_id = $1 AND s.activity->>'type' = 'shift'", [b.id]
@@ -991,7 +993,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const b = await land.getBuilding(db, act.buildingId, { forUpdate: true });
       const container = b && banditryContainer(b);
       const taken = [];
-      if (container && b.q === slime.q && b.r === slime.r) {
+      // Начатый до запрета разбой в стартовой зоне ничего не уносит (GDD §15.4).
+      const safe = b && (await world.getCellInfo(db, b.q, b.r))?.is_starter_zone;
+      if (container && !safe && b.q === slime.q && b.r === slime.r) {
         const { rows } = await db.query('SELECT * FROM items WHERE container_type = $1 AND container_id = $2 ORDER BY id FOR UPDATE', [container, b.id]);
         const inv = await items.listInventory(db, slime.id);
         const limits = await items.inventoryLimits(db, slime.id);
