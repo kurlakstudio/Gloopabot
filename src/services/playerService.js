@@ -63,6 +63,18 @@ async function ensurePlayer(database, { userId, username, firstName, language, r
   });
 }
 
+/**
+ * Дать слайму новое случайное стартовое имя (админ-команда для стенда).
+ * @returns {string} новое имя
+ */
+async function rerollSlimeName(database, slimeId, language, random = Math.random) {
+  for (let i = 0; i < NAME_ATTEMPTS; i++) {
+    const name = await uniqueRandomName(database, language, random);
+    if (await players.renameSlime(database, slimeId, name)) return name;
+  }
+  throw new Error('[PLAYER] Не удалось подобрать уникальное имя слайма');
+}
+
 /** Проверить имя слайма. @returns {string|null} очищенное имя или null */
 function normalizeSlimeName(raw) {
   const name = String(raw || '').replace(/\s+/g, ' ').trim();
@@ -71,4 +83,4 @@ function normalizeSlimeName(raw) {
   return name;
 }
 
-module.exports = { ensurePlayer, normalizeSlimeName, randomSlimeName, uniqueRandomName };
+module.exports = { ensurePlayer, normalizeSlimeName, randomSlimeName, uniqueRandomName, rerollSlimeName };

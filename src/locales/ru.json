@@ -2603,5 +2603,10 @@
     "btn_storage_open": "📦 Взять / положить",
     "btn_view_storage": "📦 Что на складе",
     "btn_goto": "🧭 Идти сюда"
+  },
+  "admin": {
+    "reroll_name_usage": "Синтаксис: /admin_reroll_name [ru|en] — без аргумента язык берётся из клиента Telegram.",
+    "reroll_name_done": "Выбранному слайму дано новое случайное имя ({{language}}): <b>{{name}}</b>",
+    "no_slime": "У тебя ещё нет слайма. Нажми /start."
   }
 }

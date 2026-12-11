@@ -16,6 +16,7 @@ const { registerSlimeHandlers } = require('./src/handlers/slime-handlers');
 const { createMovementService } = require('./src/services/movementService');
 const { createActivityService } = require('./src/services/activityService');
 const { registerLifeHandlers } = require('./src/handlers/life-handlers');
+const { registerAdminHandlers } = require('./src/handlers/admin-handlers');
 const { createCombatService } = require('./src/services/combatService');
 const { createAfkService } = require('./src/services/afkService');
 const { manualTakeover } = require('./src/handlers/manual-takeover');
@@ -95,6 +96,7 @@ const pvp = createPvpService({ database, clock: systemClock, activity, combat })
 registerPvpHandlers(bot, { database, activity, pvp, ...screen });
 registerWarHandlers(bot, { database, activity, ...screen });
 registerPartyHandlers(bot, { database, pvp, ...screen });
+registerAdminHandlers(bot, { database });
 // Последним: непонятный текст — подсказка, а не тишина.
 registerFallbackHandlers(bot);
 

@@ -1,0 +1,24 @@
+const { parseNameLanguage, adminOnly } = require('../../src/handlers/admin-handlers');
+
+describe('админ-команды: разбор аргументов и доступ', () => {
+  test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
+    expect(parseNameLanguage('', 'en-US')).toBe('en');
+    expect(parseNameLanguage(undefined, 'uk')).toBe('ru');
+    expect(parseNameLanguage(' EN ', 'ru')).toBe('en');
+    expect(parseNameLanguage('ru', 'en')).toBe('ru');
+    expect(parseNameLanguage('de', 'en')).toBeNull();
+  });
+
+  test('adminOnly: только ID из ADMIN_IDS', async () => {
+    const prev = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = ' 7, 22 ';
+    const calls = [];
+    const h = adminOnly(async (ctx) => { calls.push(ctx.from.id); });
+    await h({ from: { id: 8 } });
+    await h({ from: { id: 7 } });
+    await h({ from: { id: 22 } });
+    await h({});
+    expect(calls).toEqual([7, 22]);
+    process.env.ADMIN_IDS = prev ?? '';
+  });
+});

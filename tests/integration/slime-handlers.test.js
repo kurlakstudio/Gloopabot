@@ -9,6 +9,7 @@ const { createFakeClock } = require('../../src/sim/clock');
 const { createMovementService } = require('../../src/services/movementService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerLifeHandlers } = require('../../src/handlers/life-handlers');
+const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
 const { createActivityService } = require('../../src/services/activityService');
 const { createCombatService } = require('../../src/services/combatService');
 const { createAfkService } = require('../../src/services/afkService');
@@ -100,6 +101,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     registerLifeHandlers(bot, { database, activity, combat, ...screen });
     const afk = createAfkService({ database, clock, movement, activity, combat });
     registerAfkHandlers(bot, { database, afk, ...screen });
+    registerAdminHandlers(bot, { database });
   });
 
   afterAll(async () => {
@@ -671,5 +673,35 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const slime = await players.getSlime(database, (await players.getUser(database, 2005)).selected_slime_id);
     expect(slime.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}$/);
     expect(ctx.out.replies[0].text).toContain(`the slime <b>${slime.name}</b> appeared`);
+  });
+
+  test('/admin_reroll_name: админу — новое имя на языке клиента или указанном; не админу — тишина; плохой аргумент — синтаксис', async () => {
+    const slimeOf = async (id) => players.getSlime(database, (await players.getUser(database, id)).selected_slime_id);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    admin.from.language_code = 'en-US';
+
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_reroll_name');
+    const en = await slimeOf(2005);
+    expect(en.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}$/);
+    expect(admin.out.replies.pop().text).toContain(`<b>${en.name}</b>`);
+
+    admin.match = 'ru';
+    await bot.sendCommand(admin, 'admin_reroll_name');
+    expect((await slimeOf(2005)).name).toMatch(/^[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+ [1-9]\d{3}$/);
+
+    admin.match = 'de';
+    await bot.sendCommand(admin, 'admin_reroll_name');
+    expect(admin.out.replies.pop().text).toContain('/admin_reroll_name [ru|en]');
+
+    const stranger = createCtx(2001);
+    const before = (await slimeOf(2001)).name;
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_reroll_name');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await slimeOf(2001)).name).toBe(before);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 });

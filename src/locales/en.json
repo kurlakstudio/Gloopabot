@@ -2603,5 +2603,10 @@
     "btn_storage_open": "📦 Take / put",
     "btn_view_storage": "📦 What is in storage",
     "btn_goto": "🧭 Go here"
+  },
+  "admin": {
+    "reroll_name_usage": "Usage: /admin_reroll_name [ru|en] — without an argument the Telegram client language is used.",
+    "reroll_name_done": "The selected slime got a new random name ({{language}}): <b>{{name}}</b>",
+    "no_slime": "You don't have a slime yet. Tap /start."
   }
 }
