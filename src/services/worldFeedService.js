@@ -1,48 +1,314 @@
 'use strict';
 
-// Лента мира (GDD §8.2.2; техдизайн слоя 4, §6): публикации бота в общей группе Telegram.
-// Одна группа (WORLD_FEED_CHAT_ID) с темами RU и EN: каждое событие — в обе на своём языке.
+// Летопись мира (GDD §8.2.2–§8.2.3): публикации бота «Глупабот» в общей группе Telegram.
+// Одна группа (WORLD_FEED_CHAT_ID — числовой id или @имя) с темами RU и EN: каждое событие — в обе
+// на своём языке, с одной и той же шуткой (номер варианта общий). Сообщение собирает отправщик:
+// «📜 ЛЕТОПИСЬ · раздел», строка события с шуткой, хештеги.
 // Как фид рыбалки Farm-tg: без настроенной группы или при BOT_ENV=test — не публикуем.
 
 const events = require('../repositories/events');
 const players = require('../repositories/players');
+const realm = require('../repositories/realm');
+const { translate } = require('../locales');
+const { escapeHtml } = require('../utils/html');
+const { MILESTONES } = require('../constants/skills');
+const { BUILDINGS } = require('../constants/buildings');
+
+/** Разделы летописи: заголовок и хештег (chronicle.section_<s>, chronicle.tag_<s>). */
+const SECTIONS = Object.freeze(['births', 'mastery', 'bosses', 'hunt', 'build', 'land', 'politics', 'war', 'crime', 'work', 'science', 'records', 'world']);
+
+/** Сколько последних шуток события не повторять. */
+const JOKE_NO_REPEAT = 3;
 
 function feedTargets() {
-  const chatId = Number(process.env.WORLD_FEED_CHAT_ID);
-  if (!chatId || process.env.BOT_ENV === 'test') return [];
+  const raw = String(process.env.WORLD_FEED_CHAT_ID || '').trim();
+  if (!raw || process.env.BOT_ENV === 'test') return [];
+  // @AFKSlime — по имени группы; в очереди chat_id числовой, поэтому имя — в сообщении.
+  const numeric = /^-?\d+$/.test(raw);
+  const chatId = numeric ? Number(raw) : 0;
+  const chat = numeric ? null : (raw.startsWith('@') ? raw : `@${raw}`);
   return [
     { lang: 'ru', thread: Number(process.env.WORLD_FEED_THREAD_RU) || null },
     { lang: 'en', thread: Number(process.env.WORLD_FEED_THREAD_EN) || null }
-  ].map((t) => ({ ...t, chatId }));
+  ].map((t) => ({ ...t, chatId, chat }));
 }
 
-/** Поставить событие ленты в очередь отправки (в обе языковые темы). */
-async function publish(db, { key, params = {}, keys = {}, localized = {} }) {
-  for (const t of feedTargets()) {
-    await events.enqueueMessage(db, {
-      chatId: t.chatId,
-      kind: 'feed',
-      payload: { key, params, keys, localized, lang: t.lang, thread: t.thread }
-    });
-  }
+/** Номер шутки события: случайный, кроме последних JOKE_NO_REPEAT (их видели в группе). */
+async function pickJoke(db, event, random = Math.random) {
+  const pool = translate('ru', `feed_joke.${event}`);
+  const n = Array.isArray(pool) ? pool.length : 0;
+  if (!n) return null;
+  const { rows } = await db.query(
+    `SELECT payload->'joke'->>'i' AS i FROM outbox WHERE kind = 'feed' AND payload->>'key' = $1 AND payload->>'lang' = 'ru'
+      ORDER BY id DESC LIMIT $2`,
+    [`feed.${event}`, JOKE_NO_REPEAT]
+  );
+  const recent = new Set(rows.map((r) => Number(r.i) % n));
+  const free = [...Array(n).keys()].filter((i) => !recent.has(i));
+  const from = free.length ? free : [...Array(n).keys()];
+  return from[Math.floor(random() * from.length)];
 }
 
 /**
- * Освоение навыка: запись в журнал и, если на сервере это впервые, — в ленту мира.
+ * Поставить событие летописи в очередь отправки (в обе языковые темы).
+ * params — уже экранированные (имена слаймов и родов — ввод игроков).
+ */
+async function publish(db, { event, section, params = {}, keys = {}, localized = {} }) {
+  const targets = feedTargets();
+  if (!targets.length) return false;
+  const i = await pickJoke(db, event);
+  for (const t of targets) {
+    await events.enqueueMessage(db, {
+      chatId: t.chatId,
+      kind: 'feed',
+      payload: {
+        key: `feed.${event}`, section, params, keys, localized, lang: t.lang, thread: t.thread,
+        ...(t.chat ? { chat: t.chat } : {}),
+        ...(i === null ? {} : { joke: { key: `feed_joke.${event}`, i } })
+      }
+    });
+  }
+  return true;
+}
+
+/** «Первое» (в мире или у рода): true — только в первый раз (запись в world_firsts). */
+async function first(db, key, slimeId = null) {
+  const { rowCount } = await db.query(
+    'INSERT INTO world_firsts (key, slime_id) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, slimeId]
+  );
+  return rowCount === 1;
+}
+
+/** Имя рода для летописи (экранировано): имя рода или его первого слайма. */
+async function house(db, houseId) {
+  return escapeHtml(await realm.houseLabel(db, houseId));
+}
+const slimeName = (s) => escapeHtml(s.name);
+const territoryNames = (t) => ({ territory: { ru: t.name_ru, en: t.name_en } });
+
+// ── 🐣 Новые роды ─────────────────────────────────────────────────────────────
+
+/** Игрок впервые нажал /start: в мире новый род. */
+async function onNewHouse(db, slime) {
+  if (!(await first(db, `house:${slime.house_id}`, slime.id))) return false;
+  return publish(db, { event: 'new_house', section: 'births', params: { name: slimeName(slime) } });
+}
+
+/** У рода родился 2-й, 3-й… слайм. */
+async function onNewSlime(db, slime) {
+  return publish(db, {
+    event: 'new_slime', section: 'births',
+    params: { name: slimeName(slime), house: await house(db, slime.house_id), n: Number(slime.ordinal) }
+  });
+}
+
+// ── 🎓 Мастерство ─────────────────────────────────────────────────────────────
+
+/**
+ * Освоение навыка: запись в журнал; первый в мире мастер навыка и первое мастерство рода — в летопись.
  * @returns {boolean} первым ли на сервере
  */
 async function onSkillMastered(db, slime, skill) {
   const owner = await players.getSlimeOwner(db, slime.id);
   await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'skill.mastered', params: { skill } });
-  const { rowCount } = await db.query(
-    'INSERT INTO world_firsts (key, slime_id) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
-    [`mastery:${skill}`, slime.id]
-  );
-  if (rowCount === 1) {
-    await publish(db, { key: 'feed.first_mastery', params: { name: slime.name }, keys: { skill: `skill.${skill}` } });
-    return true;
+  const keys = { skill: `skill.${skill}` };
+  const worldFirst = await first(db, `mastery:${skill}`, slime.id);
+  if (worldFirst) await publish(db, { event: 'first_mastery', section: 'mastery', params: { name: slimeName(slime) }, keys });
+  // Первое мастерство рода — раз на род; первым в мире уже объявлено — не дублируем.
+  if (await first(db, `house_mastery:${owner.house_id}`, slime.id) && !worldFirst) {
+    await publish(db, { event: 'house_mastery', section: 'mastery', params: { name: slimeName(slime), house: await house(db, owner.house_id) }, keys });
   }
-  return false;
+  return worldFirst;
 }
 
-module.exports = { publish, onSkillMastered, feedTargets };
+/** Практика выросла: первый в мире на вехе навыка (20, 50, 100…) — в летопись. */
+async function onSkillProgress(db, slime, skill, before, after) {
+  const from = Number(before?.practice) || 0;
+  const to = Number(after?.practice) || 0;
+  for (const m of MILESTONES) {
+    if (from >= m || to < m) continue;
+    if (await first(db, `milestone:${skill}:${m}`, slime.id)) {
+      await publish(db, { event: 'first_milestone', section: 'mastery', params: { name: slimeName(slime), m }, keys: { skill: `skill.${skill}` } });
+    }
+  }
+}
+
+// ── 🏹 Охота и 🛠 рекорды ─────────────────────────────────────────────────────
+
+/** Первая в мире победа над видом зверя (молодой и взрослый — один вид). */
+async function onMonsterKilled(db, slime, monster) {
+  const kind = String(monster).replace(/_young$/, '');
+  if (!(await first(db, `monster:${kind}`, slime.id))) return false;
+  return publish(db, { event: 'first_kill', section: 'hunt', params: { name: slimeName(slime) }, keys: { monster: `monster.${monster}` } });
+}
+
+/** Первое в мире изделие (снаряжение и инструменты — по виду предмета). */
+async function onCrafted(db, slime, typeKey) {
+  if (!(await first(db, `craft:${typeKey}`, slime.id))) return false;
+  return publish(db, { event: 'first_craft', section: 'records', params: { name: slimeName(slime) }, keys: { item: `item.${typeKey}` } });
+}
+
+// ── 👹 Боссы ──────────────────────────────────────────────────────────────────
+
+async function onRaidSpawn(db, territory, bossKey, resource) {
+  return publish(db, {
+    event: 'raid_spawn', section: 'bosses', localized: territory, keys: { boss: `monster.${bossKey}`, resource: `item.${resource}` }
+  });
+}
+
+/** Босс повержен; top — слайм с наибольшим уроном (или null). */
+async function onRaidDefeated(db, territory, boss, top) {
+  const keys = { boss: `monster.${boss.boss_key}`, resource: `item.${boss.resource}` };
+  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', localized: territory, keys });
+  return publish(db, {
+    event: 'raid_defeated_by', section: 'bosses', localized: territory, keys,
+    params: { name: slimeName(top), house: await house(db, top.house_id) }
+  });
+}
+
+async function onRuinsDungeon(db, t) {
+  return publish(db, { event: 'ruins_dungeon', section: 'bosses', localized: territoryNames(t) });
+}
+
+async function onRuinsCleared(db, t, top) {
+  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', localized: territoryNames(t) });
+  return publish(db, {
+    event: 'ruins_cleared_by', section: 'bosses', localized: territoryNames(t),
+    params: { name: slimeName(top), house: await house(db, top.house_id) }
+  });
+}
+
+// ── 🏗 Стройка, 🏰 земля ──────────────────────────────────────────────────────
+
+/** Заложена постройка (шалаш и улучшения ратуши — нет). */
+async function onSiteStarted(db, building, t) {
+  if (BUILDINGS[building.kind]?.claimless || BUILDINGS[building.kind]?.upgradeOf) return false;
+  return publish(db, {
+    event: 'site_started', section: 'build', localized: territoryNames(t),
+    params: { house: await house(db, building.house_id) }, keys: { kind: `building.${building.kind}` }
+  });
+}
+
+/**
+ * Постройка готова: усадьба на ничьей земле — «земля обрела владельца», ратуша и её улучшение —
+ * «поселение», остальное (кроме шалаша) — «достроено».
+ */
+async function onBuilt(db, building, t, { claimed = false, level = null } = {}) {
+  const def = BUILDINGS[building.kind] || {};
+  const h = await house(db, building.house_id);
+  if (level) {
+    return publish(db, {
+      event: level > 1 ? 'settlement_grew' : 'settlement_founded', section: 'land', localized: territoryNames(t),
+      params: { house: h }, keys: { size: `settlement.size_${level}` }
+    });
+  }
+  if (claimed) return publish(db, { event: 'land_claimed', section: 'land', localized: territoryNames(t), params: { house: h } });
+  if (def.claimless) return false;
+  return publish(db, { event: 'built', section: 'build', localized: territoryNames(t), params: { house: h }, keys: { kind: `building.${building.kind}` } });
+}
+
+async function onLandLost(db, t, houseId) {
+  return publish(db, { event: 'land_lost', section: 'land', localized: territoryNames(t), params: { house: houseId ? await house(db, houseId) : '?' } });
+}
+
+// ── 👑 Политика ───────────────────────────────────────────────────────────────
+
+/** Новые титулы графа, герцога, короля — каждый (титул, род) один раз. Барон — это «земля обрела владельца». */
+async function announceTitles(db) {
+  const { rows } = await db.query(
+    `SELECT ti.kind, ti.unit_id, ti.house_id,
+            COALESCE(d.name_ru, g.name_ru, b.name_ru) AS name_ru, COALESCE(d.name_en, g.name_en, b.name_en) AS name_en
+       FROM titles ti
+       LEFT JOIN districts d ON ti.kind = 'county' AND d.id = ti.unit_id
+       LEFT JOIN regions g ON ti.kind = 'duchy' AND g.id = ti.unit_id
+       LEFT JOIN biomes b ON ti.kind = 'kingdom' AND b.id = ti.unit_id
+      ORDER BY ti.kind, ti.unit_id`
+  );
+  let n = 0;
+  for (const r of rows) {
+    if (!(await first(db, `title:${r.kind}:${r.unit_id}:${r.house_id}`))) continue;
+    await publish(db, {
+      event: `title_${r.kind}`, section: 'politics', localized: { unit: { ru: r.name_ru, en: r.name_en } },
+      params: { house: await house(db, r.house_id) }
+    });
+    n += 1;
+  }
+  return n;
+}
+
+async function onOath(db, vassalId, liegeId) {
+  return publish(db, { event: 'oath', section: 'politics', params: { vassal: await house(db, vassalId), liege: await house(db, liegeId) } });
+}
+
+async function onAlliance(db, aId, bId) {
+  return publish(db, { event: 'alliance', section: 'politics', params: { a: await house(db, aId), b: await house(db, bId) } });
+}
+
+async function onRealmNamed(db, houseId, name) {
+  return publish(db, { event: 'realm_named', section: 'politics', params: { house: await house(db, houseId), realm: escapeHtml(name) } });
+}
+
+// ── ⚔️ Война ──────────────────────────────────────────────────────────────────
+
+async function onWarDeclared(db, war, t) {
+  return publish(db, {
+    event: 'war_declared', section: 'war', localized: territoryNames(t),
+    params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
+  });
+}
+
+/** Первый удар осады войны — один раз на войну. */
+async function onSiege(db, war, slime) {
+  if (!(await first(db, `siege:${war.id}`, slime.id))) return false;
+  return publish(db, {
+    event: 'siege', section: 'war',
+    params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
+  });
+}
+
+async function onWarEnd(db, war, outcome) {
+  return publish(db, {
+    event: `war_end_${outcome}`, section: 'war',
+    params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
+  });
+}
+
+// ── 🦹 Преступность, 💼 работа, 🔬 наука, 🗓 мир ───────────────────────────────
+
+/** Слайм стал преступником (новая метка, не продление). */
+async function onOutlaw(db, slime, t) {
+  return publish(db, {
+    event: 'outlaw', section: 'crime', localized: t ? territoryNames(t) : { territory: { ru: '?', en: '?' } },
+    params: { name: slimeName(slime), house: await house(db, slime.house_id) }
+  });
+}
+
+/** Слайм нанят в постройку чужого рода. */
+async function onHire(db, slime, building, post) {
+  if (Number(slime.house_id) === Number(building.house_id)) return false;
+  return publish(db, {
+    event: 'hire', section: 'work',
+    params: { name: slimeName(slime), house: await house(db, slime.house_id), employer: await house(db, building.house_id) },
+    keys: { post: `job.post_${post}` }
+  });
+}
+
+/** Страна открыла знание (ruler — род-правитель страны). */
+async function onKnowledge(db, rulerId, knowledge) {
+  const named = await realm.realmName(db, rulerId);
+  const params = { house: await house(db, rulerId) };
+  if (named) params.realm = escapeHtml(named);
+  return publish(db, { event: named ? 'knowledge_realm' : 'knowledge', section: 'science', params, keys: { knowledge: `science.k_${knowledge}` } });
+}
+
+async function onSeason(db, season) {
+  return publish(db, { event: 'season', section: 'world', keys: { season: `season.${season}`, hint: `season.hint_${season}` } });
+}
+
+module.exports = {
+  SECTIONS, publish, feedTargets, pickJoke, first,
+  onNewHouse, onNewSlime, onSkillMastered, onSkillProgress, onMonsterKilled, onCrafted,
+  onRaidSpawn, onRaidDefeated, onRuinsDungeon, onRuinsCleared,
+  onSiteStarted, onBuilt, onLandLost, announceTitles, onOath, onAlliance, onRealmNamed,
+  onWarDeclared, onSiege, onWarEnd, onOutlaw, onHire, onKnowledge, onSeason
+};

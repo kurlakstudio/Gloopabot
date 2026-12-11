@@ -730,6 +730,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     // Освоение — только ручными действиями (GDD §3.4.2): в АФК практика растёт, освоение — нет.
     const after = skills.applyAction(before, { success, manual: !isAuto(slime), now, multiplier: houseService.restMultiplier(slime, now) });
     await items.saveSkill(db, slime.id, skill, after, now);
+    await worldFeed.onSkillProgress(db, slime, skill, before, after); // первым в мире на вехе — в летопись
     return after;
   }
 
@@ -843,7 +844,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (act.tinker) await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'autoplay.invent', params: { recipe: act.recipe } });
       const rarity = crafting.rollRarity(rng);
       const product = { typeKey: recipe.output, quality, rarity, makerSlimeId: slime.id, makerName: slime.name };
-      if (GEAR[recipe.output]) await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
+      if (GEAR[recipe.output]) {
+        await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
+        await worldFeed.onCrafted(db, slime, recipe.output); // первое в мире изделие — в летопись
+      }
       else await items.addToInventory(db, slime.id, { ...product, quantity: recipe.quantity || 1 });
       const after = await applySkill(db, slime, recipe.skill, true, now);
       await players.updateSlimeNeeds(db, slime.id, {
@@ -975,6 +979,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const hit = war ? await warService.siegeHit(db, war, skill.practice, now) : null;
       const after = await applySkill(db, slime, 'siege', Boolean(hit?.damage), now);
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'war.siege', params: { war: act.warId, damage: hit?.damage || 0 } });
+      if (war && hit) await worldFeed.onSiege(db, war, slime); // первый удар осады — в летопись
       await finish(db, slime);
       const key = !hit ? 'war.siege_over' : hit.blocked ? 'war.siege_blocked' : hit.captured ? 'war.siege_captured' : 'war.siege_hit';
       await notify(db, slime, key, { damage: hit?.damage || 0, left: hit?.left ?? 0 }, { buttons: [{ key: 'war.btn_siege', data: 'wr:s' }] });

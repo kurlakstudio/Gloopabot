@@ -199,6 +199,8 @@ async function hire(db, job, slime, now) {
   await jobs.setWorker(db, job.id, slime.id, now);
   await jobs.withdrawOfSlime(db, slime.id);
   await rejectAll(db, job);
+  // Наём в чужой род — в летопись (GDD §8.2.3).
+  await require('./worldFeedService').onHire(db, slime, await land.getBuilding(db, job.building_id), job.post);
 }
 
 /** Ответ хозяина на заявку (GDD §3.14.1). */

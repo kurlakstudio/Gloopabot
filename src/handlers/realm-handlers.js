@@ -7,6 +7,7 @@
 //   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель).
 
 const { InlineKeyboard } = require('grammy');
+const worldFeed = require('../services/worldFeedService');
 const { pendingInput } = require('../services/pendingInput');
 const players = require('../repositories/players');
 const realm = require('../repositories/realm');
@@ -147,6 +148,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       return ctx.reply(ctx.t('realm.country_taken', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     }
     await awaitingCountry.delete(ctx.from.id);
+    await worldFeed.onRealmNamed(database, w.houseId, name); // летопись: у страны имя (GDD §8.2.3)
     await ctx.reply(ctx.t('realm.country_named', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return show(ctx, { reply: true });
   });

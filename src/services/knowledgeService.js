@@ -74,6 +74,7 @@ async function addPoints(db, houseId, key, points, now) {
   await db.query('INSERT INTO realm_knowledge (ruler_house_id, knowledge, opened_by_house_id, at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [ruler, key, houseId, now]);
   await db.query('DELETE FROM realm_research WHERE ruler_house_id = $1 AND knowledge = $2', [ruler, key]);
   await db.query("UPDATE buildings SET state = state - 'target' WHERE kind = 'library' AND state->>'target' = $1", [key]);
+  await require('./worldFeedService').onKnowledge(db, ruler, key); // летопись: страна открыла знание
   return { points: need, need, opened: true };
 }
 

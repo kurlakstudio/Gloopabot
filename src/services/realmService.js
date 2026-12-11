@@ -69,6 +69,7 @@ async function respond(db, houseId, inviteId, accept) {
     await db.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x, y]);
     await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
     await notifyHouse(db, inv.vassal_house_id, 'realm.alliance_made', { by: await realm.houseLabel(db, houseId) });
+    await require('./worldFeedService').onAlliance(db, inv.vassal_house_id, inv.liege_house_id);
     return true;
   }
   await check(db, inv.vassal_house_id, inv.liege_house_id);
@@ -78,6 +79,9 @@ async function respond(db, houseId, inviteId, accept) {
   await knowledge.mergeInto(db, inv.vassal_house_id, await knowledge.rulerOf(db, inv.liege_house_id));
   await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
   await realm.recomputeTitles(db);
+  const feed = require('./worldFeedService');
+  await feed.onOath(db, inv.vassal_house_id, inv.liege_house_id);
+  await feed.announceTitles(db);
   const other = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
   await notifyHouse(db, other, 'realm.accepted', { by: await realm.houseLabel(db, houseId) });
   return true;
@@ -139,7 +143,10 @@ async function releaseVassals(db, houseId) {
   await require('./knowledgeService').collapseCopies(db, houseId, vassals.map((v) => v.id));
   await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE liege_house_id = $1', [houseId]);
   for (const v of vassals) await notifyHouse(db, v.id, 'realm.independent', {});
-  if (vassals.length) await realm.recomputeTitles(db);
+  if (vassals.length) {
+    await realm.recomputeTitles(db);
+    await require('./worldFeedService').announceTitles(db);
+  }
   return vassals.length;
 }
 

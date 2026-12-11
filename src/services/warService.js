@@ -145,7 +145,7 @@ async function declare(db, attackerId, { casus, defenderId, territoryId }, now) 
   }
   await events.scheduleEvent(db, { type: TICK_EVENT, dueAt: new Date(now.getTime() + WAR.tickMinutes * 60 * 1000), payload: { warId: Number(war.id) } });
   await realmService.notifyHouse(db, defenderId, 'war.declared_on_you', { war: Number(war.id), territory: t.name_ru });
-  await worldFeed.publish(db, { key: 'feed.war_declared', localized: { territory: { ru: t.name_ru, en: t.name_en } }, params: {} });
+  await worldFeed.onWarDeclared(db, war, t);
   return war;
 }
 
@@ -194,7 +194,7 @@ async function end(db, war, outcome, now) {
   for (const h of [war.attacker_house_id, war.defender_house_id]) {
     await realmService.notifyHouse(db, h, `war.end_${outcome}`, { war: Number(war.id) });
   }
-  await worldFeed.publish(db, { key: `feed.war_end_${outcome}`, params: { war: Number(war.id) } });
+  await worldFeed.onWarEnd(db, war, outcome);
   return winnerSide;
 }
 
@@ -209,6 +209,7 @@ async function capture(db, war, now) {
     await knowledge.rebelCopies(db, war.attacker_house_id, oldRuler);
     await realm.recomputeTitles(db);
   }
+  await worldFeed.announceTitles(db); // земля перешла — титулы могли смениться
   return end(db, war, 'captured', now);
 }
 

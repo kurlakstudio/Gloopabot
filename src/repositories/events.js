@@ -93,8 +93,9 @@ async function markOutboxSkipped(db, id) {
   await db.query("UPDATE outbox SET status = 'skipped' WHERE id = $1", [id]);
 }
 
-async function markOutboxSent(db, id) {
-  await db.query("UPDATE outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
+/** Отправлено; messageId — id сообщения в Telegram (летопись — для ссылки на пост). */
+async function markOutboxSent(db, id, messageId = null) {
+  await db.query("UPDATE outbox SET status = 'sent', sent_at = now(), message_id = COALESCE($2, message_id) WHERE id = $1", [id, messageId]);
 }
 
 async function markOutboxFailedAttempt(db, id, maxAttempts) {

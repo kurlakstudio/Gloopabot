@@ -49,9 +49,7 @@ async function takeFromReserve(db, cell, resource, quantity, now) {
   const bossKey = cell.is_starter_zone ? `${def.key}_young` : def.key;
   const boss = await reserves.spawnBoss(db, { territoryId: cell.territory_id, resource, bossKey, hp: def.hp, at: now });
   if (boss) {
-    await worldFeed.publish(db, {
-      key: 'feed.raid_spawn', localized: territoryNames(cell), keys: { boss: `monster.${bossKey}`, resource: `item.${resource}` }
-    });
+    await worldFeed.onRaidSpawn(db, territoryNames(cell), bossKey, resource);
   }
   return { taken, depleted: true, boss };
 }
@@ -108,9 +106,9 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
       }
     });
   }
-  await worldFeed.publish(db, {
-    key: 'feed.raid_defeated', localized: { territory }, keys: { boss: `monster.${boss.boss_key}`, resource: `item.${boss.resource}` }
-  });
+  // В летопись — и кто нанёс больше всех урона.
+  const [best] = await reserves.listDamage(db, boss.id); // по убыванию урона
+  await worldFeed.onRaidDefeated(db, { territory }, boss, best ? await players.getSlime(db, best.slime_id) : null);
   return got;
 }
 
@@ -130,7 +128,7 @@ async function scheduleNextSeason(db, now) {
 /** Обработчик `world.season`: объявление в ленте и следующее событие. */
 async function handleSeasonEvent(db, event, now) {
   const season = worldSim.seasonAt(new Date(new Date(event.due_at).getTime() + 1000)).key;
-  await worldFeed.publish(db, { key: 'feed.season', keys: { season: `season.${season}`, hint: `season.hint_${season}` } });
+  await worldFeed.onSeason(db, season);
   await events.scheduleEvent(db, { type: SEASON_EVENT, dueAt: worldSim.nextSeasonStart(new Date(Math.max(now.getTime(), new Date(event.due_at).getTime()) + 1000)), payload: {} });
   return 'done';
 }

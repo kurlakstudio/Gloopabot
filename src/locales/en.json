@@ -1464,19 +1464,42 @@
     "nothing": "📜 Nothing new yet — the slimes are resting."
   },
   "feed": {
-    "first_mastery": "🏆 <b>{{name}}</b> is the first in the world to master {{skill}}!",
-    "raid_spawn": "👹 The {{resource}} reserve in “{{territory}}” is depleted — <b>{{boss}}</b> has awoken! No gathering there while it lives.",
-    "raid_defeated": "🏆 <b>{{boss}}</b> in “{{territory}}” is defeated — the {{resource}} reserve is restored!",
-    "season": "🗓 A new season begins: <b>{{season}}</b>. {{hint}}",
-    "land_claimed": "🏰 “{{territory}}” has an owner — a manor is built!",
-    "land_lost": "🏚 “{{territory}}” is unowned again.",
-    "war_declared": "⚔️ War! Target — “{{territory}}”.",
-    "war_end_captured": "🏰 War #{{war}}: the manor fell.",
-    "war_end_knocked_out": "🛡 War #{{war}}: the attackers were knocked out.",
-    "war_end_peace": "🕊 War #{{war}} ended in peace.",
-    "war_end_exhausted": "💸 War #{{war}}: the attacker is exhausted.",
-    "ruins_dungeon": "🏚 A guardian has settled the ruins in «{{territory}}» — a new dungeon!",
-    "ruins_cleared": "🏚 The dungeon in «{{territory}}» is cleared — the land is free."
+    "new_house": "🐣 Something went bloop in the Interfluve: the slime <b>{{name}}</b> appeared — a new house begins.\n<i>{{joke}}</i>",
+    "new_slime": "🐣 House <b>{{house}}</b> has grown: <b>{{name}}</b>, slime #{{n}}.\n<i>{{joke}}</i>",
+    "first_mastery": "🎓 <b>{{name}}</b> is the first in the world to master “{{skill}}”!\n<i>{{joke}}</i>",
+    "house_mastery": "🎓 House <b>{{house}}</b> has its first craft: <b>{{name}}</b> mastered “{{skill}}”.\n<i>{{joke}}</i>",
+    "first_milestone": "🎓 <b>{{name}}</b> is the first in the world to reach {{m}} in “{{skill}}”.\n<i>{{joke}}</i>",
+    "first_kill": "🏹 <b>{{name}}</b> is the first in the world to defeat a <b>{{monster}}</b>.\n<i>{{joke}}</i>",
+    "first_craft": "🛠 <b>{{name}}</b> is the first in the world to make a <b>{{item}}</b>.\n<i>{{joke}}</i>",
+    "raid_spawn": "👹 “{{resource}}” ran out in “{{territory}}” — <b>{{boss}}</b> woke up! No gathering until it falls.\n<i>{{joke}}</i>",
+    "raid_defeated": "🏆 <b>{{boss}}</b> in “{{territory}}” is defeated — “{{resource}}” is restored!\n<i>{{joke}}</i>",
+    "raid_defeated_by": "🏆 <b>{{boss}}</b> in “{{territory}}” is defeated — “{{resource}}” is restored! Top damage — <b>{{name}}</b> (house <b>{{house}}</b>).\n<i>{{joke}}</i>",
+    "ruins_dungeon": "🏚 A guardian moved into the ruins in “{{territory}}” — a new dungeon!\n<i>{{joke}}</i>",
+    "ruins_cleared": "🏚 The dungeon in “{{territory}}” is cleared — the land is free.\n<i>{{joke}}</i>",
+    "ruins_cleared_by": "🏚 The dungeon in “{{territory}}” is cleared — the land is free. Top damage — <b>{{name}}</b> (house <b>{{house}}</b>).\n<i>{{joke}}</i>",
+    "site_started": "🏗 House <b>{{house}}</b> laid the foundation of a “{{kind}}” in “{{territory}}”.\n<i>{{joke}}</i>",
+    "built": "🏗 A “{{kind}}” of house <b>{{house}}</b> is finished in “{{territory}}”.\n<i>{{joke}}</i>",
+    "settlement_founded": "🏘 House <b>{{house}}</b> founded a settlement in “{{territory}}” — a {{size}} for now.\n<i>{{joke}}</i>",
+    "settlement_grew": "🏘 The settlement of house <b>{{house}}</b> in “{{territory}}” has grown: it is now a {{size}}!\n<i>{{joke}}</i>",
+    "land_claimed": "🏰 “{{territory}}” has an owner: house <b>{{house}}</b> built a manor and became barons.\n<i>{{joke}}</i>",
+    "land_lost": "🏚 “{{territory}}” is no one’s land again — house <b>{{house}}</b> lost it.\n<i>{{joke}}</i>",
+    "title_county": "👑 House <b>{{house}}</b> are now the counts of “{{unit}}”!\n<i>{{joke}}</i>",
+    "title_duchy": "👑 House <b>{{house}}</b> are now the dukes of “{{unit}}”!\n<i>{{joke}}</i>",
+    "title_kingdom": "👑 House <b>{{house}}</b> are now the kings of “{{unit}}”!\n<i>{{joke}}</i>",
+    "oath": "🤝 House <b>{{vassal}}</b> swore an oath to house <b>{{liege}}</b> and became its vassal.\n<i>{{joke}}</i>",
+    "alliance": "🤝 Houses <b>{{a}}</b> and <b>{{b}}</b> formed an alliance.\n<i>{{joke}}</i>",
+    "realm_named": "👑 The realm of house <b>{{house}}</b> is now called <b>“{{realm}}”</b>.\n<i>{{joke}}</i>",
+    "war_declared": "⚔️ War! House <b>{{attacker}}</b> attacked house <b>{{defender}}</b>, the target is “{{territory}}”.\n<i>{{joke}}</i>",
+    "siege": "⚔️ The siege has begun: house <b>{{attacker}}</b> is pounding the manor walls of house <b>{{defender}}</b>.\n<i>{{joke}}</i>",
+    "war_end_captured": "🏰 The war is over: the manor of house <b>{{defender}}</b> has fallen, house <b>{{attacker}}</b> wins.\n<i>{{joke}}</i>",
+    "war_end_knocked_out": "🛡 The war is over: house <b>{{defender}}</b> drove the attackers out — house <b>{{attacker}}</b> had to leave.\n<i>{{joke}}</i>",
+    "war_end_peace": "🕊 House <b>{{attacker}}</b> and house <b>{{defender}}</b> made peace.\n<i>{{joke}}</i>",
+    "war_end_exhausted": "💸 The war is over: house <b>{{attacker}}</b> ran out of money for the war with house <b>{{defender}}</b>.\n<i>{{joke}}</i>",
+    "outlaw": "🦹 <b>{{name}}</b> (house <b>{{house}}</b>) attacked in “{{territory}}”, where it is forbidden — now an outlaw. Anyone may hit them freely.\n<i>{{joke}}</i>",
+    "hire": "💼 <b>{{name}}</b> (house <b>{{house}}</b>) was hired by house <b>{{employer}}</b> as {{post}}.\n<i>{{joke}}</i>",
+    "knowledge": "🔬 The realm of house <b>{{house}}</b> discovered “{{knowledge}}”.\n<i>{{joke}}</i>",
+    "knowledge_realm": "🔬 The realm <b>“{{realm}}”</b> discovered “{{knowledge}}”.\n<i>{{joke}}</i>",
+    "season": "🗓 A new season has come: <b>{{season}}</b>. {{hint}}\n<i>{{joke}}</i>"
   },
   "inspiration": {
     "btn_open": "✨ Inspiration",
@@ -2393,7 +2416,7 @@
     "title_skills": "🎓 Skills",
     "text_skills": "• Every action grows the <b>practice</b> of its skill; the higher the practice, the slower it grows.\n• <b>Mastery</b>: {{mastery}} successful manual actions. Only mastered skills work in AFK.\n• Practice <b>milestones</b>: {{milestones}}. At a milestone growth stops until the slime reads that milestone’s <b>book</b>.\n• Books are written by slimes with the Literacy perk who reached the milestone themselves; reading happens in a shelter.\n• Rest after sleeping in a shelter speeds up practice (see “Sleep, food, rest”).\n• Skills are in 🟢 Slime → “Skills”.",
     "title_world": "🗺 World and map",
-    "text_world": "• The world is the <b>Mezhdurechye</b> biome made of hex cells. Cells form <b>territories</b>, territories form districts.\n• Cell coordinates are “x, y”: x — column from the left, y — row from the bottom, origin in the bottom-left corner of the map.\n• <b>Geography</b>: mountains in the west (Foothills with ore beside them), the sea in the east (the Delta, capes, dry paths to the water), rivers in the north and south; forest by the northern river, steppe by the southern one.\n• Each cell has a <b>terrain</b>: it sets resources, beasts and step time. Rivers, mountains and the sea are impassable.\n• 🗺 Map shows the surroundings, direction arrows with step time and “🧭 Go to…” (starter zone, house buildings, waypoints, territories).\n• When your selected slime arrives by hand, the map screen with arrows comes right away — keep going.\n• <b>Waypoints</b> are shared by the house for “Go to…”; a slime with Travel sets them.\n• <b>Seasons</b> last a real week each: spring — flood, summer — heat, autumn — harvest, winter — rains. <b>Weather</b> changes within hours. Seasons and weather slow cells down but never close them. Forecast is on the Map.\n• The biome map shows countries, the starter zone and your house slimes’ AFK routes: a dotted line through their “Go to…” stops and badges for what each slime does there.",
+    "text_world": "• The world is the <b>Mezhdurechye</b> biome made of hex cells. Cells form <b>territories</b>, territories form districts.\n• Cell coordinates are “x, y”: x — column from the left, y — row from the bottom, origin in the bottom-left corner of the map.\n• <b>Geography</b>: mountains in the west (Foothills with ore beside them), the sea in the east (the Delta, capes, dry paths to the water), rivers in the north and south; forest by the northern river, steppe by the southern one.\n• Each cell has a <b>terrain</b>: it sets resources, beasts and step time. Rivers, mountains and the sea are impassable.\n• 🗺 Map shows the surroundings, direction arrows with step time and “🧭 Go to…” (starter zone, house buildings, waypoints, territories).\n• When your selected slime arrives by hand, the map screen with arrows comes right away — keep going.\n• <b>Waypoints</b> are shared by the house for “Go to…”; a slime with Travel sets them.\n• <b>Seasons</b> last a real week each: spring — flood, summer — heat, autumn — harvest, winter — rains. <b>Weather</b> changes within hours. Seasons and weather slow cells down but never close them. Forecast is on the Map.\n• The biome map shows countries, the starter zone and your house slimes’ AFK routes: a dotted line through their “Go to…” stops and badges for what each slime does there.\n• <b>📜 World chronicle</b> — in the game group <a href=\"https://t.me/AFKSlime/4037\">@AFKSlime</a>: new houses, “first in the world”, bosses, buildings, titles, wars — with jokes. Players chat there too.",
     "title_house": "🏡 House, land, buildings",
     "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron. It has beds for {{manorBeds}} of your house (spare ones can be rented to travellers at your price) and storage for {{manorSlots}} kinds on its cell.\n• On your territory — up to {{extra}} more buildings: storage, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone, claims no land and takes no cell: small storage and a bed. It is temporary — after {{hutDays}} days it falls apart and its items go to house storage. Up to {{huts}} per house, one house hut per cell.\n• A <b>town hall</b> makes the territory a settlement: no building limit, and its cell has <b>quarters</b> for buildings ({{quarters}} by size, one of each kind). The town hall cell is a town: no gathering, no beasts.\n• <b>House storage</b> is shared by all slimes of the house on that territory.\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map.\n• <b>🏘 Holdings</b> (in 🟢 Slime) — all buildings and sites of your house by territory, wherever the slime is: status, steps away, workers and vacancies, storages and house stock. On top — what needs attention. Hiring, salary, prices and the library topic can be changed remotely; delivering materials, building, working and taking from storage — only on the spot («🧭 Go here»).",
     "title_economy": "🪙 Money and trade",
@@ -2613,5 +2636,217 @@
   "bot": {
     "description": "🟢 Gloopabot — a sandbox MMO in Telegram about a house of slimes.\n\nTeach your slime by hand: gathering, cooking, hunting, building. What it has mastered it does on its own, even while you are offline — and sends you funny digests about its day.\n\nA shared world with other players: trade, land and buildings, hiring, realms and wars. No NPCs — everything is done by players.\n\nPress “Start” and your first slime will be born.",
     "short_description": "An MMO about a house of slimes: teach them, let them live on their own, read funny digests. Shared world."
+  },
+  "chronicle": {
+    "header": "📜 <b>CHRONICLE · {{section}}</b>",
+    "tags": "#Chronicle #{{tag}}",
+    "section_births": "NEW HOUSES",
+    "tag_births": "NewHouses",
+    "section_mastery": "MASTERY",
+    "tag_mastery": "Mastery",
+    "section_bosses": "BOSSES",
+    "tag_bosses": "Bosses",
+    "section_hunt": "HUNT",
+    "tag_hunt": "Hunt",
+    "section_build": "CONSTRUCTION",
+    "tag_build": "Construction",
+    "section_land": "LAND",
+    "tag_land": "Land",
+    "section_politics": "POLITICS",
+    "tag_politics": "Politics",
+    "section_war": "WAR",
+    "tag_war": "War",
+    "section_crime": "CRIME",
+    "tag_crime": "Crime",
+    "section_work": "WORK",
+    "tag_work": "Work",
+    "section_science": "SCIENCE",
+    "tag_science": "Science",
+    "section_records": "RECORDS",
+    "tag_records": "Records",
+    "section_world": "WORLD",
+    "tag_world": "World"
+  },
+  "feed_joke": {
+    "new_house": [
+      "The slime’s first thought: “I exist.” Second thought: “Snacks?”",
+      "The world just got one slime stickier.",
+      "The neighbours don’t know yet, but they are already slightly worried."
+    ],
+    "new_slime": [
+      "The house is growing. The elders are already hiding the best berries.",
+      "The newcomer’s first question: where do they serve food here?",
+      "More slimes, louder family dinners."
+    ],
+    "first_mastery": [
+      "The other slimes pretend not to be jealous. Badly.",
+      "The Interfluve has its first slime who knows what it is doing. Scary.",
+      "The master modestly says it was luck. Lies."
+    ],
+    "house_mastery": [
+      "The house can finally do something besides bubbling.",
+      "The ancestors would be proud. If there were any.",
+      "The slime says it gets easier from here. It hasn’t seen the next milestone."
+    ],
+    "first_milestone": [
+      "No slime has ever got this far. The view is meh, the pride is huge.",
+      "A new record. Textbooks will have to be rewritten — once someone writes them.",
+      "The other slimes filed it under “someday, me too”."
+    ],
+    "first_kill": [
+      "The beast is as surprised as everyone else.",
+      "Now this beast knows slimes are dangerous. Well, at least one.",
+      "The hunter swears it wasn’t an accident. No witnesses."
+    ],
+    "first_craft": [
+      "A bit crooked, but it is the first in the world — so it is the standard.",
+      "The master admired the work for a long time. Then sat on it by accident.",
+      "Crafters across the Interfluve are urgently looking for someone to copy."
+    ],
+    "raid_spawn": [
+      "Nature got offended. Nature sent someone big.",
+      "Gathering was fun right up until now.",
+      "The local slimes pretend they are just passing through."
+    ],
+    "raid_defeated": [
+      "Nature has calmed down. Until next time.",
+      "The slimes celebrate. The boss does not.",
+      "Victory! Now everything can be depleted again."
+    ],
+    "raid_defeated_by": [
+      "The hero is tossed in the air. Well, on pseudopods.",
+      "The other fighters insist they “also hit it a bit”.",
+      "The boss tried to file a complaint, but it was too late."
+    ],
+    "ruins_dungeon": [
+      "Someone forgot to pay the upkeep. The guardian forgot nothing.",
+      "A former home became a dangerous home. Mortgages are not to blame.",
+      "Someone lives in the ruins. And they don’t like guests."
+    ],
+    "ruins_cleared": [
+      "The guardian has retired. Involuntarily.",
+      "The ruins are just ruins again. Clean, cosy, ownerless.",
+      "The land is free — first one with a manor becomes baron."
+    ],
+    "ruins_cleared_by": [
+      "Till the end the guardian hoped it was just a meter reading.",
+      "The hero got loot and respect. The loot turned out heavier.",
+      "The story of the fight gets longer with every retelling."
+    ],
+    "site_started": [
+      "For now it is just pegs and big plans.",
+      "The house is sure it will finish. The pegs have doubts.",
+      "The neighbours guess what it will be. So does the house."
+    ],
+    "built": [
+      "Walls stand, the roof doesn’t leak — party time!",
+      "The builders are tired but happy. Mostly tired.",
+      "Housewarming! Someone is already looking for the pantry."
+    ],
+    "settlement_founded": [
+      "Now they have a town hall, which means queues.",
+      "The slimes learned the word “residents”. And the word “taxes”.",
+      "The settlement is small, but its pride is the size of a capital."
+    ],
+    "settlement_grew": [
+      "The streets got wider, the rumours longer.",
+      "Time to think about sweepers. Thought about. The litter stayed.",
+      "Growing! Soon someone will have to draw a city map."
+    ],
+    "land_claimed": [
+      "The house now has land, and the land has worries.",
+      "The baron walked around the estate first thing. Got lost.",
+      "The neighbouring lands have tensed up noticeably."
+    ],
+    "land_lost": [
+      "The land left without saying goodbye.",
+      "The manor is empty. They say it still smells of berries.",
+      "No one’s land is waiting for a brave builder again."
+    ],
+    "title_county": [
+      "The house tries on its new title. Fits well, a little tight on ambition.",
+      "Counts! Their slimes now walk more importantly.",
+      "The neighbours are urgently learning how to bow to a slime."
+    ],
+    "title_duchy": [
+      "Dukes! Someone has already ordered a crown. Slime-sized.",
+      "The house grew so big the map no longer fits on the screen.",
+      "Now they have vassals, and the vassals have questions."
+    ],
+    "title_kingdom": [
+      "Kings of the Interfluve! The crown slides a bit, no big deal.",
+      "The whole biome bowed. For slimes that looks like a gentle wobble.",
+      "The chronicler asks not to confuse them with the previous kings. There were none."
+    ],
+    "oath": [
+      "The oath is sworn, the taxes are counted.",
+      "The vassal bowed. The liege pretended it was all planned.",
+      "Now they share enemies and almost share berries."
+    ],
+    "alliance": [
+      "The alliance is sealed with a shared bowl of berries.",
+      "Their enemies just became enemies of both. How inconvenient.",
+      "Signed without pens — slimes have no hands."
+    ],
+    "realm_named": [
+      "A beautiful name. Now to build a realm worthy of it.",
+      "Cartographers are already grumbling: the letters don’t fit on the map.",
+      "Proud citizens are rehearsing the anthem. So far it is just bubbling."
+    ],
+    "war_declared": [
+      "Slimes are sharpening their pseudopods.",
+      "Peace was nice while it lasted.",
+      "The neighbours stocked up on berries and popcorn."
+    ],
+    "siege": [
+      "The walls hold. The nerves, not so much.",
+      "The defenders pretend it is just bad weather.",
+      "Knock knock. Who’s there? War."
+    ],
+    "war_end_captured": [
+      "The winners are already arguing over the best room.",
+      "The manor fell, but the defenders’ pride held. Almost.",
+      "The new owners changed the locks first thing. There were no locks."
+    ],
+    "war_end_knocked_out": [
+      "The attackers insist they were just taking a walk.",
+      "The defenders celebrate. The walls ask for repairs.",
+      "Lesson learned: don’t visit someone’s manor uninvited."
+    ],
+    "war_end_peace": [
+      "Peace! Both sides claim they won.",
+      "Pseudopods are lowered. Grudges are not.",
+      "The treaty is sealed with a handshake. For slimes it went squish."
+    ],
+    "war_end_exhausted": [
+      "The war turned out pricier than it looked.",
+      "The treasury is empty, and so is the fighting spirit.",
+      "The attackers went off to count how many berries that money could have bought."
+    ],
+    "outlaw": [
+      "A bold move. Foolish, but bold.",
+      "Now even the bushes look at them with suspicion.",
+      "They say they “just tripped over someone else’s slime”. The court didn’t buy it."
+    ],
+    "hire": [
+      "New job, new duties, same old appetite.",
+      "The employer is happy. The worker hasn’t yet realised what they signed up for.",
+      "Friendship between houses starts with a salary."
+    ],
+    "knowledge": [
+      "Scholar slimes rejoice. The rest didn’t understand what happened but are happy too.",
+      "The library got a little smarter. The librarian, a little more tired.",
+      "Knowledge is power. Especially when no one else has it."
+    ],
+    "knowledge_realm": [
+      "Scholar slimes rejoice. The rest didn’t understand what happened but are happy too.",
+      "The library got a little smarter. The librarian, a little more tired.",
+      "Knowledge is power. Especially when no one else has it."
+    ],
+    "season": [
+      "Slimes change their wardrobe. Slimes have no wardrobe.",
+      "Nature turned a page of the calendar.",
+      "A new season, new reasons to grumble."
+    ]
   }
 }

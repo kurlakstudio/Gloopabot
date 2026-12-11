@@ -53,6 +53,7 @@ async function ensurePlayer(database, { userId, username, firstName, language, r
       r: spawn.r
     });
     await players.setSelectedSlime(db, userId, slime.id);
+    await require('./worldFeedService').onNewHouse(db, slime); // летопись: новый род (GDD §8.2.3)
     // Пробное вдохновение — первому слайму, один раз на игрока (GDD §7.1).
     const { createInspirationService } = require('./inspirationService');
     await createInspirationService({ database, clock: { now: () => new Date() } }).grantTrial(db, userId, slime);

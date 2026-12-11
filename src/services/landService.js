@@ -57,6 +57,7 @@ async function startQuarterSite(db, slime, t, hall, kind) {
   if (q.used >= q.max) throw new LandError('quarters_full', { max: q.max });
   const site = await land.createBuilding(db, { territoryId: t.id, q: hall.q, r: hall.r, kind, houseId: slime.house_id, quarterOf: hall.id });
   await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
+  await worldFeed.onSiteStarted(db, site, t);
   return site;
 }
 
@@ -102,6 +103,7 @@ async function startSite(db, slime, kind) {
   const site = await land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
   // В журнал — для сводки рода («заложено: Шалаш»).
   await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
+  await worldFeed.onSiteStarted(db, site, t);
   return site;
 }
 
@@ -160,6 +162,7 @@ async function completeBuilding(db, building, now) {
     await land.clearSiteStock(db, building.id);
     await require('./settlementService').completeUpgrade(db, building);
     const t = await land.getTerritory(db, building.territory_id);
+    await worldFeed.onBuilt(db, building, t, { level: def.level }); // поселение выросло
     const { rows: [h] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
     await events.enqueueMessage(db, {
       chatId: h.user_id,
@@ -180,7 +183,12 @@ async function completeBuilding(db, building, now) {
       // Шалаши на землю не претендуют — их стройки не отменяются.
       if (other.id !== building.id && other.status === 'site' && !BUILDINGS[other.kind]?.claimless) await cancelSite(db, other, now, { reason: 'lost_race' });
     }
-    await worldFeed.publish(db, { key: 'feed.land_claimed', localized: names(t), params: {} });
+    await worldFeed.onBuilt(db, building, t, { claimed: true });
+    await worldFeed.announceTitles(db);
+  } else if (def.townHall) {
+    await worldFeed.onBuilt(db, building, t, { level: 1 }); // основано поселение
+  } else {
+    await worldFeed.onBuilt(db, building, t);
   }
   await events.enqueueMessage(db, {
     chatId: house.user_id,
@@ -304,7 +312,8 @@ async function unclaim(db, t, now) {
   if (house) {
     await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'land.lost', localized: names(t), params: {} } });
   }
-  await worldFeed.publish(db, { key: 'feed.land_lost', localized: names(t), params: {} });
+  await worldFeed.onLandLost(db, t, houseId);
+  await worldFeed.announceTitles(db);
 }
 
 /** Поставить проверку земли, если её нет (запуск worker'а). */

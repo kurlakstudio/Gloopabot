@@ -52,6 +52,19 @@ function renderMessage(payload, language) {
   return [text, ...lines].join('\n');
 }
 
+/**
+ * Сообщение летописи (GDD §8.2.3): «📜 ЛЕТОПИСЬ · раздел», событие с шуткой, хештеги.
+ * Старые сообщения ленты (без раздела) — как были, одной строкой.
+ */
+function renderFeed(payload) {
+  const lang = normalizeLanguage(payload.lang);
+  const body = renderMessage(payload, lang);
+  if (!payload.section) return body;
+  const head = translate(lang, 'chronicle.header', { section: translate(lang, `chronicle.section_${payload.section}`) });
+  const tags = translate(lang, 'chronicle.tags', { tag: translate(lang, `chronicle.tag_${payload.section}`) });
+  return `${head}\n${body}\n\n${tags}`;
+}
+
 /** Ходы боя и ПК — с меткой слайма (GDD §8.6): ход уйдёт тому, о ком сообщение. */
 function tagKeyboard(keyboard, slimeId) {
   if (!slimeId || !keyboard?.inline_keyboard) return keyboard;
@@ -172,10 +185,12 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
               parse_mode: 'HTML', reply_markup: renderButtons(msg.payload, msg.language)
             });
           } else if (msg.kind === 'feed') {
-            // Лента мира: язык и тема форума — из сообщения, не из игрока.
-            await api.sendMessage(msg.chat_id, renderMessage(msg.payload, msg.payload.lang), {
+            // Летопись: язык, группа (@имя или id) и тема форума — из сообщения, не из игрока.
+            const sent = await api.sendMessage(msg.payload.chat || msg.chat_id, renderFeed(msg.payload), {
               parse_mode: 'HTML', ...(msg.payload.thread ? { message_thread_id: msg.payload.thread } : {})
             });
+            await events.markOutboxSent(db, msg.id, sent?.message_id);
+            continue;
           } else if (msg.kind === 'pvp') {
             const lang = normalizeLanguage(msg.language);
             const t = (key, params) => translate(lang, key, params);
@@ -225,4 +240,4 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
   return { runOnce, start, stop };
 }
 
-module.exports = { createSender, renderMessage, renderButtons, shouldSkip };
+module.exports = { createSender, renderMessage, renderFeed, renderButtons, shouldSkip };

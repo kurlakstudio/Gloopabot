@@ -194,6 +194,7 @@ function createInspirationService({ database, clock }) {
       const spawn = await world.getSpawnCell(db);
       const slime = await players.createSlime(db, { houseId: house.id, name: await nameFn(db), q: spawn.q, r: spawn.r });
       await players.setSelectedSlime(db, userId, slime.id);
+      await require('./worldFeedService').onNewSlime(db, slime); // летопись: пополнение в роду
       return slime;
     });
   }

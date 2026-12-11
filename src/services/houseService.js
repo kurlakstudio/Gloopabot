@@ -381,7 +381,8 @@ async function collectUpkeep(db, now) {
         if (other.id !== b.id && other.status !== 'site' && !BUILDINGS[other.kind]?.claimless) await land.setStatus(db, other.id, 'abandoned', { at: now });
       }
       await land.setOwner(db, t.id, null, now);
-      await worldFeed.publish(db, { key: 'feed.land_lost', localized, params: {} });
+      await worldFeed.onLandLost(db, t, b.house_id);
+      await worldFeed.announceTitles(db);
     }
   }
   return out;

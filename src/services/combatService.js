@@ -287,6 +287,7 @@ function createCombatService({ database, clock, rng = null }) {
     const before = await items.getSkill(db, slime.id, skill);
     const after = skills.applyAction(before, { success, manual, now, multiplier: houseService.restMultiplier(slime, now) });
     await items.saveSkill(db, slime.id, skill, after, now);
+    await worldFeed.onSkillProgress(db, slime, skill, before, after); // первым в мире на вехе — в летопись
     if (after.justMastered) {
       await worldFeed.onSkillMastered(db, slime, skill);
       // Отдельным сообщением: строку в экране боя стирает следующий раунд.
@@ -393,6 +394,7 @@ function createCombatService({ database, clock, rng = null }) {
       await events.addJournalEntry(db, {
         houseId: owner.house_id, slimeId: slime.id, type: 'fight.win', params: { monster: act.monster, loot: taken }
       });
+      await worldFeed.onMonsterKilled(db, slime, act.monster); // первая в мире победа над видом — в летопись
       return { outcome: 'win', round, loot: taken, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
     }
 

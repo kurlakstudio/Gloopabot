@@ -122,11 +122,13 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       // На войне бой между сторонами — не преступление (слой 9b).
       const crime = Boolean(t?.pk_forbidden) && !(await isOutlaw(db, b.id, now)) && !(await warService.atWar(db, a.house_id, b.house_id));
       if (crime) {
+        const already = await isOutlaw(db, a.id, now); // продление метки — не новость
         await db.query(
           `INSERT INTO outlaws (slime_id, until) VALUES ($1, $2)
            ON CONFLICT (slime_id) DO UPDATE SET until = GREATEST(outlaws.until, EXCLUDED.until)`,
           [a.id, new Date(now.getTime() + pvp.OUTLAW_DAYS * DAY)]
         );
+        if (!already) await require('./worldFeedService').onOutlaw(db, a, t); // летопись: новый преступник
       }
       const va = vitals(a, now);
       const vb = vitals(b, now);

@@ -15,6 +15,7 @@ async function practice(db, slime, skill, { success = true, manual, now }) {
   const rested = slime.rested_until && new Date(slime.rested_until) > now ? 1 + Number(slime.rest_bonus ?? REST.bonus) : 1;
   const after = skills.applyAction(before, { success, manual, now, multiplier: rested });
   await items.saveSkill(db, slime.id, skill, after, now);
+  await worldFeed.onSkillProgress(db, slime, skill, before, after); // первым в мире на вехе — в летопись
   if (after.justMastered) {
     await worldFeed.onSkillMastered(db, slime, skill);
     const owner = await players.getSlimeOwner(db, slime.id);

@@ -47,7 +47,7 @@ async function checkRuins(db, now) {
   for (const t of rows) {
     const hp = guardianHp(await abandonedOf(db, t.id));
     await reserves.spawnBoss(db, { territoryId: t.id, resource: RUINS.resource, bossKey: RUINS.boss, hp, at: now });
-    await worldFeed.publish(db, { key: 'feed.ruins_dungeon', localized: names(t), params: {} });
+    await worldFeed.onRuinsDungeon(db, t);
   }
   return rows.length;
 }
@@ -128,7 +128,8 @@ async function defeat(db, boss, now) {
       }
     });
   }
-  await worldFeed.publish(db, { key: 'feed.ruins_cleared', localized: names(t), params: {} });
+  const [best] = await reserves.listDamage(db, boss.id); // больше всех урона — в летопись
+  await worldFeed.onRuinsCleared(db, t, best ? await players.getSlime(db, best.slime_id) : null);
   return got;
 }
 
