@@ -21,4 +21,19 @@ describe('стройка (GDD §3.9.2, техдизайн слоя 7, §4)', () 
     expect(step.complete).toBe(false);
     expect(b.buildStep('manor', { wood: 60, stone: 60, clay: 28 }, { clay: 5 }, 0)).toMatchObject({ take: { clay: 2 }, complete: true });
   });
+
+  test("перед новым шалашом: спросить, если у рода стройка шалаша или предел (GDD §3.9.4)", () => {
+    const here = { q: 5, r: 5 };
+    expect(b.hutPrompt([], here, 3)).toMatchObject({ ask: false, canNew: true });
+    // Шалаш стоит — без вопроса (стройки нет, предел не достигнут).
+    expect(b.hutPrompt([{ q: 1, r: 1, status: "active" }], here, 3)).toMatchObject({ ask: false, canNew: true });
+    // Стройка шалаша на другой клетке — спросить, но новый здесь можно.
+    const site = { q: 1, r: 1, status: "site" };
+    expect(b.hutPrompt([site], here, 3)).toMatchObject({ ask: true, sites: [site], atLimit: false, here: false, canNew: true });
+    // Стройка на этой клетке — второй здесь нельзя.
+    expect(b.hutPrompt([{ q: "5", r: "5", status: "site" }], here, 3)).toMatchObject({ ask: true, here: true, canNew: false });
+    // Предел — спросить даже без строек, нового нет.
+    const three = [1, 2, 3].map((q) => ({ q, r: 0, status: "active" }));
+    expect(b.hutPrompt(three, here, 3)).toMatchObject({ ask: true, sites: [], atLimit: true, canNew: false });
+  });
 });

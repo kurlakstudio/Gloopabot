@@ -50,4 +50,16 @@ function buildStep(kind, used, stock, practice) {
   return { take, used: next, complete: progress(kind, next) >= 1 };
 }
 
-module.exports = { remainingNeed, progress, unitsPerStep, buildStep };
+/**
+ * Перед закладкой шалаша (GDD §3.9.4): у рода уже строится шалаш или шалашей — предел —
+ * сначала спросить, показав шалаши рода. huts — шалаши рода (без развалившихся и отменённых).
+ * @returns {{ ask: boolean, sites: object[], atLimit: boolean, here: boolean, canNew: boolean }}
+ */
+function hutPrompt(huts, cell, max) {
+  const sites = huts.filter((h) => h.status === 'site');
+  const atLimit = huts.length >= max;
+  const here = huts.some((h) => Number(h.q) === Number(cell.q) && Number(h.r) === Number(cell.r));
+  return { ask: sites.length > 0 || atLimit, sites, atLimit, here, canNew: !atLimit && !here };
+}
+
+module.exports = { remainingNeed, progress, unitsPerStep, buildStep, hutPrompt };

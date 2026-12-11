@@ -3,7 +3,8 @@
 // Земля и стройка (GDD §3.8.1, §3.9; техдизайн слоя 7, §3–§4).
 //
 // Callback-данные: l:open — земля территории, где стоит слайм; l:new:<kind> — заложить на этой
-//   клетке; l:s:<id> — стройплощадка; l:dl:<id> — снести ресурсы; l:b:<id> — строить;
+//   клетке (шалаш — сначала вопрос, если у рода уже строится шалаш); l:nh — шалаш без вопроса;
+//   l:hx:<id> — отменить стройку шалаша из вопроса; l:s:<id> — стройплощадка; l:dl:<id> — снести ресурсы; l:b:<id> — строить;
 //   l:x:<id> — отменить стройку (свой род); l:acc — доступ; l:am:<mode> — режим;
 //   l:tc — металл пошлины; l:ta — размер пошлины.
 
@@ -126,16 +127,72 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     return edit(ctx, lines.join('\n'), kb);
   }));
 
-  bot.callbackQuery(/^l:new:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+  async function startSite(ctx, slime, kind) {
     let site;
     try {
-      site = await database.transaction((db) => landService.startSite(db, slime, ctx.match[1]));
+      site = await database.transaction((db) => landService.startSite(db, slime, kind));
     } catch (err) {
       return fail(ctx, err);
     }
     await ctx.answerCallbackQuery(ctx.t('land.site_started'));
     return showSite(ctx, slime, site.id);
+  }
+
+  // Перед новым шалашом (GDD §3.9.4): у рода уже строится шалаш или шалашей предел — сначала
+  // спросить и показать шалаши рода: к стройке, отменить, или всё равно новый здесь.
+  async function showHutAsk(ctx, slime, ask) {
+    const lines = [ctx.t(ask.atLimit ? 'land.hut_ask_limit' : 'land.hut_ask_title', { max: LAND.hutsPerHouse }), ''];
+    const kb = new InlineKeyboard();
+    for (const h of await land.listHouseHuts(database, slime.house_id)) {
+      if (h.status !== 'site') {
+        lines.push(ctx.t('land.hut_ask_built', coords.params(h)));
+        continue;
+      }
+      const stock = await land.siteStock(database, h.id);
+      const list = Object.entries(stock).map(([type, n]) => `${ctx.t(`item.${type}`)} ×${n}`).join(', ');
+      const pct = Math.floor(buildingSim.progress(h.kind, h.used) * 100);
+      lines.push(ctx.t('land.hut_ask_site', { pct, ...coords.params(h), stock: list || ctx.t('land.hut_ask_empty') }));
+      kb.text(ctx.t('land.btn_hut_to_site', coords.params(h)), `l:s:${h.id}`)
+        .text(ctx.t('land.btn_hut_cancel', coords.params(h)), `l:hx:${h.id}`).row();
+    }
+    if (ask.sites.length) lines.push('', `<i>${ctx.t('land.hut_ask_hint')}</i>`);
+    if (ask.canNew) kb.text(ctx.t('land.btn_hut_new_anyway'), 'l:nh').row();
+    kb.text(ctx.t('common.back'), 'l:open');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  async function hutAsk(slime) {
+    return buildingSim.hutPrompt(await land.listHouseHuts(database, slime.house_id), slime, LAND.hutsPerHouse);
+  }
+
+  bot.callbackQuery(/^l:new:([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    if (ctx.match[1] === 'hut') {
+      const ask = await hutAsk(slime);
+      if (ask.ask) {
+        await ctx.answerCallbackQuery();
+        return showHutAsk(ctx, slime, ask);
+      }
+    }
+    return startSite(ctx, slime, ctx.match[1]);
   }));
+  // «Всё равно новый здесь» — проверки те же (лимит, один на клетку), только без вопроса.
+  bot.callbackQuery('l:nh', (ctx) => withSlime(ctx, (slime) => startSite(ctx, slime, 'hut')));
+  // Отменить свою стройку шалаша из списка — снесённое вкладчикам, список обновляется.
+  bot.callbackQuery(/^l:hx:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const ok = await cancelOwnSite(slime, Number(ctx.match[1]));
+    await ctx.answerCallbackQuery(ok ? ctx.t('land.site_cancelled') : ctx.t('land.error_not_site'));
+    const ask = await hutAsk(slime);
+    return ask.ask ? showHutAsk(ctx, slime, ask) : showLand(ctx, slime);
+  }));
+
+  async function cancelOwnSite(slime, id) {
+    return database.transaction(async (db) => {
+      const b = await land.getBuilding(db, id, { forUpdate: true });
+      if (!b || b.status !== 'site' || b.house_id !== slime.house_id) return false;
+      await landService.cancelSite(db, b, new Date());
+      return true;
+    });
+  }
 
   // ── Стройплощадка ───────────────────────────────────────────────────────────
   async function showSite(ctx, slime, id) {
@@ -247,12 +304,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   }));
 
   bot.callbackQuery(/^l:x:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
-    const ok = await database.transaction(async (db) => {
-      const b = await land.getBuilding(db, Number(ctx.match[1]), { forUpdate: true });
-      if (!b || b.status !== 'site' || b.house_id !== slime.house_id) return false;
-      await landService.cancelSite(db, b, new Date());
-      return true;
-    });
+    const ok = await cancelOwnSite(slime, Number(ctx.match[1]));
     await ctx.answerCallbackQuery(ok ? ctx.t('land.site_cancelled') : ctx.t('land.error_not_site'));
     return showLand(ctx, slime);
   }));

@@ -11,6 +11,7 @@ const { escapeHtml } = require('../utils/html');
 const { pick } = require('./screens');
 const adminLand = require('../services/adminLandService');
 const adminBandit = require('../services/adminBanditService');
+const adminHut = require('../services/adminHutService');
 const coords = require('../sim/coords');
 
 function adminOnly(handler) {
@@ -54,6 +55,18 @@ function parseBanditTargetArgs(arg) {
   const a = String(arg || '').trim().toLowerCase();
   if (!a) return { site: false };
   return a === 'site' ? { site: true } : null;
+}
+
+/**
+ * Аргумент /admin_huts_reset: пусто — 30 трав, иначе число 0..300.
+ * @returns {number|null} null — неверный аргумент
+ */
+function parseHutsResetArgs(arg) {
+  const a = String(arg || '').trim();
+  if (!a) return adminHut.HUT_HERBS;
+  if (!/^\d+$/.test(a)) return null;
+  const n = Number(a);
+  return n <= adminHut.HUT_HERBS_MAX ? n : null;
 }
 
 function registerAdminHandlers(bot, { database }) {
@@ -105,6 +118,25 @@ function registerAdminHandlers(bot, { database }) {
     }));
   }));
 
+  // /admin_huts_reset [n] — своему роду снести все шалаши и стройки шалашей, выбранному слайму —
+  // трава в сумке ровно n (по умолчанию 30): проверить вопрос перед новым шалашом (GDD §3.9.4).
+  bot.command('admin_huts_reset', adminOnly(async (ctx) => {
+    const herbs = parseHutsResetArgs(ctx.match);
+    if (herbs === null) {
+      await ctx.reply(ctx.t('admin.huts_reset_usage', { n: adminHut.HUT_HERBS, max: adminHut.HUT_HERBS_MAX }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminHut.resetHuts(db, slime.house_id, slime.id, herbs));
+    logAdminAction(ctx, 'huts_reset', { houseId: slime.house_id, slimeId: slime.id, ...r });
+    await ctx.reply(ctx.t('admin.huts_reset_done', { huts: r.huts, n: r.herbs, item: ctx.t('item.herbs') }));
+  }));
+
   // /admin_reroll_name [ru|en] — выбранному слайму новое случайное стартовое имя.
   bot.command('admin_reroll_name', adminOnly(async (ctx) => {
     const language = parseNameLanguage(ctx.match, ctx.from.language_code);
@@ -123,4 +155,4 @@ function registerAdminHandlers(bot, { database }) {
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, adminOnly };

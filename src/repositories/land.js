@@ -103,6 +103,15 @@ async function listHouseBuildings(db, houseId) {
   return rows;
 }
 
+/** Шалаши рода (GDD §3.9.4): стройки и стоящие, без развалившихся и отменённых. */
+async function listHouseHuts(db, houseId) {
+  const { rows } = await db.query(
+    "SELECT * FROM buildings WHERE house_id = $1 AND kind = 'hut' AND status NOT IN ('ruined', 'cancelled') ORDER BY id",
+    [houseId]
+  );
+  return rows;
+}
+
 async function setUsed(db, id, used) {
   await db.query('UPDATE buildings SET used = $2 WHERE id = $1', [id, JSON.stringify(used)]);
 }
@@ -191,5 +200,5 @@ async function listHoldings(db, houseId) {
 
 module.exports = {
   getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
-  listBuildings, listHouseBuildings, listHoldings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
+  listBuildings, listHouseBuildings, listHouseHuts, listHoldings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
 };

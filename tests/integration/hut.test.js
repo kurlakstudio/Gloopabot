@@ -201,4 +201,75 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(bag.wood || 0).toBe(0);
     expect(a.out.edits.at(-1).text).toContain('Древесина');
   });
+
+  test('шалаш строится — «Поставить шалаш» на другой клетке сначала спрашивает: к стройке, отменить, всё равно новый (баг 2026-12-11)', async () => {
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+    const G = await newHouse(spots[1][1]);
+    const ctx = createCtx(G.userId);
+    // Первый шалаш — без вопроса, как раньше.
+    await bot.sendCallback(ctx, 'l:new:hut');
+    const [site] = await land.listHouseHuts(database, G.houseId);
+    expect(site).toMatchObject({ status: 'site', q: spots[1][1].q, r: spots[1][1].r });
+    await items.addToInventory(database, G.slime.id, { typeKey: 'herbs', quantity: 12 });
+    await tx(async (db) => landService.deliver(db, await players.getSlime(db, G.slime.id), site.id));
+    expect((await items.countByType(database, G.slime.id)).herbs || 0).toBe(0);
+
+    // Собрал траву на другой клетке и жмёт «Поставить шалаш» — сначала вопрос, стройка не появляется.
+    await moveTo(G.slime, spots[2][1]);
+    await bot.sendCallback(ctx, 'l:new:hut');
+    let out = ctx.out.edits.at(-1);
+    expect(out.text).toContain('У рода уже строится шалаш');
+    expect(out.text).toContain('Сдать материалы');
+    expect(out.text).toContain('Травы ×12');
+    expect(buttons(out.extra)).toEqual(expect.arrayContaining([`l:s:${site.id}`, `l:hx:${site.id}`, 'l:nh']));
+    expect(await land.listHouseHuts(database, G.houseId)).toHaveLength(1);
+
+    // «Отменить» — стройка отменена, трава вернулась, вопроса больше нет — экран «Земля».
+    await bot.sendCallback(ctx, `l:hx:${site.id}`);
+    expect((await land.getBuilding(database, site.id)).status).toBe('cancelled');
+    expect((await items.countByType(database, G.slime.id)).herbs).toBe(12);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('l:new:hut');
+
+    // Строек нет — шалаш ставится сразу; ещё один на другой клетке — через «Всё равно новый здесь».
+    await bot.sendCallback(ctx, 'l:new:hut');
+    await moveTo(G.slime, spots[1][1]);
+    await bot.sendCallback(ctx, 'l:new:hut');
+    expect(await land.listHouseHuts(database, G.houseId)).toHaveLength(1);
+    await bot.sendCallback(ctx, 'l:nh');
+    const huts = await land.listHouseHuts(database, G.houseId);
+    expect(huts.map((h) => h.status)).toEqual(['site', 'site']);
+    // На клетке, где своя стройка шалаша, «новый здесь» не предлагается.
+    await bot.sendCallback(ctx, 'l:new:hut');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain('l:nh');
+    expect(ctx.out.edits.at(-1).text).not.toContain('Шалашей у рода уже');
+
+    // Регрессия: «❌ Отменить стройку» со стройплощадки — как раньше, на экран «Земля».
+    await bot.sendCallback(ctx, `l:x:${huts[1].id}`);
+    expect((await land.getBuilding(database, huts[1].id)).status).toBe('cancelled');
+    expect(ctx.out.edits.at(-1).text).not.toContain('У рода уже строится шалаш');
+    await tx(async (db) => landService.cancelSite(db, await land.getBuilding(db, huts[0].id), clock.now()));
+  });
+
+  test('/admin_huts_reset: шалаши своего рода снесены, трава в сумке ровно n; чужие не тронуты; повтор — то же', async () => {
+    const { resetHuts } = require('../../src/services/adminHutService');
+    const H = await newHouse(spots[1][1]);
+    const O = await newHouse(spots[1][1]);
+    const built = await buildHut(H.slime);
+    await tx((db) => houseService.settleHome(db, H.slime, built.id, clock.now()));
+    const site = await tx(async (db) => landService.startSite(db, await moveTo(H.slime, spots[2][1]), 'hut'));
+    const foreign = await tx((db) => landService.startSite(db, O.slime, 'hut'));
+    await items.addToInventory(database, H.slime.id, { typeKey: 'herbs', quantity: 50 });
+    expect(await tx((db) => resetHuts(db, H.houseId, H.slime.id, 30))).toEqual({ huts: 2, herbs: 30 });
+    expect((await land.getBuilding(database, built.id)).status).toBe('ruined');
+    expect((await land.getBuilding(database, site.id)).status).toBe('cancelled');
+    expect((await land.getBuilding(database, foreign.id)).status).toBe('site');
+    expect((await database.query('SELECT 1 FROM shelters WHERE building_id = $1', [built.id])).rows).toHaveLength(0);
+    expect((await items.countByType(database, H.slime.id)).herbs).toBe(30);
+    expect(await tx((db) => resetHuts(db, H.houseId, H.slime.id, 30))).toEqual({ huts: 0, herbs: 30 });
+    expect((await items.countByType(database, H.slime.id)).herbs).toBe(30);
+    await tx((db) => resetHuts(db, O.houseId, O.slime.id, 0));
+  });
 });

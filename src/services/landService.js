@@ -76,9 +76,7 @@ async function startSite(db, slime, kind) {
   if (BUILDINGS[kind].claimless) {
     // Шалаш (GDD §3.9.4): ничья или своя земля, без претензии на неё; до 3 у рода, один на клетку.
     if (t.owner_house_id && t.owner_house_id !== slime.house_id) throw new LandError('hut_owned');
-    const { rows: huts } = await db.query(
-      "SELECT q, r FROM buildings WHERE house_id = $1 AND kind = $2 AND status NOT IN ('ruined', 'cancelled')", [slime.house_id, kind]
-    );
+    const huts = await land.listHouseHuts(db, slime.house_id);
     if (huts.some((h) => h.q === slime.q && h.r === slime.r)) throw new LandError('hut_here');
     if (huts.length >= LAND.hutsPerHouse) throw new LandError('hut_limit', { max: LAND.hutsPerHouse });
   } else if (BUILDINGS[kind].claims) {
