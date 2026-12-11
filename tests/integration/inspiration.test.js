@@ -219,6 +219,12 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     const picker = ctx.out.edits.at(-1);
     expect(picker.text).toContain('Значок для');
     expect(buttons(picker.extra)).toEqual(expect.arrayContaining([`s:es:${slime.id}:0`, `s:es:${slime.id}:-1`]));
+    // Пчела (ряд «звери», 2026-12-11) — в выборе и ставится.
+    const bee = SLIME_EMOJI.indexOf('🐝');
+    expect(picker.extra.reply_markup.inline_keyboard.flat().some((b) => b.text === '🐝')).toBe(true);
+    await bot.sendCallback(ctx, `s:es:${slime.id}:${bee}`);
+    expect((await players.getSlime(database, slime.id)).emoji).toBe('🐝');
+    await bot.sendCallback(ctx, `s:em:${slime.id}`);
     const fox = SLIME_EMOJI.indexOf('🏹');
     await bot.sendCallback(ctx, `s:es:${slime.id}:${fox}`);
     expect((await players.getSlime(database, slime.id)).emoji).toBe('🏹');
