@@ -113,6 +113,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCommand(ctx, 'start');
     // Стартовое имя — случайное «Прилагательное Существительное 1234».
     expect(ctx.out.replies[0].text).toMatch(/<b>[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+ \d{4}<\/b>/);
+    // Коротко: что это за игра и как начать (GDD §9.0).
+    expect(ctx.out.replies[0].text).toContain('<b>Как начать:</b>');
+    expect(ctx.out.replies[0].text).toContain('/help');
     expect(ctx.out.replies[1].text).toContain('имя слайма');
 
     await bot.sendText(ctx, '<b>');

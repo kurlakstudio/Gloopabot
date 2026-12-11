@@ -167,7 +167,8 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       language: ctx.lang
     });
     if (created) {
-      await ctx.reply(ctx.t('start.welcome_new', { name: escapeHtml(slime.name) }), {
+      // Рождение слайма и коротко: что это за игра и как начать (GDD §9.0).
+      await ctx.reply(ctx.t('start.welcome_new', { name: escapeHtml(slime.name) }) + ctx.t('start.how_to'), {
         parse_mode: 'HTML', reply_markup: mainKeyboard('slime', menuWord(ctx))
       });
       await awaitingWaypoint.delete(ctx.from.id);

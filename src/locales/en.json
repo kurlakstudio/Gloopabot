@@ -6,7 +6,8 @@
   },
   "start": {
     "welcome_new": "Somewhere in the Interfluve, in the soft grass, something went bloop — and the slime <b>{{name}}</b> appeared.\n\n<i>“Do I… exist? Seems so. I wonder what my name is?”</i>",
-    "need_start": "Tap /start first — your slime hasn't appeared yet."
+    "need_start": "Tap /start first — your slime hasn't appeared yet.",
+    "how_to": "\n\nThis is your first slime, and you are the head of its <b>house</b>. Slimes live in a shared world with other players: they gather, trade, build and fight — and there are no NPCs.\n\n<b>How to start:</b>\n1. Five buttons below: 🟢 Slime · 🗺 Map · 🔨 Work · 🎒 Items · 🧠 AFK.\n2. 🔨 <b>Work</b> shows what you can do on this cell: gather, hunt, sleep. Start with gathering.\n3. Food is in 🎒 <b>Items</b>: a fed slime is stronger and faster.\n4. Do everything by hand until the skill is <b>mastered</b>. Mastered skills the slime uses on its own in 🧠 <b>AFK</b> while you are away — and then sends you a digest.\n5. AFK needs <b>inspiration</b> — the first slime gets a free trial: 🟢 → ✨ Inspiration.\n\nYou are in the starter zone — nobody can attack here. All the rules — /help."
   },
   "slime": {
     "title": "🟢 <b>{{name}}</b>",
@@ -2608,5 +2609,9 @@
     "reroll_name_usage": "Usage: /admin_reroll_name [ru|en] — without an argument the Telegram client language is used.",
     "reroll_name_done": "The selected slime got a new random name ({{language}}): <b>{{name}}</b>",
     "no_slime": "You don't have a slime yet. Tap /start."
+  },
+  "bot": {
+    "description": "🟢 Gloopabot — a sandbox MMO in Telegram about a house of slimes.\n\nTeach your slime by hand: gathering, cooking, hunting, building. What it has mastered it does on its own, even while you are offline — and sends you funny digests about its day.\n\nA shared world with other players: trade, land and buildings, hiring, realms and wars. No NPCs — everything is done by players.\n\nPress “Start” and your first slime will be born.",
+    "short_description": "An MMO about a house of slimes: teach them, let them live on their own, read funny digests. Shared world."
   }
 }

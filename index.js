@@ -33,6 +33,7 @@ const { registerLandHandlers } = require('./src/handlers/land-handlers');
 const { registerBuildingHandlers } = require('./src/handlers/building-handlers');
 const { registerJobHandlers } = require('./src/handlers/job-handlers');
 const { registerHoldingsHandlers } = require('./src/handlers/holdings-handlers');
+const { syncBotProfile } = require('./src/services/botProfile');
 const { registerMarketHandlers } = require('./src/handlers/market-handlers');
 const { registerBookHandlers } = require('./src/handlers/book-handlers');
 const { registerQuestHandlers } = require('./src/handlers/quest-handlers');
@@ -109,6 +110,10 @@ async function main() {
   startWebServer();
   const runner = run(bot);
   console.log('[BOOT] Бот запущен');
+  // Описание бота — из локалей; ошибка Telegram не мешает работе (GDD §9.0).
+  syncBotProfile(bot.api)
+    .then((n) => { if (n) console.log(`[BOOT] Описание бота обновлено: ${n}`); })
+    .catch((err) => console.error('[BOOT] Не удалось обновить описание бота:', err.message));
 
   const shutdown = async (signal) => {
     console.log(`[BOOT] ${signal}, останавливаемся…`);
