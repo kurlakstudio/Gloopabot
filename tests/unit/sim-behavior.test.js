@@ -171,7 +171,7 @@ describe('сценарии: шаги, уточнения, приоритет', (
   test('«Охотиться» с тактикой; полный инвентарь — стоп', () => {
     const sc = scenario([{ type: 'hunt', until: { kind: 'wins', n: 3 }, tactic: 'counter' }]);
     expect(behavior.decide(world({ behavior: { scenarios: [sc] } })).action).toEqual({ type: 'hunt', tactic: 'counter' });
-    const full = Array.from({ length: 12 }, (_, i) => ({ id: i, type_key: ['berries', 'herbs', 'wild_grain', 'flax', 'mushrooms', 'reed', 'clay', 'wood', 'fish', 'stone', 'tin_ore', 'copper_ore'][i], quantity: 1 }));
+    const full = Array.from({ length: 12 }, (_, i) => ({ id: i, type_key: ['berries', 'herbs', 'wild_grain', 'flax', 'mushrooms', 'reed', 'clay', 'wood', 'fish', 'stone', 'seaweed', 'copper_ore'][i], quantity: 1 }));
     const d = behavior.decide(world({ behavior: { scenarios: [sc] }, inventory: full }));
     expect(d.note.key).toBe('afk.fail_inventory_full');
   });
@@ -265,7 +265,7 @@ describe('условие «на складе рода» (долг слоя 7c)',
 });
 
 describe('полная сумка в сценарии (баг 2026-12-08)', () => {
-  const fullBag = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, type_key: ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'tin_ore', 'copper_ore'][i], quantity: 1 }));
+  const fullBag = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, type_key: ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'seaweed', 'copper_ore'][i], quantity: 1 }));
   const gather = { type: 'gather', resource: 'berries', until: { kind: 'count', n: 20 } };
   test('дальше есть «сдать на стройку» — добыча завершена, сценарий идёт к стройке', () => {
     const sc = scenario([gather, { type: 'go', target: { kind: 'building', id: 1 } }, { type: 'deliver' }]);
@@ -290,7 +290,7 @@ describe('полная сумка в сценарии (баг 2026-12-08)', () =
 
 describe('«пока сумка не заполнится»', () => {
   test('сумка полна — шаг выполнен, без сообщения', () => {
-    const fullBag = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, type_key: ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'tin_ore', 'copper_ore'][i], quantity: 1 }));
+    const fullBag = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, type_key: ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'seaweed', 'copper_ore'][i], quantity: 1 }));
     const sc = scenario([{ type: 'gather', resource: 'berries', until: { kind: 'full' } }]);
     const d = behavior.decide(world({ behavior: { scenarios: [sc] }, inventory: fullBag }));
     expect(d.note).toBeNull();

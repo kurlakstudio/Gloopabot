@@ -15,7 +15,17 @@ const adminHut = require('../services/adminHutService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
+const adminTerrain = require('../services/adminTerrainService');
 const coords = require('../sim/coords');
+
+/**
+ * Аргумент /admin_terrain: ключ проходимого ландшафта (hill, meadow…).
+ * @returns {string|null}
+ */
+function parseTerrainArgs(arg) {
+  const a = String(arg || '').trim().toLowerCase();
+  return adminTerrain.terrainKeys().includes(a) ? a : null;
+}
 
 function adminOnly(handler) {
   return async (ctx) => {
@@ -194,6 +204,28 @@ function registerAdminHandlers(bot, { database, combat = null }) {
     await ctx.reply(ctx.t('admin.starter_done', coords.params(r.cell)));
   }));
 
+  // /admin_terrain <ландшафт> — выбранный (свободный) слайм встаёт на ближайшую клетку ландшафта:
+  // проверить добычу на нём (холм — камень и медная руда, олова нет, GDD §15). Повтор — на месте.
+  bot.command('admin_terrain', adminOnly(async (ctx) => {
+    const terrain = parseTerrainArgs(ctx.match);
+    if (!terrain) {
+      await ctx.reply(ctx.t('admin.terrain_usage', { list: adminTerrain.terrainKeys().join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminTerrain.moveToTerrain(db, user.selected_slime_id, terrain));
+    logAdminAction(ctx, 'terrain', { slimeId: user.selected_slime_id, terrain, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.terrain_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t(r.already ? 'admin.terrain_already' : 'admin.terrain_done', { terrain: ctx.t(`terrain.${terrain}`), ...coords.params(r.cell) }));
+  }));
+
   // /admin_stump — выбранный (свободный) слайм входит в самоиграйку и бьётся с пнём, как «Задира»:
   // проверить выход из самоиграйки ходом в бою (GDD §3.5.7, баг 2026-12-12). Аргументов нет.
   bot.command('admin_stump', adminOnly(async (ctx) => {
@@ -233,4 +265,4 @@ function registerAdminHandlers(bot, { database, combat = null }) {
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, adminOnly };

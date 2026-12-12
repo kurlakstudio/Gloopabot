@@ -17,7 +17,7 @@ const RECIPES = Object.freeze({
   copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 4, wood: 1 }, output: 'copper_pick' },
   copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 3, wood: 2 }, output: 'copper_axe' },
   // Знание «Бронзовое литьё» (слой 9c): без него рецепт закрыт.
-  bronze_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ore: 3, tin_ore: 1 }, output: 'bronze_sword', knowledge: 'bronze_casting' },
+  bronze_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ore: 4 }, output: 'bronze_sword', knowledge: 'bronze_casting' },
   // Ткачество — только в ткацкой (слой 7b).
   linen_cloth:     { skill: 'weaving', minutes: 15, inputs: { flax: 4 }, output: 'linen_cloth', station: 'weaving' },
   linen_shirt:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_shirt', station: 'weaving' }

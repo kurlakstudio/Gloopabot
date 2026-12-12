@@ -52,7 +52,8 @@ describe('сезоны (GDD §3.11.1, техдизайн слоя 6, §3)', () =
 
 describe('запасы и рейд (GDD §3.6.1)', () => {
   test('запас — клетки × норма; уровни словами', () => {
-    expect(w.reserveMax('tin_ore', { hill: 2, foothill: 1, field: 5 })).toBe(45);
+    expect(w.reserveMax('copper_ore', { hill: 2, foothill: 1, field: 5 })).toBe(45);
+    expect(w.reserveMax('tin_ore', { hill: 2, foothill: 1 })).toBe(0); // олова нет (2026-12-12)
     expect(w.reserveMax('berries', { field: 5 })).toBe(0);
     expect(w.reserveLevel(0, 100)).toBe('depleted');
     expect(w.reserveLevel(20, 100)).toBe('low');

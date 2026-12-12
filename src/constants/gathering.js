@@ -13,7 +13,7 @@ const GATHERABLES = Object.freeze({
   wood:       { terrains: ['grove'],                   skill: 'woodcutting', minutes: 8,  heavy: true },
   fish:       { terrains: ['riverbank', 'coast'],      skill: 'fishing',     minutes: 10, heavy: false },
   stone:      { terrains: ['hill', 'foothill'],        skill: 'mining',      minutes: 10, heavy: true },
-  tin_ore:    { terrains: ['hill', 'foothill'],        skill: 'mining',      minutes: 15, heavy: true },
+  // Оловянной руды в Междуречье нет (2026-12-12): появится в другом биоме (GDD §15).
   copper_ore: { terrains: ['hill', 'foothill'],        skill: 'mining',      minutes: 15, heavy: true }
 });
 

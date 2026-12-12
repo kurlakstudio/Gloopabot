@@ -16,7 +16,6 @@ const ITEM_TYPES = Object.freeze({
   wood:       { kind: 'resource', weight: 2.0 },
   fish:       { kind: 'resource', weight: 0.5 },
   stone:      { kind: 'resource', weight: 3.0 },
-  tin_ore:    { kind: 'resource', weight: 3.0 },
   copper_ore: { kind: 'resource', weight: 3.0 },
   // Добыча с монстров (охота)
   meat:       { kind: 'resource', weight: 1.0 },

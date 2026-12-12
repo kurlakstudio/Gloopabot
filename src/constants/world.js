@@ -59,7 +59,7 @@ const WEATHER_EFFECTS = Object.freeze({
 // истощается за 3–4 дня (решение 6).
 const RESERVE_PER_CELL = Object.freeze({
   berries: 60, herbs: 50, wild_grain: 60, flax: 50, mushrooms: 50, reed: 50, clay: 40,
-  wood: 40, fish: 40, stone: 40, tin_ore: 15, copper_ore: 15,
+  wood: 40, fish: 40, stone: 40, copper_ore: 15,
   game: 8   // дичь: побед на охоте на клетку угодий (GDD §3.6.1)
 });
 
@@ -85,7 +85,7 @@ const RAID_BOSS_OF = Object.freeze({
   clay: 'clay_golem', stone: 'clay_golem',
   wood: 'old_oak',
   fish: 'river_pike',
-  tin_ore: 'ore_golem', copper_ore: 'ore_golem'
+  copper_ore: 'ore_golem'
 });
 
 const RAID = Object.freeze({

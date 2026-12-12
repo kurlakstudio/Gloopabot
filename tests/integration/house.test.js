@@ -376,4 +376,49 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const { rows } = await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1", [s.house_id]);
     expect(rows).toEqual([{ type_key: 'coin_copper', quantity: 3 }]);
   });
+
+  test('миграция 0046: оловянная руда — медной 1:1 (сумка, запас рода, стройка, сценарий, занятие); запас и босс олова убраны', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    // Свободная клетка территории (другие тесты строят на cells[…]).
+    const busy = (await database.query("SELECT q, r FROM buildings WHERE status NOT IN ('ruined', 'cancelled')")).rows;
+    const cell = cells.find((c) => !busy.some((b) => b.q === c.q && b.r === c.r));
+    const s = await slimeAt(cell);
+    const terr = cell.territory_id;
+    await database.query("DELETE FROM items WHERE container_type = 'house_stock' AND container_id = $1", [s.house_id]);
+    await items.addToInventory(database, s.id, { typeKey: 'copper_ore', quantity: 2, quality: 1 });
+    await items.addToInventory(database, s.id, { typeKey: 'tin_ore', quantity: 3, quality: 1 });
+    await database.query(`INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES
+      ('tin_ore', 2, 3, 'house_stock', $1), ('copper_ore', 1, 3, 'house_stock', $1)`, [s.house_id]);
+    const site = await land.createBuilding(database, { kind: 'storage', territoryId: terr, houseId: s.house_id, q: cell.q, r: cell.r });
+    await database.query(`INSERT INTO site_contributions (building_id, slime_id, type_key, quantity) VALUES
+      ($1, $2, 'tin_ore', 4), ($1, $2, 'copper_ore', 1)`, [site.id, s.id]);
+    await database.query(`UPDATE slimes SET behavior = $2::jsonb, activity = $3::jsonb WHERE id = $1`, [s.id,
+      JSON.stringify({ scenarios: [{ id: 1, steps: [{ type: 'gather', resource: 'tin_ore' }] }] }),
+      JSON.stringify({ type: 'gather', resource: 'tin_ore', started_at: new Date().toISOString(), minutes: 15 })]);
+    await database.query(`INSERT INTO territory_reserves (territory_id, resource, amount, max) VALUES ($1, 'tin_ore', 0, 30), ($1, 'stone', 5, 30)
+      ON CONFLICT (territory_id, resource) DO UPDATE SET amount = EXCLUDED.amount`, [terr]);
+    const { rows: [boss] } = await database.query(`INSERT INTO raid_bosses (territory_id, resource, boss_key, hp, max_hp)
+      VALUES ($1, 'tin_ore', 'ore_golem', 100, 250) RETURNING id`, [terr]);
+
+    await database.query(fs.readFileSync(path.join(__dirname, '../../sql/migrations/0046_no_tin_ore.sql'), 'utf8'));
+
+    const inv = (await items.listInventory(database, s.id)).filter((i) => /ore/.test(i.type_key));
+    expect(inv).toEqual([expect.objectContaining({ type_key: 'copper_ore', quantity: 5, quality: 1 })]);
+    const { rows: stock } = await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1", [s.house_id]);
+    expect(stock).toEqual([{ type_key: 'copper_ore', quantity: 3 }]);
+    const { rows: contrib } = await database.query('SELECT type_key, quantity FROM site_contributions WHERE building_id = $1', [site.id]);
+    expect(contrib).toEqual([{ type_key: 'copper_ore', quantity: 5 }]);
+    const after = await players.getSlime(database, s.id);
+    expect(after.behavior.scenarios[0].steps[0].resource).toBe('copper_ore');
+    expect(after.activity.resource).toBe('copper_ore');
+    const { rows: res } = await database.query('SELECT resource FROM territory_reserves WHERE territory_id = $1 ORDER BY resource', [terr]);
+    expect(res.map((r) => r.resource)).not.toContain('tin_ore');
+    expect(res.map((r) => r.resource)).toContain('stone');
+    const { rows: [b] } = await database.query('SELECT defeated_at FROM raid_bosses WHERE id = $1', [boss.id]);
+    expect(b.defeated_at).not.toBeNull();
+    const { rows: left } = await database.query("SELECT count(*)::int AS n FROM items WHERE type_key = 'tin_ore'");
+    expect(left[0].n).toBe(0);
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [s.id]);
+  });
 });

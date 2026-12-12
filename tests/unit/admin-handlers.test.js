@@ -1,4 +1,4 @@
-const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -37,6 +37,17 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseItemArgs('flatbread 0')).toEqual({ item: 'flatbread', n: 0 });
     expect(parseItemArgs('reed 300')).toEqual({ item: 'reed', n: 300 });
     for (const bad of ['', undefined, 'gold 5', 'club', 'boot', 'reed 301', 'reed -1', 'reed x', 'reed 1 2']) expect(parseItemArgs(bad)).toBeNull();
+  });
+
+  test('/admin_terrain: ключ проходимого ландшафта; река, горы, пусто — синтаксис', () => {
+    expect(parseTerrainArgs(' HILL ')).toBe('hill');
+    expect(parseTerrainArgs('foothill')).toBe('foothill');
+    for (const bad of ['', undefined, 'river', 'mountain', 'hill 2', 'tin_ore']) expect(parseTerrainArgs(bad)).toBeNull();
+  });
+
+  test('/admin_item: оловянной руды нет — синтаксис (2026-12-12)', () => {
+    expect(parseItemArgs('tin_ore 5')).toBeNull();
+    expect(parseItemArgs('copper_ore 4')).toEqual({ item: 'copper_ore', n: 4 });
   });
 
   test('adminOnly: только ID из ADMIN_IDS', async () => {

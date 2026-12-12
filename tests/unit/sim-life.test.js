@@ -136,7 +136,7 @@ describe('добыча (техдизайн слоя 2, §4)', () => {
     expect(gathering.inventoryFits(items, 'stone', 1)).toBeNull();      // 30 кг ровно
     expect(gathering.inventoryFits(items, 'stone', 2)).toBe('too_heavy');
     const twelve = ['berries', 'herbs', 'wild_grain', 'mushrooms', 'reed', 'fish', 'baked_mushrooms',
-      'fried_fish', 'berry_mix', 'tin_ore', 'copper_ore', 'clay'].map((k) => ({ type_key: k, quantity: 1 }));
+      'fried_fish', 'berry_mix', 'stone', 'copper_ore', 'clay'].map((k) => ({ type_key: k, quantity: 1 }));
     expect(gathering.inventoryFits(twelve, 'wood', 1)).toBe('no_slots');
     expect(gathering.inventoryFits(twelve, 'herbs', 1)).toBeNull();
   });

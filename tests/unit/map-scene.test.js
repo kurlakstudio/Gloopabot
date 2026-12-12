@@ -193,12 +193,13 @@ describe('mapScene', () => {
 
   test('значки ресурсов: по ландшафту, уровень запаса территории', () => {
     const territories = {
-      1: { counts: { hill: 61 }, reserves: [{ resource: 'stone', amount: 1, max: 100 }, { resource: 'tin_ore', amount: 0, max: 100 }], bosses: [] }
+      1: { counts: { hill: 61 }, reserves: [{ resource: 'stone', amount: 1, max: 100 }, { resource: 'copper_ore', amount: 0, max: 100 }], bosses: [] }
     };
     const s = scene({ cells: world(() => 'hill'), territories });
     const icons = tileAt(s, 0, 0).icons;
-    expect(icons.map((i) => i.resource)).toEqual(['stone', 'tin_ore', 'copper_ore']);
-    expect(Object.fromEntries(icons.map((i) => [i.resource, i.level]))).toEqual({ stone: 'low', tin_ore: 'depleted', copper_ore: 'plenty' });
+    // Оловянной руды нет (2026-12-12): на холме — камень и медь.
+    expect(icons.map((i) => i.resource)).toEqual(['stone', 'copper_ore']);
+    expect(Object.fromEntries(icons.map((i) => [i.resource, i.level]))).toEqual({ stone: 'low', copper_ore: 'depleted' });
     expect(icons[0].asset).toBe('resources/stone');
   });
 

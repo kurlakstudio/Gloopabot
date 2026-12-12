@@ -64,7 +64,7 @@ async function slimesScreen(db, ctx, user, house, status) {
     const mark = s.id === user.selected_slime_id ? '🔸' : '🟢';
     const icon = s.emoji ? `${s.emoji} ` : ''; // значок слайма — чтобы различать (GDD §8.3)
     const cell = await world.getCellInfo(db, s.q, s.r);
-    lines.push(`${mark} ${icon}<b>${escapeHtml(s.name)}</b>${s.afk ? ` · ${ctx.t('slimes.afk_mark')}` : ''}`);
+    lines.push(`${mark} ${icon}<b>${escapeHtml(s.name)}</b>`); // «🧠 В АФК» — в строке занятия ниже (GDD §8.2)
     lines.push(ctx.t('slimes.where', {
       region: escapeHtml(pick(ctx.lang, cell?.region_ru, cell?.region_en) || '—'),
       territory: escapeHtml(pick(ctx.lang, cell?.territory_ru, cell?.territory_en) || '—'),

@@ -138,7 +138,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
     await afk.toggleScenario(slime.id, id);
     // Все ячейки сумки заняты разными вещами — ягодам места нет.
-    const fillers = ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'tin_ore', 'copper_ore'];
+    const fillers = ['stone', 'clay', 'reed', 'flax', 'herbs', 'chitin', 'hide', 'meat', 'fish', 'wood', 'seaweed', 'copper_ore'];
     for (const typeKey of fillers) await items.addToInventory(database, slime.id, { typeKey, quantity: 1 });
     await afk.setAfk(slime.id, true);
 

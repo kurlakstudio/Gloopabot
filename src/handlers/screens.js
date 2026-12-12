@@ -174,7 +174,9 @@ async function movingLine(db, ctx, slime, cell) {
  * её было видно сразу; стоит без дела — обычной строкой.
  */
 async function activityLine(db, ctx, slime, cell) {
-  const text = await activityText(db, ctx, slime, cell);
+  const raw = await activityText(db, ctx, slime, cell);
+  // АФК включён — метка перед занятием (GDD §8.2, пожелание игрока 2026-12-12).
+  const text = slime.afk ? ctx.t('slime.afk_mark', { activity: raw }) : raw;
   if (!slime.activity) return text;
   const busy = `<blockquote><b>${text}</b></blockquote>`;
   // Самоиграйка (GDD §3.5.7): занятие выбрал характер — подсказка, как вернуть слайма себе.

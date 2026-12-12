@@ -771,6 +771,70 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_terrain: свободный слайм — на ближайший холм (повтор — «уже»), в «Делах» камень и медь без олова; занятый — отказ; без аргумента — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    const spawn = await world.getSpawnCell(database);
+    await database.query("UPDATE slimes SET q = $2, r = $3, activity = NULL, activity_event_id = NULL, afk = false, state = 'alive' WHERE id = $1", [id, spawn.q, spawn.r]);
+
+    admin.match = 'hill';
+    await bot.sendCommand(admin, 'admin_terrain');
+    expect(admin.out.replies.pop().text).toMatch(/^🧭 Слайм на ближайшей клетке «Холм»/);
+    const s = await players.getSlime(database, id);
+    expect((await world.getCellInfo(database, s.q, s.r)).terrain).toBe('hill');
+    await bot.sendCommand(admin, 'admin_terrain');
+    expect(admin.out.replies.pop().text).toBe(`🧭 Слайм уже стоит на «Холм» — ${coords.text(s)}.`);
+    const again = await players.getSlime(database, id);
+    expect([again.q, again.r]).toEqual([s.q, s.r]);
+
+    // «Дела» на холме: камень и медная руда, оловянной нет (GDD §15, 2026-12-12).
+    await bot.sendCallback(admin, 'm:work');
+    const work = admin.out.edits.at(-1);
+    const labels = work.extra.reply_markup.inline_keyboard.flat().map((b) => b.text).join('\n');
+    expect(labels).toContain('Медная руда');
+    expect(labels).not.toContain('Оловянная');
+    expect(work.text).not.toContain('Оловянная');
+
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_terrain');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_terrain');
+    admin.match = 'river';
+    await bot.sendCommand(admin, 'admin_terrain');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_terrain');
+
+    await database.query(`UPDATE slimes SET q = $2, r = $3, activity = '{"type":"sleep","started_at":"2026-01-01T00:00:00Z","minutes":60}' WHERE id = $1`, [id, spawn.q, spawn.r]);
+    admin.match = 'hill';
+    await bot.sendCommand(admin, 'admin_terrain');
+    expect(admin.out.replies.pop().text).toContain('Слайм занят');
+    expect((await players.getSlime(database, id)).q).toBe(spawn.q);
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [id]);
+
+    const stranger = createCtx(2001);
+    const before = await players.getSlime(database, (await players.getUser(database, 2001)).selected_slime_id);
+    stranger.match = 'hill';
+    await bot.sendCommand(stranger, 'admin_terrain');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await players.getSlime(database, before.id)).q).toBe(before.q);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
+  test('«Дела» в АФК: строка занятия начинается с «🧠 В АФК ·»; выключил АФК — метки нет (GDD §8.2)', async () => {
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    await database.query(`UPDATE slimes SET afk = true, autoplay_since = NULL, state = 'alive',
+      activity = jsonb_build_object('type', 'gather', 'resource', 'herbs', 'started_at', now(), 'minutes', 3) WHERE id = $1`, [id]);
+    await bot.sendCallback(admin, 'm:work');
+    expect(admin.out.edits.at(-1).text).toMatch(/<blockquote><b>🧠 В АФК · 🧺 Собирает: .*Травы/);
+    await bot.sendCallback(admin, 'm:slime');
+    expect(admin.out.edits.at(-1).text).toContain('🧠 В АФК · ');
+    await database.query('UPDATE slimes SET afk = false WHERE id = $1', [id]);
+    await bot.sendCallback(admin, 'm:work');
+    expect(admin.out.edits.at(-1).text).not.toContain('В АФК');
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [id]);
+  });
+
   test('/admin_stump: свободный слайм — самоиграйка и бой с пнём (повтор — «уже»); ход в бою — самоиграйка выкл.; занятый, АФК, аргумент — отказ; не админу — тишина', async () => {
     const { manualTakeover } = require('../../src/handlers/manual-takeover');
     const prevAdmins = process.env.ADMIN_IDS;
