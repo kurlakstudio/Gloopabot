@@ -309,6 +309,24 @@ describe('шутки боя (GDD §8.1.3): победа — своя у кажд
     expect(renderPvp(t, { ...s, outcome: 'draw' }, first).text).not.toContain('<i>');
   });
 
+  test('ПК: ход выбран — без кнопок хода, «ждём соперника», остаток секунд и «Обновить»; не выбран — кнопки хода (регрессия)', () => {
+    const s = { me: 'Буль', them: 'Чужак', myHp: 40, myMax: 50, theirHp: 30, theirMax: 50, round: 2, side: 'a' };
+    for (const lang of ['ru', 'en']) {
+      const tl = (k, p) => translate(lang, k, p);
+      const wait = renderPvp(tl, { ...s, myAction: 'ranged', secondsLeft: 17 });
+      expect(wait.text).toContain('17');
+      expect(wait.text).toContain('💦');
+      expect(wait.text).not.toContain(tl('pvp.choose', { round: 2, seconds: 30 }));
+      expect(wait.text).not.toMatch(/\{\{|\}\}/);
+      expect(wait.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['p:r']);
+      const noTimer = renderPvp(tl, { ...s, myAction: 'block', secondsLeft: null });
+      expect(noTimer.text).not.toContain(tl('pvp.seconds_left', { seconds: 0 }).slice(0, 3));
+      const choose = renderPvp(tl, { ...s, myAction: null });
+      expect(choose.text).toContain(tl('pvp.choose', { round: 2, seconds: 30 }));
+      expect(choose.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['p:melee', 'p:ranged', 'p:block', 'p:flee']);
+    }
+  });
+
   test('мгновенные сообщения: гибель в АФК, «не нашёл зверя», воскрешение, рейд, руины — с шуткой; старые без шутки — без пустой строки', () => {
     const msgs = [
       { key: 'fight.dead_afk', params: { name: 'Б' }, keys: { monster: 'monster.steppe_wolf' }, joke: { key: 'journal.death', i: 1 } },

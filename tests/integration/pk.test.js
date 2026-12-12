@@ -146,6 +146,46 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(f.last).toMatchObject({ aAction: 'block', bAction: 'block' });
   });
 
+  test('ход выбран — кнопки хода прячутся: «ждём соперника», остаток секунд и «🔄 Обновить» (замечание владельца 2026-12-12)', async () => {
+    // Своя клетка: на общей список «На кого напасть» ограничен 20 слаймами.
+    const own = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE NOT t.is_starter_zone AND c.terrain = 'meadow' ORDER BY c.q DESC, c.r DESC LIMIT 1`)).rows[0];
+    const a = await slimeAt(own);
+    const b = await slimeAt(own);
+    await pvp.attack(a.id, b.id);
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+    const ctx = createCtx(a.userId);
+    clock.advance(5 * 1000);
+    await bot.sendCallback(ctx, 'p:melee');
+    expect(ctx.out.answers.at(-1)).toBe('Ход выбран — ждём соперника');
+    let last = ctx.out.edits.at(-1);
+    expect(last.text).toContain('Твой ход: 💥 Натиск — ждём соперника.');
+    expect(last.text).toContain('До конца раунда: 25 сек');
+    expect(buttons(last.extra)).toEqual(['p:r']);
+
+    clock.advance(10 * 1000);
+    await bot.sendCallback(ctx, 'p:r');
+    last = ctx.out.edits.at(-1);
+    expect(last.text).toContain('До конца раунда: 15 сек');
+    expect(buttons(last.extra)).toEqual(['p:r']);
+
+    // Соперник походил — «Обновить» показывает новый раунд с кнопками хода.
+    await pvp.choose(b.id, 'block');
+    await bot.sendCallback(ctx, 'p:r');
+    last = ctx.out.edits.at(-1);
+    expect(last.text).toContain('Раунд 2. Выбери ход');
+    expect(buttons(last.extra)).toEqual(['p:melee', 'p:ranged', 'p:block', 'p:flee']);
+
+    // Регрессия: если соперник уже выбрал, ход разыгрывает раунд сразу — экран нового раунда с кнопками.
+    await pvp.choose(b.id, 'block');
+    await bot.sendCallback(ctx, 'p:ranged');
+    last = ctx.out.edits.at(-1);
+    expect(last.text).toContain('Раунд 3. Выбери ход');
+    expect(buttons(last.extra)).toContain('p:melee');
+  });
+
   test('запрет ПК: нападение — метка «преступник» на 3 дня; на преступника — без последствий', async () => {
     await database.query('UPDATE territories SET pk_forbidden = true WHERE id = $1', [cell.territory_id]);
     const a = await slimeAt(cell);

@@ -83,8 +83,17 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       myHp: Math.max(0, Math.round(Number(fight[`${side}_hp`]))), myMax: Math.round(Number(fight[`${side}_max`])),
       theirHp: Math.max(0, Math.round(Number(fight[`${side === 'a' ? 'b' : 'a'}_hp`]))),
       theirMax: Math.round(Number(fight[`${side === 'a' ? 'b' : 'a'}_max`])),
-      last: fight.last, crime: fight.crime
+      last: fight.last, crime: fight.crime,
+      myAction: fight[`${side}_action`] || null
     };
+  }
+
+  /** Сколько секунд осталось до конца раунда (срок события хода); нет события — null. */
+  async function secondsLeft(db, fight) {
+    if (!fight.turn_event_id) return null;
+    const { rows: [ev] } = await db.query("SELECT due_at FROM scheduled_events WHERE id = $1 AND status = 'pending'", [fight.turn_event_id]);
+    if (!ev) return null;
+    return Math.max(0, Math.ceil((new Date(ev.due_at).getTime() - clock.now().getTime()) / 1000));
   }
 
   /** Сообщение стороне боя (только если она играет вручную или бой кончился). */
@@ -283,7 +292,11 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       await db.query(`UPDATE pvp_fights SET ${side}_action = $2 WHERE id = $1`, [fight.id, action]);
       const other = await players.getSlime(db, side === 'a' ? fight.b_slime_id : fight.a_slime_id);
       const ready = fight[`${side === 'a' ? 'b' : 'a'}_action`] || other.afk;
-      if (!ready) return { waiting: true, side };
+      if (!ready) {
+        const [a, b] = side === 'a' ? [s, other] : [other, s];
+        const view = { ...snapshot({ ...fight, [`${side}_action`]: action }, a, b, side), secondsLeft: await secondsLeft(db, fight) };
+        return { waiting: true, side, view };
+      }
       const after = await playRound(db, { ...fight, [`${side}_action`]: action });
       const a = await players.getSlime(db, after.a_slime_id);
       const b = await players.getSlime(db, after.b_slime_id);
@@ -306,7 +319,9 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const { rows: [fight] } = await database.query('SELECT * FROM pvp_fights WHERE id = $1', [s.activity.fightId]);
     const a = await players.getSlime(database, fight.a_slime_id);
     const b = await players.getSlime(database, fight.b_slime_id);
-    return snapshot(fight, a, b, fight.a_slime_id === s.id ? 'a' : 'b');
+    const snap = snapshot(fight, a, b, fight.a_slime_id === s.id ? 'a' : 'b');
+    if (fight.status === 'active') snap.secondsLeft = await secondsLeft(database, fight);
+    return snap;
   }
 
   async function setPkForbidden(db, slime, territoryId, on) {

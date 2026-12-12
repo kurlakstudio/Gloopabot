@@ -3,7 +3,7 @@
 // ПК и разбой (GDD §6.3; техдизайн слоя 8, §4).
 //
 // Callback-данные: p:list — на кого напасть на этой клетке; p:a:<slimeId> — напасть;
-//   p:<melee|ranged|block|flee> — ход; p:v — экран боя; p:pl:<buildingId> — разграбить;
+//   p:<melee|ranged|block|flee> — ход; p:r — обновить ожидание хода соперника; p:v — экран боя; p:pl:<buildingId> — разграбить;
 //   p:pk — запрет ПК на своей земле (вкл/выкл).
 
 const { InlineKeyboard } = require('grammy');
@@ -72,9 +72,20 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
     } catch (err) {
       return fail(ctx, err);
     }
-    if (res.waiting) return ctx.answerCallbackQuery(ctx.t('pvp.waiting'));
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery(res.waiting ? ctx.t('pvp.waiting') : undefined);
     const view = renderPvp(ctx.t, res.view);
+    return edit(ctx, view.text, view.keyboard);
+  }));
+
+  // «🔄 Обновить» в ожидании соперника: тот же экран с новым остатком, раунд прошёл — новый раунд с кнопками.
+  bot.callbackQuery('p:r', (ctx) => withSlime(ctx, async (slime) => {
+    const snap = await pvp.view(slime.id);
+    if (!snap) {
+      await ctx.answerCallbackQuery(ctx.t('pvp.error_not_fighting'));
+      return showSection(ctx, 'slime', { edit: true });
+    }
+    await ctx.answerCallbackQuery();
+    const view = renderPvp(ctx.t, snap);
     return edit(ctx, view.text, view.keyboard);
   }));
 

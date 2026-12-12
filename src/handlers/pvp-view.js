@@ -43,6 +43,12 @@ function renderPvp(t, s, random = Math.random) {
     if (joke) lines.push(joke);
     return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('slime.btn_open'), 's:open') };
   }
+  // Ход уже выбран — кнопок хода нет: ждём соперника, остаток срока и «Обновить».
+  if (s.myAction) {
+    lines.push(t('pvp.waiting_line', { round: s.round, action: `${EMOJI[s.myAction]} ${t(`fight.act_${s.myAction}`)}` }));
+    if (s.secondsLeft != null) lines.push(t('pvp.seconds_left', { seconds: s.secondsLeft }));
+    return { text: lines.join('\n'), keyboard: new InlineKeyboard().text(t('pvp.btn_refresh'), 'p:r') };
+  }
   lines.push(t('pvp.choose', { round: s.round, seconds: COMBAT.manualTurnSeconds }));
   return { text: lines.join('\n'), keyboard: keyboard(t) };
 }
