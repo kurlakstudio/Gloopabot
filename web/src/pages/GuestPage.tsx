@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Config, type Me } from '../lib/api';
+import { api, type Config, type GuestBiome, type Me } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { LangSwitch } from '../components/LangSwitch';
 
@@ -10,8 +10,9 @@ declare global {
 
 // Гость: заглушка с кнопкой «Войти с Telegram» (Login Widget). Карта биома и летопись — позже.
 export function GuestPage() {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const qc = useQueryClient();
+  const biome = useQuery({ queryKey: ['guest-biome', lang], queryFn: () => api<GuestBiome>(`/guest/biome?lang=${lang}`), staleTime: 600000 });
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity });
   const login = useMutation({
     mutationFn: (body: { path: string; data?: Record<string, unknown> }) => api<Me>(body.path, { method: 'POST', body: JSON.stringify(body.data ?? {}) }),
@@ -52,6 +53,14 @@ export function GuestPage() {
           <button type="button" className="btn" onClick={() => login.mutate({ path: '/auth/dev' })} disabled={login.isPending}>{t('web.login_dev')}</button>
         )}
         {login.isError && <p className="err">{t('web.error', { code: (login.error as Error).message })}</p>}
+      </section>
+      {/* Гостю — карта мира (биома) со странами (GDD §1.5): лендинг для новых игроков. */}
+      <section className="panel guest-map">
+        <h2>{t('map.biome_title', { biome: (lang === 'en' ? biome.data?.biome.en || biome.data?.biome.ru : biome.data?.biome.ru || biome.data?.biome.en) || '…' })}</h2>
+        <img className="biome-img" src={`/api/guest/biome/image?lang=${lang}`} alt="" />
+        {biome.data && biome.data.realms.length > 0 && (
+          <p className="hint">{t('web.guest_realms')} {biome.data.realms.map((r) => <span key={r.rulerId} className="realm" style={{ borderColor: r.color }}>{r.name}</span>)}</p>
+        )}
       </section>
     </main>
   );

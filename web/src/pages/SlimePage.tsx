@@ -19,7 +19,7 @@ export function SlimePage() {
   return (
     <>
       <p className="muted">{t('slime.temperament', { t: t(`temperament.${s.temperament ?? 'glutton'}`) })}</p>
-      <p className="muted">{t('web.position', { x: s.q, y: s.r })}</p>
+      <p className="muted">{t('web.position', { x: s.xy.x, y: s.xy.y })}</p>
       <ActionButtons actions={view.data!.actions} onAct={action.act} pendingKey={action.pendingKey} error={action.error} />
       {config.data?.botUsername && <p className="hint">{t('web.start_hint', { bot: config.data.botUsername })}</p>}
     </>

@@ -84,7 +84,9 @@ const combat = createCombatService({ database, clock: systemClock });
 const afk = createAfkService({ database, clock: systemClock, movement, activity, combat });
 // Ручное действие выключает АФК — до обработчиков кнопок.
 bot.use(manualTakeover({ database, afk }));
-const screen = registerSlimeHandlers(bot, { database, movement, activity, mapPhoto: createMapPhotoService(), biomePhoto: createBiomeMapService() });
+const mapPhoto = createMapPhotoService();
+const biomePhoto = createBiomeMapService();
+const screen = registerSlimeHandlers(bot, { database, movement, activity, mapPhoto, biomePhoto });
 registerLifeHandlers(bot, { database, activity, combat, ...screen });
 registerAfkHandlers(bot, { database, afk, ...screen });
 const digest = createDigestService({ database, clock: systemClock });
@@ -116,7 +118,8 @@ bot.catch((err) => {
 
 async function main() {
   await database.init();
-  startWebServer({ services: { activity, movement, afk } }); // действия сайта — те же сервисы, что у бота
+  // Действия и карты сайта — те же сервисы и кеши, что у бота.
+  startWebServer({ services: { activity, movement, afk }, maps: { photo: mapPhoto, biome: biomePhoto, renderer: require('./src/services/mapRenderer') } });
   const runner = run(bot);
   console.log('[BOOT] Бот запущен');
   // Описание бота — из локалей; ошибка Telegram не мешает работе (GDD §9.0).

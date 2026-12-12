@@ -96,7 +96,7 @@ function activityOf(act) {
 function slimeCore(slime, now) {
   return {
     id: slime.id, name: slime.name, emoji: slime.emoji || null, state: slime.state,
-    q: slime.q, r: slime.r, afk: Boolean(slime.afk), autoplay: Boolean(slime.autoplay_since),
+    q: slime.q, r: slime.r, xy: coords.display(slime.q, slime.r), afk: Boolean(slime.afk), autoplay: Boolean(slime.autoplay_since),
     temperament: slime.temperament || null,
     status: statusOf(slime, now),
     activity: activityOf(slime.activity)

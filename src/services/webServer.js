@@ -29,13 +29,21 @@ function defaultServices(db, clock = systemClock) {
   return { activity, movement, afk: createAfkService({ database: db, clock, movement, activity, combat }) };
 }
 
-/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk }. */
-function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db) } = {}) {
+/** Карты сайта (GDD §15.5): сцена окрестности, карта биома, рендерер — те же, что у бота. */
+function defaultMaps() {
+  const { createMapPhotoService } = require('./mapPhotoService');
+  const { createBiomeMapService } = require('./biomeMapService');
+  const renderer = require('./mapRenderer');
+  return { photo: createMapPhotoService(), biome: createBiomeMapService(), renderer };
+}
+
+/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk }; maps — { photo, biome, renderer } (null — без карт). */
+function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db), maps } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.get('/health', (req, res) => res.json({ ok: true }));
   const actions = createActions({ database: db, ...services });
-  app.use('/api', createApiRouter({ database: db, houseEvents, actions, heartbeatMs }));
+  app.use('/api', createApiRouter({ database: db, houseEvents, actions, maps: maps === undefined ? defaultMaps() : maps, heartbeatMs }));
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir, { index: false, maxAge: '1y', immutable: true, setHeaders: (res, file) => {
       if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
@@ -49,9 +57,9 @@ function createApp({ db = database, houseEvents = createHouseEvents({ database: 
   return app;
 }
 
-function startWebServer({ services } = {}) {
+function startWebServer({ services, maps } = {}) {
   const houseEvents = createHouseEvents({ database });
-  const app = createApp({ houseEvents, ...(services ? { services } : {}) });
+  const app = createApp({ houseEvents, ...(services ? { services } : {}), ...(maps ? { maps } : {}) });
   if (database.isEnabled()) {
     houseEvents.start().then(() => console.log('[WEB] LISTEN house_events'));
   }
@@ -61,4 +69,4 @@ function startWebServer({ services } = {}) {
   return server;
 }
 
-module.exports = { startWebServer, createApp, defaultServices };
+module.exports = { startWebServer, createApp, defaultServices, defaultMaps };

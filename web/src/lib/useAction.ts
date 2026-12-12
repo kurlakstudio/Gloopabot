@@ -3,7 +3,7 @@ import { postAction, type Action, type ApiError } from './api';
 import { actionBody, actionKey } from './actions';
 
 /** Ключи read-моделей, которые действие может изменить — после него перечитываем все три. */
-export const SCREEN_KEYS = [['slime'], ['work'], ['items']];
+export const SCREEN_KEYS = [['slime'], ['work'], ['items'], ['map'], ['biome']];
 
 /**
  * Действие игрока с сайта: POST /api/action/<name>, после — инвалидация read-моделей React Query.

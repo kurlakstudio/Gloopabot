@@ -9,6 +9,8 @@ const session = require('./session');
 const { slimeView } = require('../views/slimeView');
 const { workView } = require('../views/workView');
 const { itemsView } = require('../views/itemsView');
+const { mapView, imageSignature } = require('../views/mapView');
+const { biomeView, guestBiomeView } = require('../views/biomeView');
 const { ActionError } = require('./actions');
 const compression = require('compression');
 
@@ -67,7 +69,7 @@ async function loginAs(database, { id, firstName, username, acceptLanguage }) {
   });
 }
 
-function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
+function createApiRouter({ database, houseEvents, actions, maps = null, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
   const api = express.Router();
   api.use(express.json({ limit: '64kb' }));
   api.use(session.sessionMiddleware);
@@ -110,6 +112,18 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
     return res.json(dict);
   });
 
+  // Гость (GDD §1.5, §13.8): карта биома со странами, без метки и рода — лендинг для новых игроков.
+  api.get('/guest/biome', wrap(async (req, res) => {
+    const view = await guestBiomeView(database, { biome: maps?.biome, lang: LOCALES[req.query.lang] ? req.query.lang : 'ru' });
+    return res.json(view);
+  }));
+  api.get('/guest/biome/image', wrap(async (req, res) => {
+    const lang = LOCALES[req.query.lang] ? req.query.lang : 'ru';
+    const drawn = maps?.biome ? await maps.biome.renderGuest(database, lang) : null;
+    if (!drawn) return res.status(404).json({ error: 'no_image' });
+    return sendImage(req, res, drawn.buffer, drawn.signature);
+  }));
+
   api.use(session.requireUser);
 
   api.get('/me', wrap(async (req, res) => {
@@ -137,6 +151,46 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
   api.get('/work/:id?', screen(workView));
   api.get('/items/:id?', screen(itemsView));
 
+  // 🗺 Карта (этап 3): геометрия сцены и действия — JSON; картинка — JPEG тем же рендерером, что у
+  // бота (?v=подпись сцены — кеш на год, иначе no-cache и ETag).
+  const langOf = (req, me) => (LOCALES[req.query.lang] ? req.query.lang : meJson(me).lang);
+  // Картинка биома — раньше JSON-маршрута: иначе «image» разобрался бы как :id.
+  api.get('/map/biome/image/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const { resolveSlime } = require('../views/common');
+    const { slime } = await resolveSlime(database, me, req.params.id ?? me.slime?.id);
+    const drawn = slime && maps?.biome ? await maps.biome.render(database, slime, langOf(req, me)) : null;
+    if (!drawn?.buffer) return res.status(404).json({ error: 'no_image' });
+    return sendImage(req, res, drawn.buffer, drawn.signature);
+  }));
+  api.get('/map/biome/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const view = await biomeView(database, me, req.params.id ?? me.slime?.id, { biome: maps?.biome, lang: langOf(req, me) });
+    if (!view) return res.status(404).json({ error: 'not_found' });
+    return res.json(view);
+  }));
+  api.get('/map/image/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const { resolveSlime } = require('../views/common');
+    const { slime } = await resolveSlime(database, me, req.params.id ?? me.slime?.id);
+    if (!slime || !maps?.photo || !maps.renderer?.isAvailable()) return res.status(404).json({ error: 'no_image' });
+    const lang = langOf(req, me);
+    const scene = await maps.photo.sceneFor(database, slime, lang);
+    const buffer = maps.renderer.renderMapScene(scene);
+    if (!buffer) return res.status(404).json({ error: 'no_image' });
+    return sendImage(req, res, buffer, imageSignature(scene, lang));
+  }));
+  api.get('/map/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const view = await mapView(database, me, req.params.id ?? me.slime?.id, { lang: langOf(req, me), mapPhoto: maps?.photo });
+    if (!view) return res.status(404).json({ error: 'not_found' });
+    return res.json(view);
+  }));
+
   // Действие игрока: один вызов сервиса; ошибка сервиса — 409 { error: код, ...подробности }.
   api.post('/action/:name', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);
@@ -146,7 +200,7 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
       return res.json(await actions.perform(req.params.name, me, req.body || {}));
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
-      return res.status(err.status).json({ error: err.code, ...err.details });
+      return res.status(err.status).json({ error: err.code, ...(err.key ? { key: err.key } : {}), ...err.details });
     }
   }));
 
@@ -175,6 +229,16 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
     res.status(500).json({ error: 'internal' });
   });
   return api;
+}
+
+/** JPEG карты: ETag по подписи; с ?v=<подпись> — кеш на год, иначе no-cache (304 при совпадении ETag). */
+function sendImage(req, res, buffer, signature) {
+  const etag = `"${signature}"`;
+  res.set('ETag', etag);
+  res.set('Cache-Control', req.query.v === signature ? 'private, max-age=31536000, immutable' : 'private, no-cache');
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  res.type('image/jpeg');
+  return res.send(buffer);
 }
 
 function devLoginId() {

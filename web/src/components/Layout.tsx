@@ -12,9 +12,10 @@ export function slimeLabel(s: { name: string; emoji: string | null }) {
   return s.emoji ? `${s.emoji} ${s.name}` : s.name;
 }
 
-/** Разделы сайта (нижнее меню бота: 🟢 🔨 🎒; карта и АФК — следующие этапы). */
+/** Разделы сайта (нижнее меню бота: 🟢 🗺 🔨 🎒; АФК — этап 4). */
 const TABS: { to: string; key: string; icon: string }[] = [
   { to: '/', key: 'web.nav_slime', icon: '🟢' },
+  { to: '/map', key: 'web.nav_map', icon: '🗺' },
   { to: '/work', key: 'web.nav_work', icon: '🔨' },
   { to: '/items', key: 'web.nav_items', icon: '🎒' }
 ];

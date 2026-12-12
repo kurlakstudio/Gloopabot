@@ -59,7 +59,7 @@ export interface Activity {
 }
 
 export interface SlimeCore {
-  id: number; name: string; emoji: string | null; state: string; q: number; r: number;
+  id: number; name: string; emoji: string | null; state: string; q: number; r: number; xy: XY;
   afk: boolean; autoplay: boolean; temperament: string | null; status: Status; activity: Activity | null;
 }
 
@@ -74,7 +74,19 @@ export type Action =
   | { name: 'equip'; itemId: number; typeKey: string; slot: string }
   | { name: 'unequip'; slot: string; itemId: number; typeKey: string }
   | { name: 'repair'; itemId: number; typeKey: string; material: string; cost: number }
-  | { name: 'craft'; recipe: string; output: string; quantity: number; minutes: number };
+  | { name: 'craft'; recipe: string; output: string; quantity: number; minutes: number }
+  | { name: 'step'; dir: Dir; q: number; r: number; terrain: string; flooded: boolean; stepMs: number }
+  | { name: 'move'; q?: number; r?: number }
+  | { name: 'goto'; target: string; kind: GotoKind; q: number; r: number; steps: number }
+  | { name: 'waypoint_add'; q: number; r: number; here: boolean }
+  | { name: 'waypoint_rename'; id: number; newName?: string }
+  | { name: 'waypoint_remove'; id: number };
+
+export type Dir = 'nw' | 'ne' | 'w' | 'e' | 'sw' | 'se';
+export type GotoKind = 'exit' | 'start' | 'building' | 'waypoint' | 'territory';
+export type Named = { ru: string | null; en: string | null };
+/** Координаты для игрока («x, y», sim/coords) — не осевые q, r. */
+export type XY = { x: number; y: number };
 
 export interface Tutorial { step: string; n: number; total: number }
 
@@ -135,3 +147,51 @@ export interface ItemsView {
 }
 
 export interface Config { botUsername: string | null; devLogin: boolean; localeVersion: string }
+
+export interface MapTile {
+  q: number; r: number; xy: XY; x: number; y: number; terrain: string; territoryId: number | null; distance: number;
+  flooded: boolean; passable: boolean; slimes: number; buildings: string[]; monsters: string[];
+  boss: { key: string; hp: number; hpMax: number } | null; icons: { resource: string; level: string }[];
+  realm: { rulerId: number; own: boolean } | null;
+}
+export interface MapContextTile { q: number; r: number; xy: XY; x: number; y: number; terrain: string; distance: number; passable: boolean }
+export interface MapScene {
+  signature: string; width: number; height: number; hex: { size: number; squash: number };
+  tiles: MapTile[]; context: MapContextTile[];
+  labels: { territoryId: number; text: string; x: number; y: number }[];
+  realmLabels: { text: string; own: boolean; color: string; x: number; y: number }[];
+}
+export interface GotoTarget {
+  key: string; kind: GotoKind; q: number; r: number; xy: XY; steps: number; name?: string | null; terrain?: string | null;
+  territory?: Named; buildingKind?: string; status?: string; starterZone?: boolean;
+}
+export interface Waypoint { id: number; q: number; r: number; xy: XY; name: string | null; terrain: string | null; territory: Named }
+export interface MapView {
+  now: string;
+  locked: Tutorial | null;
+  slime: SlimeCore;
+  cell?: {
+    q: number; r: number; xy: XY; terrain: string; territoryId: number | null; starterZone: boolean;
+    region: Named; district: Named; territory: Named;
+    owner: { houseId: number; own: boolean; houseName: string | null; firstSlime: string | null; realmName: string | null; access: string; toll: { coin: string; amount: number } | null } | null;
+    buildings: { id: number; kind: string; status: string; houseId: number; own: boolean }[];
+  };
+  climate?: { season: string; day: number; weather: string };
+  nearby?: { id: number; name: string; houseId: number; houseName: string | null; own: boolean }[];
+  arrows?: { dir: Dir; q: number; r: number; xy: XY; terrain: string | null; passable: boolean; flooded: boolean; stepMs: number | null }[];
+  overload?: boolean;
+  route?: { q: number; r: number }[];
+  scene?: MapScene | null;
+  targets?: GotoTarget[];
+  waypoints?: { list: Waypoint[]; max: number; mastered: boolean; editable: boolean; candidates: { q: number; r: number; xy: XY; terrain: string | null; territory: Named; here: boolean }[] };
+  actions: Action[];
+}
+export interface BiomeView {
+  now: string; slime: SlimeCore; biome: Named;
+  where: { region: Named; district: Named; territory: Named };
+  route: { q: number; r: number; territory: Named; steps: number } | null;
+  house: { slimes: number; buildings: number; sites: number };
+  realms: { rulerId: number; name: string; own: boolean; color: string; cells: number }[];
+  afkRoutes: { slimeId: number; name: string; color: string; loop: boolean; stops: number }[];
+}
+export interface GuestBiome { biome: Named; realms: BiomeView['realms'] }

@@ -8335,6 +8335,14 @@
     "actions": "Actions",
     "no_actions": "Nothing to do right now — the slime is busy or in trouble.",
     "no_recipes": "No recipe you have the materials for.",
-    "storages_here": "📦 Storages on this cell: {{list}} — storage on the site comes later, use the bot for now."
+    "storages_here": "📦 Storages on this cell: {{list}} — storage on the site comes later, use the bot for now.",
+    "nav_map": "Map",
+    "map_slimes": "slimes: {{n}}",
+    "map_click_go": "click — go here",
+    "map_click_hint": "Click a cell to walk there",
+    "map_no_image": "Map image unavailable — no canvas on the server.",
+    "map_overload": "🐌 Overloaded: each step takes twice as long — unload in 🎒 Items.",
+    "goto_steps": "steps: {{n}}",
+    "guest_realms": "🏳 Realms:"
   }
 }

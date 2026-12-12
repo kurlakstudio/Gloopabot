@@ -15,9 +15,7 @@ const pvpSim = require('../sim/pvp');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
 const needs = require('../sim/needs');
-const { remainingSteps, stepDurationMs } = require('../sim/movement');
-const hex = require('../sim/hex');
-const { isPassable } = require('../sim/terrain');
+const { remainingSteps } = require('../sim/movement');
 const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
 const { FOOD, FOOD_POISON, POISON_BY_KEY } = require('../constants/needs');
@@ -41,6 +39,7 @@ const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { SWITCHER_MAX } = require('../constants/slimes');
 const { statusOf } = require('../views/common');
 const { workModel, shelterOf } = require('../views/workView');
+const { arrowsOf } = require('../views/mapView');
 const { itemsModel } = require('../views/itemsView');
 
 /** Открыта ли возможность на пути новичка (GDD §9.4); без ctx.unlocked (тесты, воркер) — открыто. */
@@ -80,21 +79,18 @@ function msText(ms) {
 }
 
 /**
- * Подпись стрелки: куда ведёт (ландшафт соседней клетки) и сколько идти — с учётом сезона
- * (разлив) и погоды. Непроходимо или край карты — 🚫.
+ * Подпись стрелки по данным read-модели карты (views/mapView.arrowsOf): куда ведёт (ландшафт
+ * соседней клетки) и сколько идти — с учётом сезона (разлив), погоды и перегруза. Непроходимо
+ * или край карты — 🚫.
  */
-async function arrowLabel(db, ctx, slime, dir, now = new Date(), slow = 1) {
-  const head = ctx.accessible ? `${ARROWS[dir]} ${ctx.t(`a11y.dirn_${dir}`)}:` : ARROWS[dir];
-  const fx = worldSim.effectsAt(now);
-  const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
-  const to = hex.neighbor(slime.q, slime.r, dir);
-  const raw = (await world.loadTerrainMap(db))(to.q, to.r);
-  if (!raw || !isPassable(raw)) {
-    const what = raw ? ` ${ctx.t(`terrain.${raw}`)}` : '';
+function arrowLabel(ctx, a) {
+  const head = ctx.accessible ? `${ARROWS[a.dir]} ${ctx.t(`a11y.dirn_${a.dir}`)}:` : ARROWS[a.dir];
+  if (!a.passable) {
+    const what = a.terrain ? ` ${ctx.t(`terrain.${a.terrain}`)}` : '';
     return ctx.accessible ? `${head} 🚫 ${ctx.t('a11y.no_way')}${what}` : `${head} 🚫${what}`;
   }
-  const flood = terrainAt(to.q, to.r) !== raw ? (ctx.accessible ? ` 🌊 ${ctx.t('a11y.flooded')}` : '🌊') : '';
-  return `${head} ${ctx.t(`terrain.${raw}`)}${flood} ${msText(stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier * slow))}`;
+  const flood = a.flooded ? (ctx.accessible ? ` 🌊 ${ctx.t('a11y.flooded')}` : '🌊') : '';
+  return `${head} ${ctx.t(`terrain.${a.terrain}`)}${flood} ${msText(a.stepMs)}`;
 }
 
 function pick(lang, ru, en) {
@@ -418,7 +414,7 @@ async function mapSection(db, ctx, slime) {
   if (moving) {
     kb.text(ctx.t(ctx.accessible ? 'a11y.btn_stop' : 'slime.btn_stop'), 's:stop:map').row();
   } else {
-    for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir, new Date(), load.over ? OVERLOAD.stepMultiplier : 1);
+    for (const a of await arrowsOf(db, slime, new Date(), load.over ? OVERLOAD.stepMultiplier : 1)) arrow[a.dir] = arrowLabel(ctx, a);
     kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
       .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
       .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();

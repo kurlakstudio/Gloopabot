@@ -131,6 +131,18 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
    * null — картинки не будет (нет canvas или мир пуст).
    */
   async function get(db, slime, lang, { fresh = false } = {}) {
+    const drawn = await render(db, slime, lang, { cached: !fresh });
+    if (!drawn) return null;
+    if (drawn.fileId) return { media: drawn.fileId, signature: drawn.signature, cached: true };
+    return { media: new InputFile(drawn.buffer, 'biome.jpg'), signature: drawn.signature, cached: false };
+  }
+
+  /**
+   * Картинка биома для сайта и бота: JPEG и подпись. cached — вернуть file_id Telegram из кеша, если
+   * есть (тогда buffer не рисуется). null — нет canvas или мир пуст.
+   * @returns {Promise<{ buffer: Buffer|null, fileId: string|null, signature: string }|null>}
+   */
+  async function render(db, slime, lang, { cached = false } = {}) {
     if (!renderer.isAvailable()) return null;
     const data = await loadCells(db);
     if (!data.rows.length) return null;
@@ -144,16 +156,36 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const afkKey = JSON.stringify(afk.map((a) => [a.color, a.loop, a.cells.map((c) => `${c.q},${c.r}`).join(';'), a.stops.map((st) => st.acts.map((x) => x.asset))]));
     const signature = crypto.createHash('sha1')
       .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}|${afkKey}`).digest('hex');
-    const hit = fresh ? null : photos.get(signature);
-    if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { media: hit.fileId, signature, cached: true };
+    const hit = cached ? photos.get(signature) : null;
+    if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { buffer: null, fileId: hit.fileId, signature };
     const { layout, base } = layoutFor(lang, data);
     const kit = renderer.drawingKit();
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
     biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk);
-    const buffer = cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality });
-    return { media: new InputFile(buffer, 'biome.jpg'), signature, cached: false };
+    return { buffer: cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality }), fileId: null, signature };
+  }
+
+  /**
+   * Карта биома для гостя сайта (GDD §13.8, §1.5): основа и страны (все — чужие), без метки, рода и
+   * маршрутов. null — нет canvas или мир пуст.
+   * @returns {Promise<{ buffer: Buffer, signature: string }|null>}
+   */
+  async function renderGuest(db, lang) {
+    if (!renderer.isAvailable()) return null;
+    const data = await loadCells(db);
+    if (!data.rows.length) return null;
+    const { layout, base } = layoutFor(lang, data);
+    const countries = await realms(db, { house_id: null, q: 0, r: 0 }, lang);
+    const realmsKey = JSON.stringify(countries.map((r) => [r.rulerId, r.name, r.cells.map((c) => `${c.q},${c.r}`).join(';')]));
+    const signature = crypto.createHash('sha1').update(`guest|${lang}|${data.version}|${realmsKey}`).digest('hex');
+    const kit = renderer.drawingKit();
+    const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(base, 0, 0);
+    biomeMap.drawRealms(ctx, layout, countries, kit);
+    return { buffer: cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality }), signature };
   }
 
   function remember(signature, message) {
@@ -169,7 +201,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     photos.delete(signature);
   }
 
-  return { get, remember, forget, biomeName, houseMarks, realms, afkRoutes, cacheSize: () => photos.size };
+  return { get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

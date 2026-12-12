@@ -252,4 +252,127 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await request(app).get('/api/locale/ru?v=old')).headers['cache-control']).toBe('no-cache');
     });
   });
+
+  // ── Этап 3: карта ───────────────────────────────────────────────────────────
+  describe('карта', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    let hasCanvas = true;
+    try { require('canvas'); } catch (err) { hasCanvas = false; }
+
+    beforeAll(async () => {
+      await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false WHERE id = $1', [slime.id]);
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+
+    test('/api/map: клетка, сезон, 6 стрелок, сцена 19 клеток с фоном, цели «Идти к…», метки, действия', async () => {
+      const res = await get('/api/map?lang=ru');
+      expect(res.status).toBe(200);
+      const m = res.body;
+      expect(m.locked).toBeNull();
+      expect(m.cell).toMatchObject({ q: slime.q, r: slime.r, terrain: 'meadow', starterZone: true, region: { ru: expect.any(String) } });
+      expect(m.climate).toMatchObject({ season: expect.any(String), day: expect.any(Number), weather: expect.any(String) });
+      expect(m.arrows).toHaveLength(6);
+      expect(m.arrows.find((a) => a.passable)).toMatchObject({ stepMs: expect.any(Number), terrain: expect.any(String) });
+      expect(m.scene.tiles).toHaveLength(19);
+      expect(m.scene.context.length).toBeGreaterThan(10);
+      expect(m.scene.hex).toEqual({ size: 100, squash: 0.66 });
+      expect(m.scene.signature).toMatch(/^[0-9a-f]{16}$/);
+      expect(m.scene.tiles.find((t) => t.q === slime.q && t.r === slime.r)).toMatchObject({ distance: 0, passable: true });
+      expect(m.targets.map((g) => g.kind)).toEqual(expect.arrayContaining(['exit', 'start', 'territory']));
+      expect(m.waypoints).toMatchObject({ list: [], max: 3, mastered: false, editable: false, candidates: [] });
+      const names = m.actions.map((a) => a.name);
+      expect(names).toEqual(expect.arrayContaining(['step', 'move', 'goto']));
+      expect(names).not.toContain('waypoint_add');
+      expect(m.actions.filter((a) => a.name === 'step').length).toBe(m.arrows.filter((a) => a.passable).length);
+    });
+
+    test('картинка карты — JPEG тем же рендерером; с ?v=подпись — кеш на год; ETag → 304', async () => {
+      if (!hasCanvas) return;
+      const m = (await get('/api/map?lang=ru')).body;
+      const img = await get(`/api/map/image?lang=ru&v=${m.scene.signature}`);
+      expect(img.status).toBe(200);
+      expect(img.headers['content-type']).toBe('image/jpeg');
+      expect(img.headers['cache-control']).toContain('immutable');
+      expect(img.headers.etag).toBe(`"${m.scene.signature}"`);
+      expect((await get('/api/map/image?lang=ru').set('If-None-Match', img.headers.etag)).status).toBe(304);
+      expect((await get('/api/map/image?lang=ru')).headers['cache-control']).toBe('private, no-cache');
+    });
+
+    test('шаг стрелкой — путь; повтор — already_moving ключом move.error_*; в пути только «Стоп»; стоп', async () => {
+      const m = (await get('/api/map')).body;
+      const step = m.actions.find((a) => a.name === 'step');
+      const res = await post('step', { dir: step.dir });
+      expect(res.status).toBe(200);
+      const s = await players.getSlime(database, slime.id);
+      expect(s.activity).toMatchObject({ type: 'move', dir: step.dir, target: { q: step.q, r: step.r } });
+      const again = await post('step', { dir: step.dir });
+      expect(again.status).toBe(409);
+      expect(again.body).toEqual({ error: 'already_moving', key: 'move.error_already_moving' });
+      const moving = (await get('/api/map')).body;
+      expect(moving.actions).toEqual([{ name: 'stop' }]);
+      expect(moving.route).toEqual([{ q: step.q, r: step.r }]);
+      expect((await post('stop')).body.result.stopped).toBe(true);
+      expect((await post('step', { dir: 'up' })).status).toBe(400);
+    });
+
+    test('клик по клетке — путь из нескольких шагов; «уже здесь» и «не пройти» — ключами; «Идти к…» — к центру стартовой зоны', async () => {
+      const m = (await get('/api/map')).body;
+      const far = m.scene.tiles.find((t) => t.distance === 2 && t.passable);
+      const res = await post('move', { q: far.q, r: far.r });
+      expect(res.status).toBe(200);
+      expect((await players.getSlime(database, slime.id)).activity.path.length).toBe(2);
+      expect((await post('move', { q: slime.q, r: slime.r })).body).toMatchObject({ error: 'already_here', key: 'move.already_here' });
+      await post('stop');
+      const sea = m.scene.context.find((t) => !t.passable);
+      if (sea) expect((await post('move', { q: sea.q, r: sea.r })).body).toMatchObject({ error: 'no_path', key: 'move.error_no_path' });
+      const start = m.targets.find((g) => g.kind === 'start');
+      if (start.steps === 0) expect((await post('goto', { target: 'start' })).body.error).toBe('already_here');
+      else expect((await post('goto', { target: 'start' })).body.ok).toBe(true);
+      await post('stop');
+      expect((await post('goto', { target: 'x1' })).status).toBe(400);
+      expect((await post('goto', { target: 'm999' })).body.key).toBe('move.error_no_path');
+    });
+
+    test('метки: без «Странствия» — need_travel ключом; с ним — поставить здесь, назвать, убрать', async () => {
+      expect((await post('waypoint_add', { q: slime.q, r: slime.r })).body).toEqual({ error: 'need_travel', key: 'slime.wp_error_need_travel' });
+      await items.saveSkill(database, slime.id, 'travel', { practice: 10, manual_successes: 5, mastered_at: new Date() }, new Date());
+      const m = (await get('/api/map')).body;
+      expect(m.waypoints.editable).toBe(true);
+      expect(m.waypoints.candidates[0]).toMatchObject({ q: slime.q, r: slime.r, here: true });
+      const added = await post('waypoint_add', { q: slime.q, r: slime.r });
+      expect(added.body.ok).toBe(true);
+      const id = added.body.result.id;
+      expect((await post('waypoint_rename', { id, name: 'Дом' })).body.result).toEqual({ name: 'Дом' });
+      const after = (await get('/api/map')).body;
+      expect(after.waypoints.list).toEqual([expect.objectContaining({ id, name: 'Дом' })]);
+      expect(after.targets.find((g) => g.kind === 'waypoint')).toMatchObject({ key: `m${id}`, name: 'Дом' });
+      expect((await post('waypoint_rename', { id, name: '' })).body.key).toBe('slime.wp_error_bad_name');
+      expect((await post('waypoint_remove', { id })).body.ok).toBe(true);
+      expect((await get('/api/map')).body.waypoints.list).toEqual([]);
+    });
+
+    test('путь новичка: карта до шага «eat» закрыта — locked и too_early на шаг', async () => {
+      await database.query("UPDATE users SET tutorial = '{}'::jsonb WHERE user_id = $1", [USER]);
+      const m = (await get('/api/map')).body;
+      expect(m.locked).toMatchObject({ step: 'name', n: 1 });
+      expect(m.actions).toBeUndefined();
+      expect((await post('step', { dir: 'e' })).body.error).toBe('too_early');
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+
+    test('карта биома: JSON с названием и адресом, картинка; гостю — биом и картинка без cookie', async () => {
+      const b = await get('/api/map/biome?lang=ru');
+      expect(b.status).toBe(200);
+      expect(b.body).toMatchObject({ biome: { ru: expect.any(String) }, where: { territory: { ru: expect.any(String) } }, realms: [], afkRoutes: [] });
+      const guest = await request(app).get('/api/guest/biome?lang=en');
+      expect(guest.status).toBe(200);
+      expect(guest.body.biome.en).toBeTruthy();
+      if (!hasCanvas) return;
+      expect((await get('/api/map/biome/image?lang=ru')).headers['content-type']).toBe('image/jpeg');
+      const gi = await request(app).get('/api/guest/biome/image?lang=ru');
+      expect(gi.status).toBe(200);
+      expect(gi.headers['content-type']).toBe('image/jpeg');
+    });
+  });
 });
