@@ -1,4 +1,4 @@
-const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -37,6 +37,14 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseItemArgs('flatbread 0')).toEqual({ item: 'flatbread', n: 0 });
     expect(parseItemArgs('reed 300')).toEqual({ item: 'reed', n: 300 });
     for (const bad of ['', undefined, 'gold 5', 'club', 'boot', 'reed 301', 'reed -1', 'reed x', 'reed 1 2']) expect(parseItemArgs(bad)).toBeNull();
+  });
+
+  test('/admin_fatigue: пусто — максимум, 0..100 — как есть; прочее — синтаксис', () => {
+    expect(parseFatigueArgs('')).toBe(100);
+    expect(parseFatigueArgs(undefined)).toBe(100);
+    expect(parseFatigueArgs(' 0 ')).toBe(0);
+    expect(parseFatigueArgs('40')).toBe(40);
+    for (const bad of ['101', '-1', 'x', '1.5', '10 20']) expect(parseFatigueArgs(bad)).toBeNull();
   });
 
   test('/admin_terrain: ключ проходимого ландшафта; река, горы, пусто — синтаксис', () => {

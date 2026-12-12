@@ -628,6 +628,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   /** Съесть предмет (в транзакции вызывающего, слайм заблокирован): сытость или отравление. */
   async function eatItem(db, slime, item, now) {
     {
+      // Во сне слайм не ест (GDD §3.5.1) — ни сам, ни с руки игрока.
+      if (slime.activity?.type === 'sleep') throw new ActivityError('sleeping');
       const refusal = needs.eatRefusal(slime.food_slots, item.type_key, now);
       if (refusal) throw new ActivityError(refusal);
       await items.takeOneById(db, slime.id, item.id);

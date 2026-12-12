@@ -197,6 +197,20 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await expect(activity.eat(slime.id, rest.id)).rejects.toMatchObject({ code: 'same_food' });
   });
 
+  test('во сне есть нельзя (GDD §3.5.1): ошибка «sleeping», еда цела; проснулся — ест', async () => {
+    const slime = await slimeAt(meadowCell);
+    await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 1 });
+    const [berries] = await items.listInventory(database, slime.id);
+    await players.updateSlimeNeeds(database, slime.id, { fatigue: 100 });
+    await activity.startSleep(slime.id);
+    await expect(activity.eat(slime.id, berries.id)).rejects.toMatchObject({ code: 'sleeping' });
+    expect((await items.countByType(database, slime.id)).berries).toBe(1);
+    expect((await players.getSlime(database, slime.id)).food_slots).toHaveLength(0);
+    await finishActivity();
+    await activity.eat(slime.id, berries.id);
+    expect((await players.getSlime(database, slime.id)).food_slots).toHaveLength(1);
+  });
+
   test('полная усталость: нельзя ни добывать, ни идти — только спать; сон снимает усталость', async () => {
     const slime = await slimeAt(meadowCell);
     await players.updateSlimeNeeds(database, slime.id, { fatigue: 100 });

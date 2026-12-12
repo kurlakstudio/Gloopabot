@@ -585,7 +585,8 @@ async function itemsSection(db, ctx, slime) {
   // «Съесть» — у лучшей по качеству стопки этой еды.
   const bestFood = {};
   for (const it of inv) if (FOODS[it.type_key] && (!bestFood[it.type_key] || it.quality > bestFood[it.type_key].quality)) bestFood[it.type_key] = it;
-  const cantEat = { same_food: new Set(), slots_full: new Set() };
+  const cantEat = { same_food: new Set(), slots_full: new Set(), sleeping: new Set() };
+  const asleep = slime.activity?.type === 'sleep'; // во сне не ест (GDD §3.5.1)
   for (const it of inv) {
     const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
     if (GEAR[it.type_key]) {
@@ -606,7 +607,7 @@ async function itemsSection(db, ctx, slime) {
       item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: qualityMark(ctx, it.quality), maker
     }));
     if (FOODS[it.type_key] && !eatOffered.has(it.type_key) && bestFood[it.type_key] === it) {
-      const refusal = needs.eatRefusal(slime.food_slots, it.type_key, now);
+      const refusal = asleep ? 'sleeping' : needs.eatRefusal(slime.food_slots, it.type_key, now);
       if (!refusal) {
         eatOffered.add(it.type_key);
         kb.text(ctx.t('inventory.eat', { item: stackName(ctx, it) }), `a:eat:${it.id}`).row();
@@ -617,6 +618,7 @@ async function itemsSection(db, ctx, slime) {
     lines.push('', ctx.t('inventory.cant_eat_same', { items: [...cantEat.same_food].join(', '), pct: Math.round(FOOD.canEatBelowStrength * 100) }));
   }
   if (cantEat.slots_full.size) lines.push('', ctx.t('inventory.cant_eat_full', { slots: FOOD.slots }));
+  if (cantEat.sleeping.size) lines.push('', ctx.t('inventory.cant_eat_sleeping'));
   // Склад рода на этой территории (слой 7b).
   const st = await houseService.storageHere(db, slime);
   if (st) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : st.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();

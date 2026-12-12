@@ -317,6 +317,28 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await database.query("DELETE FROM items WHERE type_key = 'baked_mushrooms' AND container_id = $1", [user.selected_slime_id]);
   });
 
+  test('спящему «Съесть» не предлагается, а старая кнопка отказывает (GDD §3.5.1)', async () => {
+    const ctx = createCtx(2001);
+    const user = await players.getUser(database, 2001);
+    const id = user.selected_slime_id;
+    await database.query("UPDATE slimes SET food_slots = '[]' WHERE id = $1", [id]);
+    await items.addToInventory(database, id, { typeKey: 'berries', quantity: 2 });
+    await bot.sendCallback(ctx, 'a:inv');
+    const eat = buttons(ctx.out.edits.at(-1).extra).find((b) => b.startsWith('a:eat:'));
+    expect(eat).toBeDefined(); // бодрствует — кнопка есть (регрессия)
+    await database.query('UPDATE slimes SET activity = $2 WHERE id = $1',
+      [id, JSON.stringify({ type: 'sleep', started_at: new Date().toISOString(), minutes: 300 })]);
+    await bot.sendCallback(ctx, 'a:inv');
+    const inv = ctx.out.edits.at(-1);
+    expect(buttons(inv.extra).some((b) => b.startsWith('a:eat:'))).toBe(false);
+    expect(inv.text).toContain('во сне не едят');
+    await bot.sendCallback(ctx, eat);
+    expect(ctx.out.answers.pop()).toMatchObject({ text: expect.stringContaining('спит'), show_alert: true });
+    expect((await items.countByType(database, id)).berries).toBe(2);
+    await database.query("UPDATE slimes SET activity = NULL, food_slots = '[]' WHERE id = $1", [id]);
+    await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'berries'", [id]);
+  });
+
   test('«Действия» — ресурсы ландшафта и сон; «Инвентарь» — еда с кнопкой «Съесть»', async () => {
     const ctx = createCtx(2001);
     await bot.sendCallback(ctx, 'a:menu');
@@ -997,6 +1019,34 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCommand(stranger, 'admin_item');
     expect(stranger.out.replies).toHaveLength(0);
     expect((await itemsRepo.countByType(database, sid)).wild_grain || 0).toBe(before);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
+  test('/admin_fatigue: усталость выбранного слайма ровно n (по умолчанию 100), повтор — то же; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    for (let i = 0; i < 2; i++) {
+      admin.match = '';
+      await bot.sendCommand(admin, 'admin_fatigue');
+      expect(admin.out.replies.pop().text).toBe('😴 Усталость выбранного слайма: 100/100.');
+      expect(Number((await players.getSlime(database, id)).fatigue)).toBe(100);
+    }
+    admin.match = '0';
+    await bot.sendCommand(admin, 'admin_fatigue');
+    expect(Number((await players.getSlime(database, id)).fatigue)).toBe(0);
+    admin.match = '200';
+    await bot.sendCommand(admin, 'admin_fatigue');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_fatigue');
+
+    const stranger = createCtx(2001);
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    const before = Number((await players.getSlime(database, sid)).fatigue);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_fatigue');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect(Number((await players.getSlime(database, sid)).fatigue)).toBe(before);
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 

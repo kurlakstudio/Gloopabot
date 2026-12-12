@@ -21,6 +21,7 @@ const adminHunt = require('../services/adminHuntService');
 const adminDigest = require('../services/adminDigestService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
+const { FATIGUE } = require('../constants/needs');
 const { renderMessage, splitLongText } = require('../worker/sender');
 
 /**
@@ -109,6 +110,18 @@ function parseItemArgs(arg) {
   return n <= adminItem.ADMIN_ITEM_MAX ? { item: parts[0], n } : null;
 }
 
+/**
+ * Аргумент /admin_fatigue: усталость 0..FATIGUE.max, пусто — FATIGUE.max.
+ * @returns {number|null}
+ */
+function parseFatigueArgs(arg) {
+  const a = String(arg || '').trim();
+  if (!a) return FATIGUE.max;
+  if (!/^\d+$/.test(a)) return null;
+  const n = Number(a);
+  return n <= FATIGUE.max ? n : null;
+}
+
 function registerAdminHandlers(bot, { database, combat = null, digest = null }) {
   // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
   // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
@@ -195,6 +208,24 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
     const n = await database.transaction((db) => adminItem.setBagItem(db, user.selected_slime_id, args.item, args.n));
     logAdminAction(ctx, 'item', { slimeId: user.selected_slime_id, item: args.item, n });
     await ctx.reply(ctx.t('admin.item_done', { item: ctx.t(`item.${args.item}`), n }));
+  }));
+
+  // /admin_fatigue [n] — у выбранного слайма усталость ровно n (по умолчанию максимум): чтобы
+  // уложить спать кнопкой «💤 Поспать» и проверить, что во сне не едят (GDD §3.5.1).
+  bot.command('admin_fatigue', adminOnly(async (ctx) => {
+    const n = parseFatigueArgs(ctx.match);
+    if (n === null) {
+      await ctx.reply(ctx.t('admin.fatigue_usage', { max: FATIGUE.max }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    await players.updateSlimeNeeds(database, user.selected_slime_id, { fatigue: n });
+    logAdminAction(ctx, 'fatigue', { slimeId: user.selected_slime_id, fatigue: n });
+    await ctx.reply(ctx.t('admin.fatigue_done', { n, max: FATIGUE.max }));
   }));
 
   // /admin_starter — выбранный (свободный) слайм встаёт в центр стартовой зоны: проверить
@@ -389,4 +420,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly };
