@@ -667,9 +667,10 @@ async function itemsSection(db, ctx, slime) {
   }
   if (cantEat.slots_full.size) lines.push('', ctx.t('inventory.cant_eat_full', { slots: FOOD.slots }));
   if (cantEat.sleeping.size) lines.push('', ctx.t('inventory.cant_eat_sleeping'));
-  // Склад рода на этой территории (слой 7b).
-  const st = await houseService.storageHere(db, slime);
-  if (st && can(ctx, 'storage')) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : st.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();
+  // Склады здесь (слой 7b): шалаш может стоять на клетке усадьбы — кнопка у каждого склада.
+  if (can(ctx, 'storage')) {
+    for (const st of await houseService.storagesHere(db, slime)) kb.text(ctx.t(houseService.storageButtonKey(st)), `h:st:${st.id}`).row();
+  }
   if (can(ctx, 'gear')) kb.text(ctx.t('action.btn_gear'), 'a:gear');
   kb.text(ctx.t('slime.btn_refresh'), 'm:items');
   if (can(ctx, 'drop') && inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');

@@ -103,9 +103,9 @@ async function storageScreen(db, ctx, slime, id) {
   if (!s.content.length) lines.push(ctx.t('holdings.storage_empty'));
   for (const it of s.content) lines.push(`• ${stackName(ctx, it)} ×${it.quantity}`);
   const kb = new InlineKeyboard();
-  const here = await houseService.storageHere(db, slime);
-  if (here && Number(here.id) === Number(b.id)) {
-    kb.text(ctx.t('holdings.btn_storage_open'), 'h:st').row();
+  const here = await houseService.storageHere(db, slime, b.id);
+  if (here) {
+    kb.text(ctx.t('holdings.btn_storage_open'), `h:st:${b.id}`).row();
   } else {
     lines.push('', `<i>${ctx.t('holdings.storage_remote')}</i>`);
     if (Number(b.q) !== Number(slime.q) || Number(b.r) !== Number(slime.r)) kb.text(ctx.t('holdings.btn_goto'), `s:goto:b:${b.id}`).row();

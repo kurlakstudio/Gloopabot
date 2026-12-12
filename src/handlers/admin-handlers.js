@@ -13,6 +13,7 @@ const adminLand = require('../services/adminLandService');
 const adminBandit = require('../services/adminBanditService');
 const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
+const adminManorHut = require('../services/adminManorHutService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
@@ -218,6 +219,29 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
     const r = await database.transaction((db) => adminHut.resetHuts(db, slime.house_id, slime.id, herbs));
     logAdminAction(ctx, 'huts_reset', { houseId: slime.house_id, slimeId: slime.id, ...r });
     await ctx.reply(ctx.t('admin.huts_reset_done', { huts: r.huts, n: r.herbs, item: ctx.t('item.herbs') }));
+  }));
+
+  // /admin_manor_hut — роду выбранного слайма готовые усадьба и шалаш на одной клетке, слайм —
+  // туда: проверить, что в «🎒 Вещах» видны оба склада (GDD §3.9.4). Аргументов нет; повтор — то же.
+  bot.command('admin_manor_hut', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.manor_hut_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminManorHut.placeManorHut(db, user.selected_slime_id, new Date()));
+    logAdminAction(ctx, 'manor_hut', { slimeId: user.selected_slime_id, ...r, territory: r.territory?.id });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.manor_hut_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.manor_hut_done', {
+      ...coords.params(r.cell), territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
+    }), { parse_mode: 'HTML' });
   }));
 
   // /admin_item <предмет> [n] — у выбранного слайма в сумке ровно n предмета (по умолчанию 10):

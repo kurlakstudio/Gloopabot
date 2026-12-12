@@ -109,9 +109,9 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }
     // Склад рода, шалаша, усадьбы: на месте — взять/положить; издалека — посмотреть (GDD §8.7).
     if (['storage', 'hut', 'manor'].includes(b.kind) && mine && active) {
-      const st = await houseService.storageHere(database, slime);
-      if (st && Number(st.id) === Number(b.id)) {
-        kb.text(ctx.t(b.kind === 'hut' ? 'house.btn_hut_storage' : b.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();
+      const st = await houseService.storageHere(database, slime, b.id);
+      if (st) {
+        kb.text(ctx.t(houseService.storageButtonKey(b)), `h:st:${b.id}`).row();
       } else {
         kb.text(ctx.t('holdings.btn_view_storage'), `ho:s:${b.id}`).row();
       }
@@ -266,8 +266,9 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   bot.callbackQuery(/^h:tp:(\d+)$/, (ctx) => withSlime(ctx, (slime) => changePrice(ctx, slime, (c) => ({ ...c, price: next(TAVERN.prices, c.price) }))));
 
   // ── Склад рода ──────────────────────────────────────────────────────────────
-  async function showStorage(ctx, slime) {
-    const st = await houseService.storageHere(database, slime);
+  // Несколько складов на клетке (шалаш на клетке усадьбы) — у каждого свой экран: id в кнопках.
+  async function showStorage(ctx, slime, storageId = null) {
+    const st = await houseService.storageHere(database, slime, storageId);
     if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
     const content = await houseService.listStorage(database, st.id);
     const types = new Set(content.map((i) => i.type_key)).size;
@@ -277,43 +278,47 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     for (const it of content) {
       const name = stackName(ctx, it);
       lines.push(`• ${name} ×${it.quantity}`);
-      kb.text(ctx.t('house.btn_take', { item: name, n: 1 }), `h:tk:${it.id}:1`);
-      if (it.quantity > 1) kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all`);
+      kb.text(ctx.t('house.btn_take', { item: name, n: 1 }), `h:tk:${it.id}:1:${st.id}`);
+      if (it.quantity > 1) kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all:${st.id}`);
       kb.row();
     }
-    kb.text(ctx.t('house.btn_put'), 'h:pt').row().text(ctx.t('common.back'), 'm:items');
+    kb.text(ctx.t('house.btn_put'), `h:pt:${st.id}`).row().text(ctx.t('common.back'), 'm:items');
     return edit(ctx, lines.join('\n'), kb);
   }
 
-  bot.callbackQuery('h:st', (ctx) => withSlime(ctx, async (slime) => {
+  // Старые кнопки без id — главный склад клетки.
+  bot.callbackQuery(/^h:st(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
-    return showStorage(ctx, slime);
+    return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
   }));
 
-  bot.callbackQuery('h:pt', (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:pt(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
+    const st = await houseService.storageHere(database, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
+    if (!st) return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
     const inv = await items.listInventory(database, slime.id);
     const kb = new InlineKeyboard();
     // Всё разом: со всей едой или оставив еду в сумке (ест слайм из сумки).
-    if (inv.length) kb.text(ctx.t('house.btn_put_all'), 'h:pa:all').text(ctx.t('house.btn_put_all_but_food'), 'h:pa:nofood').row();
+    if (inv.length) kb.text(ctx.t('house.btn_put_all'), `h:pa:all:${st.id}`).text(ctx.t('house.btn_put_all_but_food'), `h:pa:nofood:${st.id}`).row();
     for (const it of inv) {
       const name = stackName(ctx, it);
-      kb.text(`${name} ×1`, `h:p:${it.id}:1`);
-      if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all`);
+      kb.text(`${name} ×1`, `h:p:${it.id}:1:${st.id}`);
+      if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all:${st.id}`);
       kb.row();
     }
-    kb.text(ctx.t('common.back'), 'h:st');
+    kb.text(ctx.t('common.back'), `h:st:${st.id}`);
     return edit(ctx, ctx.t(inv.length ? 'house.put_title' : 'house.put_empty'), kb);
   }));
 
-  bot.callbackQuery(/^h:pa:(all|nofood)$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:pa:(all|nofood)(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
+    const storageId = ctx.match[2] ? Number(ctx.match[2]) : null;
     let moved = 0;
     let full = false;
     const ok = await attempt(ctx, () => database.transaction(async (db) => {
       for (const it of await items.listInventory(db, slime.id)) {
         if (ctx.match[1] === 'nofood' && FOODS[it.type_key]) continue;
         try {
-          await houseService.putToStorage(db, slime, it.id, it.quantity);
+          await houseService.putToStorage(db, slime, it.id, it.quantity, storageId);
           moved++;
         } catch (err) {
           if (!(err instanceof houseService.HouseError)) throw err;
@@ -324,13 +329,14 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }), full ? 'house.put_all_partial' : 'house.put_all_done', () => ({ n: moved }));
     if (!ok) return undefined;
     if (full) await ctx.reply(ctx.t('house.put_all_partial', { n: moved }));
-    return showStorage(ctx, slime);
+    return showStorage(ctx, slime, storageId);
   }));
 
-  bot.callbackQuery(/^h:(p|tk):(\d+):(1|all)$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:(p|tk):(\d+):(1|all)(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
     const fn = ctx.match[1] === 'p' ? houseService.putToStorage : houseService.takeFromStorage;
     const qty = ctx.match[3] === 'all' ? Infinity : 1;
-    if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty)))) return showStorage(ctx, slime);
+    const storageId = ctx.match[4] ? Number(ctx.match[4]) : null;
+    if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty, storageId)))) return showStorage(ctx, slime, storageId);
     return undefined;
   }));
 

@@ -34,23 +34,42 @@ class HouseError extends Error {
  * Склад, которым слайм пользуется здесь: свой шалаш или своя усадьба на этой клетке (их склады —
  * только на клетке, GDD §3.9), иначе свой склад рода на территории.
  */
-async function storageHere(db, slime) {
-  // На клетке своего шалаша или усадьбы — их склад, даже если на территории есть склад рода
-  // (иначе он был бы недоступен).
+/**
+ * Все склады рода, доступные слайму здесь (GDD §3.9.4): свой шалаш и усадьба на этой клетке
+ * (шалаш клетку не занимает — может стоять на клетке усадьбы), затем склад рода территории.
+ */
+async function storagesHere(db, slime) {
   const { rows: huts } = await db.query(
     `SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind IN ('hut', 'manor') AND house_id = $3 AND status = 'active' AND upgrade_of IS NULL
-      ORDER BY kind = 'hut' DESC, id LIMIT 1`,
+      ORDER BY kind = 'hut' DESC, id`,
     [slime.q, slime.r, slime.house_id]
   );
-  if (huts[0]) return huts[0];
+  const list = [...huts];
   const cell = await db.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [slime.q, slime.r]);
   const territoryId = cell.rows[0]?.territory_id;
-  if (!territoryId) return null;
-  const { rows } = await db.query(
-    "SELECT * FROM buildings WHERE territory_id = $1 AND kind = 'storage' AND house_id = $2 AND status = 'active' ORDER BY id LIMIT 1",
-    [territoryId, slime.house_id]
-  );
-  return rows[0] || null;
+  if (territoryId) {
+    const { rows } = await db.query(
+      "SELECT * FROM buildings WHERE territory_id = $1 AND kind = 'storage' AND house_id = $2 AND status = 'active' ORDER BY id LIMIT 1",
+      [territoryId, slime.house_id]
+    );
+    if (rows[0]) list.push(rows[0]);
+  }
+  return list;
+}
+
+/**
+ * Склад здесь: с storageId — именно он, если доступен отсюда; без — главный (шалаш, усадьба,
+ * склад рода — в таком порядке; его же берёт АФК).
+ */
+async function storageHere(db, slime, storageId = null) {
+  const list = await storagesHere(db, slime);
+  if (storageId) return list.find((b) => Number(b.id) === Number(storageId)) || null;
+  return list[0] || null;
+}
+
+/** Ключ подписи кнопки склада по виду постройки. */
+function storageButtonKey(b) {
+  return b.kind === 'hut' ? 'house.btn_hut_storage' : b.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage';
 }
 
 async function listStorage(db, storageId) {
@@ -69,8 +88,8 @@ async function storageSlots(db, storage) {
 }
 
 /** Положить вещь из сумки на склад (стоя на его территории). */
-async function putToStorage(db, slime, itemId, quantity) {
-  const st = await storageHere(db, slime);
+async function putToStorage(db, slime, itemId, quantity, storageId = null) {
+  const st = await storageHere(db, slime, storageId);
   if (!st) throw new HouseError('no_storage');
   const { rows } = await db.query(
     "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 AND equipped_slot IS NULL FOR UPDATE",
@@ -104,8 +123,8 @@ async function dropItem(db, slime, itemId, quantity) {
 }
 
 /** Взять со склада в сумку. */
-async function takeFromStorage(db, slime, itemId, quantity) {
-  const st = await storageHere(db, slime);
+async function takeFromStorage(db, slime, itemId, quantity, storageId = null) {
+  const st = await storageHere(db, slime, storageId);
   if (!st) throw new HouseError('no_storage');
   const { rows } = await db.query('SELECT * FROM items WHERE id = $1 AND container_type = $2 AND container_id = $3 FOR UPDATE', [itemId, STORAGE, st.id]);
   const item = rows[0];
@@ -396,7 +415,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   storageSlots, dropItem,
-  HouseError, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, storagesHere, storageButtonKey, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

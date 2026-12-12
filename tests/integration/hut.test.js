@@ -184,18 +184,18 @@ describeDb('шалаш (PostgreSQL)', () => {
     const out = a.out.edits.at(-1);
     expect(out.text).toContain('Шалаш');
     expect(out.text).toContain('Содержание: не нужно');
-    expect(buttons(out.extra)).toEqual(expect.arrayContaining([`h:sh:${hut.id}`, 'h:st']));
+    expect(buttons(out.extra)).toEqual(expect.arrayContaining([`h:sh:${hut.id}`, `h:st:${hut.id}`]));
     // Склад шалаша так и называется — не «Склад рода».
-    await bot.sendCallback(a, 'h:st');
+    await bot.sendCallback(a, `h:st:${hut.id}`);
     expect(a.out.edits.at(-1).text).toContain('Склад шалаша');
     expect(a.out.edits.at(-1).text).not.toContain('Склад рода');
     // «Положить всё, кроме еды»: еда остаётся в сумке, остальное — на склад.
     await database.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [hut.id]);
     await items.addToInventory(database, A.slime.id, { typeKey: 'wood', quantity: 3 });
     await items.addToInventory(database, A.slime.id, { typeKey: 'berries', quantity: 2 });
-    await bot.sendCallback(a, 'h:pt');
-    expect(buttons(a.out.edits.at(-1).extra)).toEqual(expect.arrayContaining(['h:pa:all', 'h:pa:nofood']));
-    await bot.sendCallback(a, 'h:pa:nofood');
+    await bot.sendCallback(a, `h:pt:${hut.id}`);
+    expect(buttons(a.out.edits.at(-1).extra)).toEqual(expect.arrayContaining([`h:pa:all:${hut.id}`, `h:pa:nofood:${hut.id}`]));
+    await bot.sendCallback(a, `h:pa:nofood:${hut.id}`);
     const bag = await items.countByType(database, A.slime.id);
     expect(bag.berries).toBe(2);
     expect(bag.wood || 0).toBe(0);
@@ -395,5 +395,54 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(await tx((db) => resetHuts(db, H.houseId, H.slime.id, 30))).toEqual({ huts: 0, herbs: 30 });
     expect((await items.countByType(database, H.slime.id)).herbs).toBe(30);
     await tx((db) => resetHuts(db, O.houseId, O.slime.id, 0));
+  });
+  test('/admin_manor_hut: усадьба и шалаш рода на одной клетке, слайм там, в 🎒 оба склада; повтор — то же; занятому — отказ', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const H = await newHouse(spots[4][0]);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(H.userId);
+    try {
+      const bot = createFakeBot();
+      const movement = createMovementService({ database, clock });
+      registerSlimeHandlers(bot, { database, movement, activity });
+      registerAdminHandlers(bot, { database });
+      const ctx = createCtx(H.userId);
+      ctx.match = 'x';
+      await bot.sendCommand(ctx, 'admin_manor_hut', '/admin_manor_hut x');
+      expect(ctx.out.replies.at(-1).text).toContain('Синтаксис: /admin_manor_hut');
+      ctx.match = '';
+
+      await bot.sendCommand(ctx, 'admin_manor_hut');
+      expect(ctx.out.replies.at(-1).text).toContain('Усадьба и шалаш рода стоят на клетке');
+      const { rows } = await database.query(
+        "SELECT kind, q, r, status FROM buildings WHERE house_id = $1 AND status NOT IN ('ruined', 'cancelled') ORDER BY kind", [H.houseId]
+      );
+      expect(rows.map((b) => `${b.kind}:${b.status}`)).toEqual(['hut:active', 'manor:active']);
+      expect([rows[0].q, rows[0].r]).toEqual([rows[1].q, rows[1].r]);
+      const s = await players.getSlime(database, H.slime.id);
+      expect([s.q, s.r]).toEqual([rows[1].q, rows[1].r]);
+      expect((await houseService.storagesHere(database, s)).map((b) => b.kind)).toEqual(['hut', 'manor']);
+
+      // Повтор — ничего нового.
+      await bot.sendCommand(ctx, 'admin_manor_hut');
+      const { rows: again } = await database.query(
+        "SELECT id FROM buildings WHERE house_id = $1 AND status NOT IN ('ruined', 'cancelled')", [H.houseId]
+      );
+      expect(again).toHaveLength(2);
+
+      // Занятый слайм — отказ, не двигаем.
+      await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [H.slime.id, JSON.stringify({ type: 'gather' })]);
+      await bot.sendCommand(ctx, 'admin_manor_hut');
+      expect(ctx.out.replies.at(-1).text).toContain('Слайм занят');
+      await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [H.slime.id]);
+
+      // Не админу — молчание.
+      const O = await newHouse(spots[4][0]);
+      const octx = createCtx(O.userId);
+      await bot.sendCommand(octx, 'admin_manor_hut');
+      expect(octx.out.replies).toHaveLength(0);
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
   });
 });

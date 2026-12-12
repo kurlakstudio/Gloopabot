@@ -287,11 +287,11 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(buttons(ctx.out.edits[0].extra)).toContain(`h:bd:${st.id}`);
     await bot.sendCallback(ctx, `h:bd:${st.id}`);
     expect(ctx.out.edits[1].text).toContain('Склад рода');
-    expect(buttons(ctx.out.edits[1].extra)).toContain('h:st');
+    expect(buttons(ctx.out.edits[1].extra)).toContain(`h:st:${st.id}`);
     await bot.sendCallback(ctx, 'm:items');
-    expect(buttons(ctx.out.edits[2].extra)).toContain('h:st');
+    expect(buttons(ctx.out.edits[2].extra)).toContain(`h:st:${st.id}`);
     await give(s, 'berries', 3);
-    await bot.sendCallback(ctx, 'h:pt');
+    await bot.sendCallback(ctx, 'h:pt'); // регрессия: старая кнопка без id — главный склад
     const berries = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'berries');
     await bot.sendCallback(ctx, `h:p:${berries.id}:all`);
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('🫐 Ягоды 🔵 ×3'); // эмодзи предмета и кружок качества
@@ -314,9 +314,9 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `h:bd:${manor.id}`);
     const mine = ctx.out.edits.at(-1);
     expect(mine.text).toContain('Свободные места — странникам');
-    expect(buttons(mine.extra)).toEqual(expect.arrayContaining([`h:sh:${manor.id}`, 'h:st', `h:tp:${manor.id}`]));
+    expect(buttons(mine.extra)).toEqual(expect.arrayContaining([`h:sh:${manor.id}`, `h:st:${manor.id}`, `h:tp:${manor.id}`]));
     expect(buttons(mine.extra)).not.toContain(`h:rent:${manor.id}`);
-    await bot.sendCallback(ctx, 'h:st');
+    await bot.sendCallback(ctx, `h:st:${manor.id}`);
     expect(ctx.out.edits.at(-1).text).toContain('Склад усадьбы');
     const guest = await slimeAt(cells[4]);
     const gctx = createCtx(guest.userId);
@@ -324,6 +324,49 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const theirs = buttons(gctx.out.edits.at(-1).extra);
     expect(theirs).toContain(`h:rent:${manor.id}`);
     expect(theirs).not.toContain(`h:sh:${manor.id}`);
+  });
+
+  test('шалаш на клетке усадьбы: в 🎒 кнопка каждого склада, кладут и берут из выбранного (замечание владельца 2026-12-12)', async () => {
+    const s = await slimeAt(cells[5]);
+    await land.setOwner(database, cells[5].territory_id, s.house_id, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE status <> 'ruined'");
+    const manor = await built('manor', cells[5], s.house_id);
+    const hut = await built('hut', cells[5], s.house_id);
+    const st = await built('storage', cells[6], s.house_id);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const combat = createCombatService({ database, clock, rng: zeroRng });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(s.userId);
+
+    await bot.sendCallback(ctx, 'm:items');
+    let out = ctx.out.edits.at(-1);
+    expect(buttons(out.extra)).toEqual(expect.arrayContaining([`h:st:${hut.id}`, `h:st:${manor.id}`, `h:st:${st.id}`]));
+    expect(JSON.stringify(out.extra)).toContain('Склад усадьбы');
+    expect(JSON.stringify(out.extra)).toContain('Склад шалаша');
+
+    // Кладём в усадьбу — ложится в неё, а не в шалаш.
+    await give(s, 'berries', 3);
+    await bot.sendCallback(ctx, `h:st:${manor.id}`);
+    expect(ctx.out.edits.at(-1).text).toContain('Склад усадьбы');
+    await bot.sendCallback(ctx, `h:pt:${manor.id}`);
+    const berries = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'berries');
+    await bot.sendCallback(ctx, `h:p:${berries.id}:all:${manor.id}`);
+    out = ctx.out.edits.at(-1);
+    expect(out.text).toContain('Склад усадьбы');
+    expect(out.text).toContain('×3');
+    const inManor = await houseService.listStorage(database, manor.id);
+    expect(inManor.map((i) => i.type_key)).toEqual(['berries']);
+    expect(await houseService.listStorage(database, hut.id)).toHaveLength(0);
+    // Берём из усадьбы.
+    await bot.sendCallback(ctx, `h:tk:${inManor[0].id}:1:${manor.id}`);
+    expect(await count(s, 'berries')).toBe(1);
+    // Чужой id (склад на другой клетке) отсюда недоступен.
+    expect(await houseService.storageHere(database, s, st.id + 1000)).toBeNull();
+    // Регрессия: без id — главный склад клетки, шалаш (его берёт и АФК).
+    expect(Number((await houseService.storageHere(database, s)).id)).toBe(Number(hut.id));
   });
 
   test('шалаш (GDD §3.9.4): клетку не занимает; через 7 дней сносится сам — склад на склад рода, одно сообщение', async () => {

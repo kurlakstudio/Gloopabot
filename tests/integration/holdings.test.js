@@ -131,7 +131,7 @@ describeDb('владения рода (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cells[1].q, cells[1].r]);
     await bot.sendCallback(ctx, `ho:s:${storage.id}`);
     scr = ctx.out.edits.at(-1);
-    expect(buttons(scr.extra)).toEqual(['h:st', 'ho:o']);
+    expect(buttons(scr.extra)).toEqual([`h:st:${storage.id}`, 'ho:o']);
 
     const stranger = await newSlime(cells[1]);
     const sctx = createCtx(stranger.userId);
@@ -150,7 +150,7 @@ describeDb('владения рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `h:bd:${storage.id}`);
     let kb = buttons(ctx.out.edits.at(-1).extra);
     expect(kb).toEqual(expect.arrayContaining([`ho:s:${storage.id}`, `s:goto:b:${storage.id}`]));
-    expect(kb).not.toContain('h:st');
+    expect(kb).not.toContain(`h:st:${storage.id}`);
     expect(kb.at(-1)).toBe('ho:o');
 
     await bot.sendCallback(ctx, `l:s:${site.id}`);
@@ -165,11 +165,11 @@ describeDb('владения рода (PostgreSQL)', () => {
     expect(kb).not.toContain(`s:goto:b:${smithy.id}`);
     expect(kb.at(-1)).toBe('l:open');
 
-    // На месте склада — прежняя кнопка «Склад рода» (h:st).
+    // На месте склада — прежняя кнопка «Склад рода» (h:st:<id>).
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cells[1].q, cells[1].r]);
     await bot.sendCallback(ctx, `h:bd:${storage.id}`);
     kb = buttons(ctx.out.edits.at(-1).extra);
-    expect(kb).toContain('h:st');
+    expect(kb).toContain(`h:st:${storage.id}`);
     expect(kb.at(-1)).toBe('l:open');
   });
 
