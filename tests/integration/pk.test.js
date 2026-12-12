@@ -172,6 +172,28 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await pvp.attack(a.id, b.id);
     await pvp.choose(a.id, 'melee');
     expect((await fightOf(a)).outcome).toBe('fled');
+
+    // Защита после бегства (GDD §6.3.1): сбежавший минуту не атакуем и не нападает сам.
+    expect(new Date((await players.getSlime(database, b.id)).fled_until).getTime()).toBe(clock.now().getTime() + MIN);
+    expect((await players.getSlime(database, a.id)).fled_until).toBeNull();
+    await expect(pvp.attack(a.id, b.id)).rejects.toMatchObject({ code: 'fled_target', params: { seconds: 60, name: b.name } });
+    const c = await slimeAt(cell);
+    await expect(pvp.attack(b.id, c.id)).rejects.toMatchObject({ code: 'fled_self', params: { seconds: 60 } });
+    clock.advance(59.5 * 1000);
+    await expect(pvp.attack(c.id, b.id)).rejects.toMatchObject({ code: 'fled_target', params: { seconds: 1 } });
+    clock.advance(1000);
+    await pvp.attack(c.id, b.id);
+    expect((await players.getSlime(database, b.id)).activity).toMatchObject({ type: 'pvp', opponent: c.name });
+  });
+
+  test('регрессия: победа в ПК защиты после бегства не даёт никому', async () => {
+    const a = await slimeAt(cell);
+    const b = await slimeAt(cell, { afk: true });
+    await strong(a);
+    await pvp.attack(a.id, b.id);
+    await fightToEnd(a);
+    expect((await players.getSlime(database, a.id)).fled_until).toBeNull();
+    expect((await players.getSlime(database, b.id)).fled_until).toBeNull();
   });
 
   test('«Награда за голову»: убил цель после взятия — сдать и получить награду', async () => {
@@ -322,7 +344,7 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
-  test('экраны: «Напасть» в 🗺, бой кнопками; запрет ПК в доступе земли', async () => {
+  test('экраны: «Напасть» в 🔨 Делах (не на карте), бой кнопками; запрет ПК в доступе земли', async () => {
     const a = await slimeAt(cell);
     const b = await slimeAt(cell, { afk: true });
     await strong(a);
@@ -331,16 +353,83 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     registerPvpHandlers(bot, { database, activity, pvp, ...screen });
     const ctx = createCtx(a.userId);
     await bot.sendCallback(ctx, 'm:map');
-    expect(buttons(ctx.out.edits[0].extra)).toContain('p:list');
+    expect(buttons(ctx.out.edits[0].extra)).not.toContain('p:list');
+    expect(buttons(ctx.out.edits[0].extra)).toContain('t:list'); // обмен остался на карте
+    await bot.sendCallback(ctx, 'm:work');
+    expect(buttons(ctx.out.edits[1].extra)).toContain('p:list');
     await bot.sendCallback(ctx, 'p:list');
-    expect(buttons(ctx.out.edits[1].extra)).toContain(`p:a:${b.id}`);
+    expect(buttons(ctx.out.edits[2].extra)).toContain(`p:a:${b.id}`);
+    expect(buttons(ctx.out.edits[2].extra)).toContain('m:work');
     await bot.sendCallback(ctx, `p:a:${b.id}`);
     expect(buttons(ctx.out.replies[0].extra)).toEqual(['p:melee', 'p:ranged', 'p:block', 'p:flee']);
     await bot.sendCallback(ctx, 'p:melee');
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Раунд 2');
+    // В бою слайм занят — «Напасть» в Делах нет.
+    await bot.sendCallback(ctx, 'm:work');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain('p:list');
 
     await land.setOwner(database, cell.territory_id, a.house_id, clock.now());
     await bot.sendCallback(ctx, 'p:pk');
     expect((await land.getTerritory(database, cell.territory_id)).pk_forbidden).toBe(true);
+  });
+
+  test('/admin_pvp_target: мишень на клетке слайма, одна на админа; fled — на неё не напасть, me — сам не нападает; строки в Слайме и Делах', async () => {
+    const me = await slimeAt(cell);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerPvpHandlers(bot, { database, activity, pvp: createPvpService({ database, clock: { now: () => new Date() }, activity, combat: createCombatService({ database, clock, rng: zeroRng }), rng: zeroRng }), ...screen });
+    registerAdminHandlers(bot, { database });
+    const c = createCtx(me.userId);
+    const send = async (arg) => { c.match = arg; await bot.sendCommand(c, 'admin_pvp_target'); return c.out.replies.at(-1).text; };
+    const targets = async () => (await database.query(
+      'SELECT s.* FROM slimes s JOIN houses h ON h.id = s.house_id WHERE h.user_id = $1', [-me.userId]
+    )).rows;
+
+    expect(await send('nonsense')).toContain('/admin_pvp_target fled');
+    expect(await send('')).toContain('вне стартовой зоны — «⚔️ Напасть» в «🔨 Делах» должна быть');
+    let [t] = await targets();
+    expect(t).toMatchObject({ q: me.q, r: me.r, state: 'alive', afk: false, fled_until: null });
+    await bot.sendCallback(c, 'm:work');
+    expect(buttons(c.out.edits.at(-1).extra)).toContain('p:list');
+
+    // fled: мишень «только что сбежала» — нападение отказом с остатком секунд.
+    expect(await send('fled')).toContain('минуту на неё нельзя напасть');
+    expect(await targets()).toHaveLength(1);
+    await bot.sendCallback(c, `p:a:${t.id}`);
+    expect(c.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    expect(c.out.answers.at(-1).text).toMatch(/Мишень только что сбежал из боя — напасть можно через (59|60) сек/);
+
+    // me: сам «только что сбежал» — строка в Слайме и Делах, нападать нельзя.
+    await send('me');
+    [t] = await targets();
+    expect(t.fled_until).toBeNull();
+    await bot.sendCallback(c, `p:a:${t.id}`);
+    expect(c.out.answers.at(-1).text).toContain('Твой слайм только что сбежал из боя');
+    await bot.sendCallback(c, 'm:work');
+    expect(c.out.edits.at(-1).text).toContain('🏃 Сбежал из боя');
+    await bot.sendCallback(c, 'm:slime');
+    expect(c.out.edits.at(-1).text).toContain('🏃 Сбежал из боя');
+
+    // Повтор без аргумента снимает защиту — бой начинается; мишень в бою — команда просит подождать.
+    await send('');
+    expect((await players.getSlime(database, me.id)).fled_until).toBeNull();
+    await bot.sendCallback(c, `p:a:${t.id}`);
+    expect((await players.getSlime(database, t.id)).activity).toMatchObject({ type: 'pvp' });
+    expect(await send('')).toContain('Мишень сейчас в бою');
+
+    // Мишень погибла — повтор воскрешает и переносит к слайму.
+    await database.query("UPDATE slimes SET state = 'dead', activity = NULL, q = $2 WHERE id = $1", [t.id, me.q + 1]);
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [me.id]);
+    await send('');
+    expect((await players.getSlime(database, t.id))).toMatchObject({ state: 'alive', q: me.q, activity: null });
+
+    // В стартовой зоне — подсказка, что кнопки быть не должно.
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, starter.q, starter.r]);
+    expect(await send('')).toContain('стартовая зона — «⚔️ Напасть» в «🔨 Делах» быть не должно');
+    await bot.sendCallback(c, 'm:work');
+    expect(buttons(c.out.edits.at(-1).extra)).not.toContain('p:list');
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 });

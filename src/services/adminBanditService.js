@@ -19,7 +19,9 @@ async function ensureTargetHouse(db, adminUserId) {
     "INSERT INTO users (user_id, first_name, language) VALUES ($1, 'Мишень', 'ru') ON CONFLICT (user_id) DO NOTHING",
     [userId]
   );
-  await db.query("INSERT INTO houses (user_id, name) VALUES ($1, '🎯 Мишень') ON CONFLICT (user_id) DO NOTHING", [userId]);
+  // Имя рода уникально: у второго админа мишень — «🎯 Мишень <id>».
+  await db.query("INSERT INTO houses (user_id, name) VALUES ($1, '🎯 Мишень') ON CONFLICT DO NOTHING", [userId]);
+  await db.query('INSERT INTO houses (user_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, `🎯 Мишень ${Math.abs(userId)}`]);
   const { rows: [house] } = await db.query('SELECT id FROM houses WHERE user_id = $1', [userId]);
   return Number(house.id);
 }

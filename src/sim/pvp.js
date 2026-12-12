@@ -43,5 +43,17 @@ function autoAction(opponentLast) {
 const LOOT_SHARE = 0.3;
 const OUTLAW_DAYS = 3;
 const BANDITRY = Object.freeze({ share: 0.1, minutes: 30 });
+/** Защита после бегства (GDD §6.3.1): сбежавший из ПК столько секунд (реальных) не нападает и не атакуем. */
+const FLEE_PROTECTION_SECONDS = 60;
 
-module.exports = { resolvePvpRound, autoAction, LOOT_SHARE, OUTLAW_DAYS, BANDITRY };
+/**
+ * Сколько секунд ещё длится защита после бегства (0 — нет).
+ * @param {Date|string|null} fledUntil
+ */
+function fleeProtectionLeft(fledUntil, now) {
+  if (!fledUntil) return 0;
+  const ms = new Date(fledUntil).getTime() - new Date(now).getTime();
+  return ms > 0 ? Math.ceil(ms / 1000) : 0;
+}
+
+module.exports = { resolvePvpRound, autoAction, fleeProtectionLeft, LOOT_SHARE, OUTLAW_DAYS, BANDITRY, FLEE_PROTECTION_SECONDS };

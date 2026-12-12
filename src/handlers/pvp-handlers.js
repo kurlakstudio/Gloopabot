@@ -30,7 +30,7 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
   }
 
   async function fail(ctx, err) {
-    if (err instanceof PvpError) return ctx.answerCallbackQuery({ text: ctx.t(`pvp.error_${err.code}`), show_alert: true });
+    if (err instanceof PvpError) return ctx.answerCallbackQuery({ text: ctx.t(`pvp.error_${err.code}`, err.params), show_alert: true });
     if (err instanceof ActivityError) return ctx.answerCallbackQuery({ text: ctx.t(`activity.error_${err.code}`), show_alert: true });
     throw err;
   }
@@ -46,7 +46,7 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
     const kb = new InlineKeyboard();
     for (const s of nearby) kb.text(`${marked.has(s.id) ? '☠️ ' : ''}⚔️ ${s.name}`, `p:a:${s.id}`).row();
     if (nearby.length) kb.text(ctx.t('party.btn_attack'), 'p:pa').row();
-    kb.text(ctx.t('common.back'), 'm:map');
+    kb.text(ctx.t('common.back'), 'm:work'); // «Напасть» — в «🔨 Делах» (GDD §6.3.1)
     const lines = [ctx.t(nearby.length ? 'pvp.list_title' : 'pvp.list_empty')];
     if (t?.pk_forbidden) lines.push('', ctx.t('pvp.forbidden_here'));
     lines.push('', `<i>${ctx.t('pvp.list_hint')}</i>`);

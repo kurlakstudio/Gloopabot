@@ -5,6 +5,7 @@
 // ход: вручную (30 секунд, иначе блок) или в АФК (сильнее прошлого хода соперника либо бегство
 // по реакции). Проигравший гибнет и отдаёт победителю 30 % переносимых ресурсов и монет.
 // Нападение там, где владелец запретил ПК, — преступление: метка «преступник» на 3 дня.
+// Сбежавший из боя минуту под защитой: не нападает и не атакуем (GDD §6.3.1).
 
 const players = require('../repositories/players');
 const items = require('../repositories/items');
@@ -29,10 +30,19 @@ const TURN_EVENT = 'pvp.turn';
 const DAY = 24 * 60 * 60 * 1000;
 
 class PvpError extends Error {
-  constructor(code) {
+  constructor(code, params = {}) {
     super(code);
-    this.code = code; // not_found | same_house | not_here | starter_zone | busy | dead | not_fighting | chosen
+    this.code = code; // not_found | same_house | not_here | starter_zone | busy | dead | not_fighting | chosen | fled_self | fled_target
+    this.params = params; // для текста отказа: seconds, name
   }
+}
+
+/** Защита после бегства: отказ, если нападающий или жертва недавно сбежали из ПК. */
+function checkFleeProtection(a, b, now) {
+  const self = pvp.fleeProtectionLeft(a.fled_until, now);
+  if (self) throw new PvpError('fled_self', { seconds: self });
+  const target = pvp.fleeProtectionLeft(b.fled_until, now);
+  if (target) throw new PvpError('fled_target', { seconds: target, name: b.name });
 }
 
 function createPvpService({ database, clock, activity, combat, rng = null }) {
@@ -99,6 +109,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       const a = await players.getSlime(db, attackerId);
       let b = await players.getSlime(db, victimId);
       if (!a || !b) throw new PvpError('not_found');
+      checkFleeProtection(a, b, now);
       // Охранник отряда жертвы на той же клетке принимает бой вместо неё (слой 9b).
       const guard = a.q === b.q && a.r === b.r ? await partyService.interceptor(db, b, a.house_id) : null;
       if (guard) {
@@ -109,6 +120,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       if (a.house_id === b.house_id) throw new PvpError('same_house');
       if (a.q !== b.q || a.r !== b.r) throw new PvpError('not_here');
       if (a.state === 'dead' || b.state === 'dead') throw new PvpError('dead');
+      checkFleeProtection(a, b, now); // охранник вместо жертвы — тоже не из только что сбежавших
       const cell = await world.getCellInfo(db, a.q, a.r);
       if (cell.is_starter_zone) throw new PvpError('starter_zone');
       if (a.activity && a.activity.type !== 'move') throw new PvpError('busy');
@@ -203,6 +215,10 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       if (!a.afk) await tell(db, a, updated, a, b, 'a', 'pvp.round');
       if (!b.afk) await tell(db, b, updated, a, b, 'b', 'pvp.round');
       return updated;
+    }
+    // Сбежавший — минуту под защитой (GDD §6.3.1).
+    if (outcome === 'fled') {
+      await db.query('UPDATE slimes SET fled_until = $2 WHERE id = $1', [fled.id, new Date(now.getTime() + pvp.FLEE_PROTECTION_SECONDS * 1000)]);
     }
     await finishFight(db, updated, a, b, outcome, now);
     return updated;

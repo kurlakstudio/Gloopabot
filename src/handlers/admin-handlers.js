@@ -11,6 +11,7 @@ const { escapeHtml } = require('../utils/html');
 const { pick } = require('./screens');
 const adminLand = require('../services/adminLandService');
 const adminBandit = require('../services/adminBanditService');
+const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
@@ -169,6 +170,34 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
       ...coords.params(r.building), item: ctx.t(`item.${adminBandit.TARGET_ITEM}`), n: adminBandit.TARGET_QUANTITY,
       zone: ctx.t(r.starter ? 'admin.bandit_target_starter' : 'admin.bandit_target_open')
     }));
+  }));
+
+  // /admin_pvp_target [fled|me] — чужой слайм «Мишень» на клетке выбранного слайма: проверить
+  // «⚔️ Напасть» в «🔨 Делах» и защиту после бегства (GDD §6.3.1). fled — мишень только что
+  // сбежала из боя, me — только что сбежал твой слайм (минута защиты). Мишень у админа одна.
+  bot.command('admin_pvp_target', adminOnly(async (ctx) => {
+    const mode = adminPvp.parsePvpTargetArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.pvp_target_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminPvp.placePvpTarget(db, ctx.from.id, slime, mode, new Date()));
+    logAdminAction(ctx, 'pvp_target', { slimeId: slime.id, targetId: r.target?.id, mode, status: r.status });
+    if (r.status === 'busy') {
+      await ctx.reply(ctx.t('admin.pvp_target_busy'));
+      return;
+    }
+    await ctx.reply([
+      ctx.t('admin.pvp_target_done', { ...coords.params(slime) }),
+      ctx.t(`admin.pvp_target_${mode}`, { name: slime.name }),
+      ctx.t(r.starter ? 'admin.pvp_target_starter' : 'admin.pvp_target_open')
+    ].join('\n'));
   }));
 
   // /admin_huts_reset [n] — своему роду снести все шалаши и стройки шалашей, выбранному слайму —

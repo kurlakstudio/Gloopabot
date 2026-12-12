@@ -11,6 +11,7 @@ const { describeNeighbourhood } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark, poisonEffect } = require('./item-view');
 const players = require('../repositories/players');
+const pvpSim = require('../sim/pvp');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
 const needs = require('../sim/needs');
@@ -297,6 +298,7 @@ async function slimeSection(db, ctx, slime) {
     inspirationText(ctx.t, slime),
     await shelterLine(db, ctx, slime),
     ...(await outlawLine(db, ctx, slime)),
+    ...fleeLines(ctx, slime),
     temperamentLine(ctx, slime),
     ...(job ? [jobLine(ctx, job)] : []),
     '',
@@ -354,11 +356,8 @@ async function mapSection(db, ctx, slime) {
   await slimeSwitcher(db, kb, ctx, slime, 'map');
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
-  if (nearby.some((x) => x.house_id !== slime.house_id)) {
-    kb.text(ctx.t('trade.btn_list'), 't:list');
-    if (!cell.is_starter_zone) kb.text(ctx.t('pvp.btn_attack'), 'p:list');
-    kb.row();
-  }
+  // «⚔️ Напасть» — в «🔨 Делах» (GDD §6.3.1).
+  if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('trade.btn_list'), 't:list').row();
   // Осада: клетка — территория-цель войны, где род нападает (слой 9b).
   if (await warService.siegeWarAt(db, slime)) kb.text(ctx.t('war.btn_siege'), 'wr:s').row();
   // Рынок на этой клетке (слой 7c).
@@ -387,6 +386,12 @@ async function mapSection(db, ctx, slime) {
     .text(ctx.t('map.btn_biome'), 'bm:o').row()
     .text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** Защита после бегства из ПК (GDD §6.3.1): сколько ещё секунд не нападать и не быть атакованным. */
+function fleeLines(ctx, slime, now = new Date()) {
+  const seconds = pvpSim.fleeProtectionLeft(slime.fled_until, now);
+  return seconds ? [ctx.t('pvp.fled_line', { seconds })] : [];
 }
 
 /** Метка «преступник» (слой 8c). */
@@ -488,6 +493,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     ...foodLines(ctx, slime),
     ...restLines(ctx, slime),
     ...(await overloadLines(db, ctx, slime)),
+    ...fleeLines(ctx, slime),
     await gearLine(db, ctx, slime),
     ...(job ? [jobLine(ctx, job)] : []),
     '',
@@ -527,6 +533,11 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
         : ctx.t('raid.boss_line', { boss: ctx.t(`monster.${boss.boss_key}`), resource: ctx.t(`item.${boss.resource}`), hp: boss.hp, max: boss.max_hp }));
       kb.text(boss.resource === RUINS.resource ? ctx.t('ruins.btn_fight') : ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
     }
+  }
+  // Напасть на слайма другого рода на этой клетке (GDD §6.3.1): вне стартовой зоны.
+  if (!cell.is_starter_zone) {
+    const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
+    if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('pvp.btn_attack'), 'p:list').row();
   }
   kb.text(ctx.t('action.sleep'), 'a:sleep').text(ctx.t('action.btn_cook'), 'a:cook').row()
     .text(ctx.t('land.btn_open'), 'l:open').text(ctx.t('slime.btn_refresh'), 'm:work');

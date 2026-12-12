@@ -23,6 +23,15 @@ describe('админ-команды: разбор аргументов и дос
     for (const bad of ['hut', 'site 2', 'x']) expect(parseBanditTargetArgs(bad)).toBeNull();
   });
 
+  test('/admin_pvp_target: пусто — plain, fled | me; прочее — синтаксис', () => {
+    const { parsePvpTargetArgs } = require('../../src/services/adminPvpService');
+    expect(parsePvpTargetArgs('')).toBe('plain');
+    expect(parsePvpTargetArgs(undefined)).toBe('plain');
+    expect(parsePvpTargetArgs(' FLED ')).toBe('fled');
+    expect(parsePvpTargetArgs('me')).toBe('me');
+    for (const bad of ['plain', 'fled me', 'x']) expect(parsePvpTargetArgs(bad)).toBeNull();
+  });
+
   test('/admin_huts_reset: пусто — 30 трав, число 0..300; прочее — синтаксис', () => {
     expect(parseHutsResetArgs('')).toBe(30);
     expect(parseHutsResetArgs(undefined)).toBe(30);
