@@ -153,6 +153,31 @@ async function hasRealm(db, houseId) {
   return Boolean(r?.ok);
 }
 
+/** Есть ли у рода своя территория (баронство, GDD §3.8.3). */
+async function ownsLand(db, houseId) {
+  const { rows: [r] } = await db.query('SELECT EXISTS (SELECT 1 FROM territories WHERE owner_house_id = $1) AS ok', [houseId]);
+  return Boolean(r?.ok);
+}
+
+/**
+ * Титул барона или выше (GDD §3.8.3): своя территория или титул по контролю. Только такому роду
+ * можно присягнуть и только такой зовёт вассалов — рыцарь (вассал без земли) вассалов не держит.
+ */
+async function hasTitle(db, houseId) {
+  const { rows: [r] } = await db.query(
+    `SELECT EXISTS (SELECT 1 FROM territories WHERE owner_house_id = $1)
+         OR EXISTS (SELECT 1 FROM titles WHERE house_id = $1) AS ok`,
+    [houseId]
+  );
+  return Boolean(r?.ok);
+}
+
+/** Рыцарь (GDD §3.8.3): вассал без своей территории — безземельный титул, держится присягой. */
+async function isKnight(db, houseId) {
+  const h = await getHouse(db, houseId);
+  return Boolean(h?.liege_house_id) && !(await ownsLand(db, houseId));
+}
+
 /** Назвать страну (правитель). @returns {boolean} false — название занято */
 async function setRealmName(db, houseId, name) {
   try {
@@ -164,4 +189,4 @@ async function setRealmName(db, houseId, name) {
   }
 }
 
-module.exports = { hasRealm, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };
+module.exports = { hasRealm, ownsLand, hasTitle, isKnight, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };

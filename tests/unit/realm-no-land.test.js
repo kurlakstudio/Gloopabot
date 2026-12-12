@@ -1,9 +1,12 @@
 'use strict';
 
 // Страна начинается с земли (GDD §3.8.4; баг 2026-12-11: новичок без усадьбы назвал «страну»).
+// С рыцарем (2026-12-12): присягают барону или выше, зовут вассалов барон или выше — по hasTitle;
+// союз — по hasRealm. В этом тесте титул есть у тех же родов, что и страна.
 
 jest.mock('../../src/repositories/realm', () => ({
   hasRealm: jest.fn(),
+  hasTitle: jest.fn(),
   getHouse: jest.fn(async (db, id) => ({ id, liege_house_id: null })),
   liegeChain: jest.fn(async () => []),
   houseLabel: jest.fn(async () => 'Род')
@@ -14,21 +17,24 @@ const realm = require('../../src/repositories/realm');
 const realmService = require('../../src/services/realmService');
 
 const db = { query: jest.fn(async () => ({ rows: [{ id: 1, user_id: 1 }] })) };
-const withRealm = (ids) => realm.hasRealm.mockImplementation(async (_db, id) => ids.includes(id));
+const withRealm = (ids) => {
+  realm.hasRealm.mockImplementation(async (_db, id) => ids.includes(id));
+  realm.hasTitle.mockImplementation(async (_db, id) => ids.includes(id));
+};
 
 describe('realmService.propose: страна нужна', () => {
   beforeEach(() => jest.clearAllMocks());
 
   test('присяга безземельному роду — нельзя; роду со страной — можно (и безземельному просящему)', async () => {
     withRealm([]);
-    await expect(realmService.propose(db, 1, 2, 'oath')).rejects.toMatchObject({ code: 'target_no_realm' });
+    await expect(realmService.propose(db, 1, 2, 'oath')).rejects.toMatchObject({ code: 'target_no_title' });
     withRealm([2]);
     await expect(realmService.propose(db, 1, 2, 'oath')).resolves.toBeDefined();
   });
 
   test('звать в вассалы — только со своей страной; зовут и безземельного', async () => {
     withRealm([]);
-    await expect(realmService.propose(db, 1, 2, 'invite')).rejects.toMatchObject({ code: 'no_realm' });
+    await expect(realmService.propose(db, 1, 2, 'invite')).rejects.toMatchObject({ code: 'no_title' });
     withRealm([1]);
     await expect(realmService.propose(db, 1, 2, 'invite')).resolves.toBeDefined();
   });

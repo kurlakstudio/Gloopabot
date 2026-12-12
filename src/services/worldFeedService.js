@@ -236,8 +236,13 @@ async function announceTitles(db) {
   return n;
 }
 
-async function onOath(db, vassalId, liegeId) {
-  return publish(db, { event: 'oath', section: 'politics', params: { vassal: await house(db, vassalId), liege: await house(db, liegeId) } });
+/** Присяга; knight — вассал без земли стал рыцарем (GDD §3.8.3), в тексте — титул. */
+async function onOath(db, vassalId, liegeId, { knight = false } = {}) {
+  return publish(db, {
+    event: 'oath', section: 'politics',
+    params: { vassal: await house(db, vassalId), liege: await house(db, liegeId) },
+    keys: { rank: knight ? 'realm.rank_knight' : 'realm.rank_vassal' }
+  });
 }
 
 async function onAlliance(db, aId, bId) {

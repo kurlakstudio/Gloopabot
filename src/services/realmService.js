@@ -37,10 +37,13 @@ async function propose(db, fromHouseId, toHouseId, kind) {
   const liege = kind === 'oath' ? toHouseId : fromHouseId;
   // Союз (слой 9b) — не вассалитет: проверки пирамиды не нужны.
   if (kind !== 'alliance') await check(db, vassal, liege);
-  // Страна начинается с земли (GDD §3.8.4): звать в вассалы и в союз — только со страной,
-  // присягать — только роду со страной.
-  if (kind !== 'oath' && !(await realm.hasRealm(db, fromHouseId))) throw new RealmError('no_realm');
-  if (kind !== 'invite' && !(await realm.hasRealm(db, toHouseId))) throw new RealmError('target_no_realm');
+  // Страна начинается с земли (GDD §3.8.4): союз — только со страной у обоих.
+  if (kind === 'alliance' && !(await realm.hasRealm(db, fromHouseId))) throw new RealmError('no_realm');
+  if (kind === 'alliance' && !(await realm.hasRealm(db, toHouseId))) throw new RealmError('target_no_realm');
+  // Присягают только барону или выше, и только барон или выше зовёт вассалов (GDD §3.8.3–3.8.4):
+  // рыцарь и безземельный род вассалов не держат.
+  if (kind === 'invite' && !(await realm.hasTitle(db, fromHouseId))) throw new RealmError('no_title');
+  if (kind === 'oath' && !(await realm.hasTitle(db, toHouseId))) throw new RealmError('target_no_title');
   const { rows: [inv] } = await db.query(
     'INSERT INTO realm_invites (vassal_house_id, liege_house_id, kind) VALUES ($1, $2, $3) RETURNING *',
     [vassal, liege, kind]
@@ -77,10 +80,11 @@ async function respond(db, houseId, inviteId, accept) {
     return true;
   }
   await check(db, inv.vassal_house_id, inv.liege_house_id);
-  // Пока ждали ответа, господин мог потерять землю — без страны вассалом не стать.
-  if (!(await realm.hasRealm(db, inv.liege_house_id))) {
-    throw new RealmError(inv.kind === 'oath' ? 'no_realm' : 'target_no_realm');
+  // Пока ждали ответа, господин мог потерять титул — присягают только барону или выше.
+  if (!(await realm.hasTitle(db, inv.liege_house_id))) {
+    throw new RealmError(inv.kind === 'oath' ? 'no_title' : 'target_no_title');
   }
+  const knight = !(await realm.ownsLand(db, inv.vassal_house_id)); // без земли — рыцарь (GDD §3.8.3)
   await db.query('UPDATE houses SET liege_house_id = $2, tax_rate = 0 WHERE id = $1', [inv.vassal_house_id, inv.liege_house_id]);
   // Знания рода добавляются стране (слой 9c): вассал был правителем своей «страны».
   const knowledge = require('./knowledgeService');
@@ -88,11 +92,35 @@ async function respond(db, houseId, inviteId, accept) {
   await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
   await realm.recomputeTitles(db);
   const feed = require('./worldFeedService');
-  await feed.onOath(db, inv.vassal_house_id, inv.liege_house_id);
+  await feed.onOath(db, inv.vassal_house_id, inv.liege_house_id, { knight });
   await feed.announceTitles(db);
   const other = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
   await notifyHouse(db, other, 'realm.accepted', { by: await realm.houseLabel(db, houseId) });
   return true;
+}
+
+/**
+ * Рыцарь разрывает присягу (GDD §3.8.4): свободно, без войны — воевать за выход ему нечем.
+ * Род с землёй выходит только войной.
+ */
+async function leave(db, houseId) {
+  const h = await realm.getHouse(db, houseId, { forUpdate: true });
+  if (!h?.liege_house_id) throw new RealmError('no_liege');
+  if (await realm.ownsLand(db, houseId)) throw new RealmError('not_knight');
+  await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE id = $1', [houseId]);
+  await realm.recomputeTitles(db);
+  await notifyHouse(db, h.liege_house_id, 'realm.knight_left', { house: await realm.houseLabel(db, houseId) });
+  return h.liege_house_id;
+}
+
+/** Господин отпускает рыцаря (GDD §3.8.4). Вассала с землёй отпустить нельзя — он уходит только войной. */
+async function release(db, liegeId, vassalId) {
+  const v = await realm.getHouse(db, vassalId, { forUpdate: true });
+  if (!v || v.liege_house_id !== liegeId) throw new RealmError('not_vassal');
+  if (await realm.ownsLand(db, vassalId)) throw new RealmError('not_knight');
+  await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE id = $1', [vassalId]);
+  await realm.recomputeTitles(db);
+  await notifyHouse(db, vassalId, 'realm.knight_released', { house: await realm.houseLabel(db, liegeId) });
 }
 
 async function pendingFor(db, houseId) {
@@ -159,5 +187,5 @@ async function releaseVassals(db, houseId) {
 }
 
 module.exports = {
-  RealmError, houseOfSlimeName, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse
+  RealmError, houseOfSlimeName, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
 };

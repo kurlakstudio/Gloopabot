@@ -3,7 +3,8 @@
 // Страна (GDD §3.8.3–3.8.4; техдизайн слоя 9, §2).
 //
 // Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя слайма
-//   текстом); rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
+//   текстом); rl:leave → rl:leaveok — рыцарь уходит из страны; rl:rel:<houseId> — отпустить рыцаря;
+//   rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
 //   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель).
 
 const { InlineKeyboard } = require('grammy');
@@ -55,6 +56,16 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       kb.text(ctx.t('realm.btn_oath'), 'rl:oath').row().text(ctx.t('common.back'), 'm:slime');
       return edit(ctx, lines.join('\n'), kb, opts);
     }
+    // Рыцарь (GDD §3.8.3–3.8.4): вассал без земли — страна, господин, правитель и «Покинуть страну».
+    if (await realm.isKnight(database, house.id)) {
+      const country = await realm.realmName(database, house.id);
+      lines.push(ctx.t('realm.knight_title', { house: escapeHtml(await realm.houseLabel(database, chain[0].id)) }));
+      lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t('realm.country_unnamed'));
+      lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id)) }));
+      lines.push('', `<i>${ctx.t('realm.knight_hint')}</i>`);
+      const kb = new InlineKeyboard().text(ctx.t('realm.btn_leave'), 'rl:leave').row().text(ctx.t('common.back'), 'm:slime');
+      return edit(ctx, lines.join('\n'), kb, opts);
+    }
     // Название страны (GDD §3.8.3): задаёт правитель, видят все роды страны.
     const country = await realm.realmName(database, house.id);
     lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t(chain.length ? 'realm.country_unnamed' : 'realm.country_unnamed_ruler'), '');
@@ -80,6 +91,12 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!vassals.length) lines.push(ctx.t('realm.none'));
     for (const v of vassals) {
       const label = await realm.houseLabel(database, v.id);
+      // Рыцарь (без земли): налога нет, только служба; его можно отпустить (GDD §3.8.4).
+      if (!(await realm.ownsLand(database, v.id))) {
+        lines.push(ctx.t('realm.vassal_knight_line', { house: escapeHtml(label) }));
+        kb.text(ctx.t('realm.btn_release', { house: label }), `rl:rel:${v.id}`).row();
+        continue;
+      }
       lines.push(ctx.t('realm.vassal_line', { house: escapeHtml(label), rate: v.tax_rate }));
       kb.text(ctx.t('realm.btn_tax', { house: label, rate: v.tax_rate }), `rl:tx:${v.id}`).row();
     }
@@ -178,6 +195,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       const house = await players.getHouseByUser(database, ctx.from.id);
       if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
       if (!(await realm.hasRealm(database, house.id))) return ctx.answerCallbackQuery({ text: ctx.t('realm.error_no_realm'), show_alert: true });
+      // Звать вассалов — только барон или выше (GDD §3.8.4): рыцарь и род без земли не зовут.
+      if (kind === 'invite' && !(await realm.hasTitle(database, house.id))) return ctx.answerCallbackQuery({ text: ctx.t('realm.error_no_title'), show_alert: true });
     }
     await ctx.answerCallbackQuery();
     await awaiting.set(ctx.from.id, { kind, until: Date.now() + NAME_TTL_MS });
@@ -210,6 +229,37 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       return fail(ctx, err);
     }
     await ctx.answerCallbackQuery(ctx.t(ctx.match[1] === 'y' ? 'realm.accepted_short' : 'realm.declined_short'));
+    return show(ctx);
+  });
+
+  // Рыцарь уходит из страны (GDD §3.8.4): вопрос — затем свободно, без войны.
+  bot.callbackQuery('rl:leave', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard().text(ctx.t('realm.btn_leave_yes'), 'rl:leaveok').text(ctx.t('common.back'), 'rl:o');
+    return edit(ctx, ctx.t('realm.leave_confirm'), kb);
+  });
+  bot.callbackQuery('rl:leaveok', async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    try {
+      await database.transaction((db) => realmService.leave(db, house.id));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    await ctx.answerCallbackQuery(ctx.t('realm.left'));
+    return show(ctx);
+  });
+
+  // Господин отпускает рыцаря (GDD §3.8.4).
+  bot.callbackQuery(/^rl:rel:(\d+)$/, async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    try {
+      await database.transaction((db) => realmService.release(db, house.id, Number(ctx.match[1])));
+    } catch (err) {
+      return fail(ctx, err);
+    }
+    await ctx.answerCallbackQuery(ctx.t('realm.released_short'));
     return show(ctx);
   });
 

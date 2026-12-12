@@ -74,7 +74,8 @@ async function availableCasus(db, houseId) {
   );
   for (const c of cb) out.push({ casus: c.reason === 'banditry' ? 'banditry' : 'service', againstHouseId: c.against_house_id, casusId: Number(c.id) });
   const me = await realm.getHouse(db, houseId);
-  if (me?.liege_house_id) out.push({ casus: 'rebellion', againstHouseId: me.liege_house_id });
+  // Мятеж — у вассала с землёй; рыцарь (без земли) разрывает присягу свободно (GDD §3.8.4).
+  if (me?.liege_house_id && await realm.ownsLand(db, houseId)) out.push({ casus: 'rebellion', againstHouseId: me.liege_house_id });
   const { rows: holders } = await db.query('SELECT DISTINCT house_id FROM titles WHERE house_id <> $1', [houseId]);
   for (const h of holders) out.push({ casus: 'title', againstHouseId: h.house_id });
   const tree = realm.subtrees(await db.query('SELECT id, liege_house_id FROM houses').then((r) => r.rows)).get(houseId) || new Set([houseId]);

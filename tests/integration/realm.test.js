@@ -87,9 +87,9 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
 
   test('присяга и приглашение; круг присяг и второй господин — нельзя', async () => {
     A = await newHouse(); B = await newHouse(); C = await newHouse();
-    // Страна начинается с земли (GDD §3.8.4): безземельному присягнуть нельзя.
-    await expect(tx((db) => realmService.propose(db, A.houseId, B.houseId, 'oath'))).rejects.toMatchObject({ code: 'target_no_realm' });
-    await expect(tx((db) => realmService.propose(db, B.houseId, C.houseId, 'invite'))).rejects.toMatchObject({ code: 'no_realm' });
+    // Присягают только барону или выше, зовёт вассалов только барон или выше (GDD §3.8.3–3.8.4).
+    await expect(tx((db) => realmService.propose(db, A.houseId, B.houseId, 'oath'))).rejects.toMatchObject({ code: 'target_no_title' });
+    await expect(tx((db) => realmService.propose(db, B.houseId, C.houseId, 'invite'))).rejects.toMatchObject({ code: 'no_title' });
     await own(outside[0].id, B.houseId);
     const inv = await tx((db) => realmService.propose(db, A.houseId, B.houseId, 'oath'));
     await expect(tx((db) => realmService.respond(db, A.houseId, inv.id, true))).rejects.toMatchObject({ code: 'not_yours' });
@@ -315,5 +315,78 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     expect(stranger.out.replies).toHaveLength(0);
     expect((await land.getTerritory(database, outside[0].id)).owner_house_id).toBe(liege.houseId);
     process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
+  test('рыцарь (GDD §3.8.3–3.8.4): безземельный присягает барону; не платит, не зовёт вассалов; уходит сам или отпущен; усадьба — барон', async () => {
+    const bot = createFakeBot();
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const liege = await newHouse(); const knight = await newHouse(); const other = await newHouse();
+    await own(outside[2].id, liege.houseId);
+    const inv = await tx((db) => realmService.propose(db, knight.houseId, liege.houseId, 'oath'));
+    await database.query('DELETE FROM outbox');
+    await tx((db) => realmService.respond(db, liege.houseId, inv.id, true));
+    expect(await realm.isKnight(database, knight.houseId)).toBe(true);
+    expect(await realm.isKnight(database, liege.houseId)).toBe(false);
+    // Летопись: присяга с титулом «рыцарь».
+    process.env.WORLD_FEED_CHAT_ID = process.env.WORLD_FEED_CHAT_ID || '-100777';
+    const { rows: feed } = await database.query("SELECT payload FROM outbox WHERE kind = 'feed' AND payload->>'key' = 'feed.oath' ORDER BY id DESC LIMIT 1");
+    if (feed.length) expect(feed[0].payload.keys.rank).toBe('realm.rank_knight');
+
+    // Экран рыцаря: титул, страна, «Покинуть»; никаких приглашений, союзов, войн.
+    const k = createCtx(knight.userId);
+    await bot.sendCallback(k, 'rl:o');
+    expect(k.out.edits.at(-1).text).toContain('🛡 <b>Рыцарь</b>');
+    expect(buttons(k.out.edits.at(-1).extra)).toEqual(['rl:leave', 'm:slime']);
+    // Экран господина: рыцарь помечен, вместо налога — «Отпустить».
+    const l = createCtx(liege.userId);
+    await bot.sendCallback(l, 'rl:o');
+    expect(l.out.edits.at(-1).text).toContain('🛡 «');
+    expect(buttons(l.out.edits.at(-1).extra)).toContain(`rl:rel:${knight.houseId}`);
+    expect(buttons(l.out.edits.at(-1).extra)).not.toContain(`rl:tx:${knight.houseId}`);
+    // Рыцарь вассалов не держит, ему не присягнуть; налога с него нет.
+    await expect(tx((db) => realmService.propose(db, knight.houseId, other.houseId, 'invite'))).rejects.toMatchObject({ code: 'no_title' });
+    await expect(tx((db) => realmService.propose(db, other.houseId, knight.houseId, 'oath'))).rejects.toMatchObject({ code: 'target_no_title' });
+    await bot.sendCallback(k, 'rl:inv');
+    expect(k.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    await tx((db) => realmService.setTax(db, liege.houseId, knight.houseId, 20));
+    const t = await land.getTerritory(database, outside[2].id);
+    expect(await tx((db) => realmService.taxOn(db, t, knight.houseId, 10, () => 0))).toBeNull();
+    // Пошлины на земле своей страны рыцарь не платит (GDD §3.8.1).
+    await land.setAccess(database, outside[2].id, { access: 'closed' });
+    const cell = (await database.query('SELECT q, r, territory_id FROM cells WHERE territory_id = $1 LIMIT 1', [outside[2].id])).rows[0];
+    expect((await landService.gatherAccess(database, cell, { house_id: knight.houseId, id: knight.slime.id })).blocker).toBeNull();
+    expect((await landService.gatherAccess(database, cell, { house_id: other.houseId, id: other.slime.id })).blocker).toBe('land_closed');
+
+    // Уход: вопрос → ушёл свободно; господину — сообщение.
+    await bot.sendCallback(k, 'rl:leave');
+    expect(buttons(k.out.edits.at(-1).extra)).toEqual(['rl:leaveok', 'rl:o']);
+    await database.query('DELETE FROM outbox');
+    await bot.sendCallback(k, 'rl:leaveok');
+    expect((await realm.getHouse(database, knight.houseId)).liege_house_id).toBeNull();
+    expect(k.out.edits.at(-1).text).toContain('нет страны');
+    let { rows } = await database.query("SELECT payload FROM outbox WHERE chat_id = $1", [liege.userId]);
+    expect(rows.map((r) => r.payload.key)).toEqual(['realm.knight_left']);
+
+    // Снова присягнул — господин отпустил; рыцарю — сообщение.
+    const inv2 = await tx((db) => realmService.propose(db, knight.houseId, liege.houseId, 'oath'));
+    await tx((db) => realmService.respond(db, liege.houseId, inv2.id, true));
+    await database.query('DELETE FROM outbox');
+    await bot.sendCallback(l, `rl:rel:${knight.houseId}`);
+    expect((await realm.getHouse(database, knight.houseId)).liege_house_id).toBeNull();
+    ({ rows } = await database.query("SELECT payload FROM outbox WHERE chat_id = $1", [knight.userId]));
+    expect(rows.map((r) => r.payload.key)).toEqual(['realm.knight_released']);
+
+    // Рыцарь с землёй — барон у того же господина: уйти и отпустить нельзя, налог берётся.
+    const inv3 = await tx((db) => realmService.propose(db, knight.houseId, liege.houseId, 'oath'));
+    await tx((db) => realmService.respond(db, liege.houseId, inv3.id, true));
+    await own(outside[3].id, knight.houseId);
+    expect(await realm.isKnight(database, knight.houseId)).toBe(false);
+    await bot.sendCallback(k, 'rl:o');
+    expect(k.out.edits.at(-1).text).toContain('Господин');
+    expect(buttons(k.out.edits.at(-1).extra)).not.toContain('rl:leave');
+    await expect(tx((db) => realmService.leave(db, knight.houseId))).rejects.toMatchObject({ code: 'not_knight' });
+    await expect(tx((db) => realmService.release(db, liege.houseId, knight.houseId))).rejects.toMatchObject({ code: 'not_knight' });
+    await bot.sendCallback(l, 'rl:o');
+    expect(buttons(l.out.edits.at(-1).extra)).toContain(`rl:tx:${knight.houseId}`);
   });
 });

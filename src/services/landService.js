@@ -208,6 +208,9 @@ async function gatherAccess(db, cell, slime) {
   if (!cell?.territory_id) return { blocker: null, toll: null };
   const t = await land.getTerritory(db, cell.territory_id);
   if (!t.owner_house_id || t.owner_house_id === slime.house_id || t.access === 'open') return { blocker: null, toll: null };
+  // Своя страна — свои (GDD §3.8.1, §3.8.4): на землях родов той же страны ни пошлины, ни запрета.
+  const knowledge = require('./knowledgeService');
+  if (await knowledge.rulerOf(db, t.owner_house_id) === await knowledge.rulerOf(db, slime.house_id)) return { blocker: null, toll: null };
   if (t.access === 'closed') return { blocker: 'land_closed', toll: null };
   const toll = { coin: t.toll_coin, amount: t.toll_amount, houseId: t.owner_house_id, territoryId: t.id };
   const have = (await items.countByType(db, slime.id))[toll.coin] || 0;
