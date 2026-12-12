@@ -14,6 +14,7 @@ const adminBandit = require('../services/adminBanditService');
 const adminHut = require('../services/adminHutService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
+const adminItem = require('../services/adminItemService');
 const coords = require('../sim/coords');
 
 function adminOnly(handler) {
@@ -69,6 +70,19 @@ function parseHutsResetArgs(arg) {
   if (!/^\d+$/.test(a)) return null;
   const n = Number(a);
   return n <= adminHut.HUT_HERBS_MAX ? n : null;
+}
+
+/**
+ * Аргументы /admin_item: «<предмет> [n]», n — 0..300 (по умолчанию 10); предмет — ресурс или еда.
+ * @returns {{ item: string, n: number } | null} null — неверные аргументы
+ */
+function parseItemArgs(arg) {
+  const parts = String(arg || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!parts.length || parts.length > 2 || !adminItem.giveableItems().includes(parts[0])) return null;
+  if (parts.length === 1) return { item: parts[0], n: adminItem.ADMIN_ITEM_DEFAULT };
+  if (!/^\d+$/.test(parts[1])) return null;
+  const n = Number(parts[1]);
+  return n <= adminItem.ADMIN_ITEM_MAX ? { item: parts[0], n } : null;
 }
 
 function registerAdminHandlers(bot, { database, combat = null }) {
@@ -139,6 +153,26 @@ function registerAdminHandlers(bot, { database, combat = null }) {
     await ctx.reply(ctx.t('admin.huts_reset_done', { huts: r.huts, n: r.herbs, item: ctx.t('item.herbs') }));
   }));
 
+  // /admin_item <предмет> [n] — у выбранного слайма в сумке ровно n предмета (по умолчанию 10):
+  // материалы для проверки ремесла и готовки на стенде.
+  bot.command('admin_item', adminOnly(async (ctx) => {
+    const args = parseItemArgs(ctx.match);
+    if (!args) {
+      await ctx.reply(ctx.t('admin.item_usage', {
+        n: adminItem.ADMIN_ITEM_DEFAULT, max: adminItem.ADMIN_ITEM_MAX, items: adminItem.giveableItems().join(', ')
+      }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const n = await database.transaction((db) => adminItem.setBagItem(db, user.selected_slime_id, args.item, args.n));
+    logAdminAction(ctx, 'item', { slimeId: user.selected_slime_id, item: args.item, n });
+    await ctx.reply(ctx.t('admin.item_done', { item: ctx.t(`item.${args.item}`), n }));
+  }));
+
   // /admin_starter — выбранный (свободный) слайм встаёт в центр стартовой зоны: проверить
   // «🌾 Выйти из стартовой зоны» (GDD §15.5). Аргументов нет.
   bot.command('admin_starter', adminOnly(async (ctx) => {
@@ -199,4 +233,4 @@ function registerAdminHandlers(bot, { database, combat = null }) {
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, adminOnly };

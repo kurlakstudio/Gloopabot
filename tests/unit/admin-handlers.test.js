@@ -1,4 +1,4 @@
-const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -29,6 +29,14 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseHutsResetArgs(' 0 ')).toBe(0);
     expect(parseHutsResetArgs('300')).toBe(300);
     for (const bad of ['301', '-1', '2.5', 'x', '10 20']) expect(parseHutsResetArgs(bad)).toBeNull();
+  });
+
+  test('/admin_item: <ресурс или еда> [0..300], по умолчанию 10; прочее — синтаксис', () => {
+    expect(parseItemArgs('wild_grain')).toEqual({ item: 'wild_grain', n: 10 });
+    expect(parseItemArgs(' MUSHROOMS 6 ')).toEqual({ item: 'mushrooms', n: 6 });
+    expect(parseItemArgs('flatbread 0')).toEqual({ item: 'flatbread', n: 0 });
+    expect(parseItemArgs('reed 300')).toEqual({ item: 'reed', n: 300 });
+    for (const bad of ['', undefined, 'gold 5', 'club', 'boot', 'reed 301', 'reed -1', 'reed x', 'reed 1 2']) expect(parseItemArgs(bad)).toBeNull();
   });
 
   test('adminOnly: только ID из ADMIN_IDS', async () => {

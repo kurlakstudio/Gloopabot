@@ -822,6 +822,32 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_item: админу — ровно n предмета в сумке выбранного слайма, повтор — то же; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const itemsRepo = require('../../src/repositories/items');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    for (let i = 0; i < 2; i++) {
+      admin.match = 'wild_grain 6';
+      await bot.sendCommand(admin, 'admin_item');
+      expect(admin.out.replies.pop().text).toContain('×6');
+      expect((await itemsRepo.countByType(database, id)).wild_grain).toBe(6);
+    }
+    admin.match = 'club';
+    await bot.sendCommand(admin, 'admin_item');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_item');
+
+    const stranger = createCtx(2001);
+    stranger.match = 'wild_grain 6';
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    const before = (await itemsRepo.countByType(database, sid)).wild_grain || 0;
+    await bot.sendCommand(stranger, 'admin_item');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await itemsRepo.countByType(database, sid)).wild_grain || 0).toBe(before);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_reroll_name: админу — новое имя на языке клиента или указанном; не админу — тишина; плохой аргумент — синтаксис', async () => {
     const slimeOf = async (id) => players.getSlime(database, (await players.getUser(database, id)).selected_slime_id);
     const prevAdmins = process.env.ADMIN_IDS;

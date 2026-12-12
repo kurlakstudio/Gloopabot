@@ -73,6 +73,15 @@ describe('сообщения outbox', () => {
     expect(renderButtons(payload, 'ru')).toBeUndefined();
   });
 
+  test('уведомление о готовке с кнопкой повтора: «Готовить ещё» / «Cook again»', () => {
+    const p = { key: 'craft.done', params: { name: 'Глиномес' }, keys: { item: 'item.flatbread', quality: 'quality.1' },
+      buttons: [{ key: 'craft.btn_again_cook', data: 'a:c:flatbread' }] };
+    expect(renderMessage(p, 'ru')).toContain('Глиномес приготовил');
+    expect(renderButtons(p, 'ru').inline_keyboard[0][0]).toMatchObject({ text: '🍳 Готовить ещё', callback_data: 'a:c:flatbread' });
+    expect(renderButtons(p, 'en').inline_keyboard[0][0].text).toBe('🍳 Cook again');
+    expect(renderButtons({ ...p, buttons: [{ key: 'craft.btn_again_make', data: 'a:c:club' }] }, 'ru').inline_keyboard[0][0].text).toBe('🔨 Мастерить ещё');
+  });
+
   test('неизвестный язык — английский, пустой — русский', () => {
     expect(renderMessage(payload, 'de')).toContain('reached');
     expect(renderMessage(payload, null)).toContain('дошёл');

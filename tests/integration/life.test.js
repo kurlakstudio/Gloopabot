@@ -150,6 +150,41 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await expect(activity.startCraft(slime.id, 'fried_fish')).rejects.toMatchObject({ code: 'no_inputs' });
   });
 
+  test('после готовки — «Готовить ещё», пока хватает материалов; ремесло — «Мастерить ещё»', async () => {
+    const slime = await slimeAt(groveCell);
+    await items.addToInventory(database, slime.id, { typeKey: 'mushrooms', quantity: 4 });
+    const last = async (key) => (await database.query(
+      "SELECT payload FROM outbox WHERE chat_id = $1 AND payload->>'key' = $2 ORDER BY id DESC LIMIT 1",
+      [(await database.query('SELECT user_id FROM houses WHERE id = $1', [slime.house_id])).rows[0].user_id, key]
+    )).rows[0].payload;
+    await activity.startCraft(slime.id, 'baked_mushrooms');
+    await finishActivity();
+    const first = await last('craft.done');
+    expect(first.buttons).toEqual([expect.objectContaining({ key: 'craft.btn_again_cook', data: `a:c:baked_mushrooms@${slime.id}` })]);
+    await activity.startCraft(slime.id, 'baked_mushrooms'); // кнопка ведёт туда же — вторая порция
+    await finishActivity();
+    expect((await last('craft.done')).buttons || []).toEqual([]); // грибы кончились — кнопки нет
+
+    await items.addToInventory(database, slime.id, { typeKey: 'reed', quantity: 8 });
+    await activity.startCraft(slime.id, 'reed_hat');
+    await finishActivity();
+    expect((await last('craft.made')).buttons[0]).toMatchObject({ key: 'craft.btn_again_make', data: `a:c:reed_hat@${slime.id}` });
+  });
+
+  test('/admin_item: в сумке ровно n предмета, повтор — то же; другие предметы не трогает', async () => {
+    const { setBagItem } = require('../../src/services/adminItemService');
+    const slime = await slimeAt(meadowCell);
+    await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 2 });
+    const tx = (fn) => database.transaction(fn);
+    expect(await tx((db) => setBagItem(db, slime.id, 'wild_grain', 6))).toBe(6);
+    expect(await tx((db) => setBagItem(db, slime.id, 'wild_grain', 6))).toBe(6);
+    expect((await items.countByType(database, slime.id)).wild_grain).toBe(6);
+    await tx((db) => setBagItem(db, slime.id, 'wild_grain', 1));
+    const counts = await items.countByType(database, slime.id);
+    expect(counts.wild_grain).toBe(1);
+    expect(counts.berries).toBe(2);
+  });
+
   test('еда занимает слот и поднимает максимумы; ту же еду второй раз — нельзя', async () => {
     const slime = await slimeAt(meadowCell);
     await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 2 });

@@ -859,9 +859,13 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         houseId: owner.house_id, slimeId: slime.id, type: 'craft.done', params: { recipe: act.recipe, quality, rarity }
       });
       await finish(db, slime);
-      // Готовка — «приготовил», остальное ремесло — «смастерил».
-      await notify(db, slime, recipe.skill === 'cooking' ? 'craft.done' : 'craft.made', {}, {
-        keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` }
+      // Готовка — «приготовил», остальное ремесло — «смастерил». Хватает материалов на ещё
+      // одну порцию — кнопка повтора (пожелание игрока; станок и знание проверит startCraft).
+      const cookingDone = recipe.skill === 'cooking';
+      const canRepeat = !crafting.missingInputs(act.recipe, await items.countByType(db, slime.id)).length;
+      await notify(db, slime, cookingDone ? 'craft.done' : 'craft.made', {}, {
+        keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` },
+        ...(canRepeat ? { buttons: [{ key: cookingDone ? 'craft.btn_again_cook' : 'craft.btn_again_make', data: `a:c:${act.recipe}` }] } : {})
       });
       await afterSkillNotes(db, slime, recipe.skill, after, {});
       return 'done';
