@@ -448,7 +448,10 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       reactions: behaviorSim.normalizeBehavior(slime.behavior).reactions,
       now, nextWanderAt: state.next_wander_at || null, rng: { next: random }, lastNap: Boolean(state.last_nap), braveAt: state.brave_at || null,
       loadRatio: gathering.inventoryLoad(inventory).weight / limits.baseWeightKg,
-      monstersHere: combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
+      // Дичь выбита — зверей нет (как в АФК, GDD §3.6.1): иначе Задира/Трус искал бы по кругу,
+      // и каждый поиск мимо вожака давал бы «Скрытность».
+      monstersHere: !blocked[GAME.resource]
+        && combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
     };
     w.work = await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
     if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr) => GATHERABLES.fish.terrains.includes(tr), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);

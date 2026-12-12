@@ -6603,6 +6603,15 @@
     "item_usage": "Usage: /admin_item item [n] — the selected slime gets exactly n of the item in the bag (default {{n}}, at most {{max}}). Items: {{items}}.",
     "item_done": "🎒 In the selected slime’s bag: {{item}} ×{{n}}.",
     "news_usage": "Usage: /admin_news [mishap] — the selected slime’s “🗞 News” right now, with a random joke (repeat for another). No argument — fled (“spat and ran”). Mishaps: {{kinds}}.",
+    "temperament_usage": "Usage: /admin_temperament temperament — the selected slime gets this idle-play temperament. Temperaments: {{list}}.",
+    "temperament_done": "🎭 The selected slime’s temperament: {{t}}.",
+    "temperament_already": "🎭 The selected slime already has the temperament {{t}}.",
+    "game_out_usage": "Usage: /admin_game_out [off] — game is hunted out on the selected slime’s territory and the pack leader wakes up; off — game is full again, the leader is removed.",
+    "game_out_done": "🪫 Territory {{id}}: game hunted out, {{boss}} woke up.",
+    "game_out_done_already": "🪫 Territory {{id}}: game is already hunted out, {{boss}} is alive.",
+    "game_out_off": "🦌 Territory {{id}}: game is full again, no leader.",
+    "game_out_off_already": "🦌 Territory {{id}}: game is already full, no leader.",
+    "game_out_no_game": "There is never game here — stand on a meadow, field, marsh, floodplain, hill, foothill or coast (/admin_terrain meadow).",
     "no_slime": "You don't have a slime yet. Tap /start."
   },
   "bot": {

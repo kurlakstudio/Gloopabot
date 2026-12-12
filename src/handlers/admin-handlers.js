@@ -17,7 +17,9 @@ const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
 const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
+const adminHunt = require('../services/adminHuntService');
 const coords = require('../sim/coords');
+const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
 const { renderMessage } = require('../worker/sender');
 
 /**
@@ -274,6 +276,47 @@ function registerAdminHandlers(bot, { database, combat = null }) {
       return;
     }
     await ctx.reply(ctx.t(r.already ? 'admin.stump_already' : 'admin.stump_done'));
+  }));
+
+  // /admin_temperament <характер> — выбранному слайму характер самоиграйки (GDD §3.5.7): проверить
+  // поведение характера на стенде (баг 2026-12-12, Задира на выбитой дичи). Повтор — «уже такой».
+  bot.command('admin_temperament', adminOnly(async (ctx) => {
+    const temperament = adminHunt.parseTemperament(ctx.match);
+    if (!temperament) {
+      await ctx.reply(ctx.t('admin.temperament_usage', { list: TEMPERAMENT_KEYS.join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const r = user?.selected_slime_id
+      ? await database.transaction((db) => adminHunt.setTemperament(db, user.selected_slime_id, temperament))
+      : { ok: false };
+    if (!r.ok) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    logAdminAction(ctx, 'temperament', { slimeId: user.selected_slime_id, temperament, ...r });
+    await ctx.reply(ctx.t(r.already ? 'admin.temperament_already' : 'admin.temperament_done', { t: ctx.t(`temperament.${temperament}`) }));
+  }));
+
+  // /admin_game_out [off] — на территории выбранного слайма дичь выбита и проснулся вожак стаи, как
+  // при настоящем истощении (GDD §3.6.1); off — дичь полная, вожак снят. Повтор — «уже».
+  bot.command('admin_game_out', adminOnly(async (ctx) => {
+    const mode = adminHunt.parseGameOut(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.game_out_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const r = user?.selected_slime_id
+      ? await database.transaction((db) => adminHunt.setGameOut(db, user.selected_slime_id, mode, new Date()))
+      : { ok: false, reason: 'no_slime' };
+    logAdminAction(ctx, `game_${mode}`, { slimeId: user?.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(`admin.${r.reason === 'no_game' ? 'game_out_no_game' : 'no_slime'}`));
+      return;
+    }
+    const key = mode === 'off' ? 'game_out_off' : 'game_out_done';
+    await ctx.reply(ctx.t(`admin.${key}${r.already ? '_already' : ''}`, { id: r.territoryId, boss: r.boss ? ctx.t(`monster.${r.boss}`) : '' }));
   }));
 
   // /admin_news [провал] — «🗞 Весточка» выбранного слайма прямо сейчас, со случайной шуткой

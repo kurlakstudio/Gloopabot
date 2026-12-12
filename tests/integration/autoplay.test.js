@@ -159,6 +159,30 @@ describeDb('самоиграйка: характеры второй волны (
     expect((await journal(b.id, 'autoplay.stump')).length).toBeGreaterThanOrEqual(1);
   });
 
+  test('⚔️ Задира: дичь выбита — бьётся с пнём, а не ищет зверя по кругу (баг 2026-12-12: «Скрытность» 0 → 64 за ночь)', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const { GAME } = require('../../src/constants/world');
+    setup(() => 0);
+    const { territory_id: tid } = (await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [meadow.q, meadow.r])).rows[0];
+    const game = await reserves.lockReserve(database, tid, GAME.resource);
+    const b0 = await autoSlime(meadow, 'brawler');
+    await database.query('UPDATE slimes SET hp = 500, hp_at = $2 WHERE id = $1', [b0.id, clock.now()]);
+    // Регрессия: дичь есть — Задира охотится.
+    expect(await afk.autoplayThink(await players.getSlime(database, b0.id), clock.now())).toBe('autoplay:hunt');
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [b0.id]);
+    await database.query('DELETE FROM scheduled_events');
+    try {
+      await reserves.setReserve(database, tid, GAME.resource, 0, { depletedAt: clock.now() });
+      expect(await afk.autoplayThink(await players.getSlime(database, b0.id), clock.now())).toBe('autoplay:stump');
+      expect((await players.getSlime(database, b0.id)).activity).toMatchObject({ type: 'fight', monster: 'stump' });
+      await run(60);
+      expect(Number((await items.getSkill(database, b0.id, 'stealth')).practice)).toBe(0);
+      expect((await journal(b0.id, 'hunt.miss')).filter((e) => e.params.reason === 'depleted')).toHaveLength(0);
+    } finally {
+      await reserves.setReserve(database, tid, GAME.resource, game.amount);
+    }
+  });
+
   test('⚔️ Задира: ход игрока в бою с пнём выключает самоиграйку — бой его, новый пень не начинается (баг 2026-12-12)', async () => {
     const { manualTakeover } = require('../../src/handlers/manual-takeover');
     const { createCtx } = require('../utils/fake-bot');

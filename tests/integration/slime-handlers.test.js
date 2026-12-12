@@ -916,6 +916,64 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_temperament и /admin_game_out: характер выбранного слайма, дичь его территории выбита (+ вожак) и возвращена; повтор — «уже»; синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    const meadow = (await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c WHERE c.terrain = 'meadow' AND c.territory_id IS NOT NULL
+      ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+    await database.query('UPDATE slimes SET q = $2, r = $3, temperament = $4 WHERE id = $1', [id, meadow.q, meadow.r, 'glutton']);
+
+    admin.match = 'brawler';
+    await bot.sendCommand(admin, 'admin_temperament');
+    expect(admin.out.replies.pop().text).toContain('Характер выбранного слайма: ⚔️ Задира');
+    expect((await players.getSlime(database, id)).temperament).toBe('brawler');
+    await bot.sendCommand(admin, 'admin_temperament');
+    expect(admin.out.replies.pop().text).toContain('уже характер');
+    admin.match = 'x';
+    await bot.sendCommand(admin, 'admin_temperament');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_temperament');
+
+    const gameRow = async () => (await database.query("SELECT amount, max FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [meadow.territory_id])).rows[0];
+    const leaders = async () => (await database.query("SELECT boss_key FROM raid_bosses WHERE territory_id = $1 AND resource = 'game' AND defeated_at IS NULL", [meadow.territory_id])).rows;
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_game_out');
+    expect(admin.out.replies.pop().text).toMatch(/дичь выбита, проснулся (Молодой вожак|Вожак стаи)/);
+    expect(Number((await gameRow()).amount)).toBe(0);
+    expect(await leaders()).toHaveLength(1);
+    await bot.sendCommand(admin, 'admin_game_out');
+    expect(admin.out.replies.pop().text).toContain('дичь уже выбита');
+    expect(await leaders()).toHaveLength(1);
+    admin.match = 'off';
+    await bot.sendCommand(admin, 'admin_game_out');
+    expect(admin.out.replies.pop().text).toContain('дичь снова полная');
+    const g = await gameRow();
+    expect(Number(g.amount)).toBe(Number(g.max));
+    expect(await leaders()).toHaveLength(0);
+    await bot.sendCommand(admin, 'admin_game_out');
+    expect(admin.out.replies.pop().text).toContain('дичь и так полная');
+    admin.match = 'on';
+    await bot.sendCommand(admin, 'admin_game_out');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_game_out');
+    // Территория без угодий (дичь — запас всей территории, GDD §3.6.1).
+    const noGame = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.territory_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM cells x WHERE x.territory_id = c.territory_id AND x.terrain = ANY($1)) ORDER BY abs(c.q) + abs(c.r) LIMIT 1`,
+    [require('../../src/constants/world').GAME.terrains])).rows[0];
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [id, noGame.q, noGame.r]);
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_game_out');
+    expect(admin.out.replies.pop().text).toContain('дичи не бывает');
+
+    const stranger = createCtx(2001);
+    stranger.match = 'brawler';
+    await bot.sendCommand(stranger, 'admin_temperament');
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_game_out');
+    expect(stranger.out.replies).toHaveLength(0);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_item: админу — ровно n предмета в сумке выбранного слайма, повтор — то же; плохой аргумент — синтаксис; не админу — тишина', async () => {
     const itemsRepo = require('../../src/repositories/items');
     const prevAdmins = process.env.ADMIN_IDS;
