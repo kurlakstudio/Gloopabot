@@ -942,6 +942,33 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_news: Весточка выбранного слайма с шуткой из набора; неверный аргумент — синтаксис; не админу — тишина; outbox не трогает', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const ru = require('../../src/locales/ru.json');
+    const admin = createCtx(2005);
+    const slime = await players.getSlime(database, (await players.getUser(database, 2005)).selected_slime_id);
+    const outboxBefore = (await database.query('SELECT count(*)::int AS n FROM outbox')).rows[0].n;
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_news');
+    const [head, joke] = admin.out.replies.pop().text.split('\n');
+    expect(head).toBe(`🗞 Вести от ${slime.name}: плюнул в ${ru.monster.biter_hare} и сбежал — 1 раз(а).`);
+    expect(ru.autoplay_news_joke.fled.map((j) => `<i>${j.replace('{{monster}}', ru.monster.biter_hare).replace('{{name}}', slime.name)}</i>`)).toContain(joke);
+    admin.match = 'boom';
+    await bot.sendCommand(admin, 'admin_news');
+    expect(admin.out.replies.pop().text).toContain('«Бабах!»');
+    admin.match = 'xyz';
+    await bot.sendCommand(admin, 'admin_news');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_news');
+    expect((await database.query('SELECT count(*)::int AS n FROM outbox')).rows[0].n).toBe(outboxBefore);
+
+    const stranger = createCtx(2001);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_news');
+    expect(stranger.out.replies).toHaveLength(0);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_reroll_name: админу — новое имя на языке клиента или указанном; не админу — тишина; плохой аргумент — синтаксис', async () => {
     const slimeOf = async (id) => players.getSlime(database, (await players.getUser(database, id)).selected_slime_id);
     const prevAdmins = process.env.ADMIN_IDS;

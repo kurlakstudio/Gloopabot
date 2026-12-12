@@ -270,6 +270,11 @@ describeDb('самоиграйка: характеры второй волны (
     expect(news[0].buttons).toBeUndefined(); // без кнопки «Открыть экран»
     const { renderMessage } = require('../../src/worker/sender');
     expect(renderMessage(news[0], 'ru')).toContain('храпел');
+    // Шутка — из набора провала, второй строкой (пожелание игрока 2026-12-12: «больше шуток разных»).
+    expect(news[0].joke).toMatchObject({ key: 'autoplay_news_joke.snore' });
+    const pool = require('../../src/locales/ru.json').autoplay_news_joke.snore;
+    expect(renderMessage(news[0], 'ru').split('\n')[1]).toMatch(/^<i>.+<\/i>$/);
+    expect(renderMessage(news[0], 'ru')).toContain(`<i>${pool[0]}</i>`); // random = 0 → первая шутка
     // Через сутки и с новым провалом — ещё одна.
     await database.query("INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, 'autoplay.stump', '{}')", [s.house_id, s.id]);
     await database.query("UPDATE journal_entries SET created_at = $2 WHERE slime_id = $1 AND type = 'autoplay.stump'", [s.id, clock.now()]);

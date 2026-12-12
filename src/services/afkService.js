@@ -127,6 +127,28 @@ async function resolveGoTargets(db, behavior, afkState, slime, now = new Date())
   return targets;
 }
 
+// Провалы самоиграйки по яркости — для «🗞 Весточки от слайма» (GDD §3.5.7).
+const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.fled', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
+  'autoplay.sang', 'autoplay.lost', 'autoplay.souvenir', 'autoplay.invent', 'autoplay.sang_stump', 'autoplay.wander'];
+
+/**
+ * Сообщение «🗞 Весточки» (outbox payload): первой строкой — что случилось, второй — шутка,
+ * случайная из набора провала `autoplay_news_joke.<провал>` (пожелание игрока 2026-12-12).
+ * @param {{ id: number, name: string }} slime
+ * @param {{ type: string, params?: object }} top — запись журнала самого яркого провала
+ * @param {number} n — сколько раз провал случился
+ */
+function newsPayload(slime, top, n, random = Math.random) {
+  const kind = top.type.split('.')[1];
+  const p = top.params || {};
+  return {
+    key: `autoplay.news_${kind}`, slimeId: slime.id,
+    params: { name: slime.name, n, to: p.to_name || '' },
+    keys: { ...(p.monster ? { monster: `monster.${p.monster}` } : {}), ...(p.item ? { item: `item.${p.item}` } : {}) },
+    joke: { key: `autoplay_news_joke.${kind}`, i: Math.floor(random() * 1e6) }
+  };
+}
+
 function createAfkService({ database, clock, movement, activity, combat, random = Math.random }) {
   const masteredSet = (skills) => new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
 
@@ -576,10 +598,6 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     return started;
   }
 
-  // Провалы самоиграйки по яркости — для «🗞 Весточки от слайма» (GDD §3.5.7).
-  const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.fled', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
-    'autoplay.sang', 'autoplay.lost', 'autoplay.souvenir', 'autoplay.invent', 'autoplay.sang_stump', 'autoplay.wander'];
-
   /**
    * «🗞 Весточка от слайма»: не чаще раза в сутки игроку — одно смешное сообщение о самом ярком
    * провале самоиграйки его слаймов с прошлой весточки (за сутки). Напоминание вернуться.
@@ -604,15 +622,10 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       const top = rows[0];
       const slime = await players.getSlime(database, top.slime_id);
       if (!slime) continue;
-      const p = top.params || {};
       await database.transaction(async (db) => {
         await events.enqueueMessage(db, {
           chatId: u.user_id,
-          payload: {
-            key: `autoplay.news_${top.type.split('.')[1]}`, slimeId: slime.id,
-            params: { name: slime.name, n: rows.filter((r) => r.type === top.type).length, to: p.to_name || '' },
-            keys: { ...(p.monster ? { monster: `monster.${p.monster}` } : {}), ...(p.item ? { item: `item.${p.item}` } : {}) }
-          }
+          payload: newsPayload(slime, top, rows.filter((r) => r.type === top.type).length, random)
         });
         await db.query('UPDATE users SET autoplay_news_at = $2 WHERE user_id = $1', [u.user_id, now]);
       });
@@ -842,4 +855,4 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   };
 }
 
-module.exports = { createAfkService, AfkError, THINK_EVENT, AUTOPLAY_TICK, scheduleThink, inspirationActive, resolveGoTargets };
+module.exports = { createAfkService, AfkError, NEWS_ORDER, newsPayload, THINK_EVENT, AUTOPLAY_TICK, scheduleThink, inspirationActive, resolveGoTargets };

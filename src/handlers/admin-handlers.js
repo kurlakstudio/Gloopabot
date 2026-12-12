@@ -18,6 +18,7 @@ const adminItem = require('../services/adminItemService');
 const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
 const coords = require('../sim/coords');
+const { renderMessage } = require('../worker/sender');
 
 /**
  * Аргумент /admin_terrain: ключ проходимого ландшафта (hill, meadow…).
@@ -273,6 +274,24 @@ function registerAdminHandlers(bot, { database, combat = null }) {
       return;
     }
     await ctx.reply(ctx.t(r.already ? 'admin.stump_already' : 'admin.stump_done'));
+  }));
+
+  // /admin_news [провал] — «🗞 Весточка» выбранного слайма прямо сейчас, со случайной шуткой
+  // (GDD §3.5.7, пожелание игрока 2026-12-12). В базу ничего не пишет; повтор — другая шутка.
+  bot.command('admin_news', adminOnly(async (ctx) => {
+    const kind = adminAutoplay.parseNewsKind(ctx.match);
+    if (!kind) {
+      await ctx.reply(ctx.t('admin.news_usage', { kinds: adminAutoplay.NEWS_KINDS.join(' | ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const r = user?.selected_slime_id ? await adminAutoplay.previewNews(database, user.selected_slime_id, kind) : { ok: false };
+    if (!r.ok) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    logAdminAction(ctx, 'news', { slimeId: user.selected_slime_id, kind, joke: r.payload.joke.i });
+    await ctx.reply(renderMessage(r.payload, ctx.lang), { parse_mode: 'HTML' });
   }));
 
   // /admin_reroll_name [ru|en] — выбранному слайму новое случайное стартовое имя.

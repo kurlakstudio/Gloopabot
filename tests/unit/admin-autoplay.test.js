@@ -4,7 +4,8 @@
 
 jest.mock('../../src/repositories/players', () => ({ getSlime: jest.fn(), setAutoplay: jest.fn() }));
 const players = require('../../src/repositories/players');
-const { startStumpFight } = require('../../src/services/adminAutoplayService');
+const { startStumpFight, parseNewsKind, previewNews, NEWS_KINDS } = require('../../src/services/adminAutoplayService');
+const { renderMessage } = require('../../src/worker/sender');
 
 describe('adminAutoplayService.startStumpFight', () => {
   const now = new Date('2026-12-12T10:00:00Z');
@@ -33,5 +34,46 @@ describe('adminAutoplayService.startStumpFight', () => {
       .toEqual({ ok: false, reason: 'busy' });
     expect(players.setAutoplay).not.toHaveBeenCalled();
     expect(combat.startDirectFight).not.toHaveBeenCalled();
+  });
+});
+
+describe('adminAutoplayService: /admin_news', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('аргумент: пусто — fled, известный провал, иначе null', () => {
+    expect(parseNewsKind('')).toBe('fled');
+    expect(parseNewsKind(' Snore ')).toBe('snore');
+    expect(parseNewsKind('sang_stump')).toBe('sang_stump');
+    expect(parseNewsKind('fled 2')).toBeNull();
+    expect(parseNewsKind('xyz')).toBeNull();
+    expect(NEWS_KINDS).toHaveLength(13);
+  });
+
+  test('каждый провал: текст Весточки с шуткой, без пустых подстановок; в базу не пишет', async () => {
+    players.getSlime.mockResolvedValue({ id: 7, name: 'Бочонок' });
+    for (const kind of NEWS_KINDS) {
+      const r = await previewNews({}, 7, kind, () => 0.5);
+      expect(r.ok).toBe(true);
+      expect(r.payload.joke.key).toBe(`autoplay_news_joke.${kind}`);
+      for (const lang of ['ru', 'en']) {
+        const text = renderMessage(r.payload, lang);
+        expect(text).not.toMatch(/\{\{|\}\}/);
+        expect(text.split('\n')).toHaveLength(2);
+      }
+    }
+    expect(players.setAutoplay).not.toHaveBeenCalled();
+  });
+
+  test('разные random — разные шутки', async () => {
+    players.getSlime.mockResolvedValue({ id: 7, name: 'Бочонок' });
+    const a = renderMessage((await previewNews({}, 7, 'fled', () => 0)).payload, 'ru');
+    const b = renderMessage((await previewNews({}, 7, 'fled', () => 0.5)).payload, 'ru');
+    expect(a).toContain('Храбрость копит, добычу — нет.');
+    expect(a).not.toBe(b);
+  });
+
+  test('нет слайма — отказ', async () => {
+    players.getSlime.mockResolvedValue(null);
+    expect(await previewNews({}, 7, 'fled')).toEqual({ ok: false, reason: 'no_slime' });
   });
 });
