@@ -469,6 +469,8 @@ function createCombatService({ database, clock, rng = null }) {
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
       if (!slime) throw new CombatError('not_found');
       if (slime.activity?.type !== 'fight') throw new CombatError('not_fighting');
+      // Игрок сам сделал ход в бою АФК/самоиграйки — дальше бой его: 30 с на ход, без тактики.
+      if (slime.activity.afk && !isAuto(slime)) slime.activity = { ...slime.activity, afk: false };
       const result = await playRound(db, slime, action);
       return { ...result, monster: slime.activity.monster };
     });

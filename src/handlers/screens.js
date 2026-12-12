@@ -175,7 +175,10 @@ async function movingLine(db, ctx, slime, cell) {
  */
 async function activityLine(db, ctx, slime, cell) {
   const text = await activityText(db, ctx, slime, cell);
-  return slime.activity ? `<blockquote><b>${text}</b></blockquote>` : text;
+  if (!slime.activity) return text;
+  const busy = `<blockquote><b>${text}</b></blockquote>`;
+  // Самоиграйка (GDD §3.5.7): занятие выбрал характер — подсказка, как вернуть слайма себе.
+  return slime.autoplay_since && !slime.afk ? `${busy}\n${ctx.t('slime.autoplay_hint')}` : busy;
 }
 
 async function activityText(db, ctx, slime, cell) {

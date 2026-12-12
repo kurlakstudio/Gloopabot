@@ -27,6 +27,9 @@ describe('ручные действия: какие кнопки выключа�
   test('шаг, путь, сбор, охота — да; экраны и настройки — нет', () => {
     for (const d of ['s:mv:se', 's:goto:start', 'a:g:berries', 'a:hunt', 'r:5', 'st:w:1:guard', 'wr:s']) expect(isManualAction(d)).toBe(true);
     for (const d of ['m:map', 'm:afk', 'k:s:abc', 'a:inv', 'a:dr', 'a:drq:1:all', 'h:bd:3']) expect(isManualAction(d)).toBe(false);
+    // Ход в бою — ручное действие (баг 2026-12-12); «Вернуться к бою» — только экран.
+    for (const d of ['f:melee', 'f:ranged', 'f:block', 'f:flee']) expect(isManualAction(d)).toBe(true);
+    expect(isManualAction('f:view')).toBe(false);
   });
 });
 
@@ -177,7 +180,16 @@ describeDb('ручное управление (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET autoplay_since = $2 WHERE id = $1', [slime.id, new Date(Date.now() - 2 * 3600 * 1000)]);
     await bot.sendCallback(ctx, 'm:slime');
     expect(ctx.out.edits.at(-1).text).toContain('🌀 самоиграйка уже 2 ч');
-    await database.query('UPDATE slimes SET autoplay_since = NULL WHERE id = $1', [slime.id]);
+    // Самоиграйка без занятия — подсказки нет; занята (бой с пнём) — «Любое твоё действие… вернёт его тебе».
+    expect(ctx.out.edits.at(-1).text).not.toContain('Это самоиграйка');
+    await database.query(`UPDATE slimes SET activity = '{"type":"fight","monster":"stump","monster_hp":200,"round":1,"afk":true}' WHERE id = $1`, [slime.id]);
+    await bot.sendCallback(ctx, 'm:work');
+    expect(ctx.out.edits.at(-1).text).toContain('🌀 Это самоиграйка');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('f:view');
+    await database.query('UPDATE slimes SET autoplay_since = NULL, activity = NULL WHERE id = $1', [slime.id]);
+    await bot.sendCallback(ctx, 'm:work');
+    expect(ctx.out.edits.at(-1).text).not.toContain('Это самоиграйка');
+    await bot.sendCallback(ctx, 'm:slime');
     // Справочник (GDD §8.5) — кнопкой с экрана слайма.
     expect(ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toContain('g:o');
     await database.query('UPDATE slimes SET food_slots = $2 WHERE id = $1', [slime.id, JSON.stringify([{ food: 'berries', eaten_at: new Date().toISOString() }])]);

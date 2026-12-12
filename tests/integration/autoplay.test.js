@@ -159,6 +159,38 @@ describeDb('самоиграйка: характеры второй волны (
     expect((await journal(b.id, 'autoplay.stump')).length).toBeGreaterThanOrEqual(1);
   });
 
+  test('⚔️ Задира: ход игрока в бою с пнём выключает самоиграйку — бой его, новый пень не начинается (баг 2026-12-12)', async () => {
+    const { manualTakeover } = require('../../src/handlers/manual-takeover');
+    const { createCtx } = require('../utils/fake-bot');
+    const { combat } = setup(() => 0);
+    const grove = (await database.query("SELECT q, r FROM cells WHERE terrain = 'grove' ORDER BY abs(q) + abs(r) LIMIT 1")).rows[0];
+    const b0 = await autoSlime(grove, 'brawler');
+    await database.query('UPDATE slimes SET hp = 500, hp_at = $2, stamina = 0, stamina_at = $2 WHERE id = $1', [b0.id, clock.now()]);
+    await afk.autoplayThink(await players.getSlime(database, b0.id), clock.now());
+    // Регрессия: без игрока Задира бьётся с пнём бой за боем (так задумано, GDD §3.5.7).
+    await run(30);
+    expect((await players.getSlime(database, b0.id)).activity).toMatchObject({ type: 'fight', monster: 'stump', afk: true });
+    // Ход без отключения самоиграйки (воркер, тактика) бой не отдаёт игроку.
+    await combat.act(b0.id, 'block');
+    expect((await players.getSlime(database, b0.id)).activity.afk).toBe(true);
+
+    // Игрок нажал «Натиск» в бою — это ручное действие: самоиграйка выключена, бой его.
+    const ctx = { ...createCtx(b0.userId), callbackQuery: { data: 'f:melee' } };
+    let passed = false;
+    await manualTakeover({ database, afk })(ctx, async () => { passed = true; });
+    expect(passed).toBe(true);
+    expect((await players.getSlime(database, b0.id)).autoplay_since).toBeNull();
+    const r = await combat.act(b0.id, 'melee');
+    expect(r.outcome).toBe('continue');
+    expect((await players.getSlime(database, b0.id)).activity).toMatchObject({ type: 'fight', monster: 'stump', afk: false });
+    // Сбежал (rng 0 — бегство удаётся) — слайм свободен и сам в новый бой не лезет.
+    expect((await combat.act(b0.id, 'flee')).outcome).toBe('fled');
+    await run(30);
+    const free = await players.getSlime(database, b0.id);
+    expect(free.activity).toBeNull();
+    expect(free.autoplay_since).toBeNull();
+  });
+
   test('🧭 Турист: на новом месте — сувенир; шаг «не туда» — мозоли', async () => {
     setup(() => 0);
     const tr = await autoSlime(meadow, 'tourist');
