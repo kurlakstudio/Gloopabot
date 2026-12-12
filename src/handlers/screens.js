@@ -15,24 +15,19 @@ const pvpSim = require('../sim/pvp');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
 const needs = require('../sim/needs');
-const gathering = require('../sim/gathering');
-const combatSim = require('../sim/combat');
 const { remainingSteps, stepDurationMs } = require('../sim/movement');
 const hex = require('../sim/hex');
 const { isPassable } = require('../sim/terrain');
 const { minutesToMs } = require('../sim/time');
 const { escapeHtml } = require('../utils/html');
 const { FOOD, FOOD_POISON, POISON_BY_KEY } = require('../constants/needs');
-const { REST, BUILDINGS } = require('../constants/buildings');
+const { BUILDINGS } = require('../constants/buildings');
 const buildingSim = require('../sim/building');
-const { RECIPES, INVENTORY, OVERLOAD } = require('../constants/recipes');
+const { RECIPES, OVERLOAD } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
-const { FOODS } = require('../constants/items');
-const { GEAR } = require('../constants/equipment');
 const behaviorSim = require('../sim/behavior');
 const { stepText, inspirationText, scenarioMark, leftText } = require('./afk-view');
 const worldSim = require('../sim/world');
-const equipment = require('../sim/equipment');
 const reserves = require('../repositories/reserves');
 const land = require('../repositories/land');
 const { ownerLine, whose } = require('./land-view');
@@ -44,6 +39,9 @@ const { JOBS } = require('../constants/jobs');
 const tutorialSim = require('../sim/tutorial');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { SWITCHER_MAX } = require('../constants/slimes');
+const { statusOf } = require('../views/common');
+const { workModel, shelterOf } = require('../views/workView');
+const { itemsModel } = require('../views/itemsView');
 
 /** Открыта ли возможность на пути новичка (GDD §9.4); без ctx.unlocked (тесты, воркер) — открыто. */
 function can(ctx, feature) {
@@ -179,17 +177,10 @@ function temperamentLine(ctx, slime, now = new Date()) {
   return slime.autoplay_since ? `${base} · ${ctx.t('slime.autoplay_on', { left: leftText(ctx.t, now, new Date(slime.autoplay_since)) })}` : base;
 }
 
-/** Строка состояния: здоровье, выносливость, усталость, слоты еды. */
+/** Строка состояния: здоровье, выносливость, усталость, слоты еды — числа из read-модели (views/common). */
 function statusLine(ctx, slime, now = new Date()) {
-  const max = needs.maxStats(slime.food_slots, now);
-  const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now, sleeping: slime.activity?.type === 'sleep' });
-  const hp = slime.state === 'dead' ? 0 : needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' });
-  return ctx.t('slime.status', {
-    hp: Math.round(hp), hpMax: Math.round(max.hp),
-    stamina: Math.floor(stamina), staminaMax: Math.round(max.stamina),
-    fatigue: Math.round(Number(slime.fatigue)),
-    food: needs.activeSlots(slime.food_slots, now).length, foodMax: FOOD.slots
-  });
+  const s = statusOf(slime, now);
+  return ctx.t('slime.status', { hp: s.hp, hpMax: s.hpMax, stamina: s.stamina, staminaMax: s.staminaMax, fatigue: s.fatigue, food: s.food, foodMax: s.foodMax });
 }
 
 /** Строка пути: шаг стрелкой — направление; внутри своей территории — клетка; иначе — её имя. */
@@ -255,13 +246,19 @@ function shiftLeft(act) {
   return untilText(end);
 }
 
-/** «💼 Кузнец · Кузница (3, 4) · норма 4/12 ч · сутки ещё 9:20» (GDD §3.14.2). */
+/** «💼 Кузнец · Кузница (3, 4) · норма 4/12 ч · сутки ещё 9:20» (GDD §3.14.2). job — из read-модели (workModel). */
 function jobLine(ctx, job, now = new Date()) {
-  const dayEnd = new Date(new Date(job.day_started_at).getTime() + JOBS.dayHours * 3600 * 1000);
+  const dayEnd = new Date(new Date(job.dayStartedAt).getTime() + JOBS.dayHours * 3600 * 1000);
   return ctx.t('job.status_line', {
     post: ctx.t(`job.post_${job.post}`), building: ctx.t(`building.${job.kind}`), ...coords.params(job),
-    day: Math.floor(Number(job.day_minutes) / 60), quota: JOBS.quotaMinutes / 60, left: leftText(ctx.t, dayEnd, now)
+    day: Math.floor(job.dayMinutes / 60), quota: JOBS.quotaMinutes / 60, left: leftText(ctx.t, dayEnd, now)
   });
+}
+
+/** Должность слайма в форме read-модели (для 🟢 Слайм, где остальной модели не нужно). */
+async function jobOfModel(db, slime) {
+  const job = await jobService.jobOf(db, slime.id);
+  return job ? { buildingId: job.building_id, post: job.post, kind: job.kind, q: job.q, r: job.r, dayStartedAt: new Date(job.day_started_at).toISOString(), dayMinutes: Number(job.day_minutes) } : null;
 }
 
 /** Можно ли остановить занятие кнопкой «Стоп» (бой и гибель — нельзя). */
@@ -302,13 +299,10 @@ function foodLines(ctx, slime, now = new Date()) {
   return [speed >= 0 ? ctx.t('slime.food_title', { speed }) : ctx.t('slime.food_title_slow', { speed: -speed }), ...parts];
 }
 
-/** Надетое одной строкой с прочностью: «🛡 Надето: 🏏 Дубина 36/40, ⛏️ Медная кирка 90/100». */
-async function gearLine(db, ctx, slime) {
-  const worn = await items.listEquipped(db, slime.id);
-  if (!worn.length) return ctx.t('work.gear_none');
-  const list = worn.map((it) => (it.durability == null
-    ? ctx.t(`item.${it.type_key}`)
-    : `${ctx.t(`item.${it.type_key}`)} ${Math.round(Number(it.durability))}/${equipment.maxDurability(it)}`)).join(', ');
+/** Надетое одной строкой с прочностью: «🛡 Надето: 🏏 Дубина 36/40, ⛏️ Медная кирка 90/100». gear — из read-модели. */
+function gearLine(ctx, gear) {
+  if (!gear.length) return ctx.t('work.gear_none');
+  const list = gear.map((it) => (it.durability == null ? ctx.t(`item.${it.typeKey}`) : `${ctx.t(`item.${it.typeKey}`)} ${it.durability}/${it.durMax}`)).join(', ');
   return ctx.t('work.gear', { list });
 }
 
@@ -325,9 +319,14 @@ async function overloadLines(db, ctx, slime) {
   return load.over ? [ctx.t('inventory.overload', { weight: fmt1(load.weight), max: load.max, n: OVERLOAD.stepMultiplier })] : [];
 }
 
+/** То же из read-модели: overload — { weight, max } или null. */
+function overloadLinesOf(ctx, overload) {
+  return overload ? [ctx.t('inventory.overload', { weight: fmt1(overload.weight), max: overload.max, n: OVERLOAD.stepMultiplier })] : [];
+}
+
 async function slimeSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
-  const job = await jobService.jobOf(db, slime.id);
+  const job = await jobOfModel(db, slime);
   const lines = [
     ctx.t('slime.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
@@ -350,7 +349,7 @@ async function slimeSection(db, ctx, slime) {
   addCommonRows(kb, ctx, slime, 'slime');
   tutorialButtons(kb, ctx, tl, 'slime');
   // Должность (GDD §3.14): к постройке и «Уволиться».
-  if (job) kb.text(ctx.t('job.btn_my', { post: ctx.t(`job.post_${job.post}`) }), `j:o:${job.building_id}`).text(ctx.t('job.btn_quit'), 'j:quit').row();
+  if (job) kb.text(ctx.t('job.btn_my', { post: ctx.t(`job.post_${job.post}`) }), `j:o:${job.buildingId}`).text(ctx.t('job.btn_quit'), 'j:quit').row();
   const row = rowBuilder(kb);
   row(can(ctx, 'skills') && [ctx.t('action.btn_skills'), 'a:skills'], [ctx.t('slime.btn_rename'), 's:rename']);
   row(can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open'], can(ctx, 'slimes') && [ctx.t('slimes.btn_list'), 's:list']);
@@ -447,32 +446,22 @@ async function outlawLine(db, ctx, slime) {
  * Отдых на экране «Дела» (GDD §3.5.1): +N % к приросту практики всех навыков, сколько ещё и
  * что это значит. Время — реальное (как у еды), без ускорения SIM_TIME_SCALE.
  */
-function restLines(ctx, slime, now = new Date()) {
-  if (houseService.restMultiplier(slime, now) <= 1) return [];
-  const pct = Math.round(Number(slime.rest_bonus ?? REST.bonus) * 100);
-  return [ctx.t('work.rested', { pct, left: leftText(ctx.t, slime.rested_until, now) })];
-}
-
-/** Действующее убежище слайма или null (GDD §3.5.1). */
-async function activeShelter(db, slime, now = new Date()) {
-  const s = await houseService.shelterOf(db, slime.id);
-  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return null;
-  return s;
+function restLines(ctx, rest, now = new Date()) {
+  return rest ? [ctx.t('work.rested', { pct: rest.pct, left: leftText(ctx.t, rest.until, now) })] : [];
 }
 
 /**
  * Убежище и отдых (GDD §3.5.1; слой 7b). Сон в убежище — только стоя на его клетке, поэтому
  * строка говорит, где оно: «ты здесь» или направление и шаги (2026-12-12, вопрос игрока).
  */
-async function shelterLine(db, ctx, slime) {
-  const now = new Date();
-  const s = await activeShelter(db, slime, now);
+async function shelterLine(db, ctx, slime, model = null) {
+  const now = model ? new Date(model.now) : new Date();
+  const s = model ? model.shelter : await shelterOf(db, slime, now);
   const rested = houseService.restMultiplier(slime, now) > 1
     ? ` · ${ctx.t('house.rested', { left: leftText(ctx.t, slime.rested_until, now) })}` : '';
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? ` · ${ctx.t('settlement.sick', { left: leftText(ctx.t, slime.sick_until, now) })}` : '';
   if (!s) return ctx.t('house.no_shelter') + rested + sick;
-  const here = Number(s.q) === Number(slime.q) && Number(s.r) === Number(slime.r);
-  const where = here ? ctx.t('house.shelter_here') : ctx.t('house.shelter_way', { way: bearing(ctx.t, slime, s) });
+  const where = s.here ? ctx.t('house.shelter_here') : ctx.t('house.shelter_way', { way: bearing(ctx.t, slime, s) });
   return `${ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), ...coords.params(s) })} — ${where}${rested}${sick}`;
 }
 
@@ -537,27 +526,30 @@ function forecastScreen(ctx, now = new Date()) {
 }
 
 // ── 🔨 Дела ───────────────────────────────────────────────────────────────────
+/**
+ * Экран «Дела»: данные — read-модель workModel (src/views/workView.js, общая с сайтом), текст и
+ * кнопки — здесь. Бой с боссом, стройка, смена и нападение пока собираются тут же (слои боя и земли).
+ */
 async function workSection(db, ctx, slime, { hunting = true } = {}) {
+  const now = new Date();
+  const m = await workModel(db, slime, { now, unlocked: (f) => can(ctx, f) });
   const cell = await world.getCellInfo(db, slime.q, slime.r);
-  const job = await jobService.jobOf(db, slime.id);
-  const resources = gathering.gatherablesAt(cell.terrain, { town: cell.is_town });
-  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now: new Date() });
   const lines = [
-    ctx.t('work.title', { terrain: ctx.t(`terrain.${cell.terrain}`) }),
-    statusLine(ctx, slime),
-    ...foodLines(ctx, slime),
-    ...restLines(ctx, slime),
-    ...(await overloadLines(db, ctx, slime)),
-    ...fleeLines(ctx, slime),
-    await gearLine(db, ctx, slime),
-    await shelterLine(db, ctx, slime), // где спать с отдыхом (GDD §3.5.1)
-    ...(job ? [jobLine(ctx, job)] : []),
+    ctx.t('work.title', { terrain: ctx.t(`terrain.${m.cell.terrain}`) }),
+    statusLine(ctx, slime, now),
+    ...foodLines(ctx, slime, now),
+    ...restLines(ctx, m.rest, now),
+    ...overloadLinesOf(ctx, m.overload),
+    ...fleeLines(ctx, slime, now),
+    gearLine(ctx, m.gear),
+    await shelterLine(db, ctx, slime, m), // где спать с отдыхом (GDD §3.5.1)
+    ...(m.job ? [jobLine(ctx, m.job, now)] : []),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
-  if (!resources.length && !monsters.length) lines.push('', ctx.t('work.nothing_here'));
+  if (!m.resources.length && !m.monsters.length) lines.push('', ctx.t('work.nothing_here'));
   const kb = new InlineKeyboard();
-  await slimeSwitcher(db, kb, ctx, slime, 'work');
+  await slimeSwitcher(db, kb, ctx, slime, 'work', now);
   addCommonRows(kb, ctx, slime, 'work');
   // Занят делом (или идёт, бьётся) — кнопок других дел нет: только «Стоп»/«К бою» и «Обновить».
   if (slime.activity) {
@@ -572,37 +564,34 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     kb.text(`${ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct })} · ${owner}`, `l:b:${site.id}`).row();
   }
   // Смена — первой кнопкой, если слайм нанят и стоит у своей постройки (GDD §3.14.6).
-  if (can(ctx, 'shift') && job && Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r)) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
-  const fx = worldSim.effectsAt(new Date());
-  for (const res of resources) {
-    const label = ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes });
-    const mark = !fx.inSeason(res) ? ' 🍂' : (await depleted(db, cell, res)) ? ' 🪫' : '';
-    kb.text(`${label}${mark}`, `a:g:${res}`).row();
+  if (can(ctx, 'shift') && m.job?.here) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
+  // Сбор — по действиям read-модели: не сезон — 🍂, запас истощён — 🪫.
+  for (const a of m.actions.filter((x) => x.name === 'gather')) {
+    const label = ctx.t('action.gather', { resource: ctx.t(`item.${a.resource}`), minutes: a.minutes });
+    const mark = !a.inSeason ? ' 🍂' : a.depleted ? ' 🪫' : '';
+    kb.text(`${label}${mark}`, `a:g:${a.resource}`).row();
   }
-  if (monsters.length && hunting && can(ctx, 'hunt')) {
-    kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
+  if (m.monsters.length && hunting && can(ctx, 'hunt')) {
+    kb.text(ctx.t('action.hunt', { monsters: m.monsters.map((x) => ctx.t(`monster.${x}`)).join(', ') }), 'a:hunt').row();
   }
   // Бой с рейд-боссом или стражем руин территории — здесь, в «Делах» (не на карте).
-  if (cell.territory_id && can(ctx, 'bosses')) {
-    for (const boss of await reserves.listAliveBosses(db, cell.territory_id)) {
-      lines.push(boss.resource === RUINS.resource
-        ? ctx.t('ruins.boss_line', { hp: boss.hp, max: boss.max_hp })
-        : ctx.t('raid.boss_line', { boss: ctx.t(`monster.${boss.boss_key}`), resource: ctx.t(`item.${boss.resource}`), hp: boss.hp, max: boss.max_hp }));
-      kb.text(boss.resource === RUINS.resource ? ctx.t('ruins.btn_fight') : ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.boss_key}`) }), `r:${boss.id}`).row();
-    }
+  for (const boss of m.bosses) {
+    lines.push(boss.ruins
+      ? ctx.t('ruins.boss_line', { hp: boss.hp, max: boss.hpMax })
+      : ctx.t('raid.boss_line', { boss: ctx.t(`monster.${boss.bossKey}`), resource: ctx.t(`item.${boss.resource}`), hp: boss.hp, max: boss.hpMax }));
+    kb.text(boss.ruins ? ctx.t('ruins.btn_fight') : ctx.t('raid.btn_fight', { boss: ctx.t(`monster.${boss.bossKey}`) }), `r:${boss.id}`).row();
   }
   // Напасть на слайма другого рода на этой клетке (GDD §6.3.1): вне стартовой зоны.
-  if (!cell.is_starter_zone && can(ctx, 'pvp')) {
+  if (!m.cell.starterZone && can(ctx, 'pvp')) {
     const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
     if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('pvp.btn_attack'), 'p:list').row();
   }
   const row = rowBuilder(kb);
   // Сон: в убежище — только на его клетке; кнопка говорит, где слайм заснёт (GDD §3.5.1).
-  const shelter = await activeShelter(db, slime);
-  const inShelter = shelter && Number(shelter.q) === Number(slime.q) && Number(shelter.r) === Number(slime.r);
-  const sleepLabel = inShelter ? ctx.t('action.sleep_shelter', { kind: ctx.t(`building.${shelter.kind}`) }) : ctx.t(shelter ? 'action.sleep_rough' : 'action.sleep');
+  const sleep = m.actions.find((x) => x.name === 'sleep');
+  const sleepLabel = sleep.shelter ? ctx.t('action.sleep_shelter', { kind: ctx.t(`building.${sleep.kind}`) }) : ctx.t(sleep.hasShelter ? 'action.sleep_rough' : 'action.sleep');
   row([sleepLabel, 'a:sleep'], can(ctx, 'cook') && [ctx.t('action.btn_cook'), 'a:cook']);
-  if (shelter && !inShelter && can(ctx, 'goto')) row([ctx.t('action.btn_goto_shelter', { kind: ctx.t(`building.${shelter.kind}`) }), `s:goto:b:${shelter.building_id}`]);
+  if (m.shelter && !m.shelter.here && can(ctx, 'goto')) row([ctx.t('action.btn_goto_shelter', { kind: ctx.t(`building.${m.shelter.kind}`) }), `s:goto:b:${m.shelter.buildingId}`]);
   row(can(ctx, 'land') && [ctx.t('land.btn_open'), 'l:open'], [ctx.t('slime.btn_refresh'), 'm:work']);
   return { text: lines.join('\n'), keyboard: kb };
 }
@@ -625,68 +614,54 @@ async function buildableSites(db, slime) {
   return out;
 }
 
-async function depleted(db, cell, res) {
-  if (!cell.territory_id) return false;
-  const r = (await reserves.listReserves(db, cell.territory_id)).find((x) => x.resource === res);
-  return Boolean(r) && r.amount <= 0;
-}
-
 /** «🔧 Починить: Медная кирка (Медная монета ×7)». */
 function repairLabel(ctx, it, plan) {
   return ctx.t('repair.btn', { item: ctx.t(`item.${it.type_key}`), material: ctx.t(`item.${plan.material}`), n: plan.cost });
 }
 
 // ── 🎒 Вещи ───────────────────────────────────────────────────────────────────
+/**
+ * Экран «Вещи»: данные и доступные действия — read-модель itemsModel (src/views/itemsView.js,
+ * общая с сайтом), текст и кнопки — здесь. Порядок кнопок — по сумке, как раньше.
+ */
 async function itemsSection(db, ctx, slime) {
-  const inv = await items.listInventory(db, slime.id);
-  const load = gathering.inventoryLoad(inv);
-  const limits = await items.inventoryLimits(db, slime.id); // «Странствие» — грузоподъёмность
-  const lines = [ctx.t('inventory.title', {
-    weight: fmt1(load.weight), weightMax: limits.baseWeightKg, slots: load.slots, slotsMax: limits.baseSlots
-  })];
+  const now = new Date(); // еда — в реальном времени
+  const m = await itemsModel(db, slime, { now, unlocked: (f) => can(ctx, f) });
+  const has = (name, itemId) => m.actions.some((a) => a.name === name && a.itemId === itemId);
+  const lines = [ctx.t('inventory.title', { weight: m.load.weight, weightMax: m.load.weightMax, slots: m.load.slots, slotsMax: m.load.slotsMax })];
   // Перегруз (GDD §3.13.2): тяжелее грузоподъёмности — шаг дольше, пока не разгрузится.
-  if (load.weight > limits.baseWeightKg + 1e-9) {
-    lines.push(ctx.t('inventory.overload', { weight: fmt1(load.weight), max: limits.baseWeightKg, n: OVERLOAD.stepMultiplier }));
-  }
+  if (m.load.over) lines.push(ctx.t('inventory.overload', { weight: m.load.weight, max: m.load.weightMax, n: OVERLOAD.stepMultiplier }));
   // Что делает сейчас — как в остальных разделах (занят — в рамке и жирным).
   lines.push('', await activityLine(db, ctx, slime, await world.getCellInfo(db, slime.q, slime.r)), '');
   const kb = new InlineKeyboard();
-  await slimeSwitcher(db, kb, ctx, slime, 'items');
-  if (!inv.length) lines.push(ctx.t('inventory.empty'));
-  // Еда: «Съесть» — только если сытость позволяет, одна кнопка на вид еды (GDD §3.5.2).
-  const now = new Date(); // еда — в реальном времени
-  const eatOffered = new Set();
-  // «Съесть» — у лучшей по качеству стопки этой еды.
-  const bestFood = {};
-  for (const it of inv) if (FOODS[it.type_key] && (!bestFood[it.type_key] || it.quality > bestFood[it.type_key].quality)) bestFood[it.type_key] = it;
+  await slimeSwitcher(db, kb, ctx, slime, 'items', now);
+  if (!m.inventory.length) lines.push(ctx.t('inventory.empty'));
+  // Еда: «Съесть» — у лучшей стопки вида, только если сытость позволяет (GDD §3.5.2); иначе — почему нет.
+  const foodByItem = Object.fromEntries(m.food.map((f) => [f.itemId, f]));
   const cantEat = { same_food: new Set(), slots_full: new Set(), sleeping: new Set() };
-  const asleep = slime.activity?.type === 'sleep'; // во сне не ест (GDD §3.5.1)
-  for (const it of inv) {
-    const maker = it.maker_name ? ctx.t('inventory.maker', { maker: escapeHtml(it.maker_name) }) : '';
-    if (GEAR[it.type_key]) {
+  for (const it of m.inventory) {
+    const maker = it.makerName ? ctx.t('inventory.maker', { maker: escapeHtml(it.makerName) }) : '';
+    if (it.kind === 'gear') {
       lines.push(ctx.t('inventory.gear_item', {
-        item: ctx.t(`item.${it.type_key}`), quality: qualityMark(ctx, it.quality), maker,
-        dur: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it),
-        bonus: gearBonus(ctx, it.type_key) // что даёт (GDD §3.13.1)
+        item: ctx.t(`item.${it.typeKey}`), quality: qualityMark(ctx, it.quality), maker,
+        dur: it.durability, durMax: it.durMax,
+        bonus: gearBonus(ctx, it.typeKey) // что даёт (GDD §3.13.1)
       }));
-      if (can(ctx, 'equip')) kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
-      const plan = equipment.repairPlan(it);
-      if (plan && can(ctx, 'repair')) kb.text(repairLabel(ctx, it, plan), `a:rp:${it.id}`).row();
+      if (has('equip', it.id)) kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.typeKey}`) }), `a:eq:${it.id}`).row();
+      if (has('repair', it.id)) kb.text(repairLabel(ctx, { type_key: it.typeKey }, it.repair), `a:rp:${it.id}`).row();
       continue;
     }
-    if (it.type_key === 'book') {
-      lines.push(`📖 ${bookLine(ctx.t, it.attrs)}`);
+    if (it.kind === 'book') {
+      lines.push(`📖 ${bookLine(ctx.t, it.book)}`);
       continue;
     }
     lines.push(ctx.t('inventory.item', {
-      item: ctx.t(`item.${it.type_key}`), quantity: it.quantity, quality: qualityMark(ctx, it.quality), maker
+      item: ctx.t(`item.${it.typeKey}`), quantity: it.quantity, quality: qualityMark(ctx, it.quality), maker
     }));
-    if (FOODS[it.type_key] && !eatOffered.has(it.type_key) && bestFood[it.type_key] === it) {
-      const refusal = asleep ? 'sleeping' : needs.eatRefusal(slime.food_slots, it.type_key, now);
-      if (!refusal) {
-        eatOffered.add(it.type_key);
-        kb.text(ctx.t('inventory.eat', { item: stackName(ctx, it) }), `a:eat:${it.id}`).row();
-      } else if (cantEat[refusal]) cantEat[refusal].add(ctx.t(`item.${it.type_key}`));
+    const food = foodByItem[it.id];
+    if (food) {
+      if (has('eat', it.id)) kb.text(ctx.t('inventory.eat', { item: stackName(ctx, { type_key: it.typeKey, quality: it.quality }) }), `a:eat:${it.id}`).row();
+      else if (cantEat[food.refusal]) cantEat[food.refusal].add(ctx.t(`item.${it.typeKey}`));
     }
   }
   if (cantEat.same_food.size) {
@@ -695,12 +670,10 @@ async function itemsSection(db, ctx, slime) {
   if (cantEat.slots_full.size) lines.push('', ctx.t('inventory.cant_eat_full', { slots: FOOD.slots }));
   if (cantEat.sleeping.size) lines.push('', ctx.t('inventory.cant_eat_sleeping'));
   // Склады здесь (слой 7b): шалаш может стоять на клетке усадьбы — кнопка у каждого склада.
-  if (can(ctx, 'storage')) {
-    for (const st of await houseService.storagesHere(db, slime)) kb.text(ctx.t(houseService.storageButtonKey(st)), `h:st:${st.id}`).row();
-  }
+  for (const st of m.storages) kb.text(ctx.t(houseService.storageButtonKey(st)), `h:st:${st.id}`).row();
   if (can(ctx, 'gear')) kb.text(ctx.t('action.btn_gear'), 'a:gear');
   kb.text(ctx.t('slime.btn_refresh'), 'm:items');
-  if (can(ctx, 'drop') && inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
+  if (can(ctx, 'drop') && m.inventory.length) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
   return { text: lines.join('\n'), keyboard: kb };
 }
 

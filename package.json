@@ -28,6 +28,7 @@
     "@grammyjs/auto-retry": "^2.0.2",
     "@grammyjs/runner": "^2.0.3",
     "@grammyjs/transformer-throttler": "^1.2.1",
+    "compression": "^1.8.2",
     "dotenv": "^16.4.1",
     "express": "^4.22.1",
     "grammy": "^1.34.0",

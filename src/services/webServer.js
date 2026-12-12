@@ -6,18 +6,36 @@ const express = require('express');
 const database = require('./database');
 const { createApiRouter } = require('../web/routes');
 const { createHouseEvents } = require('../web/houseEvents');
+const { createActions } = require('../web/actions');
+const { systemClock } = require('../sim/clock');
 
 // Heroku web-дино обязан слушать $PORT. Здесь: healthcheck, API сайта (/api/*), SSE и статика
 // собранного фронта web/dist (GDD §13.8); позже — вебхуки платежей, админка.
 
 const DIST = path.join(__dirname, '..', '..', 'web', 'dist');
 
-/** Собрать приложение без listen — для тестов (supertest). */
-function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs } = {}) {
+/**
+ * Сервисы действий сайта: те же, что у бота (index.js передаёт свои), иначе — свои на системных часах.
+ * @returns {{ activity, movement, afk }}
+ */
+function defaultServices(db, clock = systemClock) {
+  const { createMovementService } = require('./movementService');
+  const { createActivityService } = require('./activityService');
+  const { createCombatService } = require('./combatService');
+  const { createAfkService } = require('./afkService');
+  const movement = createMovementService({ database: db, clock });
+  const activity = createActivityService({ database: db, clock });
+  const combat = createCombatService({ database: db, clock });
+  return { activity, movement, afk: createAfkService({ database: db, clock, movement, activity, combat }) };
+}
+
+/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk }. */
+function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db) } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.get('/health', (req, res) => res.json({ ok: true }));
-  app.use('/api', createApiRouter({ database: db, houseEvents, heartbeatMs }));
+  const actions = createActions({ database: db, ...services });
+  app.use('/api', createApiRouter({ database: db, houseEvents, actions, heartbeatMs }));
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir, { index: false, maxAge: '1y', immutable: true, setHeaders: (res, file) => {
       if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
@@ -31,9 +49,9 @@ function createApp({ db = database, houseEvents = createHouseEvents({ database: 
   return app;
 }
 
-function startWebServer() {
+function startWebServer({ services } = {}) {
   const houseEvents = createHouseEvents({ database });
-  const app = createApp({ houseEvents });
+  const app = createApp({ houseEvents, ...(services ? { services } : {}) });
   if (database.isEnabled()) {
     houseEvents.start().then(() => console.log('[WEB] LISTEN house_events'));
   }
@@ -43,4 +61,4 @@ function startWebServer() {
   return server;
 }
 
-module.exports = { startWebServer, createApp };
+module.exports = { startWebServer, createApp, defaultServices };

@@ -8319,6 +8319,22 @@
     "position": "Cell ({{x}}, {{y}})",
     "start_hint": "To get digests in Telegram, press Start in the bot @{{bot}}.",
     "live": "live updates",
-    "nameless": "Nameless house"
+    "nameless": "Nameless house",
+    "nav_slime": "Slime",
+    "nav_work": "Work",
+    "nav_items": "Items",
+    "sections": "Sections",
+    "here": "Here",
+    "resources": "Can gather",
+    "monsters": "Beasts",
+    "shelter_rest": "Shelter and rest",
+    "shelter_steps": "{{n}} steps away; restful sleep only there",
+    "rest": "✨ Rest: +{{pct}}% to practice growth of all skills · still",
+    "sick": "🤒 Sick for another",
+    "job": "💼 {{post}} · {{building}} ({{x}}, {{y}})",
+    "actions": "Actions",
+    "no_actions": "Nothing to do right now — the slime is busy or in trouble.",
+    "no_recipes": "No recipe you have the materials for.",
+    "storages_here": "📦 Storages on this cell: {{list}} — storage on the site comes later, use the bot for now."
   }
 }

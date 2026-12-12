@@ -13,6 +13,8 @@ const { createHouseEvents } = require('../../src/web/houseEvents');
 const { signWidgetData } = require('../../src/web/telegramAuth');
 const session = require('../../src/web/session');
 const { slimeView } = require('../../src/views/slimeView');
+const players = require('../../src/repositories/players');
+const items = require('../../src/repositories/items');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -131,5 +133,118 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(houseEvents.subscriberCount(house.id)).toBe(0);
     await new Promise((r) => server.close(r));
+  });
+
+  // ── Этап 2: read-модели Дел и Вещей, действия ────────────────────────────────
+  describe('read-модели и действия', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+
+    beforeAll(async () => {
+      const meadow = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+        WHERE c.terrain = 'meadow' AND t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+      await database.query('UPDATE slimes SET q = $2, r = $3, fatigue = 0, activity = NULL, afk = false WHERE id = $1', [slime.id, meadow.q, meadow.r]);
+      await database.query("UPDATE users SET tutorial = '{}'::jsonb, last_active_at = now() - interval '1 day' WHERE user_id = $1", [USER]);
+      await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 5, quality: 3 });
+      await items.addToInventory(database, slime.id, { typeKey: 'wood', quantity: 6, quality: 3 });
+      await items.addGear(database, slime.id, { typeKey: 'club', durability: 20, quality: 3 });
+    });
+
+    test('путь новичка на первом шаге: ремесло и снаряжение — too_early с номером шага; еда и сбор открыты', async () => {
+      const craft = await post('craft', { recipe: 'club' });
+      expect(craft.status).toBe(409);
+      expect(craft.body).toMatchObject({ error: 'too_early', step: 'name', n: 1, total: 8 });
+      expect((await post('equip', { itemId: 1 })).body.error).toBe('too_early');
+      const itemsView = await get('/api/items');
+      expect(itemsView.body.actions.map((a) => a.name)).toEqual(['eat']);
+      // Дальше — путь пройден.
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+
+    test('/api/work: клетка, ресурсы луга, действия сбора и сна; /api/items: сумка, рецепты, действия', async () => {
+      const work = await get('/api/work');
+      expect(work.status).toBe(200);
+      expect(work.body.cell.terrain).toBe('meadow');
+      expect(work.body.resources.map((r) => r.resource)).toEqual(expect.arrayContaining(['berries']));
+      expect(work.body.actions).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'gather', resource: 'berries' }), expect.objectContaining({ name: 'sleep', hasShelter: false })]));
+      expect(work.body.shelter).toBeNull();
+
+      const inv = await get('/api/items');
+      expect(inv.status).toBe(200);
+      expect(inv.body.load).toMatchObject({ slots: 3, over: false });
+      const club = inv.body.inventory.find((i) => i.typeKey === 'club');
+      expect(club).toMatchObject({ kind: 'gear', durability: 20, durMax: 40, repair: { material: 'wood', cost: 2 } });
+      expect(inv.body.recipes.find((r) => r.key === 'club')).toMatchObject({ available: true, inputs: { wood: 4 } });
+      expect(inv.body.recipes.find((r) => r.key === 'baked_mushrooms').missing).toEqual([{ typeKey: 'mushrooms', need: 2, have: 0 }]);
+      const names = inv.body.actions.map((a) => a.name);
+      expect(names).toEqual(expect.arrayContaining(['eat', 'equip', 'repair', 'craft']));
+      expect((await get('/api/items/999999')).body.slime.id).toBe(slime.id); // чужой id — свой слайм
+    });
+
+    test('ошибки сервиса — 409 с кодом: сон бодрому — not_tired; неизвестное действие — 404; плохой параметр — 400', async () => {
+      const sleep = await post('sleep');
+      expect(sleep.status).toBe(409);
+      expect(sleep.body).toEqual({ error: 'not_tired' });
+      expect((await post('dance')).status).toBe(404);
+      expect((await post('gather', { resource: 'DROP TABLE' })).status).toBe(400);
+      expect((await post('gather', { resource: 'gold' })).body.error).toBe('not_here');
+      expect((await request(app).post('/api/action/sleep')).status).toBe(401);
+    });
+
+    test('надеть и снять — мгновенно; починка — занятие; еда — съедена и слот занят', async () => {
+      const inv = (await get('/api/items')).body;
+      const club = inv.inventory.find((i) => i.typeKey === 'club');
+      const eq = await post('equip', { itemId: club.id });
+      expect(eq.body).toEqual({ ok: true, result: { slot: 'weapon' } });
+      expect((await items.listEquipped(database, slime.id)).map((i) => i.type_key)).toEqual(['club']);
+      expect((await get('/api/work')).body.gear).toEqual([{ id: club.id, typeKey: 'club', slot: 'weapon', durability: 20, durMax: 40 }]);
+      const uq = await post('unequip', { slot: 'weapon' });
+      expect(uq.body.ok).toBe(true);
+      expect(await items.listEquipped(database, slime.id)).toEqual([]);
+      expect((await post('unequip', { slot: 'nowhere' })).body.error).toBe('gear_cannot');
+
+      const berries = inv.inventory.find((i) => i.typeKey === 'berries');
+      const eat = await post('eat', { itemId: berries.id });
+      expect(eat.body).toEqual({ ok: true, result: { food: 'berries' } });
+      const after = (await get('/api/slime')).body;
+      expect(after.slime.status.food).toBe(1);
+      expect((await post('eat', { itemId: berries.id })).body.error).toBe('same_food');
+
+      const rp = await post('repair', { itemId: club.id });
+      expect(rp.body.ok).toBe(true);
+      expect((await players.getSlime(database, slime.id)).activity).toMatchObject({ type: 'repair', typeKey: 'club' });
+      // Занят — других дел нет, только «Стоп»; ремесло в занятости — busy.
+      expect((await get('/api/work')).body.actions).toEqual([{ name: 'stop' }]);
+      expect((await post('craft', { recipe: 'club' })).body).toMatchObject({ error: 'busy', type: 'repair' });
+      expect((await post('stop')).body).toEqual({ ok: true, result: { stopped: true } });
+      expect((await players.getSlime(database, slime.id)).activity).toBeNull();
+      expect((await post('stop')).body.result.stopped).toBe(false);
+    });
+
+    test('сбор с сайта выключает АФК (как ручное действие в боте) и обновляет last_active_at; ремесло — занятие', async () => {
+      await database.query('UPDATE slimes SET afk = true WHERE id = $1', [slime.id]);
+      // last_active_at пишется не чаще раза в минуту (GDD §13.4) — предыдущие действия его уже тронули.
+      await database.query("UPDATE users SET last_active_at = now() - interval '1 day' WHERE user_id = $1", [USER]);
+      const before = (await players.getUser(database, USER)).last_active_at;
+      const g = await post('gather', { resource: 'berries' });
+      expect(g.status).toBe(200);
+      expect(g.body.result).toMatchObject({ minutes: expect.any(Number) });
+      const s = await players.getSlime(database, slime.id);
+      expect(s.afk).toBe(false);
+      expect(s.activity.type).toBe('gather');
+      expect(new Date((await players.getUser(database, USER)).last_active_at).getTime()).toBeGreaterThan(new Date(before).getTime());
+      await post('stop');
+      const c = await post('craft', { recipe: 'club' });
+      expect(c.body.ok).toBe(true);
+      expect((await players.getSlime(database, slime.id)).activity).toMatchObject({ type: 'craft', recipe: 'club' });
+      expect((await get('/api/slime')).body.actions).toEqual([{ name: 'stop' }]);
+      await post('stop');
+    });
+
+    test('локаль отдаётся сжатой при Accept-Encoding: gzip', async () => {
+      const res = await request(app).get('/api/locale/ru').set('Accept-Encoding', 'gzip');
+      expect(res.headers['content-encoding']).toBe('gzip');
+      expect(res.body.slime.idle).toBeDefined();
+    });
   });
 });

@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { api, ApiError, type Me } from './lib/api';
 import { LocaleProvider, useLocale } from './lib/locale';
+import { SelectedSlimeProvider } from './lib/selectedSlime';
 import { GuestPage } from './pages/GuestPage';
 import { SlimePage } from './pages/SlimePage';
+import { WorkPage } from './pages/WorkPage';
+import { ItemsPage } from './pages/ItemsPage';
+import { Layout } from './components/Layout';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2, staleTime: 5000 } }
@@ -20,26 +24,34 @@ function useMe() {
 
 function Shell() {
   const me = useMe();
+  const { ready, t } = useLocale();
+  if (me.isPending || !ready) return <main className="page"><p className="muted center">{t('web.loading')}</p></main>;
+  if (!me.data) return <GuestPage />;
+  // Разделы — как нижнее меню бота: 🟢 Слайм, 🔨 Дела, 🎒 Вещи (карта и АФК — этапы 3–4).
   return (
-    <LocaleProvider serverLang={me.data?.lang}>
-      <Routes>
-        <Route path="*" element={<Home me={me.data} pending={me.isPending} />} />
-      </Routes>
-    </LocaleProvider>
+    <SelectedSlimeProvider>
+      <Layout me={me.data}>
+        <Routes>
+          <Route path="/" element={<SlimePage />} />
+          <Route path="/work" element={<WorkPage />} />
+          <Route path="/items" element={<ItemsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Layout>
+    </SelectedSlimeProvider>
   );
 }
 
-function Home({ me, pending }: { me: Me | null | undefined; pending: boolean }) {
-  const { ready, t } = useLocale();
-  if (pending || !ready) return <main className="page"><p className="muted center">{t('web.loading')}</p></main>;
-  return me ? <SlimePage me={me} /> : <GuestPage />;
+function WithLocale() {
+  const me = useMe();
+  return <LocaleProvider serverLang={me.data?.lang}><Shell /></LocaleProvider>;
 }
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <Shell />
+        <WithLocale />
       </BrowserRouter>
     </QueryClientProvider>
   );

@@ -116,7 +116,7 @@ bot.catch((err) => {
 
 async function main() {
   await database.init();
-  startWebServer();
+  startWebServer({ services: { activity, movement, afk } }); // действия сайта — те же сервисы, что у бота
   const runner = run(bot);
   console.log('[BOOT] Бот запущен');
   // Описание бота — из локалей; ошибка Telegram не мешает работе (GDD §9.0).

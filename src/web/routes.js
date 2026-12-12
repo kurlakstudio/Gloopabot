@@ -7,6 +7,10 @@ const { SUPPORTED_LANGUAGES, normalizeLanguage } = require('../locales');
 const { verifyWidgetData } = require('./telegramAuth');
 const session = require('./session');
 const { slimeView } = require('../views/slimeView');
+const { workView } = require('../views/workView');
+const { itemsView } = require('../views/itemsView');
+const { ActionError } = require('./actions');
+const compression = require('compression');
 
 // API сайта (GDD §13.8). JSON без текста: ключи локалей переводит клиент.
 
@@ -60,7 +64,7 @@ async function loginAs(database, { id, firstName, username, acceptLanguage }) {
   });
 }
 
-function createApiRouter({ database, houseEvents, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
+function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
   const api = express.Router();
   api.use(express.json({ limit: '64kb' }));
   api.use(session.sessionMiddleware);
@@ -94,7 +98,8 @@ function createApiRouter({ database, houseEvents, heartbeatMs = SSE_HEARTBEAT_MS
     res.json({ ok: true });
   });
 
-  api.get('/locale/:lang', (req, res) => {
+  // Локаль ~1 МБ: сжимаем только её (роутер Heroku не сжимает; SSE сжимать нельзя).
+  api.get('/locale/:lang', compression(), (req, res) => {
     const dict = LOCALES[req.params.lang];
     if (!dict) return res.status(404).json({ error: 'not_found' });
     res.set('Cache-Control', 'public, max-age=3600');
@@ -115,6 +120,30 @@ function createApiRouter({ database, houseEvents, heartbeatMs = SSE_HEARTBEAT_MS
     const view = await slimeView(database, me, req.params.id ?? me.slime?.id);
     if (!view) return res.status(404).json({ error: 'not_found' });
     return res.json(view);
+  }));
+
+  // Read-модели экранов 🔨 Дела и 🎒 Вещи (этап 2): числа, ключи и список действий.
+  const screen = (view) => wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const data = await view(database, me, req.params.id ?? me.slime?.id);
+    if (!data) return res.status(404).json({ error: 'not_found' });
+    return res.json(data);
+  });
+  api.get('/work/:id?', screen(workView));
+  api.get('/items/:id?', screen(itemsView));
+
+  // Действие игрока: один вызов сервиса; ошибка сервиса — 409 { error: код, ...подробности }.
+  api.post('/action/:name', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    if (!actions) return res.status(503).json({ error: 'no_actions' });
+    try {
+      return res.json(await actions.perform(req.params.name, me, req.body || {}));
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+      return res.status(err.status).json({ error: err.code, ...err.details });
+    }
   }));
 
   // SSE: события своего рода. Клиент перечитывает read-модели по событию (EventSource переподключается сам).
