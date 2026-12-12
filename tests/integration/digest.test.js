@@ -145,6 +145,66 @@ describeDb('слой 4: сводки и уведомления (PostgreSQL)', ()
     expect(rows[0].status).toBe('sent');
   });
 
+  test('/admin_journal_fill и /admin_digest: длинная сводка рода из 10 слаймов — по кнопке и через воркер частями, кнопки под последней; не админу — тишина', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const { createSlime } = require('../../src/repositories/players');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(USER);
+    clock.set(new Date(Date.now() + 60 * 1000)); // журнал пишется временем базы
+    digest = createDigestService({ database, clock, random: () => 0 });
+    const bot = createFakeBot();
+    registerAdminHandlers(bot, { database, digest });
+    registerNotifyHandlers(bot, { database, digest });
+    const have = (await players.listSlimesOfHouse(database, house.id)).length;
+    for (let i = have; i < 10; i++) await createSlime(database, { houseId: house.id, name: `Капля ${i}`, q: slime.q, r: slime.r });
+    await database.query("UPDATE outbox SET status = 'sent' WHERE status = 'pending'");
+    const real = (await database.query('SELECT count(*)::int AS n FROM journal_entries WHERE house_id = $1', [house.id])).rows[0].n;
+    const ctx = createCtx(USER);
+
+    ctx.match = '6000';
+    await bot.sendCommand(ctx, 'admin_journal_fill');
+    expect(ctx.out.replies.pop().text).toMatch(/добавлено тестовых записей: \d+ \(слаймов: 10\)/);
+    const fill = async () => (await database.query("SELECT count(*)::int AS n FROM journal_entries WHERE house_id = $1 AND params->>'admin_fill' = 'true'", [house.id])).rows[0].n;
+    const n1 = await fill();
+    await bot.sendCommand(ctx, 'admin_journal_fill'); // повтор — заменяет, не добавляет
+    ctx.out.replies.pop();
+    expect(await fill()).toBe(n1);
+    expect((await database.query('SELECT count(*)::int AS n FROM journal_entries WHERE house_id = $1', [house.id])).rows[0].n).toBe(real + n1);
+
+    // По кнопке «📜 Сводка» — частями, каждая ≤ 4096.
+    await database.query('UPDATE users SET last_digest_at = $2 WHERE user_id = $1', [USER, new Date(Date.now() - 3600e3)]);
+    const before = ctx.out.replies.length;
+    await bot.sendCallback(ctx, 'n:digest');
+    const parts = ctx.out.replies.slice(before);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) { expect(p.text.length).toBeLessThanOrEqual(4096); assertTelegramHtml(p.text, p.extra); }
+    expect(parts.slice(1).every((p) => p.text.startsWith('🟢'))).toBe(true); // разрез между блоками слаймов
+
+    // /admin_digest 24 — через очередь воркера, хотя период «с прошлой» уже пуст.
+    ctx.match = '24';
+    await bot.sendCommand(ctx, 'admin_digest');
+    expect(ctx.out.replies.pop().text).toMatch(/Сводка за 24 ч поставлена в очередь: \d+ знаков, придёт сообщениями: [2-9]/);
+    const api = fakeApi();
+    await createSender({ database, api, clock, logger: { error: () => {} } }).runOnce();
+    expect(api.sent.length).toBeGreaterThan(1);
+    expect(api.sent.slice(0, -1).every((m) => !m.extra.reply_markup)).toBe(true);
+    expect(buttons(api.sent.at(-1).extra)).toContain('n:new');
+
+    ctx.match = 'x';
+    await bot.sendCommand(ctx, 'admin_digest');
+    expect(ctx.out.replies.pop().text).toContain('Синтаксис: /admin_digest');
+    await bot.sendCommand(ctx, 'admin_journal_fill');
+    expect(ctx.out.replies.pop().text).toContain('Синтаксис: /admin_journal_fill');
+
+    const stranger = createCtx(USER + 1);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_digest');
+    await bot.sendCommand(stranger, 'admin_journal_fill');
+    expect(stranger.out.replies).toHaveLength(0);
+    await database.query("DELETE FROM journal_entries WHERE params->>'admin_fill' = 'true'");
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('last_active_at: новый игрок — сразу, касание — не чаще раза в минуту, сводка не трогает (баг альфы)', async () => {
     const get = async () => (await players.getUser(database, USER)).last_active_at;
     expect(await get()).not.toBeNull();

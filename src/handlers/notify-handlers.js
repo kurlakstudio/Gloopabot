@@ -13,6 +13,7 @@ const players = require('../repositories/players');
 const { setAccessible } = require('../middlewares/accessible');
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const digestSim = require('../sim/digest');
+const { splitLongText } = require('../worker/sender');
 const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
 
 const TZ_LIMIT = { min: -12 * 60, max: 14 * 60 };
@@ -175,7 +176,8 @@ function registerNotifyHandlers(bot, { database, digest }) {
   bot.callbackQuery('n:digest', async (ctx) => {
     await ctx.answerCallbackQuery();
     const text = await database.transaction((db) => digest.sendDigest(db, ctx.from.id, { enqueue: false }));
-    await ctx.reply(text || ctx.t('notify.nothing'), { parse_mode: 'HTML' });
+    // Длинная — несколькими сообщениями, как плановая (GDD §8.1.1; находка стенда 2026-12-12).
+    for (const part of text ? splitLongText(text) : [ctx.t('notify.nothing')]) await ctx.reply(part, { parse_mode: 'HTML' });
   });
 }
 

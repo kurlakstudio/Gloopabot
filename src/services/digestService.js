@@ -60,16 +60,18 @@ function createDigestService({ database, clock, random = Math.random }) {
   /**
    * Собрать сводку игрока за период с прошлой и поставить её в очередь.
    * @param {boolean} [opts.enqueue=true] false — только собрать (сводка по запросу из 🟢)
+   * @param {number} [opts.periodMs] период назад от сейчас вместо «с прошлой сводки» (/admin_digest)
    * @returns {string|null} текст сводки или null, если нового ничего
    */
-  async function sendDigest(db, userId, { enqueue = true } = {}) {
+  async function sendDigest(db, userId, { enqueue = true, periodMs = null } = {}) {
     const now = clock.now();
     const user = await getUserRow(db, userId);
     const house = user && await players.getHouseByUser(db, userId);
     if (!house) return null;
     const lang = normalizeLanguage(user.language);
     const t = (key, params) => translate(lang, key, params);
-    const since = user.last_digest_at ? new Date(user.last_digest_at) : new Date(now.getTime() - DAY);
+    const since = periodMs ? new Date(now.getTime() - periodMs)
+      : user.last_digest_at ? new Date(user.last_digest_at) : new Date(now.getTime() - DAY);
 
     const slimes = await players.listSlimesOfHouse(db, house.id);
     const { rows: entries } = await db.query(

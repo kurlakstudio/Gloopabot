@@ -18,9 +18,10 @@ const adminItem = require('../services/adminItemService');
 const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
 const adminHunt = require('../services/adminHuntService');
+const adminDigest = require('../services/adminDigestService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
-const { renderMessage } = require('../worker/sender');
+const { renderMessage, splitLongText } = require('../worker/sender');
 
 /**
  * Аргумент /admin_terrain: ключ проходимого ландшафта (hill, meadow…).
@@ -108,7 +109,7 @@ function parseItemArgs(arg) {
   return n <= adminItem.ADMIN_ITEM_MAX ? { item: parts[0], n } : null;
 }
 
-function registerAdminHandlers(bot, { database, combat = null }) {
+function registerAdminHandlers(bot, { database, combat = null, digest = null }) {
   // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
   // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
   bot.command('admin_land', adminOnly(async (ctx) => {
@@ -317,6 +318,39 @@ function registerAdminHandlers(bot, { database, combat = null }) {
     }
     const key = mode === 'off' ? 'game_out_off' : 'game_out_done';
     await ctx.reply(ctx.t(`admin.${key}${r.already ? '_already' : ''}`, { id: r.territoryId, boss: r.boss ? ctx.t(`monster.${r.boss}`) : '' }));
+  }));
+
+  // /admin_journal_fill [знаков] — в журнал своего рода тестовые записи на сводку ≈ N знаков
+  // (по умолчанию 5000): проверить длинную сводку по кнопке и плановую (GDD §8.1.1). Повтор
+  // заменяет прежние тестовые записи; настоящие записи журнала не трогает.
+  bot.command('admin_journal_fill', adminOnly(async (ctx) => {
+    const chars = adminDigest.parseFillChars(ctx.match);
+    if (chars === null) {
+      await ctx.reply(ctx.t('admin.journal_fill_usage', { n: adminDigest.FILL.default, min: adminDigest.FILL.min, max: adminDigest.FILL.max }));
+      return;
+    }
+    const r = await database.transaction((db) => adminDigest.fillJournal(db, ctx.from.id, chars, new Date()));
+    logAdminAction(ctx, 'journal_fill', { chars, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    await ctx.reply(ctx.t(r.short ? 'admin.journal_fill_short' : 'admin.journal_fill_done', { entries: r.entries, slimes: r.slimes, length: r.length, n: chars }));
+  }));
+
+  // /admin_digest [часов] — своя сводка прямо сейчас за последние N часов (по умолчанию 24), через
+  // очередь воркера, как плановая: длинная — частями, кнопки под последней (GDD §8.1.1).
+  bot.command('admin_digest', adminOnly(async (ctx) => {
+    const hours = adminDigest.parseDigestHours(ctx.match);
+    if (hours === null || !digest) {
+      await ctx.reply(ctx.t('admin.digest_usage', { n: adminDigest.DIGEST_HOURS_ARG.default, max: adminDigest.DIGEST_HOURS_ARG.max }));
+      return;
+    }
+    const r = await database.transaction((db) => adminDigest.digestNow(db, digest, ctx.from.id, hours));
+    logAdminAction(ctx, 'digest', { hours, length: r.text?.length || 0 });
+    await ctx.reply(r.text
+      ? ctx.t('admin.digest_done', { hours, length: r.text.length, parts: splitLongText(r.text).length })
+      : ctx.t('admin.digest_empty', { hours }));
   }));
 
   // /admin_news [провал] — «🗞 Весточка» выбранного слайма прямо сейчас, со случайной шуткой

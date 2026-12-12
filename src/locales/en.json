@@ -6612,6 +6612,12 @@
     "game_out_off": "🦌 Territory {{id}}: game is full again, no leader.",
     "game_out_off_already": "🦌 Territory {{id}}: game is already full, no leader.",
     "game_out_no_game": "There is never game here — stand on a meadow, field, marsh, floodplain, hill, foothill or coast (/admin_terrain meadow).",
+    "journal_fill_usage": "Usage: /admin_journal_fill [chars] — test entries in your house journal so the digest reaches about this many characters (default {{n}}, {{min}} to {{max}}). A repeat replaces the previous test entries.",
+    "journal_fill_done": "📝 Test entries added to the house journal: {{entries}} (slimes: {{slimes}}). The digest from them is about {{length}} characters. Now «📜 Digest» or /admin_digest.",
+    "journal_fill_short": "📝 Test entries added to the house journal: {{entries}} (slimes: {{slimes}}), but the digest from them is only about {{length}} of {{n}} characters: one slime block is up to ~800 characters, a digest over 4096 needs 6+ slimes in the house.",
+    "digest_usage": "Usage: /admin_digest [hours] — your digest right now for the last N hours (default {{n}}, at most {{max}}), through the worker queue, like a scheduled one.",
+    "digest_done": "📜 Digest for {{hours}} h queued: {{length}} characters, will arrive in messages: {{parts}}. Buttons are under the last one.",
+    "digest_empty": "📜 Nothing in the house journal for {{hours}} h — no digest sent. Fill it: /admin_journal_fill.",
     "no_slime": "You don't have a slime yet. Tap /start."
   },
   "bot": {
