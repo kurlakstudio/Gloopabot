@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from './api';
+import { api, type Config } from './api';
 import { DEFAULT_LANGUAGE, isLang, translate, stripTags, type Dict, type Lang, type Params } from './i18n';
 
 // Язык: выбор игрока (localStorage) → язык из /api/me → русский. Словари — те же JSON, что у бота,
@@ -18,16 +18,25 @@ interface LocaleValue {
 
 const LocaleContext = createContext<LocaleValue | null>(null);
 
-function useDict(lang: Lang) {
-  return useQuery({ queryKey: ['locale', lang], queryFn: () => api<Dict>(`/locale/${lang}`), staleTime: Infinity, gcTime: Infinity });
+/** Версия локалей с сервера: в адресе словаря, чтобы кэш браузера не держал старые ключи. */
+function useLocaleVersion() {
+  return useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity });
+}
+
+function useDict(lang: Lang, version: string | undefined) {
+  return useQuery({
+    queryKey: ['locale', lang, version], enabled: Boolean(version), staleTime: Infinity, gcTime: Infinity,
+    queryFn: () => api<Dict>(`/locale/${lang}?v=${encodeURIComponent(version!)}`)
+  });
 }
 
 export function LocaleProvider({ serverLang, children }: { serverLang?: Lang; children: ReactNode }) {
   const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
   const [chosen, setChosen] = useState<Lang | null>(isLang(stored) ? stored : null);
   const lang: Lang = chosen ?? serverLang ?? DEFAULT_LANGUAGE;
-  const ru = useDict('ru');
-  const other = useDict(lang);
+  const version = useLocaleVersion().data?.localeVersion;
+  const ru = useDict('ru', version);
+  const other = useDict(lang, version);
   const setLang = useCallback((l: Lang) => { localStorage.setItem(STORAGE_KEY, l); setChosen(l); }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const value = useMemo<LocaleValue>(() => {

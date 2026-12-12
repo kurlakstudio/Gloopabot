@@ -134,4 +134,4 @@ export interface ItemsView {
   actions: Action[];
 }
 
-export interface Config { botUsername: string | null; devLogin: boolean }
+export interface Config { botUsername: string | null; devLogin: boolean; localeVersion: string }

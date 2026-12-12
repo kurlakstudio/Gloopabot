@@ -17,6 +17,9 @@ const compression = require('compression');
 const SSE_HEARTBEAT_MS = 25000;
 const LOCALES = {};
 for (const lang of SUPPORTED_LANGUAGES) LOCALES[lang] = require(`../locales/${lang}.json`);
+// Версия локалей — хэш их содержимого: клиент просит /api/locale/ru?v=<версия> (версию берёт из
+// /api/config), и новые ключи видны сразу после деплоя, а неизменная локаль кэшируется надолго.
+const LOCALE_VERSION = require('crypto').createHash('sha1').update(JSON.stringify(LOCALES)).digest('hex').slice(0, 12);
 
 /** Имя бота для виджета входа: BOT_USERNAME из окружения, иначе getMe по токену (один раз). */
 function botUsernameResolver({ fetchImpl = globalThis.fetch } = {}) {
@@ -72,7 +75,7 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
   const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
   api.get('/config', wrap(async (req, res) => {
-    res.json({ botUsername: await botUsername(), devLogin: Boolean(devLoginId()) });
+    res.json({ botUsername: await botUsername(), devLogin: Boolean(devLoginId()), localeVersion: LOCALE_VERSION });
   }));
 
   api.post('/auth/telegram', wrap(async (req, res) => {
@@ -102,8 +105,8 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
   api.get('/locale/:lang', compression(), (req, res) => {
     const dict = LOCALES[req.params.lang];
     if (!dict) return res.status(404).json({ error: 'not_found' });
-    // no-cache + ETag (Express ставит сам): новые ключи видны сразу после деплоя, без тела — 304.
-    res.set('Cache-Control', 'no-cache');
+    // С текущей версией в адресе — кэш на год; без неё или со старой — каждый раз проверка (ETag → 304).
+    res.set('Cache-Control', req.query.v === LOCALE_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
     return res.json(dict);
   });
 
@@ -180,4 +183,4 @@ function devLoginId() {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-module.exports = { createApiRouter, loadMe, meJson, SSE_HEARTBEAT_MS };
+module.exports = { createApiRouter, loadMe, meJson, SSE_HEARTBEAT_MS, LOCALE_VERSION };

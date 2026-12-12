@@ -241,10 +241,15 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await post('stop');
     });
 
-    test('локаль отдаётся сжатой при Accept-Encoding: gzip', async () => {
+    test('локаль: сжата при gzip; с текущей версией — кэш на год, без неё — no-cache; версия в /api/config', async () => {
       const res = await request(app).get('/api/locale/ru').set('Accept-Encoding', 'gzip');
       expect(res.headers['content-encoding']).toBe('gzip');
+      expect(res.headers['cache-control']).toBe('no-cache');
       expect(res.body.slime.idle).toBeDefined();
+      const { localeVersion } = (await request(app).get('/api/config')).body;
+      expect(localeVersion).toMatch(/^[0-9a-f]{12}$/);
+      expect((await request(app).get(`/api/locale/ru?v=${localeVersion}`)).headers['cache-control']).toContain('immutable');
+      expect((await request(app).get('/api/locale/ru?v=old')).headers['cache-control']).toBe('no-cache');
     });
   });
 });
