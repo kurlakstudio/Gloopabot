@@ -102,7 +102,7 @@ async function putToStorage(db, slime, itemId, quantity, storageId = null) {
   if (!types.has(item.type_key) && types.size >= (await storageSlots(db, st))) throw new HouseError('full');
   const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
   await trades.moveItem(db, item, q, STORAGE, st.id);
-  return { typeKey: item.type_key, quantity: q };
+  return { typeKey: item.type_key, quantity: q, quality: item.quality };
 }
 
 /**
@@ -135,7 +135,7 @@ async function takeFromStorage(db, slime, itemId, quantity, storageId = null) {
   const movedId = await trades.moveItem(db, item, q, 'transit', st.id);
   const moved = (await db.query('SELECT * FROM items WHERE id = $1', [movedId])).rows[0];
   await trades.deliver(db, { ...moved, quantity: Number(moved.quantity) }, { slimeId: slime.id, houseId: slime.house_id });
-  return { typeKey: item.type_key, quantity: q };
+  return { typeKey: item.type_key, quantity: q, quality: item.quality };
 }
 
 async function addToContainer(db, containerType, containerId, typeKey, quantity, quality = 3) {

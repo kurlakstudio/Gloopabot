@@ -46,4 +46,12 @@ function gearBonus(ctx, typeKey) {
   return parts.join(', ');
 }
 
-module.exports = { qualityMark, stackName, poisonEffect, gearBonus };
+/** Количество, написанное игроком текстом: целое больше нуля («12», « 5 ») или null. */
+function parseQuantity(text) {
+  const s = String(text ?? '').trim();
+  if (!/^\d{1,9}$/.test(s)) return null;
+  const n = Number(s);
+  return n > 0 ? n : null;
+}
+
+module.exports = { qualityMark, stackName, poisonEffect, gearBonus, parseQuantity };

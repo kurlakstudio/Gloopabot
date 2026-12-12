@@ -5,13 +5,14 @@
 // Callback-данные: h:bd:<id> — экран постройки; h:sh:<id> — дом рода убежищем; h:rent:<id> —
 //   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
 //   h:st — склад рода; h:pt — что положить; h:p:<itemId>:<1|all> — положить;
-//   h:tk:<itemId>:<1|all> — взять; h:pa:<all|nofood> — положить всё (или всё, кроме еды); h:f:<id>:<sow|water|harvest> — ферма;
+//   h:tk:<itemId>:<1|all> — взять; h:tn / h:pn:<itemId>:<storageId> — взять / положить число текстом; h:pa:<all|nofood> — положить всё (или всё, кроме еды); h:f:<id>:<sow|water|harvest> — ферма;
 //   st:w:<id>:<role> — городское дело; st:up:<id> — улучшить ратушу;
 //   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
-const { stackName, qualityMark } = require('./item-view');
+const { stackName, qualityMark, parseQuantity } = require('./item-view');
+const { pendingInput } = require('../services/pendingInput');
 const land = require('../repositories/land');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
@@ -279,7 +280,10 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       const name = stackName(ctx, it);
       lines.push(`• ${name} ×${it.quantity}`);
       kb.text(ctx.t('house.btn_take', { item: name, n: 1 }), `h:tk:${it.id}:1:${st.id}`);
-      if (it.quantity > 1) kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all:${st.id}`);
+      if (it.quantity > 1) {
+        kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all:${st.id}`)
+          .text(ctx.t('house.btn_qty'), `h:tn:${it.id}:${st.id}`);
+      }
       kb.row();
     }
     kb.text(ctx.t('house.btn_put'), `h:pt:${st.id}`).row().text(ctx.t('common.back'), 'm:items');
@@ -303,7 +307,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     for (const it of inv) {
       const name = stackName(ctx, it);
       kb.text(`${name} ×1`, `h:p:${it.id}:1:${st.id}`);
-      if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all:${st.id}`);
+      if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all:${st.id}`).text(ctx.t('house.btn_qty'), `h:pn:${it.id}:${st.id}`);
       kb.row();
     }
     kb.text(ctx.t('common.back'), `h:st:${st.id}`);
@@ -339,6 +343,48 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty, storageId)))) return showStorage(ctx, slime, storageId);
     return undefined;
   }));
+
+  // Взять / положить сколько напишешь (пожелание игрока 2026-12-12): кроме «×1» и «всё» — число текстом.
+  // Больше, чем в стопке, — берётся вся стопка (как «всё»); в ответе — сколько вышло на деле.
+  const awaitingQty = pendingInput(database, 'storage_qty'); // { op: 'take'|'put', itemId, storageId }
+  const QTY_TTL_MS = 5 * 60 * 1000;
+
+  bot.callbackQuery(/^h:(tn|pn):(\d+):(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const op = ctx.match[1] === 'tn' ? 'take' : 'put';
+    const itemId = Number(ctx.match[2]);
+    const storageId = Number(ctx.match[3]);
+    const st = await houseService.storageHere(database, slime, storageId);
+    const list = !st ? [] : op === 'take' ? await houseService.listStorage(database, st.id) : await items.listInventory(database, slime.id);
+    const it = list.find((i) => Number(i.id) === itemId);
+    if (!it) {
+      await ctx.answerCallbackQuery({ text: ctx.t(st ? 'house.error_no_item' : 'house.error_no_storage'), show_alert: true });
+      return showStorage(ctx, slime, storageId);
+    }
+    await ctx.answerCallbackQuery();
+    await awaitingQty.set(ctx.from.id, { op, itemId, storageId, until: Date.now() + QTY_TTL_MS });
+    return ctx.reply(ctx.t(`house.${op}_prompt`, { item: stackName(ctx, it), n: it.quantity }));
+  }));
+
+  bot.on('message:text', async (ctx, next) => {
+    const w = await awaitingQty.get(ctx.from.id);
+    if (!w || ctx.message.text.startsWith('/')) return next();
+    const n = parseQuantity(ctx.message.text);
+    if (!n) return ctx.reply(ctx.t('house.bad_number'));
+    await awaitingQty.delete(ctx.from.id);
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.reply(ctx.t('start.need_start'));
+    const fn = w.op === 'take' ? houseService.takeFromStorage : houseService.putToStorage;
+    const back = new InlineKeyboard().text(ctx.t('house.btn_back_storage'), `h:st:${w.storageId}`);
+    let res;
+    try {
+      res = await database.transaction((db) => fn(db, slime, w.itemId, n, w.storageId));
+    } catch (err) {
+      if (!(err instanceof houseService.HouseError)) throw err;
+      return ctx.reply(ctx.t(`house.error_${err.code}`), { reply_markup: back });
+    }
+    const item = stackName(ctx, { type_key: res.typeKey, quality: res.quality });
+    return ctx.reply(ctx.t(w.op === 'take' ? 'house.qty_taken' : 'house.qty_put', { item, n: res.quantity }), { reply_markup: back });
+  });
 
   // ── Ферма ───────────────────────────────────────────────────────────────────
   bot.callbackQuery(/^h:f:(\d+):(sow|water|harvest)$/, (ctx) => withSlime(ctx, async (slime) => {

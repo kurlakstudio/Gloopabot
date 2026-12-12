@@ -369,6 +369,68 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(Number((await houseService.storageHere(database, s)).id)).toBe(Number(hut.id));
   });
 
+  test('склад: «✏️ Сколько?» — взять и положить число текстом (пожелание игрока 2026-12-12)', async () => {
+    const s = await slimeAt(cells[5]);
+    await land.setOwner(database, cells[5].territory_id, s.house_id, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE status <> 'ruined'");
+    const st = await built('storage', cells[5], s.house_id);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const combat = createCombatService({ database, clock, rng: zeroRng });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(s.userId);
+
+    await give(s, 'clay', 20);
+    await bot.sendCallback(ctx, `h:pt:${st.id}`);
+    const clay = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'clay');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`h:pn:${clay.id}:${st.id}`);
+    await bot.sendCallback(ctx, `h:pn:${clay.id}:${st.id}`);
+    expect(ctx.out.replies.at(-1).text).toContain('Сколько положить');
+    expect(ctx.out.replies.at(-1).text).toContain('×20');
+    await bot.sendText(ctx, 'много');
+    expect(ctx.out.replies.at(-1).text).toContain('целое число');
+    await bot.sendText(ctx, '15');
+    expect(ctx.out.replies.at(-1).text).toContain('Положено на склад');
+    expect(ctx.out.replies.at(-1).text).toContain('×15');
+    expect(buttons(ctx.out.replies.at(-1).extra)).toContain(`h:st:${st.id}`);
+    expect(await count(s, 'clay')).toBe(5);
+
+    // Взять 6 из 15; кнопки ×1 и «всё» остаются (регрессия).
+    await bot.sendCallback(ctx, `h:st:${st.id}`);
+    const [stack] = await houseService.listStorage(database, st.id);
+    const kb = buttons(ctx.out.edits.at(-1).extra);
+    expect(kb).toEqual(expect.arrayContaining([`h:tk:${stack.id}:1:${st.id}`, `h:tk:${stack.id}:all:${st.id}`, `h:tn:${stack.id}:${st.id}`]));
+    await bot.sendCallback(ctx, `h:tn:${stack.id}:${st.id}`);
+    expect(ctx.out.replies.at(-1).text).toContain('Сколько взять');
+    await bot.sendText(ctx, '6');
+    expect(ctx.out.replies.at(-1).text).toContain('Взято со склада');
+    expect(ctx.out.replies.at(-1).text).toContain('×6');
+    expect(await count(s, 'clay')).toBe(11);
+    // Ожидание снято: следующий текст складу не достаётся.
+    const before = ctx.out.replies.length;
+    await bot.sendText(ctx, '5');
+    expect(ctx.out.replies.length).toBe(before);
+    expect(await count(s, 'clay')).toBe(11);
+
+    // Больше, чем в стопке, — вся стопка; в ответе — сколько вышло.
+    const [rest] = await houseService.listStorage(database, st.id);
+    await bot.sendCallback(ctx, `h:tn:${rest.id}:${st.id}`);
+    await bot.sendText(ctx, '999');
+    expect(ctx.out.replies.at(-1).text).toContain('×9');
+    expect(await count(s, 'clay')).toBe(20);
+    expect(await houseService.listStorage(database, st.id)).toHaveLength(0);
+
+    // Устаревшая кнопка (стопки уже нет) — алерт и экран склада, ввод не ждём.
+    await bot.sendCallback(ctx, `h:tn:${rest.id}:${st.id}`);
+    expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    const n = ctx.out.replies.length;
+    await bot.sendText(ctx, '3');
+    expect(ctx.out.replies.length).toBe(n);
+  });
+
   test('шалаш (GDD §3.9.4): клетку не занимает; через 7 дней сносится сам — склад на склад рода, одно сообщение', async () => {
     const { LAND } = require('../../src/constants/buildings');
     const s = await slimeAt(cells[5]);
