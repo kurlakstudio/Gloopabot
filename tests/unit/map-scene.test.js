@@ -550,4 +550,35 @@ describe('mapScene', () => {
     const starter = scene({ cells: cells.map((c) => ({ ...c, is_starter_zone: c.territory_id === 1 })), realms });
     expect(tileAt(starter, 0, 0).realm).toBeNull();
   });
+
+  test('подписи стран — за пределами острова, со стороны клеток страны, не на подписях территорий', () => {
+    // Своя страна — левая часть (q ≤ -1), чужая — правая (q ≥ 1); посередине — ничья.
+    const cells = world(() => 'meadow', (q) => (q <= -1 ? 1 : q >= 1 ? 2 : 3));
+    const realms = { 1: { rulerId: 7, own: true, name: 'Хогвардс' }, 2: { rulerId: 9, own: false, name: 'Улей' } };
+    const s = scene({ cells, realms });
+    expect(s.realmLabels.map((l) => l.text)).toEqual(['Хогвардс', 'Улей']);   // своя — первой
+    const [mine, theirs] = s.realmLabels;
+    expect(mine.own).toBe(true);
+    expect(mine.x).toBeLessThan(s.tiles.find((t) => t.q === 0 && t.r === 0).x);     // слева, где её клетки
+    expect(theirs.x).toBeGreaterThan(s.tiles.find((t) => t.q === 0 && t.r === 0).x);
+    const S = MAP_RENDER.hexSize;
+    for (const l of s.realmLabels) {
+      // Не на гексах острова и в пределах листа.
+      for (const t of s.tiles) {
+        const overX = Math.abs(l.x - t.x) < l.w / 2 + S * 0.86;
+        const overY = l.y + l.h / 2 > t.y - S * MAP_RENDER.squash && l.y - l.h / 2 < t.y + S * MAP_RENDER.squash;
+        expect(overX && overY).toBe(false);
+      }
+      expect(l.x - l.w / 2).toBeGreaterThan(0);
+      expect(l.x + l.w / 2).toBeLessThan(s.width);
+      // Не на подписях территорий.
+      for (const t of s.labels) {
+        expect(Math.abs(l.x - t.x) < (l.w + t.w) / 2 && Math.abs(l.y - t.y) < (l.h + t.h) / 2).toBe(false);
+      }
+    }
+    // Без названия — без подписи; без стран — пусто; подпись — в подписи сцены (кеш картинки).
+    expect(scene({ cells }).realmLabels).toEqual([]);
+    expect(scene({ cells, realms: { 1: { rulerId: 7, own: true } } }).realmLabels).toEqual([]);
+    expect(sceneSignature(s)).not.toBe(sceneSignature(scene({ cells, realms: { ...realms, 2: { ...realms[2], name: 'Рой' } } })));
+  });
 });

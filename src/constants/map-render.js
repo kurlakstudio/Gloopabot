@@ -105,6 +105,13 @@ const AFK_ROUTE = Object.freeze({
 // прозрачность полосы, толщина линии и полосы — своя страна толще.
 const REALM_BORDER = Object.freeze({ inset: 0.11, bandAlpha: 0.5, line: { own: 5, other: 4 }, band: { own: 20, other: 16 } });
 
+// Подписи стран за островом: ширина буквы (оценка для раскладки), поля, высота плашки, запас до края
+// листа, глубина боковины клетки под ней, повороты луча (градусы) при поиске свободного места.
+const REALM_LABEL = Object.freeze({
+  charW: { own: 10.5, other: 9.5 }, padX: 24, h: { own: 30, other: 26 }, margin: 22, sideDepth: 48,
+  angles: [0, 15, -15, 30, -30, 45, -45, 60, -60, 90, -90, 120, -120, 150, -150, 180]
+});
+
 // Ратуша крупнее с размером поселения (GDD §3.9.4): 1 посёлок … 4 столица — множитель OBJECT_SIZE.building.
 const TOWN_HALL_SCALE = Object.freeze({ 1: 1, 2: 1.12, 3: 1.24, 4: 1.36 });
 
@@ -154,5 +161,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, REALM_BORDER
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, REALM_BORDER, REALM_LABEL
 };

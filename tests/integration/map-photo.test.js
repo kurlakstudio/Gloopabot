@@ -172,6 +172,10 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
       expect(mine.every((t) => t.realm && t.realm.own && t.realm.rulerId === me.house_id)).toBe(true);
       expect(mine.some((t) => t.realmBorders.length > 0)).toBe(true);
       expect(scene.tiles.filter((t) => t.territoryId !== cell.territory_id).every((t) => !t.realm)).toBe(true);
+      // Подпись страны за островом: realm_name, без него — «род «…»».
+      const house = (await database.query('SELECT name, realm_name FROM houses WHERE id = $1', [me.house_id])).rows[0];
+      const name = house.realm_name || translate('ru', 'map.realm_house', { name: house.name || me.name });
+      expect(scene.realmLabels.map((l) => [l.text, l.own])).toEqual([[name, true]]);
     } finally {
       await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = $1', [cell.territory_id]);
     }

@@ -997,6 +997,27 @@ function drawLabel(ctx, l) {
   ctx.fillText(l.text, l.x, l.y + 1);
 }
 
+/** Подпись страны за островом — плашка с рамкой и текстом цвета страны (как на карте биома). */
+function drawRealmLabel(ctx, l) {
+  ctx.save();
+  ctx.font = `bold ${l.own ? 19 : 16}px ${FONT_FAMILY}`;
+  const w = ctx.measureText(l.text).width + 22;
+  ctx.globalAlpha = l.own ? 1 : 0.9;
+  ctx.fillStyle = 'rgba(250, 244, 226, 0.96)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(l.x - w / 2, l.y - l.h / 2, w, l.h, 8);
+  else ctx.rect(l.x - w / 2, l.y - l.h / 2, w, l.h);
+  ctx.fill();
+  ctx.strokeStyle = l.color;
+  ctx.lineWidth = l.own ? 3 : 2;
+  ctx.stroke();
+  ctx.fillStyle = l.line;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(l.text, l.x, l.y + 1);
+  ctx.restore();
+}
+
 /**
  * Картинка сцены. @returns {Buffer|null} JPEG; null — canvas недоступен.
  */
@@ -1022,6 +1043,7 @@ function renderMapScene(scene) {
   for (const t of scene.tiles) drawMore(ctx, t);
   for (const t of scene.tiles) drawCoords(ctx, t);
   for (const l of scene.labels) drawLabel(ctx, l);
+  for (const l of scene.realmLabels || []) drawRealmLabel(ctx, l);
   atmosphere.drawClimateBadge(ctx, scene, { font: FONT_FAMILY, ink: INK });
   drawFrame(ctx, scene);
   return cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });

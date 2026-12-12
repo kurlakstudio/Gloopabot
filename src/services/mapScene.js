@@ -16,7 +16,7 @@ const { translate } = require('../locales');
 const { realmColor } = require('./biomeMap');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND,
-  TOWN_HALL_SCALE, REALM_BORDER
+  TOWN_HALL_SCALE, REALM_BORDER, REALM_LABEL
 } = require('../constants/map-render');
 
 const SQRT3 = Math.sqrt(3);
@@ -105,7 +105,8 @@ function slotPoint(tile, slot) {
  * @param {object[]} [input.slimes] слаймы в окрестности (кроме своего): id, q, r, house_id, outlaw
  * @param {boolean} [input.selfOutlaw]
  * @param {Object<number, {reserves, counts, bosses}>} [input.territories]
- * @param {Object<number, {rulerId, own}>} [input.realms] страна территории (правитель, своя ли) — границы стран
+ * @param {Object<number, {rulerId, own, name}>} [input.realms] страна территории (правитель, своя ли, название) —
+ *   границы стран и подписи за островом
  * @param {string} input.lang
  * @param {Date} input.now
  */
@@ -412,6 +413,8 @@ function buildMapScene(input) {
     l.y = Math.max(l.h / 2 + 4, Math.min(MAP_RENDER.height - l.h / 2 - 4, l.y));
   }
 
+  const realmLabels = placeRealmLabels(tiles, realms, labels, selfTile);
+
   // На холме объекты стоят на склоне купола: поднимаем по профилю купола (в центре — на вершине).
   for (const t of tiles) {
     const m = MOUND[t.terrain];
@@ -438,11 +441,68 @@ function buildMapScene(input) {
 
   for (const t of tiles) { delete t._cell; delete t._free; }
   return {
-    width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels, context,
+    width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels, realmLabels, context,
     climate: climateOf(now, lang),
     climateTop: MAP_RENDER.climateTop,          // y плашки сезона и погоды
     climateCenterY: MAP_RENDER.originY          // середина острова — туман гуще к краям от неё
   };
+}
+
+/**
+ * Подписи стран на окрестности (GDD §15.5): название — плашкой за пределами острова, со стороны,
+ * где лежат клетки страны (луч от клетки слайма через середину её клеток), не на гексах, не на
+ * подписях территорий, плашке сезона и друг на друге. Места нет — без подписи.
+ * @returns {{text, own, color, line, x, y, w, h}[]}
+ */
+function placeRealmLabels(tiles, realms, territoryLabels, selfTile) {
+  const S = MAP_RENDER.hexSize;
+  const SQ = MAP_RENDER.squash;
+  const L = REALM_LABEL;
+  const groups = new Map();
+  for (const t of tiles) {
+    if (!t.realm) continue;
+    if (!groups.has(t.realm.rulerId)) groups.set(t.realm.rulerId, { realm: t.realm, tiles: [], name: realms[t.territoryId]?.name || '' });
+    groups.get(t.realm.rulerId).tiles.push(t);
+  }
+  const c0 = selfTile || tiles[0];
+  if (!c0) return [];
+  const boxes = territoryLabels.map((l) => ({ x: l.x, y: l.y, w: l.w, h: l.h }));
+  boxes.push({ x: MAP_RENDER.width / 2, y: MAP_RENDER.climateTop, w: 320, h: 90 });   // плашка сезона и погоды
+  const hits = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 4 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 4;
+  const onIsland = (r) => tiles.some((t) => Math.abs(r.x - t.x) < r.w / 2 + S * 0.9
+    && r.y + r.h / 2 > t.y - S * SQ - 4 && r.y - r.h / 2 < t.y + S * SQ + L.sideDepth);
+  const inFrame = (r) => r.x - r.w / 2 >= L.margin && r.x + r.w / 2 <= MAP_RENDER.width - L.margin
+    && r.y - r.h / 2 >= L.margin && r.y + r.h / 2 <= MAP_RENDER.height - L.margin;
+  const out = [];
+  // Своя страна — первой (лучшее место), остальные — по id правителя.
+  const list = [...groups.values()].filter((g) => g.name)
+    .sort((a, b) => (b.realm.own - a.realm.own) || (a.realm.rulerId - b.realm.rulerId));
+  for (const g of list) {
+    const gx = g.tiles.reduce((s, t) => s + t.x, 0) / g.tiles.length;
+    const gy = g.tiles.reduce((s, t) => s + t.y, 0) / g.tiles.length;
+    let dx = gx - c0.x;
+    let dy = (gy - c0.y) / SQ;
+    if (Math.hypot(dx, dy) < 1) { dx = -1; dy = 0.35; }   // страна под слаймом — слева
+    const base = Math.atan2(dy, dx);
+    const own = !!g.realm.own;
+    const box = { w: g.name.length * (own ? L.charW.own : L.charW.other) + L.padX, h: own ? L.h.own : L.h.other };
+    const color = realmColor(g.realm.rulerId);
+    let placed = null;
+    for (const da of L.angles) {
+      const a = base + (da * Math.PI) / 180;
+      for (let k = S; k < MAP_RENDER.width; k += 6) {
+        const r = { ...box, x: c0.x + Math.cos(a) * k, y: c0.y + Math.sin(a) * k * SQ };
+        if (onIsland(r)) continue;
+        if (inFrame(r) && !boxes.some((b) => hits(r, b))) placed = r;
+        break;
+      }
+      if (placed) break;
+    }
+    if (!placed) continue;
+    boxes.push(placed);
+    out.push({ text: g.name, own, color: color.hex, line: color.line, ...placed });
+  }
+  return out;
 }
 
 /**
@@ -513,6 +573,7 @@ function sceneSignature(scene) {
       t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.size, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
+    rl: (scene.realmLabels || []).map((l) => [l.text, l.own ? 1 : 0, l.color, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),
     w: scene.climate ? [scene.climate.season, scene.climate.weather, scene.climate.weatherFrom, scene.climate.lines] : null,
     f: scene.tiles.filter((t) => t.flooded).map((t) => [t.q, t.r])
