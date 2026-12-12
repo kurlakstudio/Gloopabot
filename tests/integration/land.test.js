@@ -242,6 +242,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `l:dl:${siteId}`);
     const deliver = ctx.out.edits.at(-1);
     expect(deliver.text).toContain('Сдать материалы');
+    expect(deliver.text).toContain('👤 Чья: твой род');
     expect(buttons(deliver.extra)).toEqual(expect.arrayContaining([`l:dla:${siteId}`, `l:dlq:${siteId}:wood`, `l:dln:${siteId}:wood`]));
     // Сколько — числом: 3 древесины, потом всё нужное.
     await bot.sendCallback(ctx, `l:dln:${siteId}:wood`);
@@ -249,9 +250,9 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     await bot.sendText(ctx, 'abc');
     expect(ctx.out.replies.at(-1).text).toContain('целое число');
     await bot.sendText(ctx, '3');
-    expect(ctx.out.replies.at(-1).text).toContain('Древесина ×3');
+    expect(ctx.out.replies.at(-1).text).toMatch(/^Снесено: .*Древесина ×3$/); // своя стройка — прежний ответ
     await bot.sendCallback(ctx, `l:dla:${siteId}`);
-    expect(ctx.out.answers.pop()).toContain('Древесина ×7');
+    expect(ctx.out.answers.pop()).toMatch(/^Снесено: .*Древесина ×7$/);
     // Материалы сданы — «🔨 Строить» прямо в Делах.
     await bot.sendCallback(ctx, 'm:work');
     const work = ctx.out.edits.at(-1);

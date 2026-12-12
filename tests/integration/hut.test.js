@@ -275,9 +275,12 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(buttons(out.extra)).toEqual([`l:dlf:${site.id}`, `l:s:${site.id}`]);
     await bot.sendCallback(ctx, `l:dlf:${site.id}`);
     expect(ctx.out.edits.at(-1).text).toContain('Травы');
+    // На экране сдачи и в ответе — чья стройка (пожелание игрока 2026-12-12: «случайно вкладывал ресы другому»).
+    expect(ctx.out.edits.at(-1).text).toContain('👤 Чья: безфамильный род');
     await items.addToInventory(database, helper.slime.id, { typeKey: 'herbs', quantity: 10 });
     await bot.sendCallback(ctx, `l:dla:${site.id}`);
     expect((await land.siteStock(database, site.id)).herbs).toBe(10);
+    expect(ctx.out.answers.at(-1)).toBe('Сдано на чужую стройку (безфамильный род): 🌿 Травы ×10');
 
     await bot.sendCallback(ctx, `l:b:${site.id}`);
     out = ctx.out.edits.at(-1);

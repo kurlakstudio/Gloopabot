@@ -247,7 +247,12 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     if (!b || b.status !== 'site') return showLand(ctx, slime);
     const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(database, b.id));
     const have = await items.countByType(database, slime.id);
-    const lines = [ctx.t('land.deliver_title', { kind: ctx.t(`building.${b.kind}`) }), ''];
+    // Чья стройка — и здесь: после «помочь» легко забыть, что сдаёшь чужому роду (пожелание игрока 2026-12-12).
+    const lines = [
+      ctx.t('land.deliver_title', { kind: ctx.t(`building.${b.kind}`) }),
+      ctx.t('land.owner_of', { whose: await whose(database, ctx, b, slime.house_id) }),
+      ''
+    ];
     const kb = new InlineKeyboard();
     let any = false;
     for (const [type, n] of Object.entries(need)) {
@@ -276,11 +281,15 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       return ctx.reply(ctx.t(`land.error_${err.code}`));
     }
     const list = Object.entries(moved).map(([type, n]) => `${ctx.t(`item.${type}`)} ×${n}`).join(', ');
+    const b = await land.getBuilding(database, id);
+    const done = b && Number(b.house_id) !== Number(slime.house_id)
+      ? ctx.t('land.delivered_foreign', { list, whose: await whose(database, ctx, b, slime.house_id, { html: false }) })
+      : ctx.t('land.delivered', { list });
     if (!fromText) {
-      await ctx.answerCallbackQuery(ctx.t('land.delivered', { list }));
+      await ctx.answerCallbackQuery(done);
       return showDeliver(ctx, slime, id);
     }
-    return ctx.reply(ctx.t('land.delivered', { list }), { reply_markup: new InlineKeyboard().text(ctx.t('land.btn_back_site'), `l:dlf:${id}`) });
+    return ctx.reply(done, { reply_markup: new InlineKeyboard().text(ctx.t('land.btn_back_site'), `l:dlf:${id}`) });
   }
 
   // Чужая стройка — сначала вопрос «точно помочь роду …?» (GDD §3.9.2); l:dlf / l:bf — уже согласился.

@@ -5626,6 +5626,7 @@
     "btn_build": "🔨 Build",
     "btn_cancel": "❌ Cancel construction",
     "delivered": "Delivered: {{list}}",
+    "delivered_foreign": "Handed in to someone else's site ({{whose}}): {{list}}",
     "site_cancelled": "Construction cancelled — materials returned to contributors.",
     "access_title": "🚪 <b>Access for outsiders</b>",
     "access_hint": "Your house always gathers. A toll is paid in coins from an outsider’s bag per gathering; it goes to your house stock.",
