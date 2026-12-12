@@ -292,7 +292,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   async function showHelpConfirm(ctx, slime, b, what) {
     const lines = [
       ctx.t(`land.help_confirm_${what}`, {
-        house: escapeHtml(await realm.houseLabel(database, b.house_id)), kind: ctx.t(`building.${b.kind}`),
+        house: escapeHtml(await realm.houseLabel(database, b.house_id, ctx.lang)), kind: ctx.t(`building.${b.kind}`),
         pct: Math.floor(buildingSim.progress(b.kind, b.used) * 100), ...coords.params(b)
       })
     ];

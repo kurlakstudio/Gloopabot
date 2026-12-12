@@ -135,7 +135,7 @@ async function buildingsHereLine(db, ctx, slime) {
   const parts = [];
   for (const b of here) {
     if (!labels.has(b.house_id)) {
-      labels.set(b.house_id, b.house_id === slime.house_id ? ctx.t('slimes.house_own') : escapeHtml(await realm.houseLabel(db, b.house_id)));
+      labels.set(b.house_id, b.house_id === slime.house_id ? ctx.t('slimes.house_own') : escapeHtml(await realm.houseLabel(db, b.house_id, ctx.lang)));
     }
     const site = b.status === 'site' ? ` ${ctx.t('slimes.building_site')}` : '';
     parts.push(`${ctx.t(`building.${b.kind}`)}${site} (${labels.get(b.house_id)})`);
@@ -305,10 +305,11 @@ async function gearLine(db, ctx, slime) {
   return ctx.t('work.gear', { list });
 }
 
-/** « · род «Имя»» — если у рода есть имя. */
+/** « · род «Имя»», у рода без имени — « · безфамильный» (GDD §3.7). */
 async function houseSuffix(db, ctx, slime) {
   const { rows: [h] } = await db.query('SELECT name FROM houses WHERE id = $1', [slime.house_id]);
-  return h?.name ? ctx.t('slime.of_house', { house: escapeHtml(h.name) }) : '';
+  if (!h) return '';
+  return h.name ? ctx.t('slime.of_house', { house: escapeHtml(h.name) }) : ctx.t('slime.of_house_nameless');
 }
 
 /** Перегруз (GDD §3.13.2): строка «🐌 Перегруз …» или ничего — для Слайма, Дел, Карты и Вещей. */
@@ -378,10 +379,10 @@ async function mapSection(db, ctx, slime) {
   if (nature.lines.length) lines.push('', ...nature.lines);
   lines.push('');
   if (nearby.length) {
-    // Род без названия — просто имя слайма.
-    const list = nearby.map((s) => (s.house_name
-      ? ctx.t('slime.nearby_item', { name: escapeHtml(s.name), house: escapeHtml(s.house_name) })
-      : escapeHtml(s.name))).join(', ');
+    // Род без имени — «безфамильный» (GDD §3.7).
+    const list = nearby.map((s) => ctx.t('slime.nearby_item', {
+      name: escapeHtml(s.name), house: s.house_name ? escapeHtml(s.house_name) : ctx.t(realm.NAMELESS_KEY)
+    })).join(', ');
     lines.push(ctx.t('slime.nearby', { list }));
   } else {
     lines.push(ctx.t('slime.nearby_none'));

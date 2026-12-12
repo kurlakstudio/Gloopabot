@@ -3,6 +3,9 @@
 // Страны и титулы (GDD §3.8.3–3.8.4; техдизайн слоя 9, §2). Титулы — производные от контроля
 // земли: держатель контролирует больше половины территорий единицы (свои + вассальные).
 
+const { translate } = require('../locales');
+const { escapeHtml } = require('../utils/html');
+
 const TITLE_UNITS = Object.freeze([
   { kind: 'county', column: 'district_id' },   // графство — район
   { kind: 'duchy', column: 'region_id' },      // герцогство — регион
@@ -118,14 +121,30 @@ async function directVassals(db, houseId) {
   return rows;
 }
 
-/** Подпись рода: имя рода или имя его первого слайма. */
-async function houseLabel(db, houseId) {
-  const { rows } = await db.query(
-    `SELECT h.name, (SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1) AS first
-       FROM houses h WHERE h.id = $1`,
-    [houseId]
-  );
-  return rows[0] ? (rows[0].name || rows[0].first || '?') : '?';
+/** Ключ подписи рода без имени — «безфамильный» (GDD §3.7). */
+const NAMELESS_KEY = 'common.house_nameless';
+
+async function houseName(db, houseId) {
+  const { rows } = await db.query('SELECT name FROM houses WHERE id = $1', [houseId]);
+  return rows[0] ? (rows[0].name || null) : undefined;
+}
+
+/** Подпись рода на языке lang: имя рода; у рода без имени — «безфамильный» (GDD §3.7). */
+async function houseLabel(db, houseId, lang = 'ru') {
+  const name = await houseName(db, houseId);
+  if (name === undefined) return '?';
+  return name || translate(lang, NAMELESS_KEY);
+}
+
+/**
+ * Подпись рода для отложенного сообщения (язык получателя ещё неизвестен): имя рода строкой
+ * (html — экранированное) или { key } — его переведёт sender.
+ */
+async function houseLabelParam(db, houseId, { html = false } = {}) {
+  const name = await houseName(db, houseId);
+  if (name === undefined) return '?';
+  if (!name) return { key: NAMELESS_KEY };
+  return html ? escapeHtml(name) : name;
 }
 
 /**
@@ -204,4 +223,4 @@ async function setRealmName(db, houseId, name) {
   }
 }
 
-module.exports = { hasRealm, ownsLand, hasTitle, isKnight, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, houseByLabel, subtrees };
+module.exports = { hasRealm, ownsLand, hasTitle, isKnight, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, houseLabelParam, houseByLabel, NAMELESS_KEY, subtrees };

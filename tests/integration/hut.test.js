@@ -247,9 +247,9 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(other, 'm:work');
     const work = other.out.edits.at(-1) || other.out.replies.at(-1);
     const build = work.extra.reply_markup.inline_keyboard.flat().find((b) => b.callback_data === `l:b:${site.id}`);
-    expect(build.text).toBe(`🔨 Строить: Шалаш — 0% · род «${G.slime.name}»`);
+    expect(build.text).toBe('🔨 Строить: Шалаш — 0% · безфамильный род');
     await bot.sendCallback(other, `l:s:${site.id}`);
-    expect(other.out.edits.at(-1).text).toContain(`👤 Чья: род «${G.slime.name}»`);
+    expect(other.out.edits.at(-1).text).toContain('👤 Чья: безфамильный род');
   });
 
   test('чужая стройка: вопрос «точно помочь?», хозяину — «тебе помог» с шуткой, не чаще раза в 6 ч', async () => {
@@ -270,7 +270,7 @@ describeDb('шалаш (PostgreSQL)', () => {
     // «Строить» на чужой стройке — сначала вопрос, дело не началось.
     await bot.sendCallback(ctx, `l:dl:${site.id}`);
     let out = ctx.out.edits.at(-1);
-    expect(out.text).toContain(`Сдать материалы роду «${owner.slime.name}»`);
+    expect(out.text).toContain(`Сдать материалы роду «безфамильный»`);
     expect(out.text).toMatch(/<i>.+<\/i>/);
     expect(buttons(out.extra)).toEqual([`l:dlf:${site.id}`, `l:s:${site.id}`]);
     await bot.sendCallback(ctx, `l:dlf:${site.id}`);
@@ -281,7 +281,7 @@ describeDb('шалаш (PostgreSQL)', () => {
 
     await bot.sendCallback(ctx, `l:b:${site.id}`);
     out = ctx.out.edits.at(-1);
-    expect(out.text).toContain(`Помочь роду «${owner.slime.name}» строить?`);
+    expect(out.text).toContain(`Помочь роду «безфамильный» строить?`);
     expect(buttons(out.extra)).toEqual([`l:bf:${site.id}`, `l:s:${site.id}`]);
     expect((await players.getSlime(database, helper.slime.id)).activity).toBeNull();
     await bot.sendCallback(ctx, `l:bf:${site.id}`);
@@ -302,7 +302,7 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(msgs.map((m) => m.payload.key)).toEqual(['build.helped_delivered', 'build.helped']);
     expect(msgs.every((m) => Number(m.chat_id) === owner.userId)).toBe(true);
     const text = renderMessage(msgs[1].payload, 'ru');
-    expect(text).toContain(`🤝 ${helper.slime.name} из рода «${helper.slime.name}» помог строить твой «Шалаш»`);
+    expect(text).toContain(`🤝 ${helper.slime.name} из рода «безфамильный» помог строить твой «Шалаш»`);
     expect(text).toMatch(/<i>[^{}]+<\/i>$/);
     expect(renderMessage(msgs[0].payload, 'ru')).toContain('🌿 Травы ×10');
     // «Строить ещё» у помощника — без повторного вопроса.

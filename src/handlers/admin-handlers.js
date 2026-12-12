@@ -174,7 +174,7 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
     }));
   }));
 
-  // /admin_pvp_target [fled|me] — чужой слайм «Мишень» на клетке выбранного слайма: проверить
+  // /admin_pvp_target [fled|me|nameless] — чужой слайм «Мишень» на клетке выбранного слайма: проверить
   // «⚔️ Напасть» в «🔨 Делах» и защиту после бегства (GDD §6.3.1). fled — мишень только что
   // сбежала из боя, me — только что сбежал твой слайм (минута защиты). Мишень у админа одна.
   bot.command('admin_pvp_target', adminOnly(async (ctx) => {

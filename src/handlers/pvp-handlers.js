@@ -12,7 +12,7 @@ const world = require('../repositories/world');
 const land = require('../repositories/land');
 const { PvpError } = require('../services/pvpService');
 const { ActivityError } = require('../services/activityService');
-const { renderPvp } = require('./pvp-view');
+const { renderPvp, houseTag } = require('./pvp-view');
 
 function registerPvpHandlers(bot, { database, pvp, activity, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
@@ -44,7 +44,7 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
     const cell = await world.getCellInfo(database, slime.q, slime.r);
     const t = cell.territory_id ? await land.getTerritory(database, cell.territory_id) : null;
     const kb = new InlineKeyboard();
-    for (const s of nearby) kb.text(`${marked.has(s.id) ? '☠️ ' : ''}⚔️ ${s.name}`, `p:a:${s.id}`).row();
+    for (const s of nearby) kb.text(`${marked.has(s.id) ? '☠️ ' : ''}⚔️ ${s.name} ${houseTag(ctx.t, s.house_name, { html: false })}`, `p:a:${s.id}`).row();
     if (nearby.length) kb.text(ctx.t('party.btn_attack'), 'p:pa').row();
     kb.text(ctx.t('common.back'), 'm:work'); // «Напасть» — в «🔨 Делах» (GDD §6.3.1)
     const lines = [ctx.t(nearby.length ? 'pvp.list_title' : 'pvp.list_empty')];

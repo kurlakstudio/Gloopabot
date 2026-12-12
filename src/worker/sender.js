@@ -27,6 +27,10 @@ const digestSim = require('../sim/digest');
 function renderMessage(payload, language) {
   const lang = normalizeLanguage(language);
   const params = { ...(payload.params || {}) };
+  // Параметр-ключ { key } (подпись рода без имени — «безфамильный») — на языке получателя.
+  for (const [name, value] of Object.entries(params)) {
+    if (value && typeof value === 'object' && typeof value.key === 'string') params[name] = translate(lang, value.key);
+  }
   for (const [name, variants] of Object.entries(payload.localized || {})) {
     params[name] = (variants && (variants[lang] || variants.ru)) || '';
   }

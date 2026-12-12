@@ -83,7 +83,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const own = await world.listRealmOwnership(db);
     const nameOf = (h) => (h?.realm_name
       ? h.realm_name
-      : translate(lang, 'map.realm_house', { name: h?.name || h?.first || '?' }));
+      : (h?.name ? translate(lang, 'map.realm_house', { name: h.name }) : translate(lang, 'common.house_nameless_full')));
     return biomeMap.buildRealms(layout, own, slime.house_id ?? null, nameOf, { q: slime.q, r: slime.r });
   }
 

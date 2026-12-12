@@ -413,6 +413,34 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect((await land.getTerritory(database, cell.territory_id)).pk_forbidden).toBe(true);
   });
 
+  test('род соперника в списке «Напасть» и в заголовке боя; без имени — «безфамильный» (GDD §6.3.1)', async () => {
+    // Своя клетка: на общей уже больше 20 слаймов из других тестов.
+    const here = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE NOT t.is_starter_zone AND c.terrain = 'meadow' AND NOT EXISTS (SELECT 1 FROM slimes s WHERE s.q = c.q AND s.r = c.r)
+      ORDER BY c.q DESC, c.r DESC LIMIT 1`)).rows[0];
+    const a = await slimeAt(here);
+    const b = await slimeAt(here, { afk: true });
+    const c = await slimeAt(here, { afk: true });
+    await database.query("UPDATE houses SET name = 'Липкие <Б>' WHERE id = $1", [b.house_id]);
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+    const ctx = createCtx(a.userId);
+    await bot.sendCallback(ctx, 'p:list');
+    const kb = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat();
+    expect(kb.find((x) => x.callback_data === `p:a:${b.id}`).text).toBe(`⚔️ ${b.name} (род «Липкие <Б>»)`);
+    expect(kb.find((x) => x.callback_data === `p:a:${c.id}`).text).toBe(`⚔️ ${c.name} (безфамильный)`);
+    await bot.sendCallback(ctx, `p:a:${b.id}`);
+    expect(ctx.out.replies.at(-1).text.split('\n')[0]).toBe(`⚔️ <b>${a.name}</b> против <b>${b.name}</b> (род «Липкие &lt;Б&gt;»)`);
+    // Жертве — род нападающего: безымянный → «безфамильный».
+    const toB = (await database.query("SELECT payload FROM outbox WHERE chat_id = $1 AND kind = 'pvp' ORDER BY id DESC LIMIT 1", [b.userId])).rows[0];
+    expect(toB.payload.pvp.themHouse).toBeNull();
+    const { renderPvp } = require('../../src/handlers/pvp-view');
+    const { translate } = require('../../src/locales');
+    expect(renderPvp((k, p) => translate('ru', k, p), toB.payload.pvp).text.split('\n')[0]).toBe(`⚔️ <b>${b.name}</b> против <b>${a.name}</b> (безфамильный)`);
+    await fightToEnd(a);
+  });
+
   test('/admin_pvp_target: мишень на клетке слайма, одна на админа; fled — на неё не напасть, me — сам не нападает; строки в Слайме и Делах', async () => {
     const me = await slimeAt(cell);
     const prevAdmins = process.env.ADMIN_IDS;
@@ -464,6 +492,24 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [me.id]);
     await send('');
     expect((await players.getSlime(database, t.id))).toMatchObject({ state: 'alive', q: me.q, activity: null });
+
+    // nameless: род мишени без имени — в списке «(безфамильный)»; повтор без аргумента возвращает имя.
+    const houseName = async () => (await database.query('SELECT name FROM houses WHERE user_id = $1', [-me.userId])).rows[0].name;
+    // Пустая клетка: в списке «Напасть» не больше 20 слаймов, а на общей их больше.
+    const empty = (await database.query(`SELECT c.q, c.r FROM cells c JOIN territories tr ON tr.id = c.territory_id
+      WHERE NOT tr.is_starter_zone AND c.terrain = 'meadow' AND NOT EXISTS (SELECT 1 FROM slimes s WHERE s.q = c.q AND s.r = c.r)
+      ORDER BY c.q, c.r LIMIT 1`)).rows[0];
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, empty.q, empty.r]);
+    expect(await send('nameless')).toContain('«(безфамильный)»');
+    expect(await houseName()).toBeNull();
+    expect(await send('nameless')).toContain('«(безфамильный)»'); // идемпотентно
+    await bot.sendCallback(c, 'p:list');
+    const label = () => c.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().find((x) => x.callback_data === `p:a:${t.id}`).text;
+    expect(label()).toBe('⚔️ Мишень (безфамильный)');
+    await send('');
+    expect(await houseName()).toMatch(/^🎯 Мишень/);
+    await bot.sendCallback(c, 'p:list');
+    expect(label()).toMatch(/^⚔️ Мишень \(род «🎯 Мишень/);
 
     // В стартовой зоне — подсказка, что кнопки быть не должно.
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, starter.q, starter.r]);

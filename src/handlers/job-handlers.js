@@ -103,7 +103,7 @@ function registerJobHandlers(bot, { database, activity, showSection, currentSlim
           for (const a of apps) {
             const practice = def.skill ? Math.floor(Number((await items.getSkill(database, a.slime_id, def.skill)).practice)) : null;
             lines.push(ctx.t(practice === null ? 'job.application_line_noskill' : 'job.application_line', {
-              name: escapeHtml(a.slime_name), house: escapeHtml(a.house_name || '—'), practice
+              name: escapeHtml(a.slime_name), house: a.house_name ? escapeHtml(a.house_name) : ctx.t('common.house_nameless'), practice
             }));
             kb.text(ctx.t('job.btn_accept_named', { name: a.slime_name }), `j:ok:${a.id}`).text(ctx.t('job.btn_reject'), `j:no:${a.id}`).row();
           }

@@ -5,9 +5,9 @@
 const { escapeHtml } = require('../utils/html');
 const realm = require('../repositories/realm');
 
-/** «род Липкого Буля 4821» — у рода пока нет своего имени. */
+/** Имя рода-владельца; у рода без имени — «безфамильный» (GDD §3.7). */
 function houseName(ctx, info) {
-  return info.house_name ? escapeHtml(info.house_name) : ctx.t('land.house_of', { name: escapeHtml(info.first_slime || '?') });
+  return info.house_name ? escapeHtml(info.house_name) : ctx.t(realm.NAMELESS_KEY);
 }
 
 /** Строка владельца для 🗺 и экрана земли. */
@@ -29,8 +29,9 @@ function accessText(ctx, info) {
  */
 async function whose(db, ctx, b, houseId, { html = true } = {}) {
   if (b.house_id === houseId) return ctx.t('land.whose_mine');
-  const label = b.house_name || b.first_slime || await realm.houseLabel(db, b.house_id);
-  return ctx.t('land.whose', { house: html ? escapeHtml(label) : label });
+  const name = 'house_name' in b ? b.house_name : (await realm.getHouse(db, b.house_id))?.name;
+  if (!name) return ctx.t('common.house_nameless_full'); // род без имени — «безфамильный» (GDD §3.7)
+  return ctx.t('land.whose', { house: html ? escapeHtml(name) : name });
 }
 
 module.exports = { houseName, ownerLine, accessText, whose };

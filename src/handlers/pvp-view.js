@@ -18,11 +18,26 @@ function keyboard(t) {
 }
 
 /**
+ * « (род «Имя»)» / « (безфамильный)» за именем соперника (GDD §6.3.1). Старые снимки без
+ * themHouse — без подписи.
+ */
+function houseSuffix(t, s) {
+  if (s.themHouse === undefined) return '';
+  return ` ${houseTag(t, s.themHouse)}`;
+}
+
+/** «(род «Имя»)» или «(безфамильный)»; html — экранировать имя (текст), иначе как есть (кнопка). */
+function houseTag(t, name, { html = true } = {}) {
+  if (!name) return t('pvp.house_nameless');
+  return t('pvp.house', { house: html ? escapeHtml(name) : name });
+}
+
+/**
  * @param {function} t перевод
  * @param {object} s снимок боя (pvpService.snapshot): me, them, myHp, myMax, theirHp, theirMax, round, last, side, outcome
  */
 function renderPvp(t, s, random = Math.random) {
-  const lines = [t('pvp.title', { me: escapeHtml(s.me), them: escapeHtml(s.them) })];
+  const lines = [t('pvp.title', { me: escapeHtml(s.me), them: escapeHtml(s.them) }) + houseSuffix(t, s)];
   lines.push(t('pvp.bars', { hp: s.myHp, hpMax: s.myMax, thp: s.theirHp, thpMax: s.theirMax }));
   if (s.last) {
     const mine = s.side === 'a' ? s.last.aAction : s.last.bAction;
@@ -53,4 +68,4 @@ function renderPvp(t, s, random = Math.random) {
   return { text: lines.join('\n'), keyboard: keyboard(t) };
 }
 
-module.exports = { renderPvp };
+module.exports = { renderPvp, houseTag };

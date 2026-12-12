@@ -12,6 +12,7 @@ const items = require('../repositories/items');
 const events = require('../repositories/events');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
+const realm = require('../repositories/realm');
 const needs = require('../sim/needs');
 const pvp = require('../sim/pvp');
 const combatSim = require('../sim/combat');
@@ -75,11 +76,16 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     await db.query('UPDATE pvp_fights SET turn_event_id = $2 WHERE id = $1', [fight.id, id]);
   }
 
-  /** Снимок боя для сообщения стороне side ('a' | 'b'). */
-  function snapshot(fight, a, b, side, outcome = null) {
+  /**
+   * Снимок боя для сообщения стороне side ('a' | 'b'). themHouse — имя рода соперника, у рода
+   * без имени — null («безфамильный» подставит вид на языке игрока; GDD §6.3.1).
+   */
+  async function snapshot(db, fight, a, b, side, outcome = null) {
+    const other = side === 'a' ? b : a;
+    const house = await realm.getHouse(db, other.house_id);
     return {
       fightId: Number(fight.id), side, round: fight.round, outcome: outcome || fight.outcome || null,
-      me: side === 'a' ? a.name : b.name, them: side === 'a' ? b.name : a.name,
+      me: side === 'a' ? a.name : b.name, them: other.name, themHouse: house?.name || null,
       myHp: Math.max(0, Math.round(Number(fight[`${side}_hp`]))), myMax: Math.round(Number(fight[`${side}_max`])),
       theirHp: Math.max(0, Math.round(Number(fight[`${side === 'a' ? 'b' : 'a'}_hp`]))),
       theirMax: Math.round(Number(fight[`${side === 'a' ? 'b' : 'a'}_max`])),
@@ -101,7 +107,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const owner = await players.getSlimeOwner(db, slime.id);
     await events.enqueueMessage(db, {
       chatId: owner.user_id, kind: 'pvp',
-      payload: { key, slimeId: slime.id, params: { name: slime.name }, pvp: snapshot(fight, a, b, side, outcome) }
+      payload: { key, slimeId: slime.id, params: { name: slime.name }, pvp: await snapshot(db, fight, a, b, side, outcome) }
     });
   }
 
@@ -167,7 +173,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
         await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: s.id, type, params: { with: (s === a ? b : a).name, withId: (s === a ? b : a).id } });
       }
       await tell(db, b, fight, a, b, 'b', b.afk ? 'pvp.attacked_afk' : 'pvp.attacked');
-      return { fight, view: snapshot(fight, a, b, 'a') };
+      return { fight, view: await snapshot(db, fight, a, b, 'a') };
     });
   }
 
@@ -294,13 +300,13 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       const ready = fight[`${side === 'a' ? 'b' : 'a'}_action`] || other.afk;
       if (!ready) {
         const [a, b] = side === 'a' ? [s, other] : [other, s];
-        const view = { ...snapshot({ ...fight, [`${side}_action`]: action }, a, b, side), secondsLeft: await secondsLeft(db, fight) };
+        const view = { ...(await snapshot(db, { ...fight, [`${side}_action`]: action }, a, b, side)), secondsLeft: await secondsLeft(db, fight) };
         return { waiting: true, side, view };
       }
       const after = await playRound(db, { ...fight, [`${side}_action`]: action });
       const a = await players.getSlime(db, after.a_slime_id);
       const b = await players.getSlime(db, after.b_slime_id);
-      return { waiting: false, side, view: snapshot(after, a, b, side) };
+      return { waiting: false, side, view: await snapshot(db, after, a, b, side) };
     });
   }
 
@@ -319,7 +325,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const { rows: [fight] } = await database.query('SELECT * FROM pvp_fights WHERE id = $1', [s.activity.fightId]);
     const a = await players.getSlime(database, fight.a_slime_id);
     const b = await players.getSlime(database, fight.b_slime_id);
-    const snap = snapshot(fight, a, b, fight.a_slime_id === s.id ? 'a' : 'b');
+    const snap = await snapshot(database, fight, a, b, fight.a_slime_id === s.id ? 'a' : 'b');
     if (fight.status === 'active') snap.secondsLeft = await secondsLeft(database, fight);
     return snap;
   }

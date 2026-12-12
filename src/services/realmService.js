@@ -43,7 +43,7 @@ async function propose(db, fromHouseId, toHouseId, kind) {
     'INSERT INTO realm_invites (vassal_house_id, liege_house_id, kind) VALUES ($1, $2, $3) RETURNING *',
     [vassal, liege, kind]
   );
-  await notifyHouse(db, toHouseId, `realm.${kind}_offer`, { from: await realm.houseLabel(db, fromHouseId) });
+  await notifyHouse(db, toHouseId, `realm.${kind}_offer`, { from: await realm.houseLabelParam(db, fromHouseId) });
   return inv;
 }
 
@@ -70,7 +70,7 @@ async function respond(db, houseId, inviteId, accept) {
     const [x, y] = [inv.vassal_house_id, inv.liege_house_id].sort((m, n) => m - n);
     await db.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x, y]);
     await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
-    await notifyHouse(db, inv.vassal_house_id, 'realm.alliance_made', { by: await realm.houseLabel(db, houseId) });
+    await notifyHouse(db, inv.vassal_house_id, 'realm.alliance_made', { by: await realm.houseLabelParam(db, houseId) });
     await require('./worldFeedService').onAlliance(db, inv.vassal_house_id, inv.liege_house_id);
     return true;
   }
@@ -90,7 +90,7 @@ async function respond(db, houseId, inviteId, accept) {
   await feed.onOath(db, inv.vassal_house_id, inv.liege_house_id, { knight });
   await feed.announceTitles(db);
   const other = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
-  await notifyHouse(db, other, 'realm.accepted', { by: await realm.houseLabel(db, houseId) });
+  await notifyHouse(db, other, 'realm.accepted', { by: await realm.houseLabelParam(db, houseId) });
   return true;
 }
 
@@ -104,7 +104,7 @@ async function leave(db, houseId) {
   if (await realm.ownsLand(db, houseId)) throw new RealmError('not_knight');
   await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE id = $1', [houseId]);
   await realm.recomputeTitles(db);
-  await notifyHouse(db, h.liege_house_id, 'realm.knight_left', { house: await realm.houseLabel(db, houseId) });
+  await notifyHouse(db, h.liege_house_id, 'realm.knight_left', { house: await realm.houseLabelParam(db, houseId) });
   return h.liege_house_id;
 }
 
@@ -115,7 +115,7 @@ async function release(db, liegeId, vassalId) {
   if (await realm.ownsLand(db, vassalId)) throw new RealmError('not_knight');
   await db.query('UPDATE houses SET liege_house_id = NULL, tax_rate = 0 WHERE id = $1', [vassalId]);
   await realm.recomputeTitles(db);
-  await notifyHouse(db, vassalId, 'realm.knight_released', { house: await realm.houseLabel(db, liegeId) });
+  await notifyHouse(db, vassalId, 'realm.knight_released', { house: await realm.houseLabelParam(db, liegeId) });
 }
 
 async function pendingFor(db, houseId) {

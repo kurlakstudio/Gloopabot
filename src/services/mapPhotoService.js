@@ -62,9 +62,9 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
       info.ruins = (await land.listBuildings(db, tid)).filter((b) => b.status === 'abandoned').map((b) => ({ q: b.q, r: b.r }));
     }
     // Страны видимых территорий — для границ стран (GDD §15.5).
-    // Название страны — realm_name правителя, без него — «род «имя рода»» (как на карте биома).
+    // Название страны — realm_name правителя, без него — «род «имя рода»», у рода без имени — «безфамильный род».
     const { owner, selfRuler, byId } = territoryRulers(await world.listRealmOwnership(db), slime.house_id ?? null);
-    const nameOf = (h) => (h?.realm_name ? h.realm_name : translate(lang, 'map.realm_house', { name: h?.name || h?.first || '?' }));
+    const nameOf = (h) => (h?.realm_name ? h.realm_name : (h?.name ? translate(lang, 'map.realm_house', { name: h.name }) : translate(lang, 'common.house_nameless_full')));
     const realms = {};
     for (const c of inner) {
       const ruler = c.territory_id != null ? owner.get(Number(c.territory_id)) : null;

@@ -29,6 +29,7 @@ describe('админ-команды: разбор аргументов и дос
     expect(parsePvpTargetArgs(undefined)).toBe('plain');
     expect(parsePvpTargetArgs(' FLED ')).toBe('fled');
     expect(parsePvpTargetArgs('me')).toBe('me');
+    expect(parsePvpTargetArgs(' Nameless')).toBe('nameless');
     for (const bad of ['plain', 'fled me', 'x']) expect(parsePvpTargetArgs(bad)).toBeNull();
   });
 

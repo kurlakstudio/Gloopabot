@@ -57,7 +57,7 @@ function attentionLine(ctx, a) {
 /** Экран «Владения рода»: { text, keyboard }. */
 async function holdingsScreen(db, ctx, slime, now = new Date()) {
   const o = await holdingsService.overview(db, slime.house_id, slime, now);
-  const lines = [ctx.t('holdings.title', { house: escapeHtml(await realm.houseLabel(db, slime.house_id)) })];
+  const lines = [ctx.t('holdings.title', { house: escapeHtml(await realm.houseLabel(db, slime.house_id, ctx.lang)) })];
   const kb = new InlineKeyboard();
   const total = o.territories.reduce((s, t) => s + t.buildings.length, 0);
   if (!total) {

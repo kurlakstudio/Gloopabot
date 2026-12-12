@@ -9,7 +9,8 @@ jest.mock('../../src/repositories/realm', () => ({
   hasTitle: jest.fn(),
   getHouse: jest.fn(async (db, id) => ({ id, liege_house_id: null })),
   liegeChain: jest.fn(async () => []),
-  houseLabel: jest.fn(async () => 'Род')
+  houseLabel: jest.fn(async () => 'Род'),
+  houseLabelParam: jest.fn(async () => 'Род')
 }));
 jest.mock('../../src/repositories/events', () => ({ enqueueMessage: jest.fn() }));
 

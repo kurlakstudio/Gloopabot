@@ -79,9 +79,9 @@ async function first(db, key, slimeId = null) {
   return rowCount === 1;
 }
 
-/** Имя рода для летописи (экранировано): имя рода или его первого слайма. */
+/** Имя рода для летописи (экранировано); у рода без имени — «безфамильный» на языке чата. */
 async function house(db, houseId) {
-  return escapeHtml(await realm.houseLabel(db, houseId));
+  return realm.houseLabelParam(db, houseId, { html: true });
 }
 const slimeName = (s) => escapeHtml(s.name);
 const territoryNames = (t) => ({ territory: { ru: t.name_ru, en: t.name_en } });

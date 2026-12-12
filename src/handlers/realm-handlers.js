@@ -42,7 +42,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!house) return ctx.reply(ctx.t('start.need_start'));
     const h = await realm.getHouse(database, house.id);
     const chain = await realm.liegeChain(database, house.id);
-    const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id)) })];
+    const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id, ctx.lang)) })];
     // Страна начинается с земли (GDD §3.8.4): у безземельного независимого рода — только
     // подсказка, присяга и ответ на приглашения.
     if (!(await realm.hasRealm(database, house.id))) {
@@ -50,7 +50,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       const kb = new InlineKeyboard();
       for (const inv of await realmService.pendingFor(database, house.id)) {
         if (inv.kind !== 'invite') continue;
-        lines.push('', ctx.t('realm.pending_invite', { house: escapeHtml(await realm.houseLabel(database, inv.liege_house_id)) }));
+        lines.push('', ctx.t('realm.pending_invite', { house: escapeHtml(await realm.houseLabel(database, inv.liege_house_id, ctx.lang)) }));
         kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
       }
       kb.text(ctx.t('realm.btn_oath'), 'rl:oath').row().text(ctx.t('common.back'), 'm:slime');
@@ -59,9 +59,9 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     // Рыцарь (GDD §3.8.3–3.8.4): вассал без земли — страна, господин, правитель и «Покинуть страну».
     if (await realm.isKnight(database, house.id)) {
       const country = await realm.realmName(database, house.id);
-      lines.push(ctx.t('realm.knight_title', { house: escapeHtml(await realm.houseLabel(database, chain[0].id)) }));
+      lines.push(ctx.t('realm.knight_title', { house: escapeHtml(await realm.houseLabel(database, chain[0].id, ctx.lang)) }));
       lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t('realm.country_unnamed'));
-      lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id)) }));
+      lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id, ctx.lang)) }));
       lines.push('', `<i>${ctx.t('realm.knight_hint')}</i>`);
       const kb = new InlineKeyboard().text(ctx.t('realm.btn_leave'), 'rl:leave').row().text(ctx.t('common.back'), 'm:slime');
       return edit(ctx, lines.join('\n'), kb, opts);
@@ -71,8 +71,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t(chain.length ? 'realm.country_unnamed' : 'realm.country_unnamed_ruler'), '');
     if (!chain.length) lines.push(ctx.t('realm.ruler_self'));
     else {
-      lines.push(ctx.t('realm.liege', { house: escapeHtml(await realm.houseLabel(database, chain[0].id)), rate: h.tax_rate }));
-      lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id)) }));
+      lines.push(ctx.t('realm.liege', { house: escapeHtml(await realm.houseLabel(database, chain[0].id, ctx.lang)), rate: h.tax_rate }));
+      lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id, ctx.lang)) }));
     }
     const titles = await realm.titlesOf(database, house.id);
     // Баронство — сама своя территория (GDD §3.8.3): кто владеет землёй, тот барон.
@@ -90,7 +90,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     lines.push('', ctx.t('realm.vassals'));
     if (!vassals.length) lines.push(ctx.t('realm.none'));
     for (const v of vassals) {
-      const label = await realm.houseLabel(database, v.id);
+      const label = await realm.houseLabel(database, v.id, ctx.lang);
       // Рыцарь (без земли): налога нет, только служба; его можно отпустить (GDD §3.8.4).
       if (!(await realm.ownsLand(database, v.id))) {
         lines.push(ctx.t('realm.vassal_knight_line', { house: escapeHtml(label) }));
@@ -102,7 +102,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     }
     for (const inv of await realmService.pendingFor(database, house.id)) {
       const from = ['oath', 'alliance'].includes(inv.kind) ? inv.vassal_house_id : inv.liege_house_id;
-      lines.push('', ctx.t(`realm.pending_${inv.kind}`, { house: escapeHtml(await realm.houseLabel(database, from)) }));
+      lines.push('', ctx.t(`realm.pending_${inv.kind}`, { house: escapeHtml(await realm.houseLabel(database, from, ctx.lang)) }));
       kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
     }
     lines.push('', `<i>${ctx.t('realm.hint')}</i>`);
@@ -111,7 +111,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     );
     if (allies.rows.length) {
       const names = [];
-      for (const a of allies.rows) names.push(escapeHtml(await realm.houseLabel(database, a.id)));
+      for (const a of allies.rows) names.push(escapeHtml(await realm.houseLabel(database, a.id, ctx.lang)));
       lines.splice(lines.length - 2, 0, '', ctx.t('realm.allies', { list: names.join(', ') }));
     }
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_country_name'), 'rl:rn').row();
@@ -141,7 +141,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     for (const k of known) {
       lines.push(ctx.t('science.known_line', {
         knowledge: ctx.t(`science.k_${k.knowledge}`), desc: ctx.t(`science.d_${k.knowledge}`),
-        house: escapeHtml(await realm.houseLabel(database, k.opened_by_house_id))
+        house: escapeHtml(await realm.houseLabel(database, k.opened_by_house_id, ctx.lang))
       }));
     }
     lines.push('', ctx.t('science.available'));

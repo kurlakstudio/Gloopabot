@@ -172,9 +172,9 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
       expect(mine.every((t) => t.realm && t.realm.own && t.realm.rulerId === me.house_id)).toBe(true);
       expect(mine.some((t) => t.realmBorders.length > 0)).toBe(true);
       expect(scene.tiles.filter((t) => t.territoryId !== cell.territory_id).every((t) => !t.realm)).toBe(true);
-      // Подпись страны за островом: realm_name, без него — «род «…»».
+      // Подпись страны за островом: realm_name, без него — «род «…»», у рода без имени — «безфамильный род».
       const house = (await database.query('SELECT name, realm_name FROM houses WHERE id = $1', [me.house_id])).rows[0];
-      const name = house.realm_name || translate('ru', 'map.realm_house', { name: house.name || me.name });
+      const name = house.realm_name || (house.name ? translate('ru', 'map.realm_house', { name: house.name }) : 'безфамильный род');
       expect(scene.realmLabels.map((l) => [l.text, l.own])).toEqual([[name, true]]);
     } finally {
       await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = $1', [cell.territory_id]);
@@ -297,7 +297,7 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     await movement.stop(me.id);
   });
 
-  test('карта биома: страна рода — заливка с названием; без названия — «род «…»»; для незрячих — строкой', async () => {
+  test('карта биома: страна рода — заливка с названием; без названия — «безфамильный род»; для незрячих — строкой', async () => {
     const me = await slimeOf(3001);
     const other = await slimeOf(3002);
     // Земля рода — территория клетки слайма (вне стартовой зоны берём любую ничью), у соседа — другая.
@@ -315,8 +315,8 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
       const theirs = list.find((r) => !r.own);
       expect(mine.name).toBe('Капитошка');
       expect(mine.cells.length).toBeGreaterThan(0);
-      // Без названия страны и имени рода — имя первого слайма рода.
-      expect(theirs.name).toBe(`род «${other.name}»`);
+      // Без названия страны и имени рода — «безфамильный род» (GDD §3.7).
+      expect(theirs.name).toBe('безфамильный род');
       // Цвет — от id правителя: тот же при каждом запросе.
       expect((await service.realms(database, me, 'ru')).find((r) => r.own).color.hex).toBe(mine.color.hex);
 
@@ -335,7 +335,7 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
       await bot.sendCallback(a11y, 'bm:o');
       const text = a11y.out.log.filter((x) => x[0] === 'editText' || x[0] === 'reply').pop()[1];
       expect(text).toContain('🏳 Страна «Капитошка»: твоя земля — ');
-      expect(text).toContain(`🏳 Страна «род «${other.name}»»: граничит — `);
+      expect(text).toContain('🏳 Страна «безфамильный род»: граничит — ');
     } finally {
       await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = ANY($1)', [free.map((x) => x.id)]);
       await database.query('UPDATE houses SET realm_name = NULL WHERE id = $1', [me.house_id]);

@@ -28,7 +28,7 @@ async function notifyHelp(db, site, helper, kind, { pct = null, moved = {}, now 
   const since = new Date(now.getTime() - CONSTRUCTION.helpNotifyHours * HOUR);
   if (!(await land.claimHelpNotice(db, { buildingId: site.id, helperSlimeId: helper.id, kind, now, since }))) return false;
   const params = {
-    helper: escapeHtml(helper.name), house: escapeHtml(await realm.houseLabel(db, helper.house_id)), pct, ...coords.params(site)
+    helper: escapeHtml(helper.name), house: await realm.houseLabelParam(db, helper.house_id, { html: true }), pct, ...coords.params(site)
   };
   const step = kind === 'step';
   await events.enqueueMessage(db, {

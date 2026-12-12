@@ -5,7 +5,8 @@
 // Мишень у админа одна: повтор переносит её к слайму, воскрешает и лечит. Мишень не в АФК —
 // сама ничего не делает; в бою не отвечает ходом (за 30 секунд — блок).
 // Режимы: plain — без защиты; fled — мишень «только что сбежала из боя»; me — «только что сбежал»
-// выбранный слайм админа (защита после бегства, GDD §6.3.1).
+// выбранный слайм админа (защита после бегства, GDD §6.3.1); nameless — род мишени без имени
+// («безфамильный», GDD §3.7), остальные режимы возвращают ему имя.
 
 const players = require('../repositories/players');
 const events = require('../repositories/events');
@@ -14,16 +15,31 @@ const { ensureTargetHouse } = require('./adminBanditService');
 const { FLEE_PROTECTION_SECONDS } = require('../sim/pvp');
 
 const TARGET_NAME = 'Мишень';
-const MODES = ['plain', 'fled', 'me'];
+const MODES = ['plain', 'fled', 'me', 'nameless'];
 const FULL_HP = 1000; // заведомо больше максимума: здоровье обрезается по максимуму при чтении
+
+/** Род мишени без имени (nameless) или снова с именем «🎯 Мишень» (занято — «🎯 Мишень <id>»). */
+async function setTargetHouseName(db, houseId, adminUserId, named) {
+  if (!named) {
+    await db.query('UPDATE houses SET name = NULL WHERE id = $1', [houseId]);
+    return;
+  }
+  await db.query(
+    `UPDATE houses SET name = CASE WHEN EXISTS (SELECT 1 FROM houses WHERE name = '🎯 Мишень' AND id <> $1)
+       THEN $2 ELSE '🎯 Мишень' END
+      WHERE id = $1 AND name IS NULL`,
+    [houseId, `🎯 Мишень ${Math.abs(Number(adminUserId))}`]
+  );
+}
 
 /**
  * @param {{ id: number, q: number, r: number }} slime — выбранный слайм админа
- * @param {'plain'|'fled'|'me'} mode
+ * @param {'plain'|'fled'|'me'|'nameless'} mode
  * @returns {{ status: 'ok'|'busy', target?: object, starter?: boolean }}
  */
 async function placePvpTarget(db, adminUserId, slime, mode, now) {
   const houseId = await ensureTargetHouse(db, adminUserId);
+  await setTargetHouseName(db, houseId, adminUserId, mode !== 'nameless');
   const { rows: [old] } = await db.query('SELECT * FROM slimes WHERE house_id = $1 ORDER BY id LIMIT 1 FOR UPDATE', [houseId]);
   if (old?.activity?.type === 'pvp') return { status: 'busy' };
   const target = old || await players.createSlime(db, { houseId, name: TARGET_NAME, q: slime.q, r: slime.r });
@@ -40,8 +56,8 @@ async function placePvpTarget(db, adminUserId, slime, mode, now) {
 }
 
 /**
- * Аргумент /admin_pvp_target: пусто — plain, иначе fled | me.
- * @returns {'plain'|'fled'|'me'|null}
+ * Аргумент /admin_pvp_target: пусто — plain, иначе fled | me | nameless.
+ * @returns {'plain'|'fled'|'me'|'nameless'|null}
  */
 function parsePvpTargetArgs(arg) {
   const a = String(arg || '').trim().toLowerCase();

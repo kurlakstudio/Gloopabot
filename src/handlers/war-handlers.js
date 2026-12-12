@@ -32,7 +32,7 @@ function registerWarHandlers(bot, { database, activity, showSection, currentSlim
     throw err;
   }
 
-  const label = (id) => realm.houseLabel(database, id);
+  const label = (id, ctx) => realm.houseLabel(database, id, ctx.lang);
   const territoryName = async (id) => (await database.query('SELECT name_ru FROM territories WHERE id = $1', [id])).rows[0]?.name_ru || '?';
 
   async function show(ctx) {
@@ -45,7 +45,7 @@ function registerWarHandlers(bot, { database, activity, showSection, currentSlim
     for (const w of wars) {
       const enemy = w.side === 'attacker' ? w.defender_house_id : w.attacker_house_id;
       lines.push(ctx.t('war.line', {
-        id: w.id, side: ctx.t(`war.side_${w.side}`), enemy: escapeHtml(await label(enemy)), casus: ctx.t(`war.casus_${w.casus}`),
+        id: w.id, side: ctx.t(`war.side_${w.side}`), enemy: escapeHtml(await label(enemy, ctx)), casus: ctx.t(`war.casus_${w.casus}`),
         target: escapeHtml(await territoryName(w.target_territory_id)), day: w.day,
         cost: war.dayCost(w.day + 1), coin: ctx.t(`item.${WAR.cost.coin}`),
         away: leftText(ctx.t, new Date(new Date(w.last_presence_at).getTime() + WAR.knockedOutHours * 3600 * 1000), now)
@@ -74,7 +74,7 @@ function registerWarHandlers(bot, { database, activity, showSection, currentSlim
     const options = await war.availableCasus(database, house.id);
     const kb = new InlineKeyboard();
     for (const o of options.slice(0, 15)) {
-      kb.text(`${ctx.t(`war.casus_${o.casus}`)}: ${await label(o.againstHouseId)}`, `wr:dc:${o.casus}:${o.againstHouseId}`).row();
+      kb.text(`${ctx.t(`war.casus_${o.casus}`)}: ${await label(o.againstHouseId, ctx)}`, `wr:dc:${o.casus}:${o.againstHouseId}`).row();
     }
     kb.text(ctx.t('common.back'), 'wr:o');
     return edit(ctx, ctx.t(options.length ? 'war.declare_title' : 'war.declare_none'), kb);
