@@ -1,4 +1,4 @@
-const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -7,6 +7,12 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseNameLanguage(' EN ', 'ru')).toBe('en');
     expect(parseNameLanguage('ru', 'en')).toBe('ru');
     expect(parseNameLanguage('de', 'en')).toBeNull();
+  });
+
+  test('/admin_house_name: off — снять имя, иначе имя по правилам имени слайма; прочее — синтаксис', () => {
+    expect(parseHouseNameArgs(' OFF ')).toEqual({ mode: 'off' });
+    expect(parseHouseNameArgs('  Слизерин   Сила ')).toEqual({ mode: 'set', name: 'Слизерин Сила' });
+    for (const bad of ['', undefined, 'x', '<b>', 'a'.repeat(29)]) expect(parseHouseNameArgs(bad)).toBeNull();
   });
 
   test('/admin_land: off | on | on <id>; прочее — синтаксис', () => {

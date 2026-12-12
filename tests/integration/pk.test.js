@@ -441,6 +441,45 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await fightToEnd(a);
   });
 
+  test('/admin_house_name: снять и вернуть имя своего рода; экран слайма — « · безфамильный»; чужой род не трогает', async () => {
+    const me = await slimeAt(cell);
+    const other = await slimeAt(cell);
+    await database.query("UPDATE houses SET name = 'Чужие' WHERE id = $1", [other.house_id]);
+    await database.query("UPDATE houses SET name = 'Слизни' WHERE id = $1", [me.house_id]);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    registerPvpHandlers(bot, { database, activity, pvp, ...screen });
+    registerAdminHandlers(bot, { database });
+    const c = createCtx(me.userId);
+    const send = async (arg) => { c.match = arg; await bot.sendCommand(c, 'admin_house_name'); return c.out.replies.at(-1).text; };
+    const nameOf = async (id) => (await database.query('SELECT name FROM houses WHERE id = $1', [id])).rows[0].name;
+
+    expect(await send('')).toContain('/admin_house_name off');
+    expect(await send('off')).toBe('🏷 Имя рода «Слизни» снято: род безфамильный. Вернуть: /admin_house_name Слизни');
+    expect(await nameOf(me.house_id)).toBeNull();
+    expect(await send('off')).toBe('🏷 У рода и так нет имени — он безфамильный.');
+    expect(await nameOf(other.house_id)).toBe('Чужие');
+    await bot.sendCallback(c, 'm:slime');
+    expect(c.out.edits.at(-1).text.split('\n')[0]).toContain(`${me.name}</b> · безфамильный`);
+
+    expect(await send('Чужие')).toContain('уже у другого рода');
+    expect(await send('Слизни')).toBe('🏷 Род теперь зовётся «Слизни».');
+    expect(await send('Слизни')).toBe('🏷 Род теперь зовётся «Слизни».');
+    expect(await nameOf(me.house_id)).toBe('Слизни');
+    await bot.sendCallback(c, 'm:slime');
+    expect(c.out.edits.at(-1).text.split('\n')[0]).toContain('· род «Слизни»');
+
+    // Не админ — команда молчит.
+    const stranger = createCtx(other.userId);
+    stranger.match = 'off';
+    await bot.sendCommand(stranger, 'admin_house_name');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect(await nameOf(other.house_id)).toBe('Чужие');
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_pvp_target: мишень на клетке слайма, одна на админа; fled — на неё не напасть, me — сам не нападает; строки в Слайме и Делах', async () => {
     const me = await slimeAt(cell);
     const prevAdmins = process.env.ADMIN_IDS;

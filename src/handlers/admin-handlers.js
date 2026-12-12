@@ -4,7 +4,7 @@
 // Доступ — по ADMIN_IDS (src/utils/admin.js); остальным команды молча не отвечают.
 
 const players = require('../repositories/players');
-const { rerollSlimeName } = require('../services/playerService');
+const { rerollSlimeName, normalizeSlimeName } = require('../services/playerService');
 const { normalizeLanguage } = require('../locales');
 const { isAdmin } = require('../utils/admin');
 const { escapeHtml } = require('../utils/html');
@@ -25,6 +25,7 @@ const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
 const { FATIGUE } = require('../constants/needs');
+const { SLIME_NAME } = require('../constants/sim');
 const { renderMessage, splitLongText } = require('../worker/sender');
 
 /**
@@ -43,6 +44,17 @@ function parseTerrainArgs(arg) {
 function parseSkillArgs(arg) {
   const a = String(arg || '').trim().toLowerCase();
   return adminSkill.skillKeys().includes(a) ? a : null;
+}
+
+/**
+ * Аргумент /admin_house_name: «off» — снять имя рода; иначе — новое имя (правила имени слайма).
+ * @returns {{ mode: 'off' } | { mode: 'set', name: string } | null} null — неверный аргумент
+ */
+function parseHouseNameArgs(arg) {
+  const a = String(arg || '').trim();
+  if (a.toLowerCase() === 'off') return { mode: 'off' };
+  const name = normalizeSlimeName(a);
+  return name ? { mode: 'set', name } : null;
 }
 
 function adminOnly(handler) {
@@ -200,6 +212,34 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
       ctx.t(`admin.pvp_target_${mode}`, { name: slime.name }),
       ctx.t(r.starter ? 'admin.pvp_target_starter' : 'admin.pvp_target_open')
     ].join('\n'));
+  }));
+
+  // /admin_house_name off | <имя> — своему роду снять имя (род «безфамильный», GDD §3.7) или
+  // дать имя снова: проверить подпись своего рода без имени. Только свой род, идемпотентно.
+  bot.command('admin_house_name', adminOnly(async (ctx) => {
+    const args = parseHouseNameArgs(ctx.match);
+    if (!args) {
+      await ctx.reply(ctx.t('admin.house_name_usage', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+      return;
+    }
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    if (args.mode === 'off') {
+      await database.query('UPDATE houses SET name = NULL WHERE id = $1', [house.id]);
+      logAdminAction(ctx, 'house_name', { houseId: house.id, mode: 'off', was: house.name });
+      await ctx.reply(house.name
+        ? ctx.t('admin.house_name_off', { name: escapeHtml(house.name) })
+        : ctx.t('admin.house_name_already_off'), { parse_mode: 'HTML' });
+      return;
+    }
+    const ok = await players.renameHouse(database, house.id, args.name);
+    logAdminAction(ctx, 'house_name', { houseId: house.id, mode: 'set', name: args.name, ok });
+    await ctx.reply(ok
+      ? ctx.t('admin.house_name_set', { name: escapeHtml(args.name) })
+      : ctx.t('slimes.house_name_taken', { name: escapeHtml(args.name) }), { parse_mode: 'HTML' });
   }));
 
   // /admin_huts_reset [n] — своему роду снести все шалаши и стройки шалашей, выбранному слайму —
@@ -487,4 +527,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly };
