@@ -16,11 +16,6 @@ class RealmError extends Error {
   }
 }
 
-async function houseOfSlimeName(db, name) {
-  const { rows } = await db.query('SELECT house_id FROM slimes WHERE lower(name) = lower($1)', [String(name).trim()]);
-  return rows[0]?.house_id || null;
-}
-
 async function notifyHouse(db, houseId, key, params = {}) {
   const { rows: [h] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [houseId]);
   if (h) await events.enqueueMessage(db, { chatId: h.user_id, payload: { key, params, buttons: [{ key: 'realm.btn_open', data: 'rl:o' }] } });
@@ -187,5 +182,5 @@ async function releaseVassals(db, houseId) {
 }
 
 module.exports = {
-  RealmError, houseOfSlimeName, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
+  RealmError, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
 };

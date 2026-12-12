@@ -128,6 +128,21 @@ async function houseLabel(db, houseId) {
   return rows[0] ? (rows[0].name || rows[0].first || '?') : '?';
 }
 
+/**
+ * Род по его подписи (как houseLabel), без учёта регистра: имя рода, у рода без имени — имя
+ * его первого слайма. Имя рода в приоритете; нет такого — null.
+ */
+async function houseByLabel(db, label) {
+  const { rows } = await db.query(
+    `SELECT h.id FROM houses h
+      WHERE lower(h.name) = lower($1)
+         OR (h.name IS NULL AND lower((SELECT s.name FROM slimes s WHERE s.house_id = h.id ORDER BY s.ordinal LIMIT 1)) = lower($1))
+      ORDER BY (h.name IS NULL), h.id LIMIT 1`,
+    [String(label).trim()]
+  );
+  return rows[0]?.id || null;
+}
+
 /** Название страны рода — у её правителя (или null). */
 async function realmName(db, houseId) {
   const chain = await liegeChain(db, houseId);
@@ -189,4 +204,4 @@ async function setRealmName(db, houseId, name) {
   }
 }
 
-module.exports = { hasRealm, ownsLand, hasTitle, isKnight, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, subtrees };
+module.exports = { hasRealm, ownsLand, hasTitle, isKnight, realmName, setRealmName, TITLE_UNITS, recomputeTitles, titlesOf, getHouse, liegeChain, directVassals, houseLabel, houseByLabel, subtrees };

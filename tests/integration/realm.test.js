@@ -389,4 +389,31 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     await bot.sendCallback(l, 'rl:o');
     expect(buttons(l.out.edits.at(-1).extra)).toContain(`rl:tx:${knight.houseId}`);
   });
+
+  test('«Присягнуть роду» — по имени рода, не слайма (замечание владельца 2026-12-12); у рода без имени — по имени первого слайма', async () => {
+    const bot = createFakeBot();
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const named = await newHouse(); const unnamed = await newHouse(); const asker = await newHouse();
+    const { rows: [free] } = await database.query(
+      'SELECT id FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id DESC LIMIT 2');
+    await own(free.id, named.houseId);
+    await database.query('UPDATE houses SET name = $2 WHERE id = $1', [named.houseId, 'Дом Тестовой Слизи']);
+    // Поиск: имя рода без учёта регистра и пробелов; имя слайма рода с именем — не находит.
+    expect(await realm.houseByLabel(database, '  дом тестовой слизи ')).toBe(named.houseId);
+    expect(await realm.houseByLabel(database, named.slime.name)).toBeNull();
+    expect(await realm.houseByLabel(database, unnamed.slime.name.toUpperCase())).toBe(unnamed.houseId);
+    expect(await realm.houseByLabel(database, 'Нет такого рода')).toBeNull();
+
+    const a = createCtx(asker.userId);
+    await bot.sendCallback(a, 'rl:oath');
+    expect(a.out.replies.at(-1).text).toBe('🤝 Напиши имя рода, которому хочешь присягнуть:');
+    await bot.sendText(a, named.slime.name);
+    expect(a.out.replies.at(-1).text).toBe('Род с таким именем не найден.');
+    await bot.sendCallback(a, 'rl:oath');
+    await bot.sendText(a, 'Дом Тестовой Слизи');
+    expect(a.out.replies.map((r) => r.text).join('\n')).toContain('Предложение отправлено');
+    const { rows } = await database.query(
+      "SELECT 1 FROM realm_invites WHERE vassal_house_id = $1 AND liege_house_id = $2", [asker.houseId, named.houseId]);
+    expect(rows).toHaveLength(1);
+  });
 });

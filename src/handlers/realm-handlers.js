@@ -2,7 +2,7 @@
 
 // Страна (GDD §3.8.3–3.8.4; техдизайн слоя 9, §2).
 //
-// Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя слайма
+// Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя рода
 //   текстом); rl:leave → rl:leaveok — рыцарь уходит из страны; rl:rel:<houseId> — отпустить рыцаря;
 //   rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
 //   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель).
@@ -210,7 +210,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     const house = await players.getHouseByUser(database, ctx.from.id);
     try {
       await database.transaction(async (db) => {
-        const target = await realmService.houseOfSlimeName(db, ctx.message.text);
+        // Род ищем по имени рода (у рода без имени — по имени первого слайма, как его подпись).
+        const target = await realm.houseByLabel(db, ctx.message.text);
         await realmService.propose(db, house.id, target, w.kind);
       });
     } catch (err) {
