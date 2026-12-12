@@ -9,6 +9,7 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
+const screens = require('./screens');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const world = require('../repositories/world');
@@ -157,10 +158,13 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (sc.steps.length < limits.steps) kb.text(ctx.t('afk.btn_add_step'), `k:as:${id}`).row();
     sc.steps.forEach((_, i) => kb.text(ctx.t('afk.btn_del_step', { n: i + 1 }), `k:sd:${id}:${i}`));
     if (sc.steps.length) kb.row();
-    kb.text(ctx.t(sc.refine?.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off'), `k:rep:${id}`)
-      .text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`).row()
-      .text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).text(ctx.t('afk.btn_stock'), `k:stk:${id}`).row()
-      .text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
+    // Путь новичка (GDD §9.4): порог здоровья, сезоны и склад — после пути.
+    const extras = screens.can(ctx, 'scenario_extras');
+    kb.text(ctx.t(sc.refine?.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off'), `k:rep:${id}`);
+    if (extras) kb.text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`);
+    kb.row();
+    if (extras) kb.text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).text(ctx.t('afk.btn_stock'), `k:stk:${id}`).row();
+    kb.text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
 

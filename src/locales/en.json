@@ -7,7 +7,7 @@
   "start": {
     "welcome_new": "Somewhere in the Interfluve, in the soft grass, something went bloop — and the slime <b>{{name}}</b> appeared.\n\n<i>“Do I… exist? Seems so. I wonder what my name is?”</i>",
     "need_start": "Tap /start first — your slime hasn't appeared yet.",
-    "how_to": "\n\nThis is your first slime, and you are the head of its <b>house</b>. Slimes live in a shared world with other players: they gather, trade, build and fight — and there are no NPCs.\n\n<b>How to start:</b>\n1. Five buttons below: 🟢 Slime · 🗺 Map · 🔨 Work · 🎒 Items · 🧠 AFK.\n2. 🔨 <b>Work</b> shows what you can do on this cell: gather, hunt, sleep. Start with gathering.\n3. Food is in 🎒 <b>Items</b>: a fed slime is stronger and faster.\n4. Do everything by hand until the skill is <b>mastered</b>. Mastered skills the slime uses on its own in 🧠 <b>AFK</b> while you are away — and then sends you a digest.\n5. AFK needs <b>inspiration</b> — the first slime gets a free trial: 🟢 → ✨ Inspiration.\n\nYou are in the starter zone — nobody can attack here. All the rules — /help."
+    "how_to": "\n\nThis is your first slime, and you are the head of its <b>house</b>. Slimes live in a shared world with other players: they gather, trade, build and fight — and there are no NPCs.\n\n<b>How to start:</b>\n1. Three buttons below: 🟢 Slime · 🔨 Work · 🎒 Items. The rest unlock as you go.\n2. 🔨 <b>Work</b> shows what you can do on this cell. Start with gathering.\n3. Food is in 🎒 <b>Items</b>: a fed slime is stronger and faster.\n4. Do everything by hand until the skill is <b>mastered</b>. Mastered skills the slime uses on its own in AFK while you are away — and then sends you a digest.\n5. On the 🟢 screen there is a line “🪄 Step …”: what to do next. You can skip it — then everything opens at once.\n\nYou are in the starter zone — nobody can attack here. All the rules — /help."
   },
   "slime": {
     "title": "🟢 <b>{{name}}</b>",
@@ -6341,7 +6341,7 @@
     "btn_list": "📚 All sections",
     "intro": "📚 <b>Guide</b>\n\nHow the slime world works, section by section. Numbers here always match the game.\nOpen it again from 🟢 Slime or with /help.",
     "title_start": "🟢 Getting started",
-    "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes (▸ — selected, ⚠️ — in trouble); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there. A new slime appears at a random cell of it.",
+    "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK. For a newcomer they and the buttons inside unlock <b>step by step</b> ({{steps}} steps: name, gathering, food, mastery, scenario, inspiration, AFK, digest) — the “🪄 Step …” line on 🟢 says what is next; “⏭ Skip” opens everything at once.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes (▸ — selected, ⚠️ — in trouble); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there. A new slime appears at a random cell of it.",
     "title_needs": "😴 Sleep, food, rest",
     "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
     "title_work": "🧺 Gathering and crafting",
@@ -6633,7 +6633,9 @@
     "digest_usage": "Usage: /admin_digest [hours] — your digest right now for the last N hours (default {{n}}, at most {{max}}), through the worker queue, like a scheduled one.",
     "digest_done": "📜 Digest for {{hours}} h queued: {{length}} characters, will arrive in messages: {{parts}}. Buttons are under the last one.",
     "digest_empty": "📜 Nothing in the house journal for {{hours}} h — no digest sent. Fill it: /admin_journal_fill.",
-    "no_slime": "You don't have a slime yet. Tap /start."
+    "no_slime": "You don't have a slime yet. Tap /start.",
+    "path_usage": "Usage: /admin_path 1–8 | done | reset — newcomer's path at step N, completed, or from the start.",
+    "path_done": "✅ Newcomer's path: {{target}}. Open 🟢 — the step line and its buttons."
   },
   "bot": {
     "description": "🟢 Gloopabot — a sandbox MMO in Telegram about a house of slimes.\n\nTeach your slime by hand: gathering, cooking, hunting, building. What it has mastered it does on its own, even while you are offline — and sends you funny digests about its day.\n\nA shared world with other players: trade, land and buildings, hiring, realms and wars. No NPCs — everything is done by players.\n\nPress “Start” and your first slime will be born.",
@@ -8152,6 +8154,86 @@
       "Gathering its courage. The courage isn’t gathering yet.",
       "{{monster}} is starting to suspect it’s a new kind of greeting.",
       "The key to hunting is leaving on time. It leaves very much on time."
+    ]
+  },
+  "tutorial": {
+    "line": "🪄 <b>Step {{n}} of {{total}}</b> · {{step}}",
+    "progress": "(successes: {{n}} of {{total}}, {{skill}})",
+    "too_early": "🪄 Not yet. Step {{n}} of {{total}}: {{step}}",
+    "step_done": "<i>{{joke}}</i>\n{{opened}}\n\n🪄 <b>Step {{n}} of {{total}}</b> · {{next}}",
+    "finished": "<i>{{joke}}</i>\n\n🎉 The newcomer's path is complete — everything is open: hunting, land, market, realm. From here you choose the road. Rules — /help.",
+    "finished_short": "🎉 The newcomer's path is complete: everything is open now. Rules — /help.",
+    "autoplay_hint": "<i>{{joke}}</i>\n\n🌀 Your slime got bored and lives on its own, by temperament. Teach it — and it will do what you say.\n🪄 <b>Step {{n}} of {{total}}</b> · {{next}}",
+    "skip_confirm": "⏭ Skip the newcomer's path? Everything opens at once: hunting, land, market, realm, settings. No more hints.",
+    "skipped": "⏭ Path skipped — everything is open. Rules — /help.",
+    "btn_skip": "⏭ Skip",
+    "btn_skip_yes": "✅ Yes, open everything",
+    "btn_keep_name": "✅ Keep this name",
+    "btn_gather": "🔨 To work",
+    "btn_eat": "🎒 To items",
+    "btn_master": "🔨 To work",
+    "btn_scenario": "🧠 To scenarios",
+    "btn_inspiration": "✨ Inspiration",
+    "btn_afk": "🧠 Turn on AFK",
+    "hint_name": "name your slime — or keep this one",
+    "hint_gather": "gather something: 🔨 Work → gather",
+    "hint_eat": "eat what you gathered: 🎒 Items → 🍽 Eat",
+    "hint_master": "master a skill: repeat the task by hand until it is mastered",
+    "hint_scenario": "build a scenario from a preset: 🧠 AFK → ➕",
+    "hint_inspiration": "look at ✨ Inspiration — without it the slime does not work on its own",
+    "hint_afk": "turn on AFK: 🧠 → ▶️ Turn on AFK",
+    "hint_digest": "wait for the digest: in the morning the slime tells how it lived without you",
+    "opened_gather": "Unlocked: 🔨 Work with gathering.",
+    "opened_eat": "Unlocked: 📜 Skills in 🟢 and 🗺 Map below — with directions and “Go to…”.",
+    "opened_master": "Unlocked: 🔨 Crafting in Work and 🗑 Drop in Items.",
+    "opened_scenario": "Unlocked: 🧠 AFK below — scenarios and presets.",
+    "opened_inspiration": "Unlocked: ✨ Inspiration in 🟢 and in 🧠.",
+    "opened_afk": "Unlocked: ▶️ Turn on AFK.",
+    "opened_digest": "Unlocked: 📜 Digest and ⚙️ Notifications in 🟢.",
+    "voice_name": [
+      "I have a name. Now I officially exist.",
+      "Nice one. I'll answer to it. Sometimes.",
+      "Memorised. Nowhere to write it down, but memorised."
+    ],
+    "voice_gather": [
+      "Gathering. Berries are in no hurry… oh, done!",
+      "First loot! I'm a gatherer. Almost.",
+      "I can walk, I can gather. What next?"
+    ],
+    "voice_eat": [
+      "A fed slime is a strong slime. Almost.",
+      "Tasty. Twice in a row doesn't go down — tested.",
+      "The belly stopped rumbling. That was a hint; got it now."
+    ],
+    "voice_master": [
+      "One more time… I think I can do this myself now!",
+      "Mastered! No need to explain what goes where anymore.",
+      "My hands — well, whatever I have instead — remembered."
+    ],
+    "voice_scenario": [
+      "Can I do this without you? Pretty please.",
+      "There's a plan. Written down. Just needs your permission.",
+      "A scenario! Now I know what to do when you leave."
+    ],
+    "voice_inspiration": [
+      "I feel a surge of… inspiration!",
+      "So that's what glows inside. While it lasts, I work on my own.",
+      "Inspiration. Sounds lofty. Runs out like food."
+    ],
+    "voice_afk": [
+      "Go in peace. I'll manage. Probably. Go!",
+      "AFK is on. Don't peek. Fine, you may.",
+      "I'm a grown slime. I'll report in the morning."
+    ],
+    "voice_digest": [
+      "You left — and I lived! Here's the proof.",
+      "Night report. Read it, I tried hard.",
+      "While you were away: didn't die, did a few things. Details below."
+    ],
+    "voice_autoplay": [
+      "Got bored and went on my own. Better teach me, though.",
+      "You were gone a long time, so I did… something. A scenario would be more useful.",
+      "My own boss! Though your scenario would turn out smarter."
     ]
   }
 }

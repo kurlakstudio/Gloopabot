@@ -49,6 +49,7 @@ const { isAuto } = require('../sim/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
+const tutorial = require('./tutorialService');
 
 const ACTIVITY_EVENT = 'slime.activity';
 
@@ -621,7 +622,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const inv = await items.listInventory(db, slime.id);
       const item = inv.find((i) => String(i.id) === String(itemId));
       if (!item) throw new ActivityError('not_food');
-      return eatItem(db, slime, item, now);
+      const res = await eatItem(db, slime, item, now);
+      await tutorial.completeForSlime(db, slime.id, 'eat', { now }); // путь новичка: съел с руки (GDD §9.2)
+      return res;
     });
   }
 
@@ -819,6 +822,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         buttons: [{ key: 'action.btn_again', data: `a:ga:${act.resource}` }]
       });
       await afterSkillNotes(db, slime, g.skill, after, { full });
+      // Путь новичка (GDD §9.2): первый удачный сбор — вручную (самоиграйка за игрока шаг не закрывает).
+      if (roll.success && !isAuto(slime)) await tutorial.completeForSlime(db, slime.id, 'gather', { now });
       if (exhausted?.depleted) {
         await notify(db, slime, 'gather.depleted', {}, { keys: { resource: `item.${act.resource}` } });
       }
@@ -1129,6 +1134,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (after.justMastered) {
       await worldFeed.onSkillMastered(db, slime, skill);
       await notify(db, slime, 'skill.mastered', {}, { keys });
+      await tutorial.completeForSlime(db, slime.id, 'master'); // путь новичка (GDD §9.2)
     }
     if (full) await notify(db, slime, 'gather.inventory_full');
   }

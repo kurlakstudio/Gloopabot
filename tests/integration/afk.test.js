@@ -78,6 +78,8 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
   let nextUser = 7000;
   async function slimeAt(cell, mastered = []) {
     const { slime } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'T', language: 'ru' });
+    // Игрок не новичок: путь пройден, подсказок пути нет (сам путь — tutorial.test.js).
+    await database.transaction((db) => require('../../src/services/tutorialService').skip(db, nextUser));
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
     for (const skill of mastered) {
       await items.saveSkill(database, slime.id, skill, { practice: 5, manual_successes: 5, mastered_at: clock.now() }, clock.now());

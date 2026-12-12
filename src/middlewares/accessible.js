@@ -10,6 +10,7 @@ function accessibleMiddleware({ database }) {
     if (ctx.from && database.isEnabled?.() !== false) {
       try {
         const user = await players.getUser(database, ctx.from.id);
+        ctx.user = user; // один запрос на апдейт: путь новичка (middlewares/tutorial.js) берёт отсюда
         ctx.accessible = Boolean(user?.accessible);
       } catch (err) {
         // База недоступна — обычный режим; экраны сами скажут, что не готово.

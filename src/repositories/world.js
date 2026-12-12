@@ -6,6 +6,9 @@ const hex = require('../sim/hex');
 const { TERRAINS } = require('../constants/terrain');
 
 const PASSABLE = Object.keys(TERRAINS).filter((k) => TERRAINS[k].passable);
+// Рождение — где есть что собирать (GDD §15.4, §9.4): первый шаг пути — сбор, карта открывается позже.
+const { GATHERABLES } = require('../constants/gathering');
+const WITH_GATHERABLES = PASSABLE.filter((k) => Object.values(GATHERABLES).some((g) => (g.terrains || []).includes(k)));
 
 // Мир в слое 1 статичен: ландшафт кэшируется в памяти процесса (≈1 300 клеток).
 let terrainCache = null;
@@ -100,7 +103,7 @@ async function getRandomSpawnCell(db, random = Math.random) {
   const { rows } = await db.query(
     `SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
       WHERE t.is_starter_zone AND c.terrain = ANY($1) ORDER BY c.q, c.r`,
-    [PASSABLE]
+    [WITH_GATHERABLES.length ? WITH_GATHERABLES : PASSABLE]
   );
   if (!rows.length) return getSpawnCell(db);
   return rows[Math.min(rows.length - 1, Math.floor(random() * rows.length))];

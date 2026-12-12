@@ -14,6 +14,7 @@ const { SLIME_EMOJI, SLIME_EMOJI_ROWS } = require('../constants/slimes');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const repo = require('../repositories/inspiration');
+const tutorial = require('../services/tutorialService');
 const insp = require('../sim/inspiration');
 const { InspirationError } = require('../services/inspirationService');
 const { uniqueRandomName } = require('../services/playerService');
@@ -124,14 +125,19 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
   }
 
   // ── Экран вдохновения ───────────────────────────────────────────────────────
+  // Путь новичка (GDD §9.2, шаг 6): заглянул в ✨ Вдохновение — шаг закрыт.
+  const seen = (ctx) => database.transaction((db) => tutorial.complete(db, { userId: ctx.from.id, step: 'inspiration' }));
+
   bot.callbackQuery('i:open', async (ctx) => {
     await ctx.answerCallbackQuery();
+    await seen(ctx);
     return showInspiration(ctx);
   });
 
   // Из уведомления — новым сообщением, чтобы его не затереть.
   bot.callbackQuery('i:new', async (ctx) => {
     await ctx.answerCallbackQuery();
+    await seen(ctx);
     return showInspiration(ctx, { reply: true });
   });
 

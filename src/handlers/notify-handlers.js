@@ -111,7 +111,7 @@ function registerNotifyHandlers(bot, { database, digest }) {
   bot.callbackQuery(/^n:acc:(on|off|go)$/, async (ctx) => {
     const on = await toggleAccessible(ctx, ctx.match[1] !== 'off');
     await ctx.answerCallbackQuery(ctx.t(on ? 'a11y.enabled' : 'a11y.disabled'));
-    await ctx.reply(ctx.t(on ? 'a11y.enabled_long' : 'a11y.disabled'), { reply_markup: mainKeyboard(null, on ? (k) => ctx.t(`menu.${k}`) : null) });
+    await ctx.reply(ctx.t(on ? 'a11y.enabled_long' : 'a11y.disabled'), { reply_markup: mainKeyboard(null, on ? (k) => ctx.t(`menu.${k}`) : null, ctx.menuSections) });
     if (ctx.match[1] === 'go') return undefined;
     return show(ctx);
   });
@@ -119,7 +119,7 @@ function registerNotifyHandlers(bot, { database, digest }) {
   bot.command('access', async (ctx) => {
     const on = await toggleAccessible(ctx, null);
     if (on === false && !(await players.getUser(database, ctx.from.id))) return ctx.reply(ctx.t('start.need_start'));
-    return ctx.reply(ctx.t(on ? 'a11y.enabled_long' : 'a11y.disabled'), { reply_markup: mainKeyboard(null, on ? (k) => ctx.t(`menu.${k}`) : null) });
+    return ctx.reply(ctx.t(on ? 'a11y.enabled_long' : 'a11y.disabled'), { reply_markup: mainKeyboard(null, on ? (k) => ctx.t(`menu.${k}`) : null, ctx.menuSections) });
   });
 
   bot.callbackQuery('n:open', async (ctx) => {

@@ -9,7 +9,7 @@ function registerFallbackHandlers(bot) {
   bot.on('message:text', async (ctx) => {
     if (ctx.chat?.type && ctx.chat.type !== 'private') return undefined; // в группах (лента мира) — молчим
     const word = ctx.accessible ? (key) => ctx.t(`menu.${key}`) : null;
-    return ctx.reply(ctx.t('common.unknown_text'), { reply_markup: mainKeyboard(null, word) });
+    return ctx.reply(ctx.t('common.unknown_text'), { reply_markup: mainKeyboard(null, word, ctx.menuSections) });
   });
 }
 

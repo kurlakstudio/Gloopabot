@@ -20,6 +20,7 @@ const marketService = require('./marketService');
 const questService = require('./questService');
 const warService = require('./warService');
 const jobService = require('./jobService');
+const tutorial = require('./tutorialService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const { FOODS, ITEM_TYPES } = require('../constants/items');
@@ -595,6 +596,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         await players.setAutoplay(db, s.id, now, { origin: { q: s.q, r: s.r }, next_wander_at: null });
         await events.addJournalEntry(db, { houseId: s.house_id, slimeId: s.id, type: 'autoplay.on', params: { temperament: s.temperament } });
         await scheduleThink(db, s.id, now);
+        // Путь новичка (GDD §9.4): ушёл сам, а АФК ещё не включали — один раз подсказка с текущим шагом.
+        const owner = await players.getSlimeOwner(db, s.id);
+        if (owner) await tutorial.onAutoplay(db, { userId: owner.user_id, now, random });
       });
       started++;
     }
@@ -674,6 +678,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         // Отметка в журнале: мини-сводка «здоровье на исходе» считает только сделанное в АФК.
         await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'afk.on', params: {} });
         await scheduleThink(db, slime.id, now);
+        await tutorial.completeForSlime(db, slime.id, 'afk', { now }); // путь новичка (GDD §9.2)
       } else {
         await players.setAfk(db, slime.id, false);
       }
@@ -697,6 +702,8 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       const skills = await items.listSkills(db, slime.id);
       const result = fn(behavior, { limits: await limitsOf(db, slime, skills), mastered: masteredSet(skills) });
       await players.setBehavior(db, slime.id, behavior);
+      // Путь новичка (GDD §9.2): собран сценарий хотя бы с одним шагом.
+      if (behavior.scenarios.some((s) => s.steps.length)) await tutorial.completeForSlime(db, slime.id, 'scenario', { now: clock.now() });
       // Правка активного сценария — начать его заново, чтобы не исполнять старые шаги.
       if (slime.afk_state && !behavior.scenarios.some((s) => s.id === slime.afk_state.scenario_id)) {
         await players.setAfkState(db, slime.id, null);

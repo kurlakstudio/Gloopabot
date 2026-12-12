@@ -25,7 +25,7 @@ const pct = (x) => Math.round(x * 100);
 
 /** Разделы по порядку и числа для их текстов. */
 const SECTIONS = Object.freeze({
-  start: () => ({ trialDays: INSPIRATION.trialDays, nextSlime: NEXT_SLIME.masteredSkills }),
+  start: () => ({ trialDays: INSPIRATION.trialDays, nextSlime: NEXT_SLIME.masteredSkills, steps: require('../sim/tutorial').STEPS.length }),
   needs: () => ({
     fatigueMax: FATIGUE.max, afkSleep: AFK.sleepAtFatigue, sleepPerHour: FATIGUE.sleepRecoveryPerHour,
     slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),

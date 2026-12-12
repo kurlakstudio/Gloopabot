@@ -17,6 +17,9 @@ const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
 const { SECTION_BUILDERS } = require('./screens');
 const { ACTIVE_INDICATOR, SECTIONS } = require('../constants/menu');
+const tutorialService = require('../services/tutorialService');
+const { attachTutorial } = require('../middlewares/tutorial');
+const { can } = require('./screens');
 const hex = require('../sim/hex');
 const { remainingSteps } = require('../sim/movement');
 const { escapeHtml } = require('../utils/html');
@@ -146,7 +149,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     // Кнопка — значок, в режиме для незрячих — значок со словом (GDD §8.4).
     bot.hears(new RegExp(`^${escapeRe(emoji)}(\\s.*)?$`, 'u'), async (ctx) => {
       if (!requireDb(ctx)) return;
-      await ctx.reply(emoji, { reply_markup: mainKeyboard(section, menuWord(ctx)) });
+      await ctx.reply(emoji, { reply_markup: mainKeyboard(section, menuWord(ctx), ctx.menuSections) });
       await showSection(ctx, section);
     });
     bot.hears(new RegExp(`^${escapeRe(ACTIVE_INDICATOR + emoji)}(\\s.*)?$`, 'u'), async (ctx) => {
@@ -168,9 +171,11 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       language: ctx.lang
     });
     if (created) {
+      // Новый игрок: путь новичка с первого шага — меню 🟢 🔨 🎒, остальное откроется по шагам (GDD §9.4).
+      attachTutorial(ctx, {});
       // Рождение слайма и коротко: что это за игра и как начать (GDD §9.0).
       await ctx.reply(ctx.t('start.welcome_new', { name: escapeHtml(slime.name) }) + ctx.t('start.how_to'), {
-        parse_mode: 'HTML', reply_markup: mainKeyboard('slime', menuWord(ctx))
+        parse_mode: 'HTML', reply_markup: mainKeyboard('slime', menuWord(ctx), ctx.menuSections)
       });
       await awaitingWaypoint.delete(ctx.from.id);
       await awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
@@ -179,11 +184,13 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       const offer = user && !user.accessible_offered;
       if (offer) await database.query('UPDATE users SET accessible_offered = true WHERE user_id = $1', [ctx.from.id]);
       const prompt = ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength });
-      await ctx.reply(offer ? `${prompt}\n\n${ctx.t('a11y.offer')}` : prompt,
-        offer ? { reply_markup: new InlineKeyboard().text(ctx.t('a11y.btn_enable'), 'n:acc:go') } : undefined);
+      // «Оставить это имя» — закрывает первый шаг пути (GDD §9.2).
+      const kb = new InlineKeyboard().text(ctx.t('tutorial.btn_keep_name'), 'tu:keep').row();
+      if (offer) kb.text(ctx.t('a11y.btn_enable'), 'n:acc:go');
+      await ctx.reply(offer ? `${prompt}\n\n${ctx.t('a11y.offer')}` : prompt, { reply_markup: kb });
       return;
     }
-    await ctx.reply(SECTIONS.slime, { reply_markup: mainKeyboard('slime', menuWord(ctx)) });
+    await ctx.reply(SECTIONS.slime, { reply_markup: mainKeyboard('slime', menuWord(ctx), ctx.menuSections) });
     await showSection(ctx, 'slime', { slime });
   });
 
@@ -205,6 +212,38 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   // Из уведомления: раздел «Слайм» новым сообщением.
   bot.callbackQuery('s:open', async (ctx) => {
     await ctx.answerCallbackQuery();
+    await showSection(ctx, 'slime');
+  });
+
+  // ── Путь новичка (GDD §9.2, §9.4) ──
+  // tu:keep — оставить имя при рождении (шаг 1); tu:go:<раздел> — экран раздела новым сообщением
+  // (из реплики шага); tu:skip → tu:skipok — пропустить путь: открыть всё.
+  const refreshTutorial = async (ctx) => {
+    const user = await players.getUser(database, ctx.from.id);
+    if (user) attachTutorial(ctx, user.tutorial);
+  };
+  bot.callbackQuery('tu:keep', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await awaitingRename.delete(ctx.from.id);
+    await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name' }));
+    await refreshTutorial(ctx);
+    await showSection(ctx, 'slime');
+  });
+  bot.callbackQuery(/^tu:go:(slime|map|work|items|afk)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply(SECTIONS[ctx.match[1]], { reply_markup: mainKeyboard(ctx.match[1], menuWord(ctx), ctx.menuSections) });
+    await showSection(ctx, ctx.match[1]);
+  });
+  bot.callbackQuery('tu:skip', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard().text(ctx.t('tutorial.btn_skip_yes'), 'tu:skipok').text(ctx.t('common.back'), 'm:slime');
+    await ctx.editMessageText(ctx.t('tutorial.skip_confirm'), { parse_mode: 'HTML', reply_markup: kb });
+  });
+  bot.callbackQuery('tu:skipok', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await database.transaction((db) => tutorialService.skip(db, ctx.from.id));
+    await refreshTutorial(ctx);
+    await ctx.reply(ctx.t('tutorial.skipped'), { reply_markup: mainKeyboard('slime', menuWord(ctx), ctx.menuSections) });
     await showSection(ctx, 'slime');
   });
 
@@ -381,7 +420,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     for (const g of await gotoTargets(database, ctx, slime)) {
       kb.text(g.label, g.key === 'start' ? 's:goto:start' : `s:goto:${g.key[0]}:${g.key.slice(1)}`).row();
     }
-    if ((await waypoints.travel(database, slime.id)).mastered_at) kb.text(ctx.t('slime.btn_waypoints'), 's:wp').row();
+    if (can(ctx, 'waypoints') && (await waypoints.travel(database, slime.id)).mastered_at) kb.text(ctx.t('slime.btn_waypoints'), 's:wp').row();
     kb.text(ctx.t('common.back'), 'm:map');
     await ctx.editMessageText(ctx.t('slime.goto_title'), { reply_markup: kb });
   });
@@ -547,6 +586,8 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       return undefined;
     }
     await awaitingRename.delete(ctx.from.id);
+    await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name' })); // путь новичка, шаг 1
+    await refreshTutorial(ctx);
     await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return showSection(ctx, 'slime');
   });

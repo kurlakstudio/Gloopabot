@@ -47,6 +47,14 @@ WITH
     UNION ALL SELECT 42, 'Навыки', 'макс. практика у слайма', (
       SELECT skill || ' ' || round(practice) FROM slime_skills ORDER BY practice DESC LIMIT 1)
 
+    -- Путь новичка (GDD §9.2): сколько игроков закрыло каждый шаг (из users.tutorial)
+    UNION ALL SELECT 45, 'Путь новичка', 'шаги: закрыли (из новых игроков)', coalesce(string_agg(v, ', '), '—') FROM (
+      SELECT s || ': ' || count(*) FILTER (WHERE tutorial->'steps' ? s) AS v, ord FROM u
+        CROSS JOIN unnest(ARRAY['name','gather','eat','master','scenario','inspiration','afk','digest']) WITH ORDINALITY AS t(s, ord)
+       WHERE NOT coalesce((tutorial->>'legacy')::boolean, false) GROUP BY s, ord ORDER BY ord) x
+    UNION ALL SELECT 46, 'Путь новичка', 'пропустили / получили подсказку самоиграйки',
+      count(*) FILTER (WHERE tutorial ? 'skipped' AND NOT coalesce((tutorial->>'legacy')::boolean, false)) || ' / ' || count(*) FILTER (WHERE tutorial->'hints' ? 'autoplay') FROM u
+
     -- Журнал (что игроки реально делают)
     UNION ALL SELECT 50, 'Журнал', 'записей всего', count(*)::text FROM journal_entries
     UNION ALL SELECT 51, 'Журнал', 'записей за 24 ч', count(*)::text FROM journal_entries WHERE created_at > now() - interval '24 hours'

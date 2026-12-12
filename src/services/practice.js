@@ -20,6 +20,7 @@ async function practice(db, slime, skill, { success = true, manual, now }) {
     await worldFeed.onSkillMastered(db, slime, skill);
     const owner = await players.getSlimeOwner(db, slime.id);
     await events.enqueueMessage(db, { chatId: owner.user_id, payload: { key: 'skill.mastered', slimeId: slime.id, params: { name: slime.name }, keys: { skill: `skill.${skill}` } } });
+    await require('./tutorialService').complete(db, { userId: owner.user_id, step: 'master', now }); // путь новичка (GDD §9.2)
   }
   return after;
 }

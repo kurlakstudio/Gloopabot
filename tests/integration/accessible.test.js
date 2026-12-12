@@ -91,12 +91,14 @@ describeDb('режим для незрячих (PostgreSQL)', () => {
     const ctx = createCtx(18001);
     await bot.sendCommand(ctx, 'start');
     const prompt = ctx.out.replies.find((r) => r.text.includes('экранным чтецом'));
-    expect(buttons(prompt.extra)).toEqual(['n:acc:go']);
+    expect(buttons(prompt.extra)).toEqual(['tu:keep', 'n:acc:go']); // «оставить имя» — путь новичка (GDD §9.2)
     await bot.sendCallback(ctx, 'n:acc:go');
     expect((await players.getUser(database, 18001)).accessible).toBe(true);
     const on = ctx.out.replies.at(-1);
     expect(on.text).toContain('включён');
-    expect(on.extra.reply_markup.keyboard.flat().map((b) => b.text)).toContain('🗺 Карта');
+    // Новичку карта ещё закрыта (путь новичка, GDD §9.4) — со словами видны 🟢 🔨 🎒.
+    expect(on.extra.reply_markup.keyboard.flat().map((b) => b.text)).toContain('🔨 Дела');
+    expect(on.extra.reply_markup.keyboard.flat().map((b) => b.text)).not.toContain('🗺 Карта');
     // Повторный /start больше не предлагает.
     const again = createCtx(18001);
     await bot.sendCommand(again, 'start');

@@ -41,6 +41,36 @@ const houseService = require('../services/houseService');
 const warService = require('../services/warService');
 const jobService = require('../services/jobService');
 const { JOBS } = require('../constants/jobs');
+const tutorialSim = require('../sim/tutorial');
+const { MASTERY_SUCCESSES } = require('../constants/skills');
+
+/** Открыта ли возможность на пути новичка (GDD §9.4); без ctx.unlocked (тесты, воркер) — открыто. */
+function can(ctx, feature) {
+  return !ctx.unlocked || ctx.unlocked(feature);
+}
+
+/**
+ * Строка пути новичка на 🟢 Слайм (GDD §9.2): «🪄 Шаг n из 8 · что сделать», на шаге освоения —
+ * сколько удач уже есть. Путь пройден — null.
+ */
+function tutorialLine(ctx, skills) {
+  if (!ctx.tutorial || tutorialSim.isDone(ctx.tutorial)) return null;
+  const step = tutorialSim.currentStep(ctx.tutorial);
+  let progress = '';
+  if (step === 'master' && skills?.length) {
+    const best = skills.reduce((a, s) => (Number(s.manual_successes) > Number(a?.manual_successes ?? -1) ? s : a), null);
+    if (best) progress = ' ' + ctx.t('tutorial.progress', { n: best.manual_successes, total: MASTERY_SUCCESSES, skill: ctx.t(`skill.${best.skill}`) });
+  }
+  return { step, text: ctx.t('tutorial.line', { n: tutorialSim.stepNumber(step), total: tutorialSim.STEPS.length, step: ctx.t(`tutorial.hint_${step}`) }) + progress };
+}
+
+/** Кнопки строки пути: к экрану шага и «⏭ Пропустить». */
+function tutorialButtons(kb, ctx, tl, section) {
+  if (!tl) return;
+  const data = require('../services/tutorialService').STEP_BUTTON[tl.step];
+  if (data && data !== `m:${section}`) kb.text(ctx.t(`tutorial.btn_${tl.step}`), data);
+  kb.text(ctx.t('tutorial.btn_skip'), 'tu:skip').row();
+}
 
 const ARROWS = { nw: '↖️', ne: '↗️', w: '⬅️', e: '➡️', sw: '↙️', se: '↘️' };
 
@@ -304,18 +334,23 @@ async function slimeSection(db, ctx, slime) {
     '',
     await activityLine(db, ctx, slime, cell)
   ];
+  // Путь новичка (GDD §9.2): следующий шаг — над кнопками; интерфейс открывается поэтапно (§9.4).
+  const tl = tutorialLine(ctx, tl0skills(ctx) ? await items.listSkills(db, slime.id) : null);
+  if (tl) lines.push('', tl.text);
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'slime');
   addCommonRows(kb, ctx, slime, 'slime');
+  tutorialButtons(kb, ctx, tl, 'slime');
   // Должность (GDD §3.14): к постройке и «Уволиться».
   if (job) kb.text(ctx.t('job.btn_my', { post: ctx.t(`job.post_${job.post}`) }), `j:o:${job.building_id}`).text(ctx.t('job.btn_quit'), 'j:quit').row();
-  kb.text(ctx.t('action.btn_skills'), 'a:skills').text(ctx.t('slime.btn_rename'), 's:rename').row()
-    .text(ctx.t('inspiration.btn_open'), 'i:open').text(ctx.t('slimes.btn_list'), 's:list').row()
-    .text(ctx.t('book.btn_open'), 'bk:o').text(ctx.t('quest.btn_my'), 'qb:my').row()
-    .text(ctx.t('realm.btn_open'), 'rl:o').text(ctx.t('holdings.btn_open'), 'ho:o').row() // «Владения» (GDD §8.7)
-    .text(ctx.t('auction.btn_open'), 'au:o').text(ctx.t('party.btn_open'), 'pt:o').row()
-    .text(ctx.t('guide.btn_open'), 'g:o').text(ctx.t('notify.btn_digest'), 'n:digest').row()
-    .text(ctx.t('notify.btn_settings'), 'n:open').text(ctx.t('slime.btn_refresh'), 'm:slime');
+  const row = rowBuilder(kb);
+  row(can(ctx, 'skills') && [ctx.t('action.btn_skills'), 'a:skills'], [ctx.t('slime.btn_rename'), 's:rename']);
+  row(can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open'], can(ctx, 'slimes') && [ctx.t('slimes.btn_list'), 's:list']);
+  row(can(ctx, 'books') && [ctx.t('book.btn_open'), 'bk:o'], can(ctx, 'quests') && [ctx.t('quest.btn_my'), 'qb:my']);
+  row(can(ctx, 'realm') && [ctx.t('realm.btn_open'), 'rl:o'], can(ctx, 'holdings') && [ctx.t('holdings.btn_open'), 'ho:o']); // «Владения» (GDD §8.7)
+  row(can(ctx, 'auction') && [ctx.t('auction.btn_open'), 'au:o'], can(ctx, 'party') && [ctx.t('party.btn_open'), 'pt:o']);
+  row([ctx.t('guide.btn_open'), 'g:o'], can(ctx, 'digest') && [ctx.t('notify.btn_digest'), 'n:digest']);
+  row(can(ctx, 'notify') && [ctx.t('notify.btn_settings'), 'n:open'], [ctx.t('slime.btn_refresh'), 'm:slime']);
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -357,13 +392,13 @@ async function mapSection(db, ctx, slime) {
   if (slime.activity?.type === 'fight') kb.text(ctx.t('fight.btn_back'), 'f:view').row();
   // Обмен со слаймами других родов на этой клетке (GDD §6.1).
   // «⚔️ Напасть» — в «🔨 Делах» (GDD §6.3.1).
-  if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('trade.btn_list'), 't:list').row();
+  if (can(ctx, 'trade') && nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('trade.btn_list'), 't:list').row();
   // Осада: клетка — территория-цель войны, где род нападает (слой 9b).
-  if (await warService.siegeWarAt(db, slime)) kb.text(ctx.t('war.btn_siege'), 'wr:s').row();
+  if (can(ctx, 'siege') && await warService.siegeWarAt(db, slime)) kb.text(ctx.t('war.btn_siege'), 'wr:s').row();
   // Рынок на этой клетке (слой 7c).
   const hereAll = (await land.buildingsAt(db, slime.q, slime.r)).filter((b) => b.status === 'active'); // и кварталы ратуши
-  if (hereAll.some((b) => b.kind === 'market')) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
-  if (hereAll.some((b) => b.kind === 'quest_board')) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
+  if (can(ctx, 'market') && hereAll.some((b) => b.kind === 'market')) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
+  if (can(ctx, 'quest_board') && hereAll.some((b) => b.kind === 'quest_board')) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
   // Режим для незрячих: окрестность текстом вместо картинки (GDD §8.4).
   if (ctx.accessible) {
     lines.push('', ...(await describeNeighbourhood(db, slime, { t: ctx.t, lang: ctx.lang, escape: escapeHtml })));
@@ -381,10 +416,10 @@ async function mapSection(db, ctx, slime) {
       .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
       .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();
   }
-  kb
-    .text(ctx.t('slime.btn_goto'), 's:goto').text(ctx.t('world.btn_forecast'), 'w:fc').row()
-    .text(ctx.t('map.btn_biome'), 'bm:o').row()
-    .text(ctx.t('slime.btn_refresh'), 'm:map');
+  const row = rowBuilder(kb);
+  row(can(ctx, 'goto') && [ctx.t('slime.btn_goto'), 's:goto'], can(ctx, 'forecast') && [ctx.t('world.btn_forecast'), 'w:fc']);
+  row(can(ctx, 'biome') && [ctx.t('map.btn_biome'), 'bm:o']);
+  kb.text(ctx.t('slime.btn_refresh'), 'm:map');
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -505,28 +540,29 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   addCommonRows(kb, ctx, slime, 'work');
   // Занят делом (или идёт, бьётся) — кнопок других дел нет: только «Стоп»/«К бою» и «Обновить».
   if (slime.activity) {
-    kb.text(ctx.t('land.btn_open'), 'l:open').text(ctx.t('slime.btn_refresh'), 'm:work');
+    if (can(ctx, 'land')) kb.text(ctx.t('land.btn_open'), 'l:open');
+    kb.text(ctx.t('slime.btn_refresh'), 'm:work');
     return { text: lines.join('\n'), keyboard: kb };
   }
   // Стройка на этой клетке, где слайм может строить прямо сейчас (GDD §3.9) — кнопка сразу.
-  for (const site of await buildableSites(db, slime)) {
+  for (const site of can(ctx, 'land') ? await buildableSites(db, slime) : []) {
     // Чья стройка — на кнопке: в стартовой зоне рядом стоят чужие шалаши (баг 2026-12-11).
     const owner = await whose(db, ctx, site, slime.house_id, { html: false });
     kb.text(`${ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct })} · ${owner}`, `l:b:${site.id}`).row();
   }
   // Смена — первой кнопкой, если слайм нанят и стоит у своей постройки (GDD §3.14.6).
-  if (job && Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r)) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
+  if (can(ctx, 'shift') && job && Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r)) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
   const fx = worldSim.effectsAt(new Date());
   for (const res of resources) {
     const label = ctx.t('action.gather', { resource: ctx.t(`item.${res}`), minutes: GATHERABLES[res].minutes });
     const mark = !fx.inSeason(res) ? ' 🍂' : (await depleted(db, cell, res)) ? ' 🪫' : '';
     kb.text(`${label}${mark}`, `a:g:${res}`).row();
   }
-  if (monsters.length && hunting) {
+  if (monsters.length && hunting && can(ctx, 'hunt')) {
     kb.text(ctx.t('action.hunt', { monsters: monsters.map((m) => ctx.t(`monster.${m}`)).join(', ') }), 'a:hunt').row();
   }
   // Бой с рейд-боссом или стражем руин территории — здесь, в «Делах» (не на карте).
-  if (cell.territory_id) {
+  if (cell.territory_id && can(ctx, 'bosses')) {
     for (const boss of await reserves.listAliveBosses(db, cell.territory_id)) {
       lines.push(boss.resource === RUINS.resource
         ? ctx.t('ruins.boss_line', { hp: boss.hp, max: boss.max_hp })
@@ -535,12 +571,13 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     }
   }
   // Напасть на слайма другого рода на этой клетке (GDD §6.3.1): вне стартовой зоны.
-  if (!cell.is_starter_zone) {
+  if (!cell.is_starter_zone && can(ctx, 'pvp')) {
     const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
     if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('pvp.btn_attack'), 'p:list').row();
   }
-  kb.text(ctx.t('action.sleep'), 'a:sleep').text(ctx.t('action.btn_cook'), 'a:cook').row()
-    .text(ctx.t('land.btn_open'), 'l:open').text(ctx.t('slime.btn_refresh'), 'm:work');
+  const row = rowBuilder(kb);
+  row([ctx.t('action.sleep'), 'a:sleep'], can(ctx, 'cook') && [ctx.t('action.btn_cook'), 'a:cook']);
+  row(can(ctx, 'land') && [ctx.t('land.btn_open'), 'l:open'], [ctx.t('slime.btn_refresh'), 'm:work']);
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -605,9 +642,9 @@ async function itemsSection(db, ctx, slime) {
         item: ctx.t(`item.${it.type_key}`), quality: qualityMark(ctx, it.quality), maker,
         dur: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it)
       }));
-      kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
+      if (can(ctx, 'equip')) kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
       const plan = equipment.repairPlan(it);
-      if (plan) kb.text(repairLabel(ctx, it, plan), `a:rp:${it.id}`).row();
+      if (plan && can(ctx, 'repair')) kb.text(repairLabel(ctx, it, plan), `a:rp:${it.id}`).row();
       continue;
     }
     if (it.type_key === 'book') {
@@ -632,9 +669,10 @@ async function itemsSection(db, ctx, slime) {
   if (cantEat.sleeping.size) lines.push('', ctx.t('inventory.cant_eat_sleeping'));
   // Склад рода на этой территории (слой 7b).
   const st = await houseService.storageHere(db, slime);
-  if (st) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : st.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();
-  kb.text(ctx.t('action.btn_gear'), 'a:gear').text(ctx.t('slime.btn_refresh'), 'm:items');
-  if (inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
+  if (st && can(ctx, 'storage')) kb.text(ctx.t(st.kind === 'hut' ? 'house.btn_hut_storage' : st.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage'), 'h:st').row();
+  if (can(ctx, 'gear')) kb.text(ctx.t('action.btn_gear'), 'a:gear');
+  kb.text(ctx.t('slime.btn_refresh'), 'm:items');
+  if (can(ctx, 'drop') && inv.some((i) => !i.equipped_slot)) kb.row().text(ctx.t('inventory.btn_drop'), 'a:dr');
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -669,16 +707,33 @@ async function afkSection(db, ctx, slime) {
 
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'afk');
-  kb.text(ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on')
-    .text(ctx.t('inspiration.btn_open'), 'i:open').row();
+  // Путь новичка (GDD §9.4): «Включить АФК» — с шага 7, ✨ — с шага 6, реакции — после пути.
+  const row = rowBuilder(kb);
+  row((slime.afk || can(ctx, 'afk_on')) && [ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on'],
+    can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open']);
   behavior.scenarios.forEach((sc, i) => kb.text(ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`).row());
   if (behavior.scenarios.length < limits.scenarios) kb.text(ctx.t('afk.btn_add'), 'k:add').row();
-  kb.text(ctx.t('afk.btn_reactions'), 'k:r').text(ctx.t('slime.btn_refresh'), 'm:afk');
+  row(can(ctx, 'reactions') && [ctx.t('afk.btn_reactions'), 'k:r'], [ctx.t('slime.btn_refresh'), 'm:afk']);
   return { text: lines.join('\n'), keyboard: kb };
 }
 
 const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
 
+/** Ряд кнопок из [подпись, data] | false: скрытые пропускаются, пустой ряд не добавляется. */
+function rowBuilder(kb) {
+  return (...cells) => {
+    const shown = cells.filter(Boolean);
+    if (!shown.length) return;
+    for (const [label, data] of shown) kb.text(label, data);
+    kb.row();
+  };
+}
+
+/** Нужны ли навыки для строки пути (только на шаге освоения). */
+function tl0skills(ctx) {
+  return Boolean(ctx.tutorial) && !tutorialSim.isDone(ctx.tutorial) && tutorialSim.currentStep(ctx.tutorial) === 'master';
+}
+
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel
+  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can
 };

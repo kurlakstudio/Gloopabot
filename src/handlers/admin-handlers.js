@@ -20,6 +20,7 @@ const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
 const adminHunt = require('../services/adminHuntService');
 const adminDigest = require('../services/adminDigestService');
+const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
 const { FATIGUE } = require('../constants/needs');
@@ -298,6 +299,19 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
       return;
     }
     await ctx.reply(ctx.t(r.already ? 'admin.terrain_already' : 'admin.terrain_done', { terrain: ctx.t(`terrain.${terrain}`), ...coords.params(r.cell) }));
+  }));
+
+  // /admin_path <1–8|done|reset> — путь новичка (GDD §9.2, §9.4) на шаг N: все до него закрыты,
+  // открыто то, что положено шагу; done — путь пройден (всё открыто); reset — с начала.
+  bot.command('admin_path', adminOnly(async (ctx) => {
+    const arg = String(ctx.match || '').trim().toLowerCase();
+    const ok = arg && await database.transaction((db) => tutorialService.setPath(db, ctx.from.id, arg, new Date()));
+    if (!ok) {
+      await ctx.reply(ctx.t('admin.path_usage'));
+      return;
+    }
+    logAdminAction(ctx, 'path', { target: arg });
+    await ctx.reply(ctx.t('admin.path_done', { target: arg }));
   }));
 
   // /admin_master <навык> — у выбранного слайма навык освоен: поставить его в сценарий и

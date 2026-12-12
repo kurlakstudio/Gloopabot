@@ -8,6 +8,7 @@ const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
 const digestSim = require('../sim/digest');
+const tutorial = require('./tutorialService');
 const { translate, normalizeLanguage } = require('../locales');
 const { DIGEST } = require('../constants/digest');
 
@@ -102,11 +103,13 @@ function createDigestService({ database, clock, random = Math.random }) {
       [userId, now, JSON.stringify({ skills: snapshot, recent })]
     );
     if (text && enqueue) {
+      // Путь новичка (GDD §9.2, шаг 8): первая сводка — голос слайма в её начале, путь пройден.
+      const voice = await tutorial.completeDigest(db, { userId, now, t, random });
       await events.enqueueMessage(db, {
         chatId: userId,
         kind: 'digest',
         // Кнопки по слаймам, о которых сводка (GDD §8.6): «🟢 🪵» — открыть именно его.
-        payload: { text, buttons: digestButtons(slimes, entries) }
+        payload: { text: voice ? `${voice}\n\n${text}` : text, buttons: digestButtons(slimes, entries) }
       });
     }
     return text;

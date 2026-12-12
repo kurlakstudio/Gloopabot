@@ -13,6 +13,7 @@ const { localeMiddleware } = require('./src/locales');
 const { slimeTagMiddleware } = require('./src/middlewares/slime-tag');
 const { accessibleMiddleware } = require('./src/middlewares/accessible');
 const { lastActiveMiddleware } = require('./src/middlewares/lastActive');
+const { tutorialMiddleware } = require('./src/middlewares/tutorial');
 const { registerSlimeHandlers } = require('./src/handlers/slime-handlers');
 const { createMovementService } = require('./src/services/movementService');
 const { createActivityService } = require('./src/services/activityService');
@@ -70,6 +71,8 @@ bot.use(privateTextMiddleware);
 bot.use(accessibleMiddleware({ database }));
 // Активность игрока (DAU, удержание): только его собственные апдейты.
 bot.use(lastActiveMiddleware({ database }));
+// Путь новичка (GDD §9.4): ctx.unlocked, видимые разделы меню; скрытые кнопки — «пока рано».
+bot.use(tutorialMiddleware({ database }));
 // Карта — фото с подписью: переходы с неё на текстовые экраны (GDD §15.5).
 bot.use(photoMessageMiddleware);
 // Кнопка уведомления помнит слайма (GDD §8.6): «…@id» — выбрать его, дальше обычные обработчики.

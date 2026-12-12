@@ -122,8 +122,10 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendText(ctx, '<b>');
     expect(ctx.out.replies[2].text).toContain('не подходит');
 
-    // Приветствие приходит с постоянным главным меню, раздел «Слайм» отмечен 🔸.
-    expect(ctx.out.replies[0].extra.reply_markup.keyboard[0].map((b) => b.text)).toEqual(['🔸🟢', '🗺', '🔨', '🎒', '🧠']);
+    // Приветствие приходит с постоянным главным меню, раздел «Слайм» отмечен 🔸; новичку — три кнопки,
+    // карта и АФК откроются по шагам пути (GDD §9.4). Дальше путь пропущен — проверяем полные экраны.
+    expect(ctx.out.replies[0].extra.reply_markup.keyboard[0].map((b) => b.text)).toEqual(['🔸🟢', '🔨', '🎒']);
+    await database.transaction((db) => require('../../src/services/tutorialService').skip(db, 2001));
     await bot.sendText(ctx, 'Тягучик');
     expect(ctx.out.replies[3].text).toContain('Тягучик');
     const screen = ctx.out.replies[4];
@@ -521,6 +523,9 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.INSPIRATION_MODE = 'test';
     const ctx = createCtx(2003);
     await bot.sendCommand(ctx, 'start');
+    // Путь новичка пропущен: здесь проверяется полный экран АФК (поэтапное открытие — tutorial.test.js).
+    await database.transaction((db) => require('../../src/services/tutorialService').skip(db, 2003));
+    require('../../src/middlewares/tutorial').attachTutorial(ctx, { skipped: 'test' });
     const user = await players.getUser(database, 2003);
     const slimeId = user.selected_slime_id;
 
