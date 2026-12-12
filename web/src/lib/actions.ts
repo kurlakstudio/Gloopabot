@@ -37,6 +37,16 @@ export function actionLabel(t: T, a: Action): string {
     case 'waypoint_add': return a.here ? `➕ ${t('slime.wp_here')}` : '➕';
     case 'waypoint_rename': return t('slime.wp_btn_rename');
     case 'waypoint_remove': return t('slime.wp_btn_remove');
+    case 'afk_on': return t('afk.btn_on');
+    case 'afk_off': return t('afk.btn_off');
+    case 'scenario_add': return a.preset === null ? t('web.afk_scenario_new') : a.resource ? t('afk.preset_forage_res', { resource: t(`item.${a.resource}`) }) : t(`afk.preset_${a.preset}`);
+    case 'scenario_toggle': return t(a.enabled ? 'afk.btn_disable' : 'afk.btn_enable');
+    case 'scenario_up': return t('afk.btn_up');
+    case 'scenario_delete': return t('afk.btn_delete');
+    case 'scenario_rename': return t('web.afk_rename');
+    case 'scenario_repeat': return t(a.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off');
+    case 'step_add': return t('afk.btn_add_step');
+    case 'step_delete': return t('afk.btn_del_step', { n: a.index + 1 });
     default: return (a as { name: string }).name;
   }
 }
@@ -72,6 +82,15 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'waypoint_add': body.q = a.q; body.r = a.r; break;
     case 'waypoint_remove': body.id = a.id; break;
     case 'waypoint_rename': body.id = a.id; body.name = a.newName ?? ''; break;
+    case 'scenario_add': body.preset = a.preset; body.resource = a.resource ?? null; body.lang = a.lang; break;
+    case 'scenario_toggle': case 'scenario_up': case 'scenario_delete': case 'scenario_repeat': body.id = a.id; break;
+    case 'scenario_rename': body.id = a.id; body.name = a.newName ?? ''; break;
+    case 'scenario_stop_hp': body.id = a.id; body.n = a.n; break;
+    case 'scenario_seasons': body.id = a.id; body.seasons = a.seasons; break;
+    case 'scenario_stock': body.id = a.id; body.item = a.item ?? null; body.op = a.op; body.n = a.n; break;
+    case 'step_add': body.id = a.id; body.steps = a.steps; break;
+    case 'step_delete': body.id = a.id; body.index = a.index; break;
+    case 'reaction': body.key = a.key; body.value = a.value; break;
     default: break;
   }
   return body;
@@ -89,7 +108,10 @@ export function actionKey(a: Action): string {
     case 'goto': return `goto:${a.target}`;
     case 'waypoint_add': return `waypoint_add:${a.q},${a.r}`;
     case 'waypoint_rename': case 'waypoint_remove': return `${a.name}:${a.id}`;
-    default: return a.name;
+    case 'scenario_add': return `scenario_add:${a.preset ?? 'own'}`;
+    case 'step_delete': return `step_delete:${a.id}:${a.index}`;
+    case 'reaction': return `reaction:${a.key}`;
+    default: return 'id' in a ? `${a.name}:${a.id}` : a.name;
   }
 }
 
@@ -99,7 +121,11 @@ export function actionKey(a: Action): string {
  */
 export function actionErrorText(t: T, code: string, details: Record<string, unknown> = {}): string {
   // Сервер назвал ключ текста (move.error_*, slime.wp_error_*) — он главнее.
-  if (typeof details.key === 'string') return t(details.key, { max: details.max as number | undefined });
+  if (typeof details.key === 'string') {
+    const missing = Array.isArray(details.missing) ? (details.missing as string[]).map((s) => t(`skill.${s}`)).join(', ') : undefined;
+    return t(details.key, { max: details.max as number | undefined, missing });
+  }
+  if (code === 'bad_step') return t('afk.error_bad_step');
   if (code === 'too_early') return t('tutorial.too_early', { n: Number(details.n), total: Number(details.total), step: t(`tutorial.hint_${String(details.step)}`) });
   if (code === 'gear_cannot') return t('gear.cannot');
   const key = `activity.error_${code}`;

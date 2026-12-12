@@ -375,4 +375,95 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(gi.headers['content-type']).toBe('image/jpeg');
     });
   });
+
+  // ── Этап 4: АФК ────────────────────────────────────────────────────────────
+  describe('АФК', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    let scId;
+
+    beforeAll(async () => {
+      await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, behavior = '{}'::jsonb WHERE id = $1", [slime.id]);
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+      // Собирательство освоено — заготовку «Собирать» можно включить.
+      await items.saveSkill(database, slime.id, 'foraging', { practice: 5, manual_successes: 5, mastered_at: new Date() }, new Date());
+    });
+
+    test('/api/afk: вдохновение тестовое, лимиты, нет сценариев, справочники мастера, действия', async () => {
+      const res = await get('/api/afk');
+      expect(res.status).toBe(200);
+      const m = res.body;
+      expect(m).toMatchObject({ afk: false, inspiration: { mode: 'test' }, limits: { scenarios: 3 /* 2 + освоенное собирательство */, steps: 4 }, scenarios: [], reactions: { hpLow: 30, toolBroken: 'skip', attacked: 'fight', badFood: 'eat' } });
+      expect(m.presets.map((p) => p.key)).toEqual(['forage_eat', 'hunt_cook', 'craft_all']);
+      expect(m.presets[0]).toMatchObject({ resource: 'berries', missing: [] });
+      expect(m.editor.goTargets.map((g) => g.kind)).toEqual(expect.arrayContaining(['starter', 'origin', 'shelter', 'storage', 'territory']));
+      expect(m.editor.gatherables.find((g) => g.resource === 'berries')).toMatchObject({ skill: 'foraging', mastered: true });
+      expect(m.editor.choices).toMatchObject({ gatherCount: [10, 20, 40], tactics: ['counter', 'melee', 'ranged', 'block'], coins: ['coin_copper'] });
+      expect(m.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['afk_on', 'scenario_add', 'reaction']));
+    });
+
+    test('включить без сценариев — no_scenarios ключом afk.error_*; заготовка, включение сценария и АФК, выключение', async () => {
+      expect((await post('afk_on')).body).toEqual({ error: 'no_scenarios', key: 'afk.error_no_scenarios' });
+      const added = await post('scenario_add', { preset: 'forage_eat', resource: 'berries', lang: 'ru' });
+      expect(added.body.ok).toBe(true);
+      scId = added.body.result.id;
+      let m = (await get('/api/afk')).body;
+      expect(m.scenarios[0]).toMatchObject({ id: scId, name: '🧺 Собирать: 🫐 Ягоды', enabled: false, steps: [{ type: 'gather', resource: 'berries', locked: false }], repeat: true, missing: [] });
+      expect((await post('scenario_toggle', { id: scId })).body.result).toEqual({ enabled: true });
+      expect((await post('afk_on')).body.ok).toBe(true);
+      m = (await get('/api/afk')).body;
+      expect(m.afk).toBe(true);
+      expect(m.actions[0]).toEqual({ name: 'afk_off' });
+      expect((await post('afk_off')).body.ok).toBe(true);
+      expect((await players.getSlime(database, slime.id)).afk).toBe(false);
+    });
+
+    test('шаги: добавить с сайта (проверка значений), чужой шаг — bad_step 400, предел шагов — limit, удалить; имя, повтор, порог, сезоны, склад', async () => {
+      expect((await post('step_add', { id: scId, step: { type: 'eat' } })).body.result).toEqual({ added: 1 });
+      const bad = await post('step_add', { id: scId, step: { type: 'gather', resource: 'berries', until: { kind: 'count', n: 777 } } });
+      expect(bad.status).toBe(400);
+      expect(bad.body).toMatchObject({ error: 'bad_step', what: 'until' });
+      expect((await post('step_add', { id: scId, steps: [{ type: 'go', target: { kind: 'starter' } }, { type: 'hunt', until: { kind: 'wins', n: 3 }, tactic: 'counter' }] })).body.ok).toBe(true);
+      const over = await post('step_add', { id: scId, step: { type: 'eat' } });
+      expect(over.body).toMatchObject({ error: 'limit', key: 'afk.error_limit', max: 4 });
+      let m = (await get('/api/afk')).body;
+      expect(m.scenarios[0].steps.map((s) => s.type)).toEqual(['gather', 'eat', 'go', 'hunt']);
+      expect(m.scenarios[0].steps[3].locked).toBe(true); // охота не освоена
+      expect(m.scenarios[0].missing).toEqual(['hunting']);
+      expect((await post('step_delete', { id: scId, index: 3 })).body.ok).toBe(true);
+      expect((await post('scenario_rename', { id: scId, name: 'Ягодный круг' })).body.result).toEqual({ name: 'Ягодный круг' });
+      expect((await post('scenario_rename', { id: scId, name: '' })).body.key).toBe('afk.error_bad_name');
+      await post('scenario_repeat', { id: scId });
+      await post('scenario_stop_hp', { id: scId, n: 50 });
+      await post('scenario_seasons', { id: scId, seasons: ['spring', 'summer'] });
+      await post('scenario_stock', { id: scId, item: 'wood', op: '<', n: 20 });
+      m = (await get('/api/afk')).body;
+      expect(m.scenarios[0]).toMatchObject({ name: 'Ягодный круг', repeat: false, stopHp: 50, seasons: ['spring', 'summer'], stock: { item: 'wood', op: '<', n: 20 } });
+      await post('scenario_stock', { id: scId });
+      expect((await get('/api/afk')).body.scenarios[0].stock).toBeNull();
+      expect((await post('scenario_stop_hp', { id: scId, n: 42 })).body.key).toBe('afk.error_not_found');
+    });
+
+    test('реакции явным значением; порядок и удаление сценария; путь новичка — too_early на включение', async () => {
+      await post('reaction', { key: 'hpLow', value: 70 });
+      await post('reaction', { key: 'attacked', value: 'flee' });
+      await post('reaction', { key: 'badFood', value: 'no_bad' });
+      const rawRes = await post('reaction', { key: 'badFood', value: 'raw' });
+      expect(rawRes.body).toEqual({ error: 'not_found', key: 'afk.error_not_found' });
+      let m = (await get('/api/afk')).body;
+      expect(m.reactions).toEqual({ hpLow: 70, toolBroken: 'skip', attacked: 'flee', badFood: 'no_bad' });
+      const second = (await post('scenario_add', { preset: null, lang: 'en' })).body.result.id;
+      m = (await get('/api/afk')).body;
+      expect(m.scenarios.map((s) => s.id)).toEqual([scId, second]);
+      expect(m.scenarios[1].name).toBe('My scenario 2');
+      await post('scenario_up', { id: second });
+      expect((await get('/api/afk')).body.scenarios.map((s) => s.id)).toEqual([second, scId]);
+      expect((await post('scenario_delete', { id: second })).body.ok).toBe(true);
+      expect((await get('/api/afk')).body.scenarios).toHaveLength(1);
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('steps', jsonb_build_object('name', now(), 'gather', now(), 'eat', now(), 'master', now())) WHERE user_id = $1", [USER]);
+      expect((await post('afk_on')).body.error).toBe('too_early');
+      expect((await get('/api/afk')).body.actions.map((a) => a.name)).not.toContain('reaction');
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+  });
 });

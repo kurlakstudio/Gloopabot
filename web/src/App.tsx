@@ -8,6 +8,7 @@ import { SlimePage } from './pages/SlimePage';
 import { WorkPage } from './pages/WorkPage';
 import { MapPage } from './pages/MapPage';
 import { ItemsPage } from './pages/ItemsPage';
+import { AfkPage } from './pages/AfkPage';
 import { Layout } from './components/Layout';
 
 const queryClient = new QueryClient({
@@ -28,7 +29,7 @@ function Shell() {
   const { ready, t } = useLocale();
   if (me.isPending || !ready) return <main className="page"><p className="muted center">{t('web.loading')}</p></main>;
   if (!me.data) return <GuestPage />;
-  // Разделы — как нижнее меню бота: 🟢 Слайм, 🗺 Карта, 🔨 Дела, 🎒 Вещи (АФК — этап 4).
+  // Разделы — как нижнее меню бота: 🟢 Слайм, 🗺 Карта, 🔨 Дела, 🎒 Вещи, 🧠 АФК.
   return (
     <SelectedSlimeProvider>
       <Layout me={me.data}>
@@ -37,6 +38,7 @@ function Shell() {
           <Route path="/map" element={<MapPage />} />
           <Route path="/work" element={<WorkPage />} />
           <Route path="/items" element={<ItemsPage />} />
+          <Route path="/afk" element={<AfkPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

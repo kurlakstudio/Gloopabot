@@ -23,7 +23,6 @@ const { BUILDINGS } = require('../constants/buildings');
 const buildingSim = require('../sim/building');
 const { RECIPES, OVERLOAD } = require('../constants/recipes');
 const { GATHERABLES } = require('../constants/gathering');
-const behaviorSim = require('../sim/behavior');
 const { stepText, inspirationText, scenarioMark, leftText } = require('./afk-view');
 const worldSim = require('../sim/world');
 const reserves = require('../repositories/reserves');
@@ -40,6 +39,7 @@ const { SWITCHER_MAX } = require('../constants/slimes');
 const { statusOf } = require('../views/common');
 const { workModel, shelterOf } = require('../views/workView');
 const { arrowsOf } = require('../views/mapView');
+const { afkModel } = require('../views/afkView');
 const { itemsModel } = require('../views/itemsView');
 
 /** Открыта ли возможность на пути новичка (GDD §9.4); без ctx.unlocked (тесты, воркер) — открыто. */
@@ -674,28 +674,30 @@ async function itemsSection(db, ctx, slime) {
 }
 
 // ── 🧠 АФК ────────────────────────────────────────────────────────────────────
+/**
+ * Экран «АФК»: данные — read-модель afkModel (src/views/afkView.js, общая с сайтом; без справочников
+ * мастера), текст и кнопки — здесь.
+ */
 async function afkSection(db, ctx, slime) {
-  const behavior = behaviorSim.normalizeBehavior(slime.behavior);
-  const skills = await items.listSkills(db, slime.id);
-  const mastered = new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
-  const limits = behaviorSim.behaviorLimits(skills, await require('../services/knowledgeService').behaviorBonus(db, slime.house_id));
+  const m = await afkModel(db, slime, { unlocked: (f) => can(ctx, f), editor: false });
+  const mastered = new Set(m.mastered);
   const lines = [
     ctx.t('afk.title', { name: escapeHtml(slime.name) }),
-    ctx.t(slime.afk ? 'afk.status_on' : 'afk.status_off'),
+    ctx.t(m.afk ? 'afk.status_on' : 'afk.status_off'),
     inspirationText(ctx.t, slime),
     '',
     // Что делает сейчас — как в Делах: занят — в рамке и жирным.
     await activityLine(db, ctx, slime, await world.getCellInfo(db, slime.q, slime.r)),
     ''
   ];
-  const active = behavior.scenarios.find((sc) => sc.id === slime.afk_state?.scenario_id);
-  if (slime.afk && active) {
-    const step = active.steps[slime.afk_state.step];
+  const active = m.scenarios.find((sc) => sc.current);
+  if (m.afk && active) {
+    const step = active.steps[active.current.step];
     lines.push(ctx.t('afk.now', { scenario: escapeHtml(active.name), step: step ? stepText(ctx.t, step) : '—' }), '');
   }
-  lines.push(ctx.t('afk.scenarios_title', { n: behavior.scenarios.length, max: limits.scenarios }));
-  if (!behavior.scenarios.length) lines.push(ctx.t('afk.scenarios_empty'));
-  behavior.scenarios.forEach((sc, i) => {
+  lines.push(ctx.t('afk.scenarios_title', { n: m.scenarios.length, max: m.limits.scenarios }));
+  if (!m.scenarios.length) lines.push(ctx.t('afk.scenarios_empty'));
+  m.scenarios.forEach((sc, i) => {
     lines.push(ctx.t('afk.scenario_line', {
       n: i + 1, mark: scenarioMark(ctx.t, sc, mastered), name: escapeHtml(sc.name), steps: sc.steps.length
     }));
@@ -705,12 +707,13 @@ async function afkSection(db, ctx, slime) {
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'afk');
   // Путь новичка (GDD §9.4): «Включить АФК» — с шага 7, ✨ — с шага 6, реакции — после пути.
+  const has = (name) => m.actions.some((a) => a.name === name);
   const row = rowBuilder(kb);
-  row((slime.afk || can(ctx, 'afk_on')) && [ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on'],
+  row((has('afk_off') || has('afk_on')) && [ctx.t(m.afk ? 'afk.btn_off' : 'afk.btn_on'), m.afk ? 'k:off' : 'k:on'],
     can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open']);
-  behavior.scenarios.forEach((sc, i) => row([ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`]));
-  if (behavior.scenarios.length < limits.scenarios) row([ctx.t('afk.btn_add'), 'k:add']);
-  row(can(ctx, 'reactions') && [ctx.t('afk.btn_reactions'), 'k:r'], [ctx.t('slime.btn_refresh'), 'm:afk']);
+  m.scenarios.forEach((sc, i) => row([ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`]));
+  if (has('scenario_add')) row([ctx.t('afk.btn_add'), 'k:add']);
+  row(has('reaction') && [ctx.t('afk.btn_reactions'), 'k:r'], [ctx.t('slime.btn_refresh'), 'm:afk']);
   return { text: lines.join('\n'), keyboard: kb };
 }
 

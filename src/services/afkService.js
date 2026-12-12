@@ -830,6 +830,50 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     });
   }
 
+  /** «Остановить, если здоровье < n %» — явное значение из STOP_HP_CHOICES (сайт; бот листает по кругу). */
+  function setStopHp(slimeId, id, n) {
+    return editBehavior(slimeId, (b) => {
+      const sc = findScenario(b, id);
+      if (!STOP_HP_CHOICES.includes(Number(n))) throw new AfkError('not_found');
+      sc.refine = { ...(sc.refine || {}), stop_if: Number(n) ? [{ field: 'hp_pct', op: '<', n: Number(n) }] : [] };
+    });
+  }
+
+  /** Сезоны работы сценария списком (сайт): все четыре или ни одного — условия нет. */
+  function setSeasons(slimeId, id, seasons) {
+    return editBehavior(slimeId, (b) => {
+      const sc = findScenario(b, id);
+      const list = SEASONS.filter((s) => (seasons || []).includes(s));
+      const startIf = (sc.refine?.start_if || []).filter((c) => c.field !== 'season');
+      if (list.length && list.length < SEASONS.length) startIf.push({ field: 'season', seasons: list });
+      sc.refine = { ...(sc.refine || {}), start_if: startIf };
+    });
+  }
+
+  /** Имя сценария от игрока (сайт): 1–24 символа без управляющих. */
+  function renameScenario(slimeId, id, text) {
+    return editBehavior(slimeId, (b) => {
+      const sc = findScenario(b, id);
+      const name = String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!name || [...name].length > 24) throw new AfkError('bad_name', { max: 24 });
+      sc.name = name;
+      return name;
+    });
+  }
+
+  /** Реакция явным значением (сайт): hpLow — порог из HP_THRESHOLDS; toolBroken skip|continue; attacked fight|flee; badFood eat|no_poor|no_bad. */
+  function setReaction(slimeId, key, value) {
+    return editBehavior(slimeId, (b) => {
+      if (key === 'hpLow') {
+        if (!HP_THRESHOLDS.includes(Number(value))) throw new AfkError('not_found');
+        b.reactions.hpLow = { threshold: Number(value) };
+      } else if (key === 'toolBroken' && ['skip', 'continue'].includes(value)) b.reactions.toolBroken = { action: value };
+      else if (key === 'attacked' && ['fight', 'flee'].includes(value)) b.reactions.attacked = { action: value };
+      else if (key === 'badFood' && BAD_FOOD.order.includes(value)) b.reactions.badFood = { action: value };
+      else throw new AfkError('not_found');
+    });
+  }
+
   function cycleHpReaction(slimeId) {
     return editBehavior(slimeId, (b) => {
       const cur = b.reactions.hpLow.threshold;
@@ -860,7 +904,8 @@ function createAfkService({ database, clock, movement, activity, combat, random 
 
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
-    addStep, deleteStep, toggleRepeat, toggleSeason, setStockCondition, cycleStopHp, cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
+    addStep, deleteStep, toggleRepeat, toggleSeason, setSeasons, setStockCondition, cycleStopHp, setStopHp, renameScenario, setReaction,
+    cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
     autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, THINK_EVENT, AUTOPLAY_TICK
   };
 }

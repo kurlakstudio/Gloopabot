@@ -11,6 +11,7 @@ const { workView } = require('../views/workView');
 const { itemsView } = require('../views/itemsView');
 const { mapView, imageSignature } = require('../views/mapView');
 const { biomeView, guestBiomeView } = require('../views/biomeView');
+const { afkView } = require('../views/afkView');
 const { ActionError } = require('./actions');
 const compression = require('compression');
 
@@ -150,6 +151,7 @@ function createApiRouter({ database, houseEvents, actions, maps = null, heartbea
   });
   api.get('/work/:id?', screen(workView));
   api.get('/items/:id?', screen(itemsView));
+  api.get('/afk/:id?', screen(afkView));
 
   // 🗺 Карта (этап 3): геометрия сцены и действия — JSON; картинка — JPEG тем же рендерером, что у
   // бота (?v=подпись сцены — кеш на год, иначе no-cache и ETag).

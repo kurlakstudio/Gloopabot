@@ -80,7 +80,27 @@ export type Action =
   | { name: 'goto'; target: string; kind: GotoKind; q: number; r: number; steps: number }
   | { name: 'waypoint_add'; q: number; r: number; here: boolean }
   | { name: 'waypoint_rename'; id: number; newName?: string }
-  | { name: 'waypoint_remove'; id: number };
+  | { name: 'waypoint_remove'; id: number }
+  | { name: 'afk_on' } | { name: 'afk_off' }
+  | { name: 'scenario_add'; preset: string | null; resource?: string | null; lang?: string }
+  | { name: 'scenario_toggle'; id: string; enabled?: boolean } | { name: 'scenario_up'; id: string } | { name: 'scenario_delete'; id: string }
+  | { name: 'scenario_rename'; id: string; newName?: string } | { name: 'scenario_repeat'; id: string; repeat?: boolean }
+  | { name: 'scenario_stop_hp'; id: string; n?: number } | { name: 'scenario_seasons'; id: string; seasons?: string[] }
+  | { name: 'scenario_stock'; id: string; item?: string | null; op?: '>=' | '<'; n?: number }
+  | { name: 'step_add'; id: string; steps?: AfkStep[] } | { name: 'step_delete'; id: string; index: number }
+  | { name: 'reaction'; key?: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood'; value?: string | number };
+
+/** Шаг сценария АФК (behavior.scenarios[].steps, GDD §3.5.3). */
+export type AfkStep =
+  | { type: 'go'; target: { kind: 'starter' | 'origin' | 'shelter' | 'storage' } | { kind: 'building' | 'waypoint' | 'territory'; id: number } }
+  | { type: 'gather'; resource: string; until: { kind: 'count' | 'times'; n: number } | { kind: 'full' } }
+  | { type: 'craft'; recipe: string; until: { kind: 'materials' } | { kind: 'times'; n: number } }
+  | { type: 'hunt'; until: { kind: 'wins'; n: number } | { kind: 'hp_above'; pct: number }; tactic: string }
+  | { type: 'eat' } | { type: 'collect' } | { type: 'deliver' } | { type: 'build' } | { type: 'siege' }
+  | { type: 'store'; resource: 'all' } | { type: 'fetch'; resource: string; n: number }
+  | { type: 'sell'; resource: string; n: number; coin: string; price: number }
+  | { type: 'quest'; questId: number } | { type: 'research'; until?: { kind: 'times'; n: number } }
+  | { type: 'city'; role: string; until?: { kind: 'times'; n: number } };
 
 export type Dir = 'nw' | 'ne' | 'w' | 'e' | 'sw' | 'se';
 export type GotoKind = 'exit' | 'start' | 'building' | 'waypoint' | 'territory';
@@ -195,3 +215,38 @@ export interface BiomeView {
   afkRoutes: { slimeId: number; name: string; color: string; loop: boolean; stops: number }[];
 }
 export interface GuestBiome { biome: Named; realms: BiomeView['realms'] }
+
+export type AfkStepView = AfkStep & {
+  skill: string | null; locked: boolean;
+  targetInfo?: { buildingKind?: string; status?: string; territory?: Named; name?: string | null; terrain?: string | null; xy: XY | null } | null;
+};
+export interface AfkScenario {
+  id: string; index: number; name: string; enabled: boolean; steps: AfkStepView[]; repeat: boolean; stopHp: number;
+  seasons: string[] | null; stock: { item: string; op: '>=' | '<'; n: number } | null; missing: string[]; current: { step: number | null } | null;
+}
+/** Цель шага «Идти» в мастере АФК: цели карты плюс «откуда начал», убежище, склад, рынки соседей. */
+export type AfkGoTarget = Omit<GotoTarget, 'kind'> & { kind: GotoKind | 'starter' | 'origin' | 'shelter' | 'storage'; foreign?: boolean };
+export interface AfkEditor {
+  goTargets: AfkGoTarget[];
+  gatherables: { resource: string; skill: string; mastered: boolean }[];
+  recipes: { key: string; output: string; quantity: number; skill: string; cooking: boolean; mastered: boolean }[];
+  tradeGoods: string[]; stockItems: string[];
+  sites: { id: number; kind: string; q: number; r: number; xy: XY }[];
+  quests: { id: number; template: string; title: Named }[];
+  types: Record<string, boolean>;
+  choices: {
+    gatherCount: number[]; gatherTimes: number[]; craftTimes: number[]; huntWins: number[]; huntHpAbove: number[]; sellQty: number[];
+    stock: { ge: number[]; lt: number[] }; tactics: string[]; stopHp: number[]; hpThresholds: number[]; badFood: string[];
+    seasons: string[]; coins: string[]; prices: number[]; cityRoles: string[];
+  };
+}
+export interface AfkView {
+  now: string; locked: Tutorial | null; slime: SlimeCore;
+  afk?: boolean; inspiration?: { mode: 'test' | 'trial' | 'active' | 'none'; until: string | null };
+  limits?: { scenarios: number; steps: number }; mastered?: string[];
+  scenarios?: AfkScenario[];
+  reactions?: { hpLow: number; toolBroken: 'skip' | 'continue'; attacked: 'fight' | 'flee'; badFood: 'eat' | 'no_poor' | 'no_bad' };
+  presets?: { key: string; resource: string | null; missing: string[] }[];
+  editor?: AfkEditor | null;
+  actions: Action[];
+}
