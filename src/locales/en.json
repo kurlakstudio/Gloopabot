@@ -86,7 +86,9 @@
     "autoplay_on": "🌀 on its own for {{left}}",
     "afk_mark": "🧠 In AFK · {{activity}}",
     "autoplay_hint": "🌀 This is idle play: the slime acts on its temperament. Any action of yours — a move in a fight, a step, gathering — gives it back to you.",
-    "shift": "💼 On shift: {{post}} · round {{round}}/{{rounds}} · ends in {{left}}"
+    "shift": "💼 On shift: {{post}} · round {{round}}/{{rounds}} · ends in {{left}}",
+    "sleeping_shelter": "🛏 Sleeping in the shelter — {{left}} left",
+    "sleeping_rough": "💤 Sleeping rough — {{left}} left"
   },
   "move": {
     "started": "Let's go!",
@@ -123,7 +125,10 @@
     "started": "On it!",
     "sleep_started": "Sweet dreams…",
     "btn_gear": "🛡 Gear",
-    "hunt": "🏹 Hunt ({{monsters}})"
+    "hunt": "🏹 Hunt ({{monsters}})",
+    "sleep_shelter": "🛏 Sleep in the shelter ({{kind}})",
+    "sleep_rough": "💤 Sleep rough",
+    "btn_goto_shelter": "🧭 Go to the shelter ({{kind}})"
   },
   "activity": {
     "error_not_found": "Slime not found.",
@@ -5810,7 +5815,9 @@
     "bad_number": "A whole number above zero, please. Try again.",
     "qty_taken": "Taken from storage: {{item}} ×{{n}}",
     "qty_put": "Put into storage: {{item}} ×{{n}}",
-    "btn_back_storage": "📦 Back to storage"
+    "btn_back_storage": "📦 Back to storage",
+    "shelter_here": "you are here, sleep gives rest",
+    "shelter_way": "{{way}}; sleep with rest — only there"
   },
   "upkeep": {
     "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: house storage lacked the upkeep. Durability {{durability}}/{{max}}.",
@@ -6388,7 +6395,7 @@
     "title_start": "🟢 Getting started",
     "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK. For a newcomer they and the buttons inside unlock <b>step by step</b> ({{steps}} steps: name, gathering, food, mastery, scenario, inspiration, AFK, digest) — the “🪄 Step …” line on 🟢 says what is next; “⏭ Skip” opens everything at once.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills; during the test a house holds at most {{maxSlimes}} slimes. The house list comes in pages of {{page}}; the header of each screen shows the badges of all the house's slimes, 5 per row. {{emoji}} badges to choose from, in two sets. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes (▸ — selected, ⚠️ — in trouble); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there. A new slime appears at a random cell of it.",
     "title_needs": "😴 Sleep, food, rest",
-    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.",
+    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.\n• <b>How to sleep in a shelter</b>: the slime must stand on its cell — then Work shows “🛏 Sleep in the shelter”, otherwise “💤 Sleep rough” (no rest) and “🧭 Go to the shelter”. The “🛏 Shelter” line shows where it is and how many steps away. While asleep, the screen says where.",
     "title_work": "🧺 Gathering and crafting",
     "text_work": "• 🔨 Work shows what can be gathered on the cell, plus the «🏰 Land» button: the territory's buildings, new construction, access. If the cell has a construction site your slime can work on right now (enough skill and delivered materials), a «🔨 Build» button is right in Work. Every building and site shows whose it is: “your house”, “house “name”” or “a nameless house” — you may help build others’ too: the bot asks “help house …?” first, and the site owner gets “… helped you” (at most once per {{helpHours}} h per helper slime). Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. If there are materials for one more, the “cooked” / “made” message has a “🍳 Cook again” / “🔨 Make again” button. Product quality grows with the maker’s practice.\n• The <b>bag</b> is limited by weight and slots. Without house storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of. The hat and the shirt speed up foraging, the copper pick and axe — ore and wood. What an item gives is written next to it in 🎒 Items and 🛡 Gear.",
     "title_hunt": "🏹 Hunting and fights",

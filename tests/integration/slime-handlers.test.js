@@ -442,7 +442,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET activity = $2, activity_event_id = NULL WHERE id = $1',
       [id, JSON.stringify({ type: 'sleep', started_at: new Date().toISOString(), minutes: 300 })]);
     for (const section of ['slime', 'map', 'work', 'items', 'afk']) {
-      expect([section, await shot(section)]).toEqual([section, expect.stringMatching(/<blockquote><b>💤 Спит — ещё (4:59:\d\d|5:00:00)<\/b><\/blockquote>/)]);
+      expect([section, await shot(section)]).toEqual([section, expect.stringMatching(/<blockquote><b>💤 Спит где придётся — ещё (4:59:\d\d|5:00:00)<\/b><\/blockquote>/)]);
     }
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [id]);
     const idle = translate('ru', 'slime.idle');

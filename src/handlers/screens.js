@@ -7,7 +7,7 @@ const coords = require('../sim/coords');
 const realm = require('../repositories/realm');
 const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
-const { describeNeighbourhood } = require('./map-describe');
+const { describeNeighbourhood, bearing } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark, poisonEffect, gearBonus } = require('./item-view');
 const players = require('../repositories/players');
@@ -229,7 +229,7 @@ async function activityText(db, ctx, slime, cell) {
     const cooking = RECIPES[act.recipe]?.skill === 'cooking';
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
-  if (act?.type === 'sleep') return ctx.t('slime.sleeping', { left: remainingText(act) });
+  if (act?.type === 'sleep') return ctx.t(act.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough', { left: remainingText(act) });
   if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
   if (act?.type === 'city') return ctx.t(`slime.city_${act.role}`, { left: remainingText(act) });
   if (act?.type === 'shift') {
@@ -453,15 +453,27 @@ function restLines(ctx, slime, now = new Date()) {
   return [ctx.t('work.rested', { pct, left: leftText(ctx.t, slime.rested_until, now) })];
 }
 
-/** Убежище и отдых (GDD §3.5.1; слой 7b). */
+/** Действующее убежище слайма или null (GDD §3.5.1). */
+async function activeShelter(db, slime, now = new Date()) {
+  const s = await houseService.shelterOf(db, slime.id);
+  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return null;
+  return s;
+}
+
+/**
+ * Убежище и отдых (GDD §3.5.1; слой 7b). Сон в убежище — только стоя на его клетке, поэтому
+ * строка говорит, где оно: «ты здесь» или направление и шаги (2026-12-12, вопрос игрока).
+ */
 async function shelterLine(db, ctx, slime) {
   const now = new Date();
-  const s = await houseService.shelterOf(db, slime.id);
+  const s = await activeShelter(db, slime, now);
   const rested = houseService.restMultiplier(slime, now) > 1
     ? ` · ${ctx.t('house.rested', { left: leftText(ctx.t, slime.rested_until, now) })}` : '';
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? ` · ${ctx.t('settlement.sick', { left: leftText(ctx.t, slime.sick_until, now) })}` : '';
-  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return ctx.t('house.no_shelter') + rested + sick;
-  return ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), ...coords.params(s) }) + rested + sick;
+  if (!s) return ctx.t('house.no_shelter') + rested + sick;
+  const here = Number(s.q) === Number(slime.q) && Number(s.r) === Number(slime.r);
+  const where = here ? ctx.t('house.shelter_here') : ctx.t('house.shelter_way', { way: bearing(ctx.t, slime, s) });
+  return `${ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), ...coords.params(s) })} — ${where}${rested}${sick}`;
 }
 
 /** «🌸 Весна, 2-й день · 🌧 дождь» (GDD §3.11). */
@@ -538,6 +550,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     ...(await overloadLines(db, ctx, slime)),
     ...fleeLines(ctx, slime),
     await gearLine(db, ctx, slime),
+    await shelterLine(db, ctx, slime), // где спать с отдыхом (GDD §3.5.1)
     ...(job ? [jobLine(ctx, job)] : []),
     '',
     await activityLine(db, ctx, slime, cell)
@@ -584,7 +597,12 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     if (nearby.some((x) => x.house_id !== slime.house_id)) kb.text(ctx.t('pvp.btn_attack'), 'p:list').row();
   }
   const row = rowBuilder(kb);
-  row([ctx.t('action.sleep'), 'a:sleep'], can(ctx, 'cook') && [ctx.t('action.btn_cook'), 'a:cook']);
+  // Сон: в убежище — только на его клетке; кнопка говорит, где слайм заснёт (GDD §3.5.1).
+  const shelter = await activeShelter(db, slime);
+  const inShelter = shelter && Number(shelter.q) === Number(slime.q) && Number(shelter.r) === Number(slime.r);
+  const sleepLabel = inShelter ? ctx.t('action.sleep_shelter', { kind: ctx.t(`building.${shelter.kind}`) }) : ctx.t(shelter ? 'action.sleep_rough' : 'action.sleep');
+  row([sleepLabel, 'a:sleep'], can(ctx, 'cook') && [ctx.t('action.btn_cook'), 'a:cook']);
+  if (shelter && !inShelter && can(ctx, 'goto')) row([ctx.t('action.btn_goto_shelter', { kind: ctx.t(`building.${shelter.kind}`) }), `s:goto:b:${shelter.building_id}`]);
   row(can(ctx, 'land') && [ctx.t('land.btn_open'), 'l:open'], [ctx.t('slime.btn_refresh'), 'm:work']);
   return { text: lines.join('\n'), keyboard: kb };
 }

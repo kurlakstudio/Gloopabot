@@ -127,7 +127,37 @@ describeDb('шалаш (PostgreSQL)', () => {
     s = await moveTo(A.slime, hut);
     await tx((db) => houseService.settleHome(db, s, hut.id, clock.now()));
     await database.query('UPDATE slimes SET fatigue = 50 WHERE id = $1', [s.id]);
+    // Экраны (GDD §3.5.1, вопрос игрока 2026-12-12): на клетке убежища — «Поспать в убежище», «ты здесь»;
+    // в стороне — «где придётся», направление и шаги, «Идти в убежище»; во сне видно, где спит.
+    {
+      const bot = createFakeBot();
+      const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+      const ctx = createCtx(A.userId);
+      await bot.sendCallback(ctx, 'm:work');
+      let work = ctx.out.edits.at(-1);
+      expect(work.text).toContain('🛏 Убежище: Шалаш');
+      expect(work.text).toContain('ты здесь, сон даст отдых');
+      expect(work.extra.reply_markup.inline_keyboard.flat().some((b) => b.text === '🛏 Поспать в убежище (Шалаш)')).toBe(true);
+      expect(buttons(work.extra)).not.toContain(`s:goto:b:${hut.id}`);
+      await moveTo(A.slime, spots[0][1]);
+      await bot.sendCallback(ctx, 'm:work');
+      work = ctx.out.edits.at(-1);
+      expect(work.text).toMatch(/🛏 Убежище: Шалаш \(-?\d+, -?\d+\) — .+, шаг/);
+      expect(work.text).toContain('спать с отдыхом — только там');
+      expect(work.extra.reply_markup.inline_keyboard.flat().some((b) => b.text === '💤 Поспать где придётся')).toBe(true);
+      expect(buttons(work.extra)).toContain(`s:goto:b:${hut.id}`);
+      await bot.sendCallback(ctx, 'm:slime');
+      expect(ctx.out.edits.at(-1).text).toContain('спать с отдыхом — только там');
+      s = await moveTo(A.slime, hut);
+    }
     await activity.startSleep(s.id);
+    {
+      const bot = createFakeBot();
+      registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+      const ctx = createCtx(A.userId);
+      await bot.sendCallback(ctx, 'm:slime');
+      expect(ctx.out.edits.at(-1).text).toContain('🛏 Спит в убежище — ещё');
+    }
     clock.advance(10 * HOUR);
     while (await scheduler.runOnce()) { /* сон */ }
     s = await players.getSlime(database, s.id);
