@@ -1,7 +1,7 @@
 'use strict';
 
 // Пожелание игрока 2026-12-12: «🧠 В АФК ·» перед строкой занятия (GDD §8.2);
-// оловянной руды в Междуречье нет (GDD §15), бронзовый меч — из 4 медной.
+// оловянной руды в Междуречье нет (GDD §15), меч — медный, из 4 медной руды.
 
 const { activityLine } = require('../../src/handlers/screens');
 const { translate } = require('../../src/locales');
@@ -10,6 +10,8 @@ const { ITEM_TYPES: ITEMS } = require('../../src/constants/items');
 const { RECIPES } = require('../../src/constants/recipes');
 const { RESERVE_PER_CELL, RAID_BOSS_OF } = require('../../src/constants/world');
 const gathering = require('../../src/sim/gathering');
+const { GEAR } = require('../../src/constants/equipment');
+const { KNOWLEDGE } = require('../../src/constants/science');
 
 const ctx = (lang) => ({ lang, t: (k, p) => translate(lang, k, p) });
 const gather = { type: 'gather', resource: 'herbs', started_at: new Date().toISOString(), minutes: 3 };
@@ -48,8 +50,15 @@ describe('оловянной руды нет (GDD §15)', () => {
     expect(gathering.gatherablesAt('foothill')).toEqual(['stone', 'copper_ore']);
   });
 
-  test('ни один рецепт не просит олово; бронзовый меч — 4 медной руды по знанию', () => {
+  test('ни один рецепт не просит олово; бронзового меча нет — медный меч из 4 медной руды по «Медному литью»', () => {
     for (const r of Object.values(RECIPES)) expect(Object.keys(r.inputs)).not.toContain('tin_ore');
-    expect(RECIPES.bronze_sword).toMatchObject({ inputs: { copper_ore: 4 }, knowledge: 'bronze_casting' });
+    expect(RECIPES.bronze_sword).toBeUndefined();
+    expect(ITEMS.bronze_sword).toBeUndefined();
+    expect(RECIPES.copper_sword).toMatchObject({ skill: 'smithing', minutes: 30, inputs: { copper_ore: 4 }, output: 'copper_sword', knowledge: 'copper_casting' });
+    expect(GEAR.copper_sword).toEqual({ slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } });
+    expect(KNOWLEDGE.copper_casting).toEqual({ branch: 'craft', tier: 1 });
+    expect(KNOWLEDGE.bronze_casting).toBeUndefined();
+    expect(translate('ru', 'item.copper_sword')).toBe('🗡️ Медный меч');
+    expect(translate('ru', 'science.k_copper_casting')).toBe('🔔 Медное литьё');
   });
 });

@@ -9,7 +9,7 @@ const KNOWLEDGE = Object.freeze({
   complex_behavior: { branch: 'rule', tier: 2 },         // +1 сценарий, +2 шага в АФК
   big_storage:      { branch: 'economy', tier: 1 },      // склад рода 90 ячеек
   building_up:      { branch: 'economy', tier: 2 },      // лимит построек +1
-  bronze_casting:   { branch: 'craft', tier: 1 },        // рецепт бронзового меча
+  copper_casting:   { branch: 'craft', tier: 1 },        // рецепт медного меча (было «Бронзовое литьё»)
   mastery:          { branch: 'craft', tier: 2 }         // мастерские: +2 к качеству
 });
 

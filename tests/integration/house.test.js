@@ -421,4 +421,33 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(left[0].n).toBe(0);
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [s.id]);
   });
+
+  test('миграция 0047: бронзовый меч → медный (надетый, прочность та же), «Бронзовое литьё» → «Медное литьё», журнал и летопись', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const s = await slimeAt(cells[0]);
+    const { rows: [sword] } = await database.query(`INSERT INTO items (type_key, quantity, durability, container_type, container_id, equipped_slot)
+      VALUES ('bronze_sword', 1, 77, 'slime', $1, 'weapon') RETURNING id`, [s.id]);
+    await database.query("INSERT INTO realm_knowledge (ruler_house_id, knowledge) VALUES ($1, 'bronze_casting')", [s.house_id]);
+    await database.query(`INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, 'craft.done', '{"item": "bronze_sword"}')`, [s.house_id, s.id]);
+    await database.query("DELETE FROM world_firsts WHERE key IN ('craft:bronze_sword', 'craft:copper_sword')");
+    await database.query("INSERT INTO world_firsts (key, slime_id) VALUES ('craft:bronze_sword', $1)", [s.id]);
+    await database.query(`UPDATE slimes SET activity = '{"type":"craft","recipe":"bronze_sword","started_at":"2026-12-12T00:00:00Z","minutes":30}' WHERE id = $1`, [s.id]);
+
+    await database.query(fs.readFileSync(path.join(__dirname, '../../sql/migrations/0047_copper_sword.sql'), 'utf8'));
+
+    const { rows: [it] } = await database.query('SELECT type_key, durability::int AS durability, equipped_slot FROM items WHERE id = $1', [sword.id]);
+    expect(it).toEqual({ type_key: 'copper_sword', durability: 77, equipped_slot: 'weapon' });
+    const { rows: kn } = await database.query('SELECT knowledge FROM realm_knowledge WHERE ruler_house_id = $1', [s.house_id]);
+    expect(kn.map((k) => k.knowledge)).toEqual(['copper_casting']);
+    const { rows: [j] } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'craft.done'", [s.id]);
+    expect(j.params.item).toBe('copper_sword');
+    const { rows: wf } = await database.query("SELECT key, slime_id FROM world_firsts WHERE key LIKE 'craft:%_sword'");
+    expect(wf).toEqual([{ key: 'craft:copper_sword', slime_id: s.id }]);
+    expect((await players.getSlime(database, s.id)).activity.recipe).toBe('copper_sword');
+    const { rows: left } = await database.query("SELECT count(*)::int AS n FROM items WHERE type_key = 'bronze_sword'");
+    expect(left[0].n).toBe(0);
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [s.id]);
+    await database.query('DELETE FROM realm_knowledge WHERE ruler_house_id = $1', [s.house_id]);
+  });
 });

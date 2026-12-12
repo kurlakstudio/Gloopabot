@@ -239,7 +239,7 @@ describeDb('ручное управление (PostgreSQL)', () => {
     expect(rows.map((r) => r.params.quantity)).toEqual([1, 4]);
 
     const { rows: [sword] } = await database.query(
-      "INSERT INTO items (type_key, quantity, durability, container_type, container_id, equipped_slot) VALUES ('bronze_sword', 1, 120, 'slime', $1, 'weapon') RETURNING id",
+      "INSERT INTO items (type_key, quantity, durability, container_type, container_id, equipped_slot) VALUES ('copper_sword', 1, 120, 'slime', $1, 'weapon') RETURNING id",
       [slime.id]
     );
     await bot.sendCallback(ctx, `a:drq:${sword.id}:all`);

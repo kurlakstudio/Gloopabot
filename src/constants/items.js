@@ -39,7 +39,7 @@ const ITEM_TYPES = Object.freeze({
   // Книга вехи (слой 8a): каждая — отдельная строка, attrs { skill, milestone, author, copyist }.
   book:        { kind: 'book', weight: 0.5 },
   copper_axe:  { kind: 'gear', weight: 2.5 },
-  bronze_sword: { kind: 'gear', weight: 3.0 },
+  copper_sword: { kind: 'gear', weight: 3.0 },
   stone_axe:  { kind: 'gear', weight: 2.5 },
   stone_pick: { kind: 'gear', weight: 3.0 },
   club:       { kind: 'gear', weight: 2.0 },
