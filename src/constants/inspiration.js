@@ -19,6 +19,7 @@ const INSPIRATION = Object.freeze({
 });
 
 /** Порог нового слайма (GDD §3.2): последний слайм рода освоил столько навыков. */
-const NEXT_SLIME = Object.freeze({ masteredSkills: 3 });
+// maxSlimes — предел рода на тест (GDD §3.1, решение 2026-12-12): список слаймов и кнопки экранов рассчитаны на него.
+const NEXT_SLIME = Object.freeze({ masteredSkills: 3, maxSlimes: 20 });
 
 module.exports = { INSPIRATION_ITEMS, INSPIRATION, NEXT_SLIME };

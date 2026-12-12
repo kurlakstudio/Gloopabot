@@ -52,7 +52,8 @@ function nextSlimeStatus({ slimes, lastMastered, now }) {
   const notInspired = testMode()
     ? []
     : slimes.filter((s) => !isActive(s, now) || s.inspiration_source !== 'item').map((s) => s.name);
-  return { ok: lastMastered >= need && notInspired.length === 0, mastered: lastMastered, need, notInspired };
+  const full = slimes.length >= NEXT_SLIME.maxSlimes; // предел рода (GDD §3.1)
+  return { ok: !full && lastMastered >= need && notInspired.length === 0, mastered: lastMastered, need, notInspired, full, max: NEXT_SLIME.maxSlimes, count: slimes.length };
 }
 
 module.exports = { isActive, extendUntil, warnAt, pickAutoRenewItem, nextSlimeStatus, testMode, DAY, HOUR };

@@ -43,6 +43,7 @@ const jobService = require('../services/jobService');
 const { JOBS } = require('../constants/jobs');
 const tutorialSim = require('../sim/tutorial');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
+const { SWITCHER_MAX } = require('../constants/slimes');
 
 /** Открыта ли возможность на пути новичка (GDD §9.4); без ctx.unlocked (тесты, воркер) — открыто. */
 function can(ctx, feature) {
@@ -151,7 +152,12 @@ async function buildingsHereLine(db, ctx, slime) {
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
   const all = await players.listSlimesOfHouse(db, slime.house_id);
   if (all.length < 2) return;
-  all.forEach((s, i) => {
+  // Все слаймы рода (предел 20, GDD §3.1, §8.3). Если предел поднимут выше SWITCHER_MAX — окно
+  // вокруг выбранного, остальные через «🔁 ещё N»: у Telegram не больше 100 кнопок в сообщении.
+  const idx = Math.max(0, all.findIndex((s) => s.id === slime.id));
+  const start = Math.min(Math.max(0, idx - Math.floor(SWITCHER_MAX / 2)), Math.max(0, all.length - SWITCHER_MAX));
+  const shown = all.slice(start, start + SWITCHER_MAX);
+  shown.forEach((s, i) => {
     const max = needs.maxStats(s.food_slots, now);
     const hp = s.state === 'dead' ? 0 : needs.currentHp({ hp: s.hp, hpAt: s.hp_at, max: max.hp, now, sickUntil: s.sick_until });
     const trouble = s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3;
@@ -162,8 +168,9 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
     // Выбранный — зелёной кнопкой (Bot API 9.4, style: success); старые клиенты покажут без цвета.
     if (s.id === slime.id) kb.add({ text: label, callback_data: `m:${section}@${s.id}`, style: 'success' });
     else kb.text(label, `m:${section}@${s.id}`);
-    if (ctx.accessible || i % 5 === 4 || i === all.length - 1) kb.row(); // ряд переключателя закрыт — дальше кнопки раздела
+    if (ctx.accessible || i % 5 === 4 || i === shown.length - 1) kb.row(); // ряд переключателя закрыт — дальше кнопки раздела
   });
+  if (shown.length < all.length) kb.text(ctx.t('slimes.btn_more', { n: all.length - shown.length }), 's:list').row();
 }
 
 /** Характер слайма и самоиграйка (GDD §3.5.7): «🎭 Характер: 🍽 Обжора · 🌀 самоиграйка уже 2 ч». */
@@ -420,7 +427,7 @@ async function mapSection(db, ctx, slime) {
   const row = rowBuilder(kb);
   row(can(ctx, 'goto') && [ctx.t('slime.btn_goto'), 's:goto'], can(ctx, 'forecast') && [ctx.t('world.btn_forecast'), 'w:fc']);
   row(can(ctx, 'biome') && [ctx.t('map.btn_biome'), 'bm:o']);
-  kb.text(ctx.t('slime.btn_refresh'), 'm:map');
+  row([ctx.t('slime.btn_refresh'), 'm:map']);
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -714,21 +721,25 @@ async function afkSection(db, ctx, slime) {
   const row = rowBuilder(kb);
   row((slime.afk || can(ctx, 'afk_on')) && [ctx.t(slime.afk ? 'afk.btn_off' : 'afk.btn_on'), slime.afk ? 'k:off' : 'k:on'],
     can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open']);
-  behavior.scenarios.forEach((sc, i) => kb.text(ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`).row());
-  if (behavior.scenarios.length < limits.scenarios) kb.text(ctx.t('afk.btn_add'), 'k:add').row();
+  behavior.scenarios.forEach((sc, i) => row([ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`]));
+  if (behavior.scenarios.length < limits.scenarios) row([ctx.t('afk.btn_add'), 'k:add']);
   row(can(ctx, 'reactions') && [ctx.t('afk.btn_reactions'), 'k:r'], [ctx.t('slime.btn_refresh'), 'm:afk']);
   return { text: lines.join('\n'), keyboard: kb };
 }
 
 const SECTION_BUILDERS = { slime: slimeSection, map: mapSection, work: workSection, items: itemsSection, afk: afkSection };
 
-/** Ряд кнопок из [подпись, data] | false: скрытые пропускаются, пустой ряд не добавляется. */
+/**
+ * Ряд кнопок из [подпись, data] | false: скрытые пропускаются, пустой ряд не добавляется.
+ * Новый ряд открывается перед кнопками (а не закрывается после): так в клавиатуре не остаётся
+ * пустого ряда в конце. После row(...) добавлять кнопки только через row(...).
+ */
 function rowBuilder(kb) {
   return (...cells) => {
     const shown = cells.filter(Boolean);
     if (!shown.length) return;
+    if (kb.inline_keyboard.at(-1)?.length) kb.row();
     for (const [label, data] of shown) kb.text(label, data);
-    kb.row();
   };
 }
 

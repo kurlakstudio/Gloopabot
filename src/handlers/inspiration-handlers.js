@@ -10,7 +10,7 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
-const { SLIME_EMOJI, SLIME_EMOJI_ROWS } = require('../constants/slimes');
+const { SLIME_EMOJI, SLIME_EMOJI_ROWS, SLIME_EMOJI_SET, SLIMES_PAGE } = require('../constants/slimes');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const repo = require('../repositories/inspiration');
@@ -54,14 +54,22 @@ async function inspirationScreen(db, ctx, slime, house) {
 }
 
 /** Экран «🔁 Слаймы»: слаймы рода, выбор, новый слайм. */
-async function slimesScreen(db, ctx, user, house, status) {
+/**
+ * Список слаймов рода страницами по SLIMES_PAGE (GDD §8.3): текст Telegram ограничен 4096 знаками,
+ * у каждого слайма 4–5 строк. page — с нуля; страница с выбранным слаймом — по умолчанию.
+ */
+async function slimesScreen(db, ctx, user, house, status, { page = null } = {}) {
   const slimes = await players.listSlimesOfHouse(db, house.id);
-  const lines = [house.name ? ctx.t('slimes.title_named', { house: escapeHtml(house.name) }) : ctx.t('slimes.title'), ''];
+  const pages = Math.max(1, Math.ceil(slimes.length / SLIMES_PAGE));
+  const selectedPage = Math.floor(Math.max(0, slimes.findIndex((s) => s.id === user.selected_slime_id)) / SLIMES_PAGE);
+  const cur = Math.min(pages - 1, Math.max(0, page ?? selectedPage));
+  const lines = [house.name ? ctx.t('slimes.title_named', { house: escapeHtml(house.name) }) : ctx.t('slimes.title')];
+  lines.push(ctx.t('slimes.count', { n: slimes.length, max: status.max }) + (pages > 1 ? ` · ${ctx.t('slimes.page', { page: cur + 1, pages })}` : ''), '');
   if (!house.name) lines.push(`<i>${ctx.t('slimes.house_unnamed')}</i>`, '');
   const kb = new InlineKeyboard();
   // У каждого — где он и чем занят, чтобы понимать, кто это (как на его экране).
   const { activityLine, pick, buildingsHereLine } = require('./screens');
-  for (const s of slimes) {
+  for (const s of slimes.slice(cur * SLIMES_PAGE, (cur + 1) * SLIMES_PAGE)) {
     const mark = s.id === user.selected_slime_id ? '🔸' : '🟢';
     const icon = s.emoji ? `${s.emoji} ` : ''; // значок слайма — чтобы различать (GDD §8.3)
     const cell = await world.getCellInfo(db, s.q, s.r);
@@ -78,14 +86,21 @@ async function slimesScreen(db, ctx, user, house, status) {
     lines.push(`   ${inspirationText(ctx.t, s)}`, '');
     kb.text(`${mark} ${icon}${s.name}`, `s:sel:${s.id}`).text(ctx.t('slimes.btn_emoji'), `s:em:${s.id}`).row();
   }
+  if (pages > 1) {
+    if (cur > 0) kb.text(ctx.t('slimes.btn_prev', { from: (cur - 1) * SLIMES_PAGE + 1, to: cur * SLIMES_PAGE }), `s:list:${cur - 1}`);
+    if (cur < pages - 1) kb.text(ctx.t('slimes.btn_next', { from: (cur + 1) * SLIMES_PAGE + 1, to: Math.min(slimes.length, (cur + 2) * SLIMES_PAGE) }), `s:list:${cur + 1}`);
+    kb.row();
+  }
   lines.push('', ctx.t('slimes.next_title'));
-  if (status.ok) lines.push(ctx.t('slimes.next_ready'));
+  if (status.full) lines.push(ctx.t('slimes.next_full', { max: status.max }));
+  else if (status.ok) lines.push(ctx.t('slimes.next_ready'));
   else {
     lines.push(ctx.t('slimes.next_mastered', { n: status.mastered, need: status.need, mark: status.mastered >= status.need ? '✅' : '▫️' }));
     lines.push(ctx.t('slimes.next_inspired', { mark: status.notInspired.length ? '▫️' : '✅' }));
     if (status.notInspired.length) lines.push(ctx.t('slimes.next_missing', { names: status.notInspired.map(escapeHtml).join(', ') }));
   }
-  kb.text(ctx.t('slimes.btn_new'), 's:new').text(ctx.t('slimes.btn_house_name'), 's:hn').row().text(ctx.t('common.back'), 'm:slime');
+  if (!status.full) kb.text(ctx.t('slimes.btn_new'), 's:new');
+  kb.text(ctx.t('slimes.btn_house_name'), 's:hn').row().text(ctx.t('common.back'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -112,11 +127,11 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
     return edit(ctx, screen);
   }
 
-  async function showSlimes(ctx) {
+  async function showSlimes(ctx, opts = {}) {
     const user = await players.getUser(database, ctx.from.id);
     const house = user && await players.getHouseByUser(database, ctx.from.id);
     if (!house) return ctx.reply(ctx.t('start.need_start'));
-    return edit(ctx, await slimesScreen(database, ctx, user, house, await inspiration.nextSlimeStatus(database, house.id)));
+    return edit(ctx, await slimesScreen(database, ctx, user, house, await inspiration.nextSlimeStatus(database, house.id), opts));
   }
 
   async function fail(ctx, err) {
@@ -249,9 +264,9 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
   });
 
   // ── Слаймы рода ─────────────────────────────────────────────────────────────
-  bot.callbackQuery('s:list', async (ctx) => {
+  bot.callbackQuery(/^s:list(?::(\d+))?$/, async (ctx) => {
     await ctx.answerCallbackQuery();
-    return showSlimes(ctx);
+    return showSlimes(ctx, { page: ctx.match[1] === undefined ? null : Number(ctx.match[1]) });
   });
 
   bot.callbackQuery(/^s:sel:(\d+)$/, async (ctx) => {
@@ -270,16 +285,24 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
     return slime && slime.house_id === house.id ? slime : null;
   }
 
-  bot.callbackQuery(/^s:em:(\d+)$/, async (ctx) => {
+  // Набор значков страницами по SLIME_EMOJI_SET (два набора по 64): s:em:<id> — набор 1, s:em:<id>:1 — набор 2.
+  bot.callbackQuery(/^s:em:(\d+)(?::(\d+))?$/, async (ctx) => {
     const slime = await ownSlime(ctx, ctx.match[1]);
     if (!slime) return ctx.answerCallbackQuery(ctx.t('inspiration.error_not_found'));
     await ctx.answerCallbackQuery();
+    const sets = Math.ceil(SLIME_EMOJI.length / SLIME_EMOJI_SET);
+    const set = Math.min(sets - 1, Number(ctx.match[2] || 0));
     const kb = new InlineKeyboard();
-    // Ряд — тема (сбор, ремесло, стройка, торговля и наука, бой, путь и город, для души).
-    SLIME_EMOJI.forEach((e, i) => {
+    // Ряд — тема (сбор, ремесло, стройка, торговля и наука, бой, путь и город, для души; во втором наборе — звери, птицы, море…).
+    const rowLen = SLIME_EMOJI_ROWS[0].length;
+    SLIME_EMOJI.slice(set * SLIME_EMOJI_SET, (set + 1) * SLIME_EMOJI_SET).forEach((e, j) => {
+      const i = set * SLIME_EMOJI_SET + j; // кнопка хранит номер значка во всём наборе
       kb.text(e === slime.emoji ? `✅${e}` : e, `s:es:${slime.id}:${i}`);
-      if (i % SLIME_EMOJI_ROWS[0].length === SLIME_EMOJI_ROWS[0].length - 1) kb.row();
+      if (j % rowLen === rowLen - 1) kb.row();
     });
+    kb.row();
+    if (set > 0) kb.text(ctx.t('slimes.btn_emoji_set_prev', { n: set }), `s:em:${slime.id}:${set - 1}`);
+    if (set < sets - 1) kb.text(ctx.t('slimes.btn_emoji_set_next', { n: set + 2 }), `s:em:${slime.id}:${set + 1}`);
     kb.row().text(ctx.t('slimes.btn_emoji_none'), `s:es:${slime.id}:-1`).row().text(ctx.t('common.back'), 's:list');
     return edit(ctx, { text: ctx.t('slimes.emoji_title', { name: escapeHtml(slime.name) }), keyboard: kb });
   });

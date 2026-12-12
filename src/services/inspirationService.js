@@ -190,6 +190,7 @@ function createInspirationService({ database, clock }) {
       if (!house) throw new InspirationError('not_found');
       await db.query('SELECT id FROM houses WHERE id = $1 FOR UPDATE', [house.id]); // два нажатия — один слайм
       const status = await nextSlimeStatus(db, house.id);
+      if (status.full) throw new InspirationError('full', status); // предел рода (GDD §3.1)
       if (!status.ok) throw new InspirationError('threshold', status);
       const spawn = await world.getRandomSpawnCell(db);
       const slime = await players.createSlime(db, { houseId: house.id, name: await nameFn(db), q: spawn.q, r: spawn.r });

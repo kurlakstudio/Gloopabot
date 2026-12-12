@@ -2,11 +2,13 @@
 
 const { SLIME_EMOJI, SLIME_EMOJI_ROWS } = require('../../src/constants/slimes');
 
-// Значок слайма (GDD §8.3): набор из 64 эмодзи, 8 рядов по 8, ряд — тема.
+// Значок слайма (GDD §8.3): 128 эмодзи двумя наборами по 64, 16 рядов по 8, ряд — тема.
 describe('набор значков слайма', () => {
-  test('64 значка, 8 рядов по 8, без повторов', () => {
-    expect(SLIME_EMOJI).toHaveLength(64);
-    expect(SLIME_EMOJI_ROWS).toHaveLength(8);
+  test('128 значков, 16 рядов по 8, без повторов; второй набор — после первого', () => {
+    expect(SLIME_EMOJI).toHaveLength(128);
+    expect(SLIME_EMOJI_ROWS).toHaveLength(16);
+    expect(SLIME_EMOJI_ROWS[8]).toEqual(['🐺', '🐻', '🐗', '🦌', '🐰', '🦔', '🦝', '🐿️']);
+    expect(SLIME_EMOJI.indexOf('🐺')).toBe(64);
     expect(SLIME_EMOJI_ROWS.every((r) => r.length === 8)).toBe(true);
     expect(new Set(SLIME_EMOJI).size).toBe(SLIME_EMOJI.length);
   });

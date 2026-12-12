@@ -224,6 +224,19 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     expect(picker.extra.reply_markup.inline_keyboard.flat().some((b) => b.text === '🐝')).toBe(true);
     await bot.sendCallback(ctx, `s:es:${slime.id}:${bee}`);
     expect((await players.getSlime(database, slime.id)).emoji).toBe('🐝');
+    // Второй набор — отдельной страницей (не больше 100 кнопок): волк там, на первой его нет.
+    await bot.sendCallback(ctx, `s:em:${slime.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`s:em:${slime.id}:1`);
+    expect(ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().some((b) => b.text === '🐺')).toBe(false);
+    expect(buttons(ctx.out.edits.at(-1).extra).length).toBeLessThan(100);
+    await bot.sendCallback(ctx, `s:em:${slime.id}:1`);
+    const second = ctx.out.edits.at(-1);
+    expect(second.extra.reply_markup.inline_keyboard.flat().some((b) => b.text === '🐺')).toBe(true);
+    expect(buttons(second.extra)).toContain(`s:em:${slime.id}:0`);
+    expect(buttons(second.extra).length).toBeLessThan(100);
+    const wolf = SLIME_EMOJI.indexOf('🐺');
+    await bot.sendCallback(ctx, `s:es:${slime.id}:${wolf}`);
+    expect((await players.getSlime(database, slime.id)).emoji).toBe('🐺');
     await bot.sendCallback(ctx, `s:em:${slime.id}`);
     const fox = SLIME_EMOJI.indexOf('🏹');
     await bot.sendCallback(ctx, `s:es:${slime.id}:${fox}`);
@@ -268,5 +281,54 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     const afk = createAfkService({ ...deps, movement, activity, combat });
     await database.query('UPDATE slimes SET inspired_until = $2, afk = false WHERE id = $1', [slime.id, new Date(clock.now().getTime() - 1000)]);
     await expect(afk.setAfk(slime.id, true)).rejects.toMatchObject({ code: 'no_inspiration' });
+  });
+
+  test('род из 20 слаймов (предел теста, GDD §3.1, §8.3): список страницами по 8, в шапке окно из 10 и «Ещё», новых нет', async () => {
+    const { NEXT_SLIME } = require('../../src/constants/inspiration');
+    const { SLIMES_PAGE, SWITCHER_MAX } = require('../../src/constants/slimes');
+    const big = 5099;
+    const { slime: first, house: h } = await ensurePlayer(database, { userId: big, firstName: 'Б', language: 'ru' });
+    for (let i = 2; i <= NEXT_SLIME.maxSlimes; i++) await players.createSlime(database, { houseId: h.id, name: `Слайм ${i}`, q: first.q, r: first.r });
+    for (const skill of ['foraging', 'cooking', 'woodcutting']) {
+      const last = (await players.listSlimesOfHouse(database, h.id)).at(-1);
+      await database.query('INSERT INTO slime_skills (slime_id, skill, practice, mastered_at) VALUES ($1, $2, 20, now()) ON CONFLICT DO NOTHING', [last.id, skill]);
+    }
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity: createActivityService({ database, clock }) });
+    registerInspirationHandlers(bot, { database, inspiration, ...screen });
+    const ctx = createCtx(big);
+    await bot.sendCallback(ctx, 's:list');
+    let text = ctx.out.edits.at(-1).text;
+    expect(text).toContain(`Слаймов в роду: ${NEXT_SLIME.maxSlimes} из ${NEXT_SLIME.maxSlimes}`);
+    expect(text).toContain('страница 1 из 3');
+    expect(text).toContain('предел на время теста');
+    expect(text.length).toBeLessThanOrEqual(4096);
+    expect((text.match(/🟢 |🔸 /g) || []).length).toBe(SLIMES_PAGE); // на странице — 8 слаймов
+    let b = buttons(ctx.out.edits.at(-1).extra);
+    expect(b).toContain('s:list:1');
+    expect(b).not.toContain('s:list:0');
+    expect(b).not.toContain('s:new');
+    await bot.sendCallback(ctx, 's:list:2');
+    text = ctx.out.edits.at(-1).text;
+    expect(text).toContain('страница 3 из 3');
+    expect(text).toContain('Слайм 20');
+    b = buttons(ctx.out.edits.at(-1).extra);
+    expect(b).toContain('s:list:1');
+    expect(b).not.toContain('s:list:3');
+    // Новый слайм — нельзя, даже с порогом.
+    await bot.sendCallback(ctx, 's:new');
+    expect(ctx.out.answers.pop()).toMatchObject({ show_alert: true, text: expect.stringContaining('предел') });
+    expect(await players.listSlimesOfHouse(database, h.id)).toHaveLength(NEXT_SLIME.maxSlimes);
+    // Шапка экрана: все 20 слаймов по 5 в ряд, без «Ещё»; всего кнопок < 100.
+    await bot.sendCallback(ctx, 'm:slime');
+    const main = ctx.out.edits.at(-1);
+    const sw = buttons(main.extra).filter((d) => d.startsWith('m:slime@'));
+    expect(sw).toHaveLength(NEXT_SLIME.maxSlimes);
+    expect(SWITCHER_MAX).toBe(NEXT_SLIME.maxSlimes);
+    expect(main.extra.reply_markup.inline_keyboard.filter((row) => row.every((b) => b.callback_data.startsWith('m:slime@')))).toHaveLength(4);
+    expect(main.extra.reply_markup.inline_keyboard.flat().some((b) => b.text.includes('Ещё'))).toBe(false); // «🔁 Ещё» не нужна — показаны все
+    expect(main.extra.reply_markup.inline_keyboard.every((row) => row.length > 0)).toBe(true); // пустых рядов нет
+    expect(buttons(main.extra).length).toBeLessThan(100);
   });
 });

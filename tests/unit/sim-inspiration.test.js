@@ -44,5 +44,10 @@ describe('вдохновение: правила (техдизайн слоя 5)
     expect(insp.nextSlimeStatus({ slimes, lastMastered: 3, now: NOW }).ok).toBe(true);
     process.env.INSPIRATION_MODE = 'test';
     expect(insp.nextSlimeStatus({ slimes: [{ name: 'В', inspired_until: null }], lastMastered: 3, now: NOW }).ok).toBe(true);
+    // Предел рода на время теста (GDD §3.1): при 20 слаймах — full, нового нет даже с порогом.
+    const { NEXT_SLIME } = require('../../src/constants/inspiration');
+    const many = Array.from({ length: NEXT_SLIME.maxSlimes }, (_, i) => ({ name: `С${i}`, inspired_until: null }));
+    expect(insp.nextSlimeStatus({ slimes: many, lastMastered: 3, now: NOW })).toMatchObject({ ok: false, full: true, max: NEXT_SLIME.maxSlimes, count: NEXT_SLIME.maxSlimes });
+    expect(insp.nextSlimeStatus({ slimes: many.slice(1), lastMastered: 3, now: NOW })).toMatchObject({ ok: true, full: false });
   });
 });

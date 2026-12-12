@@ -19,13 +19,17 @@ const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD } = require('../constants/recipes');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
+const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
 const { JOB_POSTS, JOBS } = require('../constants/jobs');
 
 const pct = (x) => Math.round(x * 100);
 
 /** Разделы по порядку и числа для их текстов. */
 const SECTIONS = Object.freeze({
-  start: () => ({ trialDays: INSPIRATION.trialDays, nextSlime: NEXT_SLIME.masteredSkills, steps: require('../sim/tutorial').STEPS.length }),
+  start: () => ({
+    trialDays: INSPIRATION.trialDays, nextSlime: NEXT_SLIME.masteredSkills, maxSlimes: NEXT_SLIME.maxSlimes,
+    steps: require('../sim/tutorial').STEPS.length, page: SLIMES_PAGE, emoji: SLIME_EMOJI.length
+  }),
   needs: () => ({
     fatigueMax: FATIGUE.max, afkSleep: AFK.sleepAtFatigue, sleepPerHour: FATIGUE.sleepRecoveryPerHour,
     slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),
