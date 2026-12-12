@@ -499,10 +499,13 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     if (slime.activity?.type === 'fight') await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [slime.id]);
     await items.addGear(database, slime.id, { typeKey: 'club', durability: 40 });
     await bot.sendCallback(ctx, 'a:inv');
-    const eq = buttons(ctx.out.edits.pop().extra).find((b) => b.startsWith('a:eq:'));
+    const bag = ctx.out.edits.pop();
+    expect(bag.text).toContain('🏏 Дубина'); // в сумке у вещи написано, что она даёт (GDD §3.13.1)
+    expect(bag.text).toContain('— Натиск +3');
+    const eq = buttons(bag.extra).find((b) => b.startsWith('a:eq:'));
     await bot.sendCallback(ctx, eq);
     const gear = ctx.out.edits.pop();
-    expect(gear.text).toContain('Оружие: 🏏 Дубина (40/40)');
+    expect(gear.text).toContain('Оружие: 🏏 Дубина (40/40) — Натиск +3'); // что даёт вещь (GDD §3.13.1)
     await bot.sendCallback(ctx, 'a:uq:weapon');
     expect(ctx.out.edits.pop().text).not.toContain('Дубина');
   });

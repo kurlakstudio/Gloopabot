@@ -28,4 +28,22 @@ function poisonEffect(t, poisonKey) {
   });
 }
 
-module.exports = { qualityMark, stackName, poisonEffect };
+/**
+ * Что даёт снаряжение (GDD §3.13.1): «Натиск +3», «броня 3», «инструмент: Лесозаготовка»,
+ * «Горное дело −25 % времени». Показывается в сумке и на экране снаряжения — иначе бонусы
+ * одежды в игре никому не видны (пожелание игрока 2026-12-12).
+ */
+function gearBonus(ctx, typeKey) {
+  const g = require('../constants/equipment').GEAR[typeKey];
+  if (!g) return '';
+  const parts = [];
+  for (const [action, n] of Object.entries(g.damage || {})) if (n) parts.push(ctx.t('gear.bonus_damage', { skill: ctx.t(`skill.${action}`), n }));
+  if (g.armor) parts.push(ctx.t('gear.bonus_armor', { n: g.armor }));
+  if (g.tool?.skill) parts.push(ctx.t('gear.bonus_tool', { skill: ctx.t(`skill.${g.tool.skill}`) }));
+  for (const [skill, m] of Object.entries(g.gatherSpeed || {})) {
+    if (m < 1) parts.push(ctx.t('gear.bonus_speed', { skill: ctx.t(`skill.${skill}`), pct: Math.round((1 - m) * 100) }));
+  }
+  return parts.join(', ');
+}
+
+module.exports = { qualityMark, stackName, poisonEffect, gearBonus };

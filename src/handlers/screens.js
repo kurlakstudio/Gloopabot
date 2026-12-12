@@ -9,7 +9,7 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { describeNeighbourhood } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
-const { stackName, qualityMark, poisonEffect } = require('./item-view');
+const { stackName, qualityMark, poisonEffect, gearBonus } = require('./item-view');
 const players = require('../repositories/players');
 const pvpSim = require('../sim/pvp');
 const world = require('../repositories/world');
@@ -641,7 +641,8 @@ async function itemsSection(db, ctx, slime) {
     if (GEAR[it.type_key]) {
       lines.push(ctx.t('inventory.gear_item', {
         item: ctx.t(`item.${it.type_key}`), quality: qualityMark(ctx, it.quality), maker,
-        dur: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it)
+        dur: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it),
+        bonus: gearBonus(ctx, it.type_key) // что даёт (GDD §3.13.1)
       }));
       if (can(ctx, 'equip')) kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.type_key}`) }), `a:eq:${it.id}`).row();
       const plan = equipment.repairPlan(it);

@@ -3,7 +3,7 @@
 // Действия разделов «Дела» и «Вещи»: добыча, охота и бой, сон, ремесло, еда, снаряжение, навыки.
 // Сами экраны разделов — screens.js.
 
-const { poisonEffect } = require('./item-view');
+const { poisonEffect, gearBonus } = require('./item-view');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark } = require('./item-view');
 const knowledgeService = require('../services/knowledgeService');
@@ -196,7 +196,8 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
         if (!it) continue;
         lines.push(ctx.t('gear.slot_item', {
           slot: ctx.t(`slot.${slot}`), item: ctx.t(`item.${it.type_key}`),
-          dur: Math.round(it.durability), durMax: equipment.maxDurability(it)
+          dur: Math.round(it.durability), durMax: equipment.maxDurability(it),
+          bonus: gearBonus(ctx, it.type_key) // что даёт (GDD §3.13.1)
         }));
         kb.text(ctx.t('gear.unequip', { item: ctx.t(`item.${it.type_key}`) }), `a:uq:${slot}`).row();
         const plan = equipment.repairPlan(it);
