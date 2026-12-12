@@ -13,6 +13,7 @@ const adminLand = require('../services/adminLandService');
 const adminBandit = require('../services/adminBanditService');
 const adminHut = require('../services/adminHutService');
 const adminStarter = require('../services/adminStarterService');
+const adminAutoplay = require('../services/adminAutoplayService');
 const coords = require('../sim/coords');
 
 function adminOnly(handler) {
@@ -70,7 +71,7 @@ function parseHutsResetArgs(arg) {
   return n <= adminHut.HUT_HERBS_MAX ? n : null;
 }
 
-function registerAdminHandlers(bot, { database }) {
+function registerAdminHandlers(bot, { database, combat = null }) {
   // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
   // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
   bot.command('admin_land', adminOnly(async (ctx) => {
@@ -157,6 +158,27 @@ function registerAdminHandlers(bot, { database }) {
       return;
     }
     await ctx.reply(ctx.t('admin.starter_done', coords.params(r.cell)));
+  }));
+
+  // /admin_stump — выбранный (свободный) слайм входит в самоиграйку и бьётся с пнём, как «Задира»:
+  // проверить выход из самоиграйки ходом в бою (GDD §3.5.7, баг 2026-12-12). Аргументов нет.
+  bot.command('admin_stump', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim() || !combat) {
+      await ctx.reply(ctx.t('admin.stump_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await adminAutoplay.startStumpFight(database, combat, user.selected_slime_id, new Date());
+    logAdminAction(ctx, 'stump', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.stump_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t(r.already ? 'admin.stump_already' : 'admin.stump_done'));
   }));
 
   // /admin_reroll_name [ru|en] — выбранному слайму новое случайное стартовое имя.

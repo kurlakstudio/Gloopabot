@@ -100,7 +100,7 @@ const pvp = createPvpService({ database, clock: systemClock, activity, combat })
 registerPvpHandlers(bot, { database, activity, pvp, ...screen });
 registerWarHandlers(bot, { database, activity, ...screen });
 registerPartyHandlers(bot, { database, pvp, ...screen });
-registerAdminHandlers(bot, { database });
+registerAdminHandlers(bot, { database, combat });
 // Последним: непонятный текст — подсказка, а не тишина.
 registerFallbackHandlers(bot);
 

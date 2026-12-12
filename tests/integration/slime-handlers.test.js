@@ -102,7 +102,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     registerLifeHandlers(bot, { database, activity, combat, ...screen });
     const afk = createAfkService({ database, clock, movement, activity, combat });
     registerAfkHandlers(bot, { database, afk, ...screen });
-    registerAdminHandlers(bot, { database });
+    registerAdminHandlers(bot, { database, combat });
   });
 
   afterAll(async () => {
@@ -768,6 +768,57 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(stranger.out.replies).toHaveLength(0);
     const after = await players.getSlime(database, before.id);
     expect([after.q, after.r]).toEqual([before.q, before.r]);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
+  test('/admin_stump: свободный слайм — самоиграйка и бой с пнём (повтор — «уже»); ход в бою — самоиграйка выкл.; занятый, АФК, аргумент — отказ; не админу — тишина', async () => {
+    const { manualTakeover } = require('../../src/handlers/manual-takeover');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, autoplay_since = NULL, state = 'alive' WHERE id = $1", [id]);
+
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_stump');
+    expect(admin.out.replies.pop().text).toContain('бьётся с пнём');
+    let s = await players.getSlime(database, id);
+    expect(s.activity).toMatchObject({ type: 'fight', monster: 'stump', afk: true });
+    expect(s.autoplay_since).not.toBeNull();
+    await bot.sendCommand(admin, 'admin_stump');
+    expect(admin.out.replies.pop().text).toContain('уже бьётся с пнём');
+
+    // Экран «Дела»: подсказка самоиграйки и «Вернуться к бою».
+    await bot.sendCallback(admin, 'm:work');
+    expect(admin.out.edits.at(-1).text).toContain('🌀 Это самоиграйка');
+    // Ход в бою — ручное действие: самоиграйка выключена, бой — игрока.
+    const press = { ...createCtx(2005), callbackQuery: { data: 'f:block' } };
+    await manualTakeover({ database, afk: null })(press, async () => {});
+    await combat.act(id, 'block');
+    s = await players.getSlime(database, id);
+    expect(s.autoplay_since).toBeNull();
+    expect(s.activity).toMatchObject({ type: 'fight', afk: false });
+
+    // Бой (не в самоиграйке) — занят.
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_stump');
+    expect(admin.out.replies.pop().text).toContain('Слайм занят');
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = true WHERE id = $1', [id]);
+    await bot.sendCommand(admin, 'admin_stump');
+    expect(admin.out.replies.pop().text).toContain('АФК');
+    await database.query('UPDATE slimes SET afk = false WHERE id = $1', [id]);
+    admin.match = 'x';
+    await bot.sendCommand(admin, 'admin_stump');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_stump');
+    expect((await players.getSlime(database, id)).activity).toBeNull();
+
+    const stranger = createCtx(2001);
+    stranger.match = '';
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    const before = (await players.getSlime(database, sid)).activity;
+    await bot.sendCommand(stranger, 'admin_stump');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await players.getSlime(database, sid)).activity).toEqual(before);
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 

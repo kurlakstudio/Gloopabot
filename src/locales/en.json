@@ -6583,6 +6583,12 @@
     "starter_busy": "The slime is busy — tap “⏹ Stop” first (and turn AFK off), then /admin_starter.",
     "starter_dead": "The slime is dead — wait for it to revive.",
     "starter_done": "🛡 The slime is at the starter zone center — cell {{x}}, {{y}}.",
+    "stump_usage": "Usage: /admin_stump — the selected slime (free, alive, no AFK) goes into idle play and fights a stump, like the Brawler. No arguments.",
+    "stump_done": "🪵 The slime is fighting a stump in idle play. Open «🔨 Work».",
+    "stump_already": "🪵 The slime is already fighting a stump in idle play. Open «🔨 Work».",
+    "stump_busy": "The slime is busy — press «⏹ Stop» first, then /admin_stump.",
+    "stump_afk": "The slime is in AFK — turn it off, then /admin_stump.",
+    "stump_dead": "The slime is dead — wait for it to revive.",
     "no_slime": "You don't have a slime yet. Tap /start."
   },
   "bot": {
