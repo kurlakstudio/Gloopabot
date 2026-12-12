@@ -102,7 +102,8 @@ function createApiRouter({ database, houseEvents, actions, heartbeatMs = SSE_HEA
   api.get('/locale/:lang', compression(), (req, res) => {
     const dict = LOCALES[req.params.lang];
     if (!dict) return res.status(404).json({ error: 'not_found' });
-    res.set('Cache-Control', 'public, max-age=3600');
+    // no-cache + ETag (Express ставит сам): новые ключи видны сразу после деплоя, без тела — 304.
+    res.set('Cache-Control', 'no-cache');
     return res.json(dict);
   });
 
