@@ -49,9 +49,15 @@ async function markEventFailedAttempt(db, eventId, { error, retryAt, maxAttempts
   );
 }
 
+// Канал живого обновления сайта (GDD §13.8): NOTIFY при записи в журнал рода и в очередь
+// сообщений; web-дино слушает его и раздаёт игрокам по SSE. Внутри транзакции уведомление
+// уходит при COMMIT.
+const HOUSE_EVENTS_CHANNEL = 'house_events';
+
 async function addJournalEntry(db, { houseId, slimeId = null, type, params = {} }) {
   await db.query(
-    'INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, $3, $4)',
+    `WITH ins AS (INSERT INTO journal_entries (house_id, slime_id, type, params) VALUES ($1, $2, $3, $4))
+     SELECT pg_notify('${HOUSE_EVENTS_CHANNEL}', json_build_object('houseId', $1::int, 'type', $3::text)::text)`,
     [houseId, slimeId, type, JSON.stringify(params)]
   );
 }
@@ -70,7 +76,9 @@ async function enqueueMessage(db, { chatId, kind = 'text', payload }) {
     }
   }
   await db.query(
-    'INSERT INTO outbox (chat_id, kind, payload) VALUES ($1, $2, $3)',
+    `WITH ins AS (INSERT INTO outbox (chat_id, kind, payload) VALUES ($1, $2, $3))
+     SELECT pg_notify('${HOUSE_EVENTS_CHANNEL}', json_build_object('houseId', h.id, 'type', 'message')::text)
+       FROM houses h WHERE h.user_id = $1`,
     [chatId, kind, JSON.stringify(payload)]
   );
 }
@@ -108,6 +116,7 @@ async function markOutboxFailedAttempt(db, id, maxAttempts) {
 }
 
 module.exports = {
+  HOUSE_EVENTS_CHANNEL,
   scheduleEvent, cancelEvent, claimDueEvent, markEventDone, markEventFailedAttempt,
   addJournalEntry, enqueueMessage, claimOutboxBatch, markOutboxSent, markOutboxSkipped, markOutboxFailedAttempt
 };

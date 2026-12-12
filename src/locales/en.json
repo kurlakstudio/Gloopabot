@@ -8298,5 +8298,27 @@
       "You were gone a long time, so I did… something. A scenario would be more useful.",
       "My own boss! Though your scenario would turn out smarter."
     ]
+  },
+  "web": {
+    "title": "Gloopabot",
+    "tagline": "Slimes live on their own — you decide how",
+    "guest_title": "Guest mode",
+    "guest_text": "Log in with Telegram — it is the same account as in the bot. The world map and the chronicle for guests are coming later.",
+    "login_dev": "Log in as developer",
+    "login_hint": "The “Log in with Telegram” button works only on the domain set for the bot in BotFather (/setdomain).",
+    "logout": "Log out",
+    "loading": "Loading…",
+    "error": "Could not load: {{code}}",
+    "slimes": "Slimes of the house",
+    "selected": "selected in the bot",
+    "hp": "Health",
+    "stamina": "Stamina",
+    "fatigue": "Fatigue",
+    "food": "Food",
+    "activity": "Now",
+    "position": "Cell ({{x}}, {{y}})",
+    "start_hint": "To get digests in Telegram, press Start in the bot @{{bot}}.",
+    "live": "live updates",
+    "nameless": "Nameless house"
   }
 }

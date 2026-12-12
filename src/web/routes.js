@@ -1,0 +1,153 @@
+'use strict';
+
+const express = require('express');
+const players = require('../repositories/players');
+const { ensurePlayer } = require('../services/playerService');
+const { SUPPORTED_LANGUAGES, normalizeLanguage } = require('../locales');
+const { verifyWidgetData } = require('./telegramAuth');
+const session = require('./session');
+const { slimeView } = require('../views/slimeView');
+
+// API сайта (GDD §13.8). JSON без текста: ключи локалей переводит клиент.
+
+const SSE_HEARTBEAT_MS = 25000;
+const LOCALES = {};
+for (const lang of SUPPORTED_LANGUAGES) LOCALES[lang] = require(`../locales/${lang}.json`);
+
+/** Имя бота для виджета входа: BOT_USERNAME из окружения, иначе getMe по токену (один раз). */
+function botUsernameResolver({ fetchImpl = globalThis.fetch } = {}) {
+  let cached = process.env.BOT_USERNAME || null;
+  return async () => {
+    if (cached) return cached;
+    if (!process.env.BOT_TOKEN || !fetchImpl) return null;
+    try {
+      const res = await fetchImpl(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/getMe`);
+      const json = await res.json();
+      cached = json?.result?.username || null;
+    } catch (err) {
+      console.error('[WEB] getMe не удался:', err.message);
+    }
+    return cached;
+  };
+}
+
+/** Игрок сессии: пользователь, род, выбранный слайм. null — сессии нет или игрока нет в базе. */
+async function loadMe(database, userId) {
+  const user = await players.getUser(database, userId);
+  if (!user) return null;
+  const house = await players.getHouseByUser(database, userId);
+  if (!house) return null;
+  const slimes = await players.listSlimesOfHouse(database, house.id);
+  const slime = slimes.find((s) => s.id === user.selected_slime_id) || slimes[0] || null;
+  return { user, house, slime };
+}
+
+function meJson({ user, house, slime }) {
+  return {
+    user: { id: Number(user.user_id), firstName: user.first_name, username: user.username },
+    lang: SUPPORTED_LANGUAGES.includes(user.language) ? user.language : normalizeLanguage(user.language),
+    house: { id: house.id, name: house.name },
+    slime: slime ? { id: slime.id, name: slime.name, emoji: slime.emoji || null } : null
+  };
+}
+
+/** Вход: игрок есть — не трогаем язык и имя из бота без нужды (upsertUser их перезаписывает). */
+async function loginAs(database, { id, firstName, username, acceptLanguage }) {
+  const existing = await players.getUser(database, id);
+  const language = existing ? existing.language : normalizeLanguage(String(acceptLanguage || '').split(',')[0]);
+  return ensurePlayer(database, {
+    userId: id, username: username ?? existing?.username ?? null, firstName: firstName ?? existing?.first_name ?? null, language
+  });
+}
+
+function createApiRouter({ database, houseEvents, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
+  const api = express.Router();
+  api.use(express.json({ limit: '64kb' }));
+  api.use(session.sessionMiddleware);
+
+  const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+
+  api.get('/config', wrap(async (req, res) => {
+    res.json({ botUsername: await botUsername(), devLogin: Boolean(devLoginId()) });
+  }));
+
+  api.post('/auth/telegram', wrap(async (req, res) => {
+    const check = verifyWidgetData(req.body, process.env.BOT_TOKEN);
+    if (!check.ok) return res.status(401).json({ error: check.reason });
+    await loginAs(database, { ...check.user, acceptLanguage: req.headers['accept-language'] });
+    session.setSessionCookie(res, check.user.id);
+    const me = await loadMe(database, check.user.id);
+    return res.json(meJson(me));
+  }));
+
+  // Вход без Telegram для локальной разработки: WEB_DEV_LOGIN_ID=<telegram id>, не в production.
+  api.post('/auth/dev', wrap(async (req, res) => {
+    const id = devLoginId();
+    if (!id) return res.status(404).json({ error: 'not_found' });
+    await loginAs(database, { id, firstName: (await players.getUser(database, id)) ? null : 'Dev', username: null, acceptLanguage: req.headers['accept-language'] });
+    session.setSessionCookie(res, id);
+    return res.json(meJson(await loadMe(database, id)));
+  }));
+
+  api.post('/auth/logout', (req, res) => {
+    session.clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  api.get('/locale/:lang', (req, res) => {
+    const dict = LOCALES[req.params.lang];
+    if (!dict) return res.status(404).json({ error: 'not_found' });
+    res.set('Cache-Control', 'public, max-age=3600');
+    return res.json(dict);
+  });
+
+  api.use(session.requireUser);
+
+  api.get('/me', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    return res.json(meJson(me));
+  }));
+
+  api.get('/slime/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const view = await slimeView(database, me, req.params.id ?? me.slime?.id);
+    if (!view) return res.status(404).json({ error: 'not_found' });
+    return res.json(view);
+  }));
+
+  // SSE: события своего рода. Клиент перечитывает read-модели по событию (EventSource переподключается сам).
+  api.get('/events', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+    res.write(`retry: 3000\nevent: hello\ndata: ${JSON.stringify({ houseId: me.house.id })}\n\n`);
+    const unsubscribe = houseEvents.subscribe(me.house.id, (event) => {
+      res.write(`event: house\ndata: ${JSON.stringify(event)}\n\n`);
+    });
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), heartbeatMs);
+    req.on('close', () => { clearInterval(heartbeat); unsubscribe(); });
+  }));
+
+  api.use((req, res) => res.status(404).json({ error: 'not_found' }));
+  // eslint-disable-next-line no-unused-vars
+  api.use((err, req, res, next) => {
+    console.error('[WEB] API:', err);
+    res.status(500).json({ error: 'internal' });
+  });
+  return api;
+}
+
+function devLoginId() {
+  if (process.env.NODE_ENV === 'production') return null;
+  const id = Number(process.env.WEB_DEV_LOGIN_ID);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+module.exports = { createApiRouter, loadMe, meJson, SSE_HEARTBEAT_MS };

@@ -23,3 +23,6 @@ Thumbs.db
 scripts/tmp-*.js
 scripts/tmp-*.py
 scripts/tmp-*.sql
+
+# Сборка сайта
+web/dist/
