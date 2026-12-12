@@ -101,6 +101,10 @@ const AFK_ROUTE = Object.freeze({
   craft: { cooking: 'buildings/tavern', smithing: 'buildings/smithy', tanning: 'buildings/tannery', weaving: 'buildings/weaving', carpentry: 'buildings/_site' }
 });
 
+// Границы стран на карте окрестности: сдвиг линии внутрь клетки (доля от вершины к центру),
+// прозрачность полосы, толщина линии и полосы — своя страна толще.
+const REALM_BORDER = Object.freeze({ inset: 0.11, bandAlpha: 0.5, line: { own: 5, other: 4 }, band: { own: 20, other: 16 } });
+
 // Ратуша крупнее с размером поселения (GDD §3.9.4): 1 посёлок … 4 столица — множитель OBJECT_SIZE.building.
 const TOWN_HALL_SCALE = Object.freeze({ 1: 1, 2: 1.12, 3: 1.24, 4: 1.36 });
 
@@ -150,5 +154,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE
+  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, REALM_BORDER
 };

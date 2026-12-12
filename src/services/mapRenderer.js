@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK, COORDS
+  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK, COORDS, REALM_BORDER
 } = require('../constants/map-render');
 const coords = require('../sim/coords');
 const atmosphere = require('./mapAtmosphere');
@@ -599,6 +599,25 @@ function drawBorders(ctx, t) {
   ctx.restore();
 }
 
+/** Границы стран: полупрозрачная полоса цвета страны внутри клетки и линия по ней (своя — толще). */
+function drawRealmBorders(ctx, t) {
+  if (!t.realmBorders?.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const b of t.realmBorders) {
+    const k = b.own ? 'own' : 'other';
+    for (const [color, width] of [[b.band, REALM_BORDER.band[k]], ['rgba(255, 250, 240, 0.7)', REALM_BORDER.line[k] + 2], [b.color, REALM_BORDER.line[k]]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 // ── Объекты ─────────────────────────────────────────────────────────────────
 const FALLBACK_COLORS = {
   building: '#e0574a', boss: '#7b3fa0', monster: '#c8463a', self: '#2fc79a', house: '#4f8fe0', other: '#f08a3c'
@@ -993,6 +1012,7 @@ function renderMapScene(scene) {
   // Клетки → холмы (шире клетки — поверх соседей) → границы → объекты, всё сзади вперёд.
   for (const row of scene.rows) for (const t of row.tiles) drawTile(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
+  for (const row of scene.rows) for (const t of row.tiles) drawRealmBorders(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
   for (const row of scene.rows) for (const o of row.objects) drawObjectShadow(ctx, o);
   for (const row of scene.rows) for (const o of row.objects) drawObject(ctx, o);

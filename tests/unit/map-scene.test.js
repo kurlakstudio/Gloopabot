@@ -518,4 +518,36 @@ describe('mapScene', () => {
     expect(bossCell({ resource: 'ruins' }, cells, [{ q: 3, r: 1 }, { q: 2, r: 5 }])).toEqual({ q: 2, r: 5 });
     expect(bossCell({ resource: 'ruins' }, cells, [])).toBeNull();
   });
+
+  test('границы стран: ребро к другой стране или ничьей земле — линия цвета страны; край острова и стартовая зона — нет', () => {
+    const { realmColor } = require('../../src/services/biomeMap');
+    // Территория 1 (q ≤ 0) — своя страна 7, территория 2 (q = 1) — чужая страна 9, 3 (q ≥ 2) — ничья.
+    const cells = world(() => 'meadow', (q) => (q <= 0 ? 1 : q === 1 ? 2 : 3));
+    const realms = { 1: { rulerId: 7, own: true }, 2: { rulerId: 9, own: false } };
+    const s = scene({ cells, realms });
+    const own = tileAt(s, 0, 0);
+    expect(own.realm).toEqual({ rulerId: 7, own: true });
+    // (0,0) граничит с (1,0) и (1,-1) — чужая страна: два ребра своей линии.
+    expect(own.realmBorders).toHaveLength(2);
+    expect(own.realmBorders.every((b) => b.color === realmColor(7).hex && b.own)).toBe(true);
+    // Внутри страны и у края острова границы нет.
+    expect(tileAt(s, -1, 0).realmBorders).toEqual([]);
+    expect(tileAt(s, -2, 0).realmBorders).toEqual([]);
+    // Чужая страна рисует свою линию на тех же рёбрах — видны обе; к ничьей земле — тоже граница.
+    const theirs = tileAt(s, 1, 0);
+    expect(theirs.realmBorders.length).toBeGreaterThan(2);
+    expect(theirs.realmBorders.every((b) => b.color === realmColor(9).hex && !b.own)).toBe(true);
+    expect(tileAt(s, 2, 0).realm).toBeNull();
+    expect(tileAt(s, 2, 0).realmBorders).toEqual([]);
+    // Линия — внутри своей клетки (ближе к центру, чем ребро).
+    const b = own.realmBorders[0];
+    const mid = { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 };
+    expect(Math.hypot(mid.x - own.x, mid.y - own.y)).toBeLessThan(MAP_RENDER.hexSize * 0.86);
+    // Без стран — как раньше; страна в подписи сцены (кеш картинки).
+    expect(scene({ cells }).tiles.every((t) => !t.realm && !t.realmBorders.length)).toBe(true);
+    expect(sceneSignature(s)).not.toBe(sceneSignature(scene({ cells })));
+    // Стартовая зона — не страна.
+    const starter = scene({ cells: cells.map((c) => ({ ...c, is_starter_zone: c.territory_id === 1 })), realms });
+    expect(tileAt(starter, 0, 0).realm).toBeNull();
+  });
 });

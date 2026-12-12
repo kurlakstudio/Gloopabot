@@ -152,7 +152,12 @@ function drawRegionLabels(ctx, layout, kit) {
  * @param {{q,r}|null} center клетка слайма: рядом с ней название страны уходит вниз, под метку
  * @returns {{ rulerId, name, own, color, cells: {q,r,x,y}[], edges, label: {x,y} }[]}
  */
-function buildRealms(layout, { territories, houses }, selfHouseId, nameOf, center = null) {
+/**
+ * Правитель (род без господина) каждой территории с владельцем и правитель рода игрока. Страна — род-
+ * правитель и все его вассалы (GDD §3.8.3). Нужна карте биома и карте окрестности (границы стран).
+ * @returns {{ owner: Map<number, number|null>, selfRuler: number|null, byId: Map<number, object> }}
+ */
+function territoryRulers({ territories, houses }, selfHouseId) {
   const byId = new Map(houses.map((h) => [Number(h.id), h]));
   const rulerOf = (id) => {
     let h = byId.get(Number(id));
@@ -164,7 +169,11 @@ function buildRealms(layout, { territories, houses }, selfHouseId, nameOf, cente
     return h ? Number(h.id) : null;
   };
   const owner = new Map(territories.map((t) => [Number(t.id), rulerOf(t.owner_house_id)]));
-  const selfRuler = selfHouseId ? rulerOf(selfHouseId) : null;
+  return { owner, selfRuler: selfHouseId ? rulerOf(selfHouseId) : null, byId };
+}
+
+function buildRealms(layout, own, selfHouseId, nameOf, center = null) {
+  const { owner, selfRuler, byId } = territoryRulers(own, selfHouseId);
   const realms = new Map();
   const at = new Map();
   for (const c of layout.cells) {
@@ -849,5 +858,5 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
 }
 
 module.exports = { BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute,
-  afkAct, afkRoute, drawAfkRoutes
+  afkAct, afkRoute, drawAfkRoutes, territoryRulers
 };

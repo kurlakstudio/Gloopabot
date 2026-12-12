@@ -11,6 +11,7 @@ const world = require('../repositories/world');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
 const mapScene = require('./mapScene');
+const { territoryRulers } = require('./biomeMap');
 const defaultRenderer = require('./mapRenderer');
 const { MAP_RENDER } = require('../constants/map-render');
 
@@ -59,10 +60,17 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
       info.cells = await world.listTerritoryCells(db, tid);
       info.ruins = (await land.listBuildings(db, tid)).filter((b) => b.status === 'abandoned').map((b) => ({ q: b.q, r: b.r }));
     }
+    // Страны видимых территорий — для границ стран (GDD §15.5).
+    const { owner, selfRuler } = territoryRulers(await world.listRealmOwnership(db), slime.house_id ?? null);
+    const realms = {};
+    for (const c of inner) {
+      const ruler = c.territory_id != null ? owner.get(Number(c.territory_id)) : null;
+      if (ruler != null) realms[c.territory_id] = { rulerId: ruler, own: ruler === selfRuler };
+    }
     const me = slimes.find((s) => s.id === slime.id);
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,
-      cells, buildings, slimes: slimes.filter((s) => s.id !== slime.id), territories, lang, now: now()
+      cells, buildings, slimes: slimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now()
     });
   }
 

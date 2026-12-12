@@ -257,6 +257,7 @@ describe('mapPhotoService', () => {
     jest.spyOn(neighbourhood, 'listBuildingsAround').mockResolvedValue([]);
     jest.spyOn(neighbourhood, 'listSlimesAround').mockResolvedValue([{ id: 1, q: 0, r: 0, house_id: 1, outlaw: false }]);
     jest.spyOn(neighbourhood, 'territoriesInfo').mockResolvedValue({ 1: { counts: { meadow: 1 }, reserves: [], bosses: [] } });
+    jest.spyOn(require('../../src/repositories/world'), 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
   });
   afterEach(() => jest.restoreAllMocks());
 

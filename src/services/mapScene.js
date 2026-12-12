@@ -13,9 +13,10 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { MONSTERS } = require('../constants/monsters');
 const { translate } = require('../locales');
+const { realmColor } = require('./biomeMap');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND,
-  TOWN_HALL_SCALE
+  TOWN_HALL_SCALE, REALM_BORDER
 } = require('../constants/map-render');
 
 const SQRT3 = Math.sqrt(3);
@@ -104,6 +105,7 @@ function slotPoint(tile, slot) {
  * @param {object[]} [input.slimes] слаймы в окрестности (кроме своего): id, q, r, house_id, outlaw
  * @param {boolean} [input.selfOutlaw]
  * @param {Object<number, {reserves, counts, bosses}>} [input.territories]
+ * @param {Object<number, {rulerId, own}>} [input.realms] страна территории (правитель, своя ли) — границы стран
  * @param {string} input.lang
  * @param {Date} input.now
  */
@@ -122,7 +124,7 @@ function buildMapScene(input) {
       x: p.x, y: p.y, elevation: TERRAIN_ELEVATION[cell.terrain] || 0,
       side: TERRAIN_SIDE[cell.terrain] || 'earth', distance: hex.distance(center, cell),
       flooded: flooded.has(cell.terrain),
-      borders: [], objects: [], icons: [], _cell: cell, _free: new Set(Object.keys(SLOTS))
+      borders: [], realmBorders: [], objects: [], icons: [], _cell: cell, _free: new Set(Object.keys(SLOTS))
     });
   }
   const tileAt = new Map(tiles.map((t) => [hex.key(t.q, t.r), t]));
@@ -150,6 +152,30 @@ function buildMapScene(input) {
       const va = vertex(t, a);
       const vb = vertex(t, b);
       t.borders.push({ x1: va.x, y1: va.y, x2: vb.x, y2: vb.y });
+    }
+  }
+
+  // Границы стран (GDD §15.5): ребро, за которым другая страна или ничья земля, — линия цвета
+  // страны с полупрозрачной полосой, чуть внутри своей клетки: у двух стран на одном ребре видны обе.
+  // Стартовая зона — не страна; край острова — не граница.
+  const realms = input.realms || {};
+  const realmOf = (t) => (t.territoryId != null && !t._cell.is_starter_zone ? realms[t.territoryId] || null : null);
+  for (const t of tiles) {
+    const realm = realmOf(t);
+    t.realm = realm ? { rulerId: realm.rulerId, own: !!realm.own } : null;
+  }
+  for (const t of tiles) {
+    if (!t.realm) continue;
+    const color = realmColor(t.realm.rulerId);
+    for (const dir of hex.DIRECTION_KEYS) {
+      const n = hex.neighbor(t.q, t.r, dir);
+      const other = tileAt.get(hex.key(n.q, n.r));
+      if (!other || other.realm?.rulerId === t.realm.rulerId) continue;
+      const [a, b] = EDGE_OF_DIR[dir];
+      const inset = (v) => ({ x: v.x + (t.x - v.x) * REALM_BORDER.inset, y: v.y + (t.y - v.y) * REALM_BORDER.inset });
+      const va = inset(vertex(t, a));
+      const vb = inset(vertex(t, b));
+      t.realmBorders.push({ x1: va.x, y1: va.y, x2: vb.x, y2: vb.y, color: color.hex, band: color.fill(REALM_BORDER.bandAlpha), own: t.realm.own });
     }
   }
 
@@ -483,7 +509,7 @@ function climateOf(now, lang) {
 function sceneSignature(scene) {
   const round = (n) => Math.round(n);
   return JSON.stringify({
-    t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0,
+    t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0, t.realm ? [t.realm.rulerId, t.realm.own ? 1 : 0] : 0,
       t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.size, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),

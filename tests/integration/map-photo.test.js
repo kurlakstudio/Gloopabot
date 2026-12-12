@@ -156,6 +156,27 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(scene.context.every((c) => hex.distance(me, c) > 2)).toBe(true);
   });
 
+  test('сцена из БД: территория рода у слайма — его страна, граница с ничьей землёй', async () => {
+    const me = await slimeOf(3001);
+    // Слайм — на клетке вне стартовой зоны, рядом с другой территорией.
+    const { rows: [cell] } = await database.query(
+      `SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+        WHERE NOT t.is_starter_zone AND EXISTS (SELECT 1 FROM cells n WHERE n.territory_id <> c.territory_id
+          AND abs(n.q - c.q) + abs(n.r - c.r) + abs(n.q + n.r - c.q - c.r) = 2)
+        ORDER BY c.q, c.r LIMIT 1`
+    );
+    await database.query('UPDATE territories SET owner_house_id = $1 WHERE id = $2', [me.house_id, cell.territory_id]);
+    try {
+      const scene = await mapPhoto.sceneFor(database, { ...me, q: cell.q, r: cell.r }, 'ru');
+      const mine = scene.tiles.filter((t) => t.territoryId === cell.territory_id);
+      expect(mine.every((t) => t.realm && t.realm.own && t.realm.rulerId === me.house_id)).toBe(true);
+      expect(mine.some((t) => t.realmBorders.length > 0)).toBe(true);
+      expect(scene.tiles.filter((t) => t.territoryId !== cell.territory_id).every((t) => !t.realm)).toBe(true);
+    } finally {
+      await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = $1', [cell.territory_id]);
+    }
+  });
+
   test('🗺 — фото с подписью экрана карты и той же клавиатурой', async () => {
     const ctx = createCtx(3001);
     await bot.sendHears(ctx, '🗺');
