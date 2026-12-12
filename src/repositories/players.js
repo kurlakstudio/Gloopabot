@@ -4,15 +4,24 @@
 
 async function upsertUser(db, { userId, username, firstName, language }) {
   const { rows } = await db.query(
-    `INSERT INTO users (user_id, username, first_name, language)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO users (user_id, username, first_name, language, last_active_at)
+     VALUES ($1, $2, $3, $4, now())
      ON CONFLICT (user_id) DO UPDATE
        SET username = EXCLUDED.username, first_name = EXCLUDED.first_name,
-           language = EXCLUDED.language, updated_at = now()
+           language = EXCLUDED.language, updated_at = now(), last_active_at = now()
      RETURNING *`,
     [userId, username || null, firstName || null, language]
   );
   return rows[0];
+}
+
+/** Игрок что-то нажал или написал: last_active_at — не чаще раза в минуту (GDD §13.4). */
+async function touchActive(db, userId) {
+  await db.query(
+    `UPDATE users SET last_active_at = now()
+      WHERE user_id = $1 AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute')`,
+    [userId]
+  );
 }
 
 async function getUser(db, userId) {
@@ -181,7 +190,7 @@ module.exports = {
   getHouseUser,
   renameHouse,
   setNotificationSettings, setTimezoneOffset,
-  upsertUser, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
+  upsertUser, touchActive, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
   setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy
 };

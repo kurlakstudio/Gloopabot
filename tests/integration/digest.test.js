@@ -126,6 +126,40 @@ describeDb('слой 4: сводки и уведомления (PostgreSQL)', ()
     await players.setNotificationSettings(database, USER, {});
   });
 
+  test('длинная сводка (> 4096) — несколькими сообщениями, кнопки под последним (баг альфы)', async () => {
+    await database.query("UPDATE outbox SET status = 'sent' WHERE status = 'pending'");
+    const api = fakeApi();
+    const block = (i) => `🟢 <b>Слайм ${i}</b>\n` + Array.from({ length: 12 }, (_, k) => `🧺 строка ${k} `.padEnd(40, '·')).join('\n');
+    const text = ['☀️ <b>Сводка</b>', ...Array.from({ length: 10 }, (_, i) => block(i))].join('\n\n');
+    expect(text.length).toBeGreaterThan(4096);
+    await events.enqueueMessage(database, {
+      chatId: USER, kind: 'digest',
+      payload: { text, buttons: [{ key: 'digest.btn_open', data: 's:open' }] }
+    });
+    await createSender({ database, api, clock, logger: { error: () => {} } }).runOnce();
+    expect(api.sent.length).toBeGreaterThan(1);
+    for (const m of api.sent) expect(m.text.length).toBeLessThanOrEqual(4096);
+    expect(api.sent.slice(0, -1).every((m) => !m.extra.reply_markup)).toBe(true);
+    expect(buttons(api.sent[api.sent.length - 1].extra)).toEqual(['s:open']);
+    const { rows } = await database.query("SELECT status FROM outbox WHERE kind = 'digest' ORDER BY id DESC LIMIT 1");
+    expect(rows[0].status).toBe('sent');
+  });
+
+  test('last_active_at: новый игрок — сразу, касание — не чаще раза в минуту, сводка не трогает (баг альфы)', async () => {
+    const get = async () => (await players.getUser(database, USER)).last_active_at;
+    expect(await get()).not.toBeNull();
+    await database.query("UPDATE users SET last_active_at = now() - interval '10 minutes' WHERE user_id = $1", [USER]);
+    const old = await get();
+    await players.touchActive(database, USER);
+    const fresh = await get();
+    expect(fresh.getTime()).toBeGreaterThan(old.getTime());
+    await players.touchActive(database, USER);
+    expect((await get()).getTime()).toBe(fresh.getTime());
+    clock.set(new Date('2026-12-08T18:00:00Z'));
+    await database.transaction((db) => digest.handleDigestEvent(db, { payload: { userId: USER } }));
+    expect((await get()).getTime()).toBe(fresh.getTime());
+  });
+
   test('лента мира: «первым освоил» — один раз, в обе языковые темы', async () => {
     process.env.WORLD_FEED_CHAT_ID = '-100123';
     process.env.WORLD_FEED_THREAD_RU = '11';

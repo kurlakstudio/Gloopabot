@@ -65,6 +65,36 @@ function renderFeed(payload) {
   return `${head}\n${body}\n\n${tags}`;
 }
 
+/** Предел длины сообщения Telegram. */
+const TELEGRAM_TEXT_LIMIT = 4096;
+
+/**
+ * Длинная сводка — несколькими сообщениями (GDD §8.1.1): режем по пустым строкам (блоки слаймов),
+ * блок длиннее предела — по строкам; теги HTML в сводке не переходят через строку.
+ */
+function splitLongText(text, limit = TELEGRAM_TEXT_LIMIT) {
+  if (text.length <= limit) return [text];
+  const parts = [];
+  let cur = '';
+  const push = (piece, sep) => {
+    if (!cur) { cur = piece; return; }
+    if (cur.length + sep.length + piece.length <= limit) { cur += sep + piece; return; }
+    parts.push(cur);
+    cur = piece;
+  };
+  for (const block of text.split('\n\n')) {
+    if (block.length <= limit) { push(block, '\n\n'); continue; }
+    let first = true;
+    for (const line of block.split('\n')) {
+      // Строка длиннее предела — в сводке их нет, но не теряем сообщение: режем грубо.
+      const chunks = line.length <= limit ? [line] : line.match(new RegExp(`[\\s\\S]{1,${limit}}`, 'g'));
+      for (const c of chunks) { push(c, first ? '\n\n' : '\n'); first = false; }
+    }
+  }
+  if (cur) parts.push(cur);
+  return parts;
+}
+
 /** Ходы боя и ПК — с меткой слайма (GDD §8.6): ход уйдёт тому, о ком сообщение. */
 function tagKeyboard(keyboard, slimeId) {
   if (!slimeId || !keyboard?.inline_keyboard) return keyboard;
@@ -181,9 +211,14 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
             continue;
           }
           if (msg.kind === 'digest') {
-            await api.sendMessage(msg.chat_id, msg.payload.text, {
-              parse_mode: 'HTML', reply_markup: renderButtons(msg.payload, msg.language)
-            });
+            // Кнопки — под последней частью.
+            const parts = splitLongText(msg.payload.text);
+            for (let i = 0; i < parts.length; i++) {
+              const last = i === parts.length - 1;
+              await api.sendMessage(msg.chat_id, parts[i], {
+                parse_mode: 'HTML', ...(last ? { reply_markup: renderButtons(msg.payload, msg.language) } : {})
+              });
+            }
           } else if (msg.kind === 'feed') {
             // Летопись: язык, группа (@имя или id) и тема форума — из сообщения, не из игрока.
             const sent = await api.sendMessage(msg.payload.chat || msg.chat_id, renderFeed(msg.payload), {
@@ -240,4 +275,4 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
   return { runOnce, start, stop };
 }
 
-module.exports = { createSender, renderMessage, renderFeed, renderButtons, shouldSkip };
+module.exports = { createSender, renderMessage, renderFeed, renderButtons, shouldSkip, splitLongText, TELEGRAM_TEXT_LIMIT };

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Альфа Gloopabot: первая ночь</title>
+<meta name="claude:search" content="Отчёт для тестеров альфа-теста игры про слаймов в Telegram: сколько игроков и слаймов, чем они занимались за первую ночь, что построено и что ещё никто не сделал. Сочные зелёные цвета, крупные цифры, столбики активности по часам и списки навыков и ресурсов.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2{line-height:1.05;margin:0 0 14px;font-weight:900}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Первая ночь альфы: слаймы не спали</h1>
+      <p>Альфа-тест Gloopabot стартовал 11 декабря вечером. Вот что вы с вашими слаймами успели натворить к утру 12-го.</p>
+      <div class="kpis">
+        <div class="kpi"><b>27</b><span>игроков</span></div>
+        <div class="kpi"><b>40</b><span>слаймов</span></div>
+        <div class="kpi"><b>6 395</b><span>записей в журналах</span></div>
+        <div class="kpi"><b>83</b><span>освоенных навыка</span></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="Слайм спит на травке под луной">
+      <circle cx="262" cy="50" r="26" fill="#f6ffde"/><circle cx="252" cy="44" r="22" fill="#7ed321"/>
+      <ellipse cx="160" cy="214" rx="140" ry="16" fill="#5fae16"/>
+      <path d="M70 210 C60 150 100 96 160 96 C220 96 262 150 250 210 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5"/>
+      <ellipse cx="128" cy="130" rx="18" ry="10" fill="#fff" opacity=".7"/>
+      <path d="M120 165 q12 8 24 0 M176 165 q12 8 24 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M150 188 q10 6 20 0" stroke="#10240f" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <text x="214" y="108" font-family="Nunito,sans-serif" font-weight="900" font-size="22" fill="#10240f">z</text>
+      <text x="232" y="88" font-family="Nunito,sans-serif" font-weight="900" font-size="28" fill="#10240f">Z</text>
+    </svg>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>Вы ушли спать, а слаймы продолжили жить</h2>
+    <p>Записи в журналах родов по часам. Пик пришёл около полуночи, но и в 3–5 утра каждый час жили больше двадцати родов: в АФК и самоиграйке слаймы собирают, ходят и дерутся сами.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Записей в журнале за час, 11.12 18:00 — 12.12 08:00 по времени сервера. Под столбиком — число родов, у которых в этот час что-то случилось.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Чем заняты слаймы</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">Каждый третий поход за ресурсами пустой. Бой — чаще бегство, чем победа: 184 против 60. Трусливые охотники, мы вас видим.</p>
+    </div>
+    <div>
+      <h2>Самые прокачанные навыки</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Суммарная практика всех слаймов. Собирательство — уже у кого-то 100.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Что лежит в сумках</h2>
+      <div class="bars" id="bag"></div>
+    </div>
+    <div>
+      <h2>Мир начинает строиться</h2>
+      <ul>
+        <li><b>21 слайм из 40</b> уже ушёл за пределы стартовой зоны.</li>
+        <li><b>2 шалаша</b> достроены, ещё <b>9</b> строятся.</li>
+        <li><b>4 усадьбы</b> заложены — ни одна пока не достроена. Чья будет первой?</li>
+        <li><b>3 рода</b> назвали свои страны.</li>
+        <li><b>4 раза</b> слаймы помогли строить чужому роду. Спасибо, добрые слизни.</li>
+        <li><b>Своё АФК-поведение</b> настроили только 2 игрока, а 23 слайма живут в самоиграйке. Загляните в редактор сценариев: там можно сказать слайму, что собирать и когда бежать домой.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Ещё никто не сделал — можно стать первым в летописи</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Что починили по итогам ночи</h2>
+    <ul>
+      <li><b>Сводка большого рода не доходила.</b> Если слаймов много, сводка не влезала в одно сообщение Telegram и терялась. Теперь она приходит несколькими сообщениями подряд, кнопки — под последним.</li>
+      <li><b>Учёт активности.</b> Бот не отмечал, когда вы заходили в игру, поэтому мы не видели, сколько людей играет каждый день. Теперь отмечает.</li>
+    </ul>
+    <p style="margin-top:14px">Нашли баг, что-то непонятно или просто смешно — пишите в группу. Каждый отзыв читаем.</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Срез на 12 декабря 2026, 09:15. Числа — по всем игрокам альфы, включая разработчика.</div></footer>
+
+<script>
+{
+const esc = (s) => String(s);
+const hours = [[18,84,5],[19,129,10],[20,180,12],[21,196,16],[22,230,21],[23,266,23],[0,264,25],[1,211,23],[2,249,22],[3,230,21],[4,205,21],[5,200,21],[6,166,20],[7,150,21],[8,157,18]];
+const maxH = Math.max(...hours.map(h => h[1]));
+document.getElementById('hours').innerHTML = hours.map(([h, n, r]) =>
+  `<div title="${h}:00 — ${n} записей, ${r} родов"><em>${n}</em><i style="height:${n / maxH * 80}%"></i><small>${String(h).padStart(2,'0')}</small><small>${r}</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${esc(l)}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('ru')}</b></div>`).join('');
+};
+bars('acts', [['Удачный сбор',2034],['Пустой сбор',1073],['Дошёл куда шёл',1021],['Блуждания',889],['Смастерил',193],['Сбежал из боя',184],['Промах на охоте',167],['Выспался',100],['Победа в бою',60],['Шаг стройки',48]], [1,5]);
+bars('skills', [['Собирательство',1133],['Странствие',948],['Блок',371],['Натиск',246],['Кулинария',192],['Плевок',186],['Скрытность',138],['Лесозаготовка',100]]);
+bars('bag', [['Травы',353],['Ягоды',101],['Лён',57],['Древесина',42],['Хитин',26],['Дикие злаки',19],['Мясо',19],['Шкуры',17]]);
+
+const zero = [['Медная монета','Ни у кого ни одной. Где-то бродят монетные големы.'],['Лот на рынке','Рынок пуст — продайте первые травы.'],['Квест','Доска квестов ждёт первого заказчика.'],['Достроенная усадьба','Четыре стройки, ни одной крыши.'],['Группа','Никто ещё не ходил вместе.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>
