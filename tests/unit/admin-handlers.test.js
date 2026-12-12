@@ -1,4 +1,4 @@
-const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -48,6 +48,12 @@ describe('админ-команды: разбор аргументов и дос
   test('/admin_item: оловянной руды нет — синтаксис (2026-12-12)', () => {
     expect(parseItemArgs('tin_ore 5')).toBeNull();
     expect(parseItemArgs('copper_ore 4')).toEqual({ item: 'copper_ore', n: 4 });
+  });
+
+  test('/admin_master: ключ навыка; прочее — синтаксис', () => {
+    expect(parseSkillArgs(' Foraging ')).toBe('foraging');
+    expect(parseSkillArgs('mining')).toBe('mining');
+    for (const bad of ['', undefined, 'magic', 'foraging 2']) expect(parseSkillArgs(bad)).toBeNull();
   });
 
   test('adminOnly: только ID из ADMIN_IDS', async () => {

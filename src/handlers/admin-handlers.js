@@ -16,6 +16,7 @@ const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
 const adminTerrain = require('../services/adminTerrainService');
+const adminSkill = require('../services/adminSkillService');
 const coords = require('../sim/coords');
 
 /**
@@ -25,6 +26,15 @@ const coords = require('../sim/coords');
 function parseTerrainArgs(arg) {
   const a = String(arg || '').trim().toLowerCase();
   return adminTerrain.terrainKeys().includes(a) ? a : null;
+}
+
+/**
+ * Аргумент /admin_master: ключ навыка (foraging, mining…).
+ * @returns {string|null}
+ */
+function parseSkillArgs(arg) {
+  const a = String(arg || '').trim().toLowerCase();
+  return adminSkill.skillKeys().includes(a) ? a : null;
 }
 
 function adminOnly(handler) {
@@ -226,6 +236,24 @@ function registerAdminHandlers(bot, { database, combat = null }) {
     await ctx.reply(ctx.t(r.already ? 'admin.terrain_already' : 'admin.terrain_done', { terrain: ctx.t(`terrain.${terrain}`), ...coords.params(r.cell) }));
   }));
 
+  // /admin_master <навык> — у выбранного слайма навык освоен: поставить его в сценарий и
+  // включить АФК на стенде (GDD §5). Повтор — «уже освоен».
+  bot.command('admin_master', adminOnly(async (ctx) => {
+    const skill = parseSkillArgs(ctx.match);
+    if (!skill) {
+      await ctx.reply(ctx.t('admin.master_usage', { list: adminSkill.skillKeys().join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminSkill.masterSkill(db, user.selected_slime_id, skill, new Date()));
+    logAdminAction(ctx, 'master', { slimeId: user.selected_slime_id, skill, ...r });
+    await ctx.reply(ctx.t(r.already ? 'admin.master_already' : 'admin.master_done', { skill: ctx.t(`skill.${skill}`) }));
+  }));
+
   // /admin_stump — выбранный (свободный) слайм входит в самоиграйку и бьётся с пнём, как «Задира»:
   // проверить выход из самоиграйки ходом в бою (GDD §3.5.7, баг 2026-12-12). Аргументов нет.
   bot.command('admin_stump', adminOnly(async (ctx) => {
@@ -265,4 +293,4 @@ function registerAdminHandlers(bot, { database, combat = null }) {
   }));
 }
 
-module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, adminOnly };

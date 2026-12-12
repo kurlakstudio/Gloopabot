@@ -820,6 +820,36 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_master: навык выбранного слайма освоен (повтор — «уже»), практика прежняя; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    await database.query("DELETE FROM slime_skills WHERE slime_id = $1 AND skill = 'fishing'", [id]);
+    await items.saveSkill(database, id, 'fishing', { practice: 3, manual_successes: 1, mastered_at: null }, new Date());
+    admin.match = 'fishing';
+    await bot.sendCommand(admin, 'admin_master');
+    expect(admin.out.replies.pop().text).toBe('🎓 Навык «Рыболовство» у выбранного слайма освоен.');
+    const sk = await items.getSkill(database, id, 'fishing');
+    expect(sk.mastered_at).not.toBeNull();
+    expect(sk.practice).toBe(3);
+    await bot.sendCommand(admin, 'admin_master');
+    expect(admin.out.replies.pop().text).toContain('уже освоен');
+    expect((await items.getSkill(database, id, 'fishing')).mastered_at).toEqual(sk.mastered_at);
+    admin.match = 'magic';
+    await bot.sendCommand(admin, 'admin_master');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_master');
+
+    const stranger = createCtx(2001);
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    await database.query("DELETE FROM slime_skills WHERE slime_id = $1 AND skill = 'fishing'", [sid]);
+    stranger.match = 'fishing';
+    await bot.sendCommand(stranger, 'admin_master');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await items.getSkill(database, sid, 'fishing')).mastered_at).toBeNull();
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('«Дела» в АФК: строка занятия начинается с «🧠 В АФК ·»; выключил АФК — метки нет (GDD §8.2)', async () => {
     const admin = createCtx(2005);
     const id = (await players.getUser(database, 2005)).selected_slime_id;
