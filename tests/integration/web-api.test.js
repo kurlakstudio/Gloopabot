@@ -299,6 +299,36 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await get('/api/map/image?lang=ru')).headers['cache-control']).toBe('private, no-cache');
     });
 
+    test('живая карта: слои ground (JPEG) и top (PNG) со своими ETag, объекты сцены и их спрайты', async () => {
+      const m = (await get('/api/map?lang=ru')).body;
+      expect(m.motion).toBeNull();
+      expect(m.scene.tint).toMatch(/^#[0-9a-f]{6}$/);
+      const self = m.scene.objects.filter((o) => o.self);
+      expect(self).toHaveLength(1);
+      expect(self[0]).toMatchObject({ type: 'slime', h: expect.any(Number), sprite: expect.stringMatching(/^\/api\/map\/sprite\?t=slime&a=slimes%2Fself/) });
+      expect(self[0].sprite).toMatch(/&v=/);
+      expect(self[0].shadow).toContain('p=shadow');
+      expect((await get('/api/map/image?lang=ru&layer=sky')).status).toBe(400);
+      expect((await get('/api/map/sprite?t=slime&a=../../etc&h=50')).status).toBe(400);
+      if (!hasCanvas) return;
+      const ground = await get(`/api/map/image?lang=ru&layer=ground&v=${m.scene.signature}`);
+      expect(ground.status).toBe(200);
+      expect(ground.headers['content-type']).toBe('image/jpeg');
+      expect(ground.headers.etag).toBe(`"${m.scene.signature}-ground"`);
+      expect(ground.headers['cache-control']).toContain('immutable');
+      const top = await get(`/api/map/image?lang=ru&layer=top&v=${m.scene.signature}`);
+      expect(top.headers['content-type']).toBe('image/png');
+      expect(top.headers.etag).toBe(`"${m.scene.signature}-top"`);
+      expect((await get('/api/map/image?lang=ru&layer=top').set('If-None-Match', top.headers.etag)).status).toBe(304);
+      // Спрайт — без входа (арт), с версией ассетов — кеш на год; повтор — из памяти, те же байты.
+      const sprite = await request(app).get(self[0].sprite);
+      expect(sprite.status).toBe(200);
+      expect(sprite.headers['content-type']).toBe('image/png');
+      expect(sprite.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect(Buffer.compare(sprite.body, (await request(app).get(self[0].sprite)).body)).toBe(0);
+      expect((await request(app).get(self[0].shadow)).status).toBe(200);
+    });
+
     test('шаг стрелкой — путь; повтор — already_moving ключом move.error_*; в пути только «Стоп»; стоп', async () => {
       const m = (await get('/api/map')).body;
       const step = m.actions.find((a) => a.name === 'step');
@@ -312,6 +342,9 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       const moving = (await get('/api/map')).body;
       expect(moving.actions).toEqual([{ name: 'stop' }]);
       expect(moving.route).toEqual([{ q: step.q, r: step.r }]);
+      // Живая карта: шаг из своей клетки в соседнюю, начало (step_at) и приход (next_at).
+      expect(moving.motion).toEqual({ from: { q: slime.q, r: slime.r }, to: { q: step.q, r: step.r }, startsAt: s.activity.step_at, arrivesAt: s.activity.next_at });
+      expect(Date.parse(moving.motion.arrivesAt) - Date.parse(moving.motion.startsAt)).toBe(step.stepMs);
       expect((await post('stop')).body.result.stopped).toBe(true);
       expect((await post('step', { dir: 'up' })).status).toBe(400);
     });

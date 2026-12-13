@@ -849,7 +849,8 @@ function drawObject(ctx, o) {
 
 /** Полоска здоровья босса и запас дичи под монстром — поверх всех объектов. */
 function drawObjectBars(ctx, o) {
-  const h = o.barH || o.size;
+  // Слой top рисует полоски без drawObject — высоту фигуры берёт сам (молодой босс без своей картинки — ×0.7).
+  const h = o.barH || (o.type === 'boss' || o.type === 'monster' ? objectSprite(o).h : o.size);
   if (o.type === 'boss' && o.maxHp > 0) drawHpBar(ctx, o.x, o.y - h - 8, Math.max(60, h * 0.8), o.hp / o.maxHp);
   if (o.type === 'monster' && o.reserve) drawReserveBar(ctx, o.x, o.y + h * 0.13 + 8, o.reserve);
 }
@@ -1018,27 +1019,36 @@ function drawRealmLabel(ctx, l) {
   ctx.restore();
 }
 
+// Слои картинки: all — целиком (бот); сайт рисует объекты сам (спрайты renderObjectSprite) между
+// слоями ground — земля (JPEG) и top — полоски, погода, значки, подписи, рамка (PNG с прозрачностью).
+const LAYERS = new Set(['all', 'ground', 'top']);
+
 /**
- * Картинка сцены. @returns {Buffer|null} JPEG; null — canvas недоступен.
+ * Картинка сцены. layer: 'all' (по умолчанию) — всё, как в боте; 'ground' — земля с тоном кадра
+ * (сезон и затемнение непогодой) без объектов; 'top' — всё, что поверх объектов, на прозрачном фоне.
+ * all = ground + объекты (тень, фигура) + top, тем же порядком.
+ * @returns {Buffer|null} JPEG (all, ground) или PNG (top); null — canvas недоступен.
  */
-function renderMapScene(scene) {
+function renderMapScene(scene, { layer = 'all' } = {}) {
   if (!canvasLib) return null;
+  if (!LAYERS.has(layer)) throw new Error(`renderMapScene: неизвестный слой ${layer}`);
   const cv = canvasLib.createCanvas(scene.width, scene.height);
   const ctx = cv.getContext('2d');
   SEASON = scene.climate?.season || null;
   WEATHER = scene.climate?.weather || null;
   framePatterns.clear();
-  drawBackground(ctx, scene);
-  drawIslandShadow(ctx, scene);
-  // Клетки → холмы (шире клетки — поверх соседей) → границы → объекты, всё сзади вперёд.
-  for (const row of scene.rows) for (const t of row.tiles) drawTile(ctx, t);
-  for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
-  for (const row of scene.rows) for (const t of row.tiles) drawRealmBorders(ctx, t);
-  for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
-  for (const row of scene.rows) for (const o of row.objects) drawObjectShadow(ctx, o);
-  for (const row of scene.rows) for (const o of row.objects) drawObject(ctx, o);
+  if (layer !== 'top') drawGround(ctx, scene);
+  if (layer === 'all') {
+    for (const row of scene.rows) for (const o of row.objects) drawObjectShadow(ctx, o);
+    for (const row of scene.rows) for (const o of row.objects) drawObject(ctx, o);
+  }
+  if (layer === 'ground') {
+    atmosphere.drawAtmosphereTint(ctx, scene);
+    return cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });
+  }
   for (const row of scene.rows) for (const o of row.objects) drawObjectBars(ctx, o);
-  atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
+  if (layer === 'all') atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
+  else atmosphere.drawAtmosphereEffects(ctx, scene, { loadAsset, seededRandom });
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
   for (const t of scene.tiles) drawCoords(ctx, t);
@@ -1046,7 +1056,49 @@ function renderMapScene(scene) {
   for (const l of scene.realmLabels || []) drawRealmLabel(ctx, l);
   atmosphere.drawClimateBadge(ctx, scene, { font: FONT_FAMILY, ink: INK });
   drawFrame(ctx, scene);
-  return cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });
+  return layer === 'top' ? cv.toBuffer('image/png') : cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });
+}
+
+/** Земля: фон, тень острова, клетки → холмы (шире клетки — поверх соседей) → границы, сзади вперёд. */
+function drawGround(ctx, scene) {
+  drawBackground(ctx, scene);
+  drawIslandShadow(ctx, scene);
+  for (const row of scene.rows) for (const t of row.tiles) drawTile(ctx, t);
+  for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
+  for (const row of scene.rows) for (const t of row.tiles) drawRealmBorders(ctx, t);
+  for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
+}
+
+// Поле вокруг объекта на его спрайте: контур и свечение монстра, пятно под ногами, запасные фигуры.
+const SPRITE_PAD = 32;
+
+/**
+ * Спрайт объекта сцены для сайта (PNG с прозрачностью): part 'body' — как drawObject (пятно и кольцо
+ * у монстра, контур, накладка), без кольца своего слайма (его рисует браузер); 'shadow' — тень, как
+ * drawObjectShadow. Точка опоры объекта (o.x, o.y) — ровно в центре холста: браузер ставит спрайт
+ * с anchor 0.5 и может сжимать и подбрасывать фигуру вокруг ног.
+ * @param {{type, asset, size, fallbackAsset?, young?, rare?, overlay?, season?}} spec — mapSprites.parseSpriteQuery
+ * @returns {Buffer|null} PNG; null — canvas недоступен.
+ */
+function renderObjectSprite(spec, part = 'body') {
+  if (!canvasLib) return null;
+  SEASON = spec.season || null;
+  WEATHER = null;
+  const o = {
+    type: spec.type, asset: spec.asset, size: spec.size, fallbackAsset: spec.fallbackAsset || null,
+    young: Boolean(spec.young), rare: Boolean(spec.rare), overlay: spec.overlay || null
+  };
+  const { img, h } = objectSprite(o);
+  const w = img ? (img.width / img.height) * h : h;
+  // Полуширина и полувысота от точки опоры до края всего, что рисуется (с запасом SPRITE_PAD).
+  const halfW = Math.ceil((part === 'shadow' ? Math.max(1.5 * w, 0.4 * h) : Math.max(w / 2, 0.6 * h)) + SPRITE_PAD);
+  const halfH = Math.ceil(h + SPRITE_PAD);
+  const cv = canvasLib.createCanvas(halfW * 2, halfH * 2);
+  const ctx = cv.getContext('2d');
+  const at = { ...o, x: halfW, y: halfH };
+  if (part === 'shadow') drawObjectShadow(ctx, at);
+  else drawObject(ctx, at);
+  return cv.toBuffer('image/png');
 }
 
 /** Двойная рамка листа карты. */
@@ -1063,4 +1115,4 @@ function drawingKit() {
   return { canvasLib, font: FONT_FAMILY, seededRandom, PARCHMENT, INK, TERRAIN_COLORS, loadAsset };
 }
 
-module.exports = { renderMapScene, isAvailable, assetsVersion, clearAssetCache, drawingKit, outlinedSprite, monsterLook, drawCoords };
+module.exports = { renderMapScene, renderObjectSprite, LAYERS, isAvailable, assetsVersion, clearAssetCache, drawingKit, outlinedSprite, monsterLook, drawCoords };

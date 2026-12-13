@@ -3,7 +3,9 @@
 // Read-модель экрана «🗺 Карта» (GDD §13.8, §15.5; docs/tech/web-client.md §3.5): геометрия сцены
 // окрестности (та же, что рисует бот — mapScene) для наложения в браузере, стрелки шага, кто рядом,
 // цели «Идти к…», метки, доступные действия. Сама картинка — JPEG тем же рендерером
-// (GET /api/map/image), подпись сцены — в scene.signature для кеша.
+// (GET /api/map/image), подпись сцены — в scene.signature для кеша. Живая карта сайта берёт слои
+// земли и верха (?layer=ground|top), а объекты рисует сама — спрайты по scene.objects, ход слайма
+// анимирует по motion.
 
 const crypto = require('crypto');
 const hex = require('../sim/hex');
@@ -20,6 +22,8 @@ const land = require('../repositories/land');
 const waypoints = require('../services/waypointService');
 const { starterExit } = require('../services/starterExitService');
 const { MAP_RENDER } = require('../constants/map-render');
+const { spriteQuery } = require('../services/mapSprites');
+const { frameTint } = require('../services/mapAtmosphere');
 const { describeNeighbourhood } = require('../handlers/map-describe');
 const { translate } = require('../locales');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable } = require('./common');
@@ -50,8 +54,50 @@ function climateOf(now) {
   return { season: s.key, day: Math.floor((now - s.startsAt) / worldSim.DAY) + 1, weather: worldSim.weatherAt(now).key };
 }
 
-/** Геометрия сцены для наложения в браузере: клетки с экранными координатами и что на них. */
-function geometryOf(scene, lang) {
+const round1 = (n) => Math.round(n * 10) / 10;
+
+/**
+ * Объекты сцены для живой карты сайта — в порядке рисования рендерера (ряды сзади вперёд, в ряду по
+ * y): точка опоры (ноги) в координатах сцены, адреса спрайтов фигуры и тени. self — свой слайм
+ * (браузер рисует под ним кольцо и двигает его по motion); h — высота фигуры (кольцо, прыжок).
+ */
+function objectsOf(scene, assets) {
+  const season = scene.climate?.season || null;
+  const v = assets ? `&v=${encodeURIComponent(assets)}` : '';
+  return scene.rows.flatMap((row) => row.objects).map((o) => ({
+    type: o.type, x: round1(o.x), y: round1(o.y), h: Math.round(o.size), self: Boolean(o.self),
+    sprite: `/api/map/sprite?${spriteQuery(o, season)}${v}`,
+    shadow: `/api/map/sprite?${spriteQuery(o, season, 'shadow')}${v}`
+  }));
+}
+
+/**
+ * Текущий шаг слайма в пути (GDD §15.2) для анимации на сайте: из какой клетки, в какую, когда шаг
+ * начался и когда слайм будет в следующей клетке. Начало — activity.step_at (пишет movementService);
+ * у занятий без него — next_at минус время шага в эту клетку (стрелка с сезоном, погодой, перегрузом).
+ * @returns {{from:{q,r}, to:{q,r}, startsAt:string, arrivesAt:string}|null}
+ */
+function motionOf(slime, arrows) {
+  const act = slime.activity;
+  if (!act || act.type !== 'move' || !act.next_at || !Array.isArray(act.path)) return null;
+  const to = act.path[act.step];
+  if (!to) return null;
+  const arrivesAt = new Date(act.next_at);
+  let startsAt = act.step_at ? new Date(act.step_at) : null;
+  if (!startsAt || Number.isNaN(startsAt.getTime())) {
+    const arrow = arrows.find((a) => a.q === to.q && a.r === to.r);
+    if (!arrow?.stepMs) return null;
+    startsAt = new Date(arrivesAt.getTime() - arrow.stepMs);
+  }
+  if (Number.isNaN(arrivesAt.getTime()) || startsAt >= arrivesAt) return null;
+  return { from: { q: slime.q, r: slime.r }, to: { q: to.q, r: to.r }, startsAt: startsAt.toISOString(), arrivesAt: arrivesAt.toISOString() };
+}
+
+/**
+ * Геометрия сцены для наложения в браузере: клетки с экранными координатами и что на них, объекты
+ * для живой карты и цвет, которым их красит погода (tint). assets — версия ассетов (кеш спрайтов).
+ */
+function geometryOf(scene, lang, { assets = null } = {}) {
   // xy — координаты для игрока («x, y», sim/coords), x/y — экранные.
   const tiles = scene.tiles.map((t) => ({
     q: t.q, r: t.r, xy: coords.display(t.q, t.r), x: Math.round(t.x), y: Math.round(t.y), terrain: t.terrain, territoryId: t.territoryId, distance: t.distance,
@@ -69,7 +115,9 @@ function geometryOf(scene, lang) {
     tiles,
     context: scene.context.map((c) => ({ q: c.q, r: c.r, xy: coords.display(c.q, c.r), x: Math.round(c.x), y: Math.round(c.y), terrain: c.terrain, distance: c.distance, passable: isPassable(c.terrain) })),
     labels: scene.labels.map((l) => ({ territoryId: l.territoryId, text: l.text, x: Math.round(l.x), y: Math.round(l.y) })),
-    realmLabels: (scene.realmLabels || []).map((l) => ({ text: l.text, own: Boolean(l.own), color: l.color, x: Math.round(l.x), y: Math.round(l.y) }))
+    realmLabels: (scene.realmLabels || []).map((l) => ({ text: l.text, own: Boolean(l.own), color: l.color, x: Math.round(l.x), y: Math.round(l.y) })),
+    objects: objectsOf(scene, assets),
+    tint: frameTint(scene.climate)
   };
 }
 
@@ -180,7 +228,8 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
     arrows,
     overload: load.over,
     route: remainingRoute(slime.activity),
-    scene: scene ? geometryOf(scene, lang) : null,
+    motion: motionOf(slime, arrows),
+    scene: scene ? geometryOf(scene, lang, { assets: mapPhoto?.assetsVersion ? mapPhoto.assetsVersion() : null }) : null,
     targets,
     waypoints: marks,
     actions: mapActions(slime, { arrows, targets, marks }, unlocked)
@@ -199,4 +248,4 @@ function imageSignature(scene, lang) {
   return crypto.createHash('sha1').update(`${lang}|${mapScene.sceneSignature(scene)}`).digest('hex').slice(0, 16);
 }
 
-module.exports = { mapView, mapModel, mapActions, arrowsOf, climateOf, geometryOf, gotoTargetsOf, imageSignature, DIRS };
+module.exports = { mapView, mapModel, mapActions, arrowsOf, climateOf, geometryOf, objectsOf, motionOf, gotoTargetsOf, imageSignature, DIRS };

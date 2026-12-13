@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type BiomeView, type Dir, type GotoTarget, type MapView, type Named } from '../lib/api';
 import { useLocale } from '../lib/locale';
@@ -7,10 +7,13 @@ import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
 import { MapCanvas } from '../components/MapCanvas';
+import { clockOffset } from '../lib/motion';
 import { Html } from '../components/Html';
 
 const pick = (lang: 'ru' | 'en', n: Named | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
 const GRID: Dir[][] = [['nw', 'ne'], ['w', 'e'], ['sw', 'se']];
+/** Перечитать карту через столько мс после прихода в клетку (шаг уже применён планировщиком). */
+const ARRIVAL_REFETCH_MS = 600;
 
 /** Подпись цели «Идти к…» — как у кнопок бота (goto-targets.js). */
 function targetLabel(t: (k: string, p?: Record<string, string | number | undefined>) => string, lang: 'ru' | 'en', g: GotoTarget): string {
@@ -31,6 +34,17 @@ export function MapPage() {
   const [showBiome, setShowBiome] = useState(false);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const action = useAction(slimeId);
+  // Шаг пути кончается — перечитать карту чуть позже прихода: новая клетка, новая сцена (живая карта
+  // доводит слайма сама, событие рода приходит не на каждый шаг).
+  const arrivesAt = view.data?.motion?.arrivesAt;
+  const offsetMs = view.data ? clockOffset(view.data.now, view.dataUpdatedAt) : 0;
+  const refetch = view.refetch;
+  useEffect(() => {
+    if (!arrivesAt) return;
+    const delay = Date.parse(arrivesAt) - (Date.now() + offsetMs) + ARRIVAL_REFETCH_MS;
+    const id = window.setTimeout(() => { refetch(); }, Math.max(ARRIVAL_REFETCH_MS, delay));
+    return () => window.clearTimeout(id);
+  }, [arrivesAt, offsetMs, refetch]);
   if (view.isPending) return <p>{t('web.loading')}</p>;
   if (view.isError) return <p className="err">{t('web.error', { code: (view.error as Error).message })}</p>;
   const m = view.data!;
@@ -42,7 +56,7 @@ export function MapPage() {
   const gotoActions = m.actions.filter((a): a is Extract<Action, { name: 'goto' }> => a.name === 'goto');
   const targetOf = (key: string) => m.targets!.find((g) => g.key === key)!;
   const wp = m.waypoints!;
-  const imageUrl = m.scene ? `/api/map/image/${m.slime.id}?lang=${lang}&v=${m.scene.signature}` : null;
+  const imageBase = m.scene ? `/api/map/image/${m.slime.id}?lang=${lang}` : null;
 
   const ownerLine = () => {
     if (cell.starterZone) return t('land.starter');
@@ -67,8 +81,9 @@ export function MapPage() {
         <section className="scenario a11y" aria-label={t('web.map_a11y')}>
           {m.description.map((line, i) => (line ? <Html key={i} text={line} /> : <br key={i} />))}
         </section>
-      ) : m.scene && imageUrl ? (
-        <MapCanvas scene={m.scene} imageUrl={imageUrl} center={{ q: cell.q, r: cell.r }} route={m.route ?? []} lang={lang}
+      ) : m.scene && imageBase ? (
+        <MapCanvas scene={m.scene} imageBase={imageBase} center={{ q: cell.q, r: cell.r }} route={m.route ?? []} lang={lang}
+          motion={m.motion ?? null} offsetMs={offsetMs}
           onPick={has('move') ? (tile) => action.act({ name: 'move', q: tile.q, r: tile.r }) : null} />
       ) : <p className="muted">{t('web.map_no_image')}</p>}
 

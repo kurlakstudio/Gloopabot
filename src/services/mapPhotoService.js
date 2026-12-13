@@ -107,7 +107,7 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     cache.delete(signature);
   }
 
-  return { get, remember, forget, sceneFor, cacheSize: () => cache.size };
+  return { get, remember, forget, sceneFor, assetsVersion, cacheSize: () => cache.size };
 }
 
 module.exports = { createMapPhotoService };

@@ -121,6 +121,13 @@ body {
 /* Этап 3: карта */
 .map-wrap { position: relative; width: 100%; max-width: 900px; margin: 10px 0; user-select: none; }
 .map-img { display: block; width: 100%; height: auto; border-radius: 8px; box-shadow: var(--shadow); }
+/* Живая карта (docs/tech/web-client.md §3.5): земля → объекты (Pixi) → верх → гексы; проезд между сценами. */
+.map-wrap.live { overflow: hidden; border-radius: 8px; box-shadow: var(--shadow); }
+.map-wrap.live .map-img { border-radius: 0; box-shadow: none; }
+.map-stack { position: relative; z-index: 1; will-change: transform; }
+.map-ghost { position: absolute; inset: 0; z-index: 0; will-change: transform; }
+.map-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.map-live { display: block; }
 .map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hex { fill: transparent; stroke: transparent; }
 .hex.go { cursor: pointer; }

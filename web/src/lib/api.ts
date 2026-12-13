@@ -274,7 +274,17 @@ export interface MapScene {
   tiles: MapTile[]; context: MapContextTile[];
   labels: { territoryId: number; text: string; x: number; y: number }[];
   realmLabels: { text: string; own: boolean; color: string; x: number; y: number }[];
+  /** Объекты для живой карты — в порядке рисования: точка опоры (ноги), спрайты фигуры и тени. */
+  objects: MapObject[];
+  /** Цвет умножения объектов: сезон и непогода (#rrggbb, белый — без окраски). */
+  tint: string;
 }
+export interface MapObject {
+  type: 'slime' | 'building' | 'decor' | 'monster' | 'boss'; x: number; y: number; h: number; self: boolean;
+  sprite: string; shadow: string;
+}
+/** Текущий шаг слайма в пути: из какой клетки, в какую, начало и приход (время сервера). */
+export interface MapMotion { from: { q: number; r: number }; to: { q: number; r: number }; startsAt: string; arrivesAt: string }
 export interface GotoTarget {
   key: string; kind: GotoKind; q: number; r: number; xy: XY; steps: number; name?: string | null; terrain?: string | null;
   territory?: Named; buildingKind?: string; status?: string; starterZone?: boolean;
@@ -297,6 +307,7 @@ export interface MapView {
   arrows?: { dir: Dir; q: number; r: number; xy: XY; terrain: string | null; passable: boolean; flooded: boolean; stepMs: number | null }[];
   overload?: boolean;
   route?: { q: number; r: number }[];
+  motion?: MapMotion | null;
   scene?: MapScene | null;
   targets?: GotoTarget[];
   waypoints?: { list: Waypoint[]; max: number; mastered: boolean; editable: boolean; candidates: { q: number; r: number; xy: XY; terrain: string | null; territory: Named; here: boolean }[] };
