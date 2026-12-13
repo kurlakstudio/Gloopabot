@@ -131,7 +131,9 @@ async function deliver(db, slime, buildingId, only = null) {
   const owner = await players.getSlimeOwner(db, slime.id);
   await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'build.delivered', params: { kind: b.kind, moved } });
   // Чужая стройка — хозяину «тебе сдали материалы» (GDD §3.9.2, не чаще раза в N ч).
-  await require('./buildHelpService').notifyHelp(db, b, slime, 'delivered', { moved, now: new Date() });
+  const now = new Date();
+  await require('./buildHelpService').notifyHelp(db, b, slime, 'delivered', { moved, now });
+  await require('./buildHelpService').practiceHelp(db, b, slime, now); // «Поручения» за помощь (GDD §5.2)
   return moved;
 }
 

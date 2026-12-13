@@ -164,7 +164,7 @@ function parseHpArgs(arg) {
   return n >= 1 && n <= ADMIN_HP_MAX ? n : null;
 }
 
-function registerAdminHandlers(bot, { database, combat = null, digest = null }) {
+function registerAdminHandlers(bot, { database, combat = null, digest = null, afk = null }) {
   // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
   // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
   bot.command('admin_land', adminOnly(async (ctx) => {
@@ -485,6 +485,27 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
       return;
     }
     await ctx.reply(ctx.t(r.already ? 'admin.stump_already' : 'admin.stump_done'));
+  }));
+
+  // /admin_serenade — выбранный слайм сразу поёт серенаду чужому слайму на своей клетке (например,
+  // мишени /admin_pvp_target), как «Менестрель»: проверить практику «Поручений» (GDD §5.2).
+  bot.command('admin_serenade', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim() || !afk) {
+      await ctx.reply(ctx.t('admin.serenade_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await adminAutoplay.serenade(database, afk, user.selected_slime_id, new Date());
+    logAdminAction(ctx, 'serenade', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_audience' ? 'admin.serenade_no_audience' : 'admin.no_slime'));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.serenade_done', { to: escapeHtml(r.to), n: r.practice }));
   }));
 
   // /admin_temperament <характер> — выбранному слайму характер самоиграйки (GDD §3.5.7): проверить

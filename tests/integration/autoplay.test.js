@@ -250,11 +250,17 @@ describeDb('самоиграйка: характеры второй волны (
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ key: 'autoplay.serenade' });
     expect(got[0].buttons || []).toHaveLength(0);
+    // Серенада чужому — практика «Поручений» певцу (GDD §5.2), без освоения (самоиграйка).
+    const questing = async () => items.getSkill(database, m.id, 'questing');
+    const q1 = await questing();
+    expect(Number(q1.practice)).toBeGreaterThan(0);
+    expect(q1.manual_successes).toBe(0);
     // Через 4 ч певец может петь снова, но этот адресат — уже слышал за сутки: поёт пню.
     clock.advance(4 * 60 * 60000);
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [m.id]);
     expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing_stump');
     expect(await outboxOf(other.userId)).toHaveLength(1);
+    expect(Number((await questing()).practice)).toBe(Number(q1.practice)); // пню — не в счёт
     // Через сутки — снова серенада тому же роду (запрета нет).
     clock.advance(25 * 60 * 60000);
     expect(await afk.autoplayThink(await players.getSlime(database, m.id), clock.now())).toBe('autoplay:sing');

@@ -892,6 +892,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         if (complete) await landService.completeBuilding(db, { ...b, used: step.used }, now);
         // Чужая стройка — хозяину «тебе помогли» (GDD §3.9.2, не чаще раза в N ч).
         await require('./buildHelpService').notifyHelp(db, b, slime, 'step', { pct, now });
+        await require('./buildHelpService').practiceHelp(db, b, slime, now); // «Поручения» за помощь (GDD §5.2)
       }
       const after = await applySkill(db, slime, 'construction', pct !== null, now);
       await players.updateSlimeNeeds(db, slime.id, {

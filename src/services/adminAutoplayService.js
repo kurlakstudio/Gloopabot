@@ -52,4 +52,25 @@ async function startStumpFight(database, combat, slimeId, now) {
   return { ok: true };
 }
 
-module.exports = { startStumpFight, parseNewsKind, previewNews, NEWS_KINDS };
+/**
+ * /admin_serenade — выбранный слайм сразу поёт серенаду слайму чужого рода на своей клетке, как
+ * «Менестрель» (GDD §3.5.7): сообщение адресату и практика «Поручений» певцу (GDD §5.2).
+ * Без лимитов «раз в 3 ч / раз в сутки» и без смены характера; каждый вызов — одна серенада.
+ * @param {object} afk afkService (sing)
+ * @returns {{ ok: true, to: string, practice: number } | { ok: false, reason: 'no_slime'|'dead'|'no_audience' }}
+ */
+async function serenade(database, afk, slimeId, now) {
+  const s = await players.getSlime(database, slimeId);
+  if (!s) return { ok: false, reason: 'no_slime' };
+  if (s.state === 'dead') return { ok: false, reason: 'dead' };
+  const { rows: [to] } = await database.query(
+    "SELECT id, name FROM slimes WHERE house_id <> $1 AND state <> 'dead' AND q = $2 AND r = $3 ORDER BY id LIMIT 1",
+    [s.house_id, s.q, s.r]
+  );
+  if (!to) return { ok: false, reason: 'no_audience' };
+  await afk.sing(s, Number(to.id), now);
+  const { rows: [sk] } = await database.query("SELECT practice FROM slime_skills WHERE slime_id = $1 AND skill = 'questing'", [s.id]);
+  return { ok: true, to: to.name, practice: Math.floor(Number(sk?.practice || 0)) };
+}
+
+module.exports = { startStumpFight, serenade, parseNewsKind, previewNews, NEWS_KINDS };

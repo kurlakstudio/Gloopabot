@@ -557,4 +557,46 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(buttons(c.out.edits.at(-1).extra)).not.toContain('p:list');
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
+
+  test('«Поручения» на стенде: /admin_bandit_target site — сдача на чужую стройку; /admin_serenade — серенада мишени (GDD §5.2)', async () => {
+    const me = await slimeAt(starter);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    const afk = require('../../src/services/afkService').createAfkService({ database, clock, movement, activity, combat: createCombatService({ database, clock, rng: zeroRng }) });
+    registerAdminHandlers(bot, { database, afk });
+    const c = createCtx(me.userId);
+    const cmd = async (name, arg = '') => { c.match = arg; await bot.sendCommand(c, name); return c.out.replies.at(-1).text; };
+    const questing = async () => (await items.getSkill(database, me.id, 'questing')).practice;
+
+    // Чужая стройка: сдать траву — практика «Поручений».
+    await cmd('admin_bandit_target', 'site');
+    const { rows: [site] } = await database.query(
+      "SELECT b.id FROM buildings b JOIN houses h ON h.id = b.house_id WHERE h.user_id = $1 AND b.status = 'site'", [-me.userId]
+    );
+    await give(me, 'herbs', 5);
+    await bot.sendCallback(c, `l:dla:${site.id}`);
+    expect(c.out.answers.at(-1)).toContain('Сдано на чужую стройку');
+    const afterDeliver = await questing();
+    expect(afterDeliver).toBeGreaterThan(0);
+
+    // Серенада: без чужих на клетке — подсказка; с мишенью — сообщение адресату и практика.
+    expect(await cmd('admin_serenade', 'x')).toContain('Синтаксис: /admin_serenade');
+    // Слаймы прошлых проверок стоят на той же клетке — убираем их со сцены.
+    await database.query("UPDATE slimes SET state = 'dead' WHERE id <> $1 AND q = $2 AND r = $3", [me.id, starter.q, starter.r]);
+    expect(await cmd('admin_serenade')).toContain('/admin_pvp_target');
+    // Имя слайма уникально: мишень прошлой проверки (другой админ) — переименовываем.
+    await database.query("UPDATE slimes SET name = 'Мишень ' || id WHERE name = 'Мишень'");
+    await cmd('admin_pvp_target');
+    const done = await cmd('admin_serenade');
+    expect(done).toContain('🎵 Серенада спета: Мишень');
+    expect(await questing()).toBeGreaterThan(afterDeliver);
+    expect(done).toContain(`: ${Math.floor((await items.getSkill(database, me.id, 'questing')).practice)}.`);
+    const { rows: msgs } = await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'autoplay.serenade'");
+    expect(msgs.map((m) => Number(m.chat_id))).toEqual([-me.userId]);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
 });

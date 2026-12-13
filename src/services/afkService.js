@@ -20,6 +20,7 @@ const marketService = require('./marketService');
 const questService = require('./questService');
 const warService = require('./warService');
 const jobService = require('./jobService');
+const { practice } = require('./practice');
 const tutorial = require('./tutorialService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
@@ -569,6 +570,8 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       await events.addJournalEntry(db, {
         houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.sang', params: { to_house: owner.house_id, to_name: target.name }
       });
+      // Серенада чужому роду — практика «Поручений» (GDD §5.2); самоиграйка — без освоения.
+      await practice(db, slime, 'questing', { manual: false, now });
       await events.enqueueMessage(db, {
         chatId: owner.user_id,
         payload: {
@@ -906,7 +909,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
     addStep, deleteStep, toggleRepeat, toggleSeason, setSeasons, setStockCondition, cycleStopHp, setStopHp, renameScenario, setReaction,
     cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
-    autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, THINK_EVENT, AUTOPLAY_TICK
+    autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, sing, THINK_EVENT, AUTOPLAY_TICK
   };
 }
 
