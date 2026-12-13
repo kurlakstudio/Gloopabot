@@ -28,7 +28,7 @@ const BUILDINGS = Object.freeze({
                 farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } },
   market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true },
   quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true },
-  library:    { cost: { wood: 40, stone: 30, linen_cloth: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true },
+  library:    { cost: { wood: 40, stone: 30, papyrus: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true },
   // Шалаш (GDD §3.9.4): на ничьей или своей земле, на землю не претендует (claimless); тайник и ночлег.
   hut:        { cost: { herbs: 30 }, builder: 0, durability: 100, claimless: true, ownerOnly: true,
                 storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1 } },

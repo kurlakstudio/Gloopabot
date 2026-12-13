@@ -48,6 +48,17 @@ function parseSkillArgs(arg) {
 }
 
 /**
+ * Аргументы /admin_practice: «<навык> <n>», n — целое 0..PRACTICE_MAX.
+ * @returns {{ skill: string, n: number } | null} null — неверные аргументы
+ */
+function parsePracticeArgs(arg) {
+  const parts = String(arg || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (parts.length !== 2 || !adminSkill.skillKeys().includes(parts[0]) || !/^\d+$/.test(parts[1])) return null;
+  const n = Number(parts[1]);
+  return n <= adminSkill.PRACTICE_MAX ? { skill: parts[0], n } : null;
+}
+
+/**
  * Аргумент /admin_house_name: «off» — снять имя рода; иначе — новое имя (правила имени слайма).
  * @returns {{ mode: 'off' } | { mode: 'set', name: string } | null} null — неверный аргумент
  */
@@ -437,6 +448,24 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
     await ctx.reply(ctx.t(r.already ? 'admin.master_already' : 'admin.master_done', { skill: ctx.t(`skill.${skill}`) }));
   }));
 
+  // /admin_practice <навык> <n> — у выбранного слайма практика навыка ровно n: дойти до вехи и
+  // проверить «Грамотность», написание и переписку книг на стенде (GDD §5.1.2).
+  bot.command('admin_practice', adminOnly(async (ctx) => {
+    const args = parsePracticeArgs(ctx.match);
+    if (!args) {
+      await ctx.reply(ctx.t('admin.practice_usage', { max: adminSkill.PRACTICE_MAX, list: adminSkill.skillKeys().join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminSkill.setPractice(db, user.selected_slime_id, args.skill, args.n, new Date()));
+    logAdminAction(ctx, 'practice', { slimeId: user.selected_slime_id, skill: args.skill, n: r.practice });
+    await ctx.reply(ctx.t('admin.practice_done', { skill: ctx.t(`skill.${args.skill}`), n: r.practice }));
+  }));
+
   // /admin_stump — выбранный (свободный) слайм входит в самоиграйку и бьётся с пнём, как «Задира»:
   // проверить выход из самоиграйки ходом в бою (GDD §3.5.7, баг 2026-12-12). Аргументов нет.
   bot.command('admin_stump', adminOnly(async (ctx) => {
@@ -568,4 +597,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, parseHpArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, adminOnly };

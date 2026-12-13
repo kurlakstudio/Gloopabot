@@ -921,7 +921,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
     test('книги: «Грамотность» по первой вехе, написать книгу — занятие, книга в сумке — прочесть/переписать, ошибки занятий', async () => {
       await items.saveSkill(database, slime.id, 'foraging', { practice: MILESTONES[0], manual_successes: 5, mastered_at: new Date() }, new Date());
       let p = (await get('/api/profile')).body;
-      expect(p.books).toMatchObject({ literate: false, literacyReady: true, books: [], writable: [{ skill: 'foraging', milestone: 0 }], milestones: MILESTONES, cost: { write: { linen_cloth: 3 }, copy: { linen_cloth: 1 } } });
+      expect(p.books).toMatchObject({ literate: false, literacyReady: true, books: [], writable: [{ skill: 'foraging', milestone: 0 }], milestones: MILESTONES, cost: { write: { papyrus: 3 }, copy: { papyrus: 1 } } });
       expect(p.actions.filter((a) => a.name.startsWith('book_'))).toEqual([{ name: 'book_literacy' }]);
       expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'need_literacy' });
       expect((await post('book_literacy')).body.result).toEqual({ literate: true });
@@ -930,10 +930,10 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(p.books.literate).toBe(true);
       expect(p.actions.find((a) => a.name === 'book_write')).toEqual({ name: 'book_write', skill: 'foraging', milestone: 0 });
 
-      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'no_inputs', missing: ['linen_cloth'] });
+      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'no_inputs', missing: ['papyrus'] });
       expect((await post('book_write', { skill: 'foraging', milestone: 9 })).status).toBe(400);
       expect((await post('book_write', { skill: 'foraging', milestone: 3 })).body.error).toBe('book_too_high');
-      await items.addToInventory(database, slime.id, { typeKey: 'linen_cloth', quantity: 3, quality: 3 });
+      await items.addToInventory(database, slime.id, { typeKey: 'papyrus', quantity: 3, quality: 3 });
       expect((await post('book_write', { skill: 'foraging', milestone: 0 })).status).toBe(200);
       expect((await get('/api/slime')).body.slime.activity).toMatchObject({ type: 'book', textKey: 'slime.book_write' });
       expect((await get('/api/profile')).body.actions.map((a) => a.name)).not.toContain('book_write'); // занят

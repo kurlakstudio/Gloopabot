@@ -12,6 +12,8 @@ const RECIPES = Object.freeze({
   stone_pick:      { skill: 'carpentry', minutes: 15, inputs: { stone: 3, wood: 2 }, output: 'stone_pick' },
   club:            { skill: 'carpentry', minutes: 10, inputs: { wood: 4 },          output: 'club' },
   reed_hat:        { skill: 'carpentry', minutes: 10, inputs: { reed: 4 },          output: 'reed_hat' },
+  // Папирус — материал книг и библиотеки (2026-12-13, решение владельца; лён — только одежда).
+  papyrus:         { skill: 'carpentry', minutes: 10, inputs: { reed: 4 },          output: 'papyrus' },
   hide_armor:      { skill: 'tanning',   minutes: 20, inputs: { hide: 3 },          output: 'hide_armor' },
   chitin_shoes:    { skill: 'tanning',   minutes: 15, inputs: { chitin: 4 },        output: 'chitin_shoes' },
   // Кузнечество (слой 6b): медные инструменты быстрее каменных, чинятся медными монетами.

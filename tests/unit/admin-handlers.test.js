@@ -1,4 +1,4 @@
-const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, parseHpArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -86,6 +86,15 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseSkillArgs(' Foraging ')).toBe('foraging');
     expect(parseSkillArgs('mining')).toBe('mining');
     for (const bad of ['', undefined, 'magic', 'foraging 2']) expect(parseSkillArgs(bad)).toBeNull();
+  });
+
+  test('/admin_practice: навык и n 0..1000; прочее — синтаксис', () => {
+    expect(parsePracticeArgs(' Foraging 100 ')).toEqual({ skill: 'foraging', n: 100 });
+    expect(parsePracticeArgs('mining 0')).toEqual({ skill: 'mining', n: 0 });
+    expect(parsePracticeArgs('mining 1000')).toEqual({ skill: 'mining', n: 1000 });
+    for (const bad of ['', undefined, 'foraging', 'magic 10', 'foraging -1', 'foraging 1001', 'foraging 1.5', 'foraging 10 2']) {
+      expect(parsePracticeArgs(bad)).toBeNull();
+    }
   });
 
   test('adminOnly: только ID из ADMIN_IDS', async () => {

@@ -17,7 +17,8 @@ const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp
 const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
-const { OVERLOAD } = require('../constants/recipes');
+const { OVERLOAD, RECIPES } = require('../constants/recipes');
+const { BOOKS } = require('../constants/books');
 const { GEAR } = require('../constants/equipment');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
@@ -69,7 +70,12 @@ const SECTIONS = Object.freeze({
     lostF: TM.tourist.lostFatigue, souvenir: pct(TM.tourist.souvenirChance), boom: pct(TM.inventor.boomChance), boomF: TM.inventor.boomFatigue,
     courage: TM.coward.courageMinutes, sing: TM.minstrel.singerHours, target: TM.minstrel.targetHours, seek: TM.minstrel.seekRadius
   }),
-  skills: () => ({ mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · ') }),
+  // Книги на папирусе (2026-12-13): цена письма и переписки, рецепт папируса — из констант.
+  skills: (t) => ({
+    mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · '),
+    write: listOf(t, BOOKS.write.cost), copy: listOf(t, BOOKS.copy.cost),
+    papyrusIn: listOf(t, RECIPES.papyrus.inputs), papyrusMin: RECIPES.papyrus.minutes
+  }),
   world: () => ({}),
   house: () => ({
     extra: LAND.extraBuildings, huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
