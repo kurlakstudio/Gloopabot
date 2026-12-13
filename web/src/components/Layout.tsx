@@ -12,13 +12,14 @@ export function slimeLabel(s: { name: string; emoji: string | null }) {
   return s.emoji ? `${s.emoji} ${s.name}` : s.name;
 }
 
-/** Разделы сайта — нижнее меню бота: 🟢 🗺 🔨 🎒 🧠. */
+/** Разделы сайта — нижнее меню бота: 🟢 🗺 🔨 🎒 🧠 и 👪 Род (слаймы, владения, земля — из 🟢 и 🔨 бота). */
 const TABS: { to: string; key: string; icon: string }[] = [
   { to: '/', key: 'web.nav_slime', icon: '🟢' },
   { to: '/map', key: 'web.nav_map', icon: '🗺' },
   { to: '/work', key: 'web.nav_work', icon: '🔨' },
   { to: '/items', key: 'web.nav_items', icon: '🎒' },
-  { to: '/afk', key: 'web.nav_afk', icon: '🧠' }
+  { to: '/afk', key: 'web.nav_afk', icon: '🧠' },
+  { to: '/house', key: 'web.nav_house', icon: '👪' }
 ];
 
 /**

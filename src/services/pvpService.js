@@ -330,12 +330,8 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     return snap;
   }
 
-  async function setPkForbidden(db, slime, territoryId, on) {
-    const t = await land.getTerritory(db, territoryId, { forUpdate: true });
-    if (!t || t.owner_house_id !== slime.house_id) return false;
-    await db.query('UPDATE territories SET pk_forbidden = $2 WHERE id = $1', [territoryId, on]);
-    return true;
-  }
+  // Правило — в landService (сайт зовёт его напрямую); здесь — для кнопки p:pk бота.
+  const setPkForbidden = (db, slime, territoryId, on) => require('./landService').setPkForbidden(db, slime, territoryId, on);
 
   return { attack, choose, view, handleTurnEvent, isOutlaw: (slimeId, now) => isOutlaw(database, slimeId, now), setPkForbidden, TURN_EVENT };
 }

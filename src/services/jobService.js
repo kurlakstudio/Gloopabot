@@ -20,7 +20,7 @@ class JobError extends Error {
   constructor(code, details = {}) {
     super(code);
     // not_owner | no_post | inactive | exists | no_job | taken | not_vacant | not_here | own_house | employed
-    // | applied | no_inspiration | skill | perk | dead | no_application | other_house | debt
+    // | applied | no_inspiration | skill | perk | dead | no_application | other_house | debt | bad_term
     this.code = code;
     this.details = details;
   }
@@ -140,6 +140,26 @@ async function cycleTerm(db, owner, jobId, field, now = new Date()) {
     terms.minPractice = next(steps, job.min_practice) ?? steps[0];
   } else if (field === 'salary') {
     terms.salaryAmount = next(JOBS.salaryAmounts, job.salary_amount) ?? JOBS.salaryAmounts[0];
+  }
+  await jobs.setTerms(db, job.id, terms);
+  return { ...job, min_practice: terms.minPractice, salary_amount: terms.salaryAmount };
+}
+
+/**
+ * Задать условия явно (сайт, GDD §13.8): порог практики — из JOBS.practiceSteps не ниже порога
+ * должности, оклад — из JOBS.salaryAmounts; чужое значение — bad_term. Бот листает по кругу (cycleTerm).
+ */
+async function setTerms(db, owner, jobId, { minPractice, salaryAmount }, now = new Date()) {
+  const job = await ownerJob(db, owner, jobId, now);
+  const b = await land.getBuilding(db, job.building_id);
+  const terms = { minPractice: Number(job.min_practice), salaryCoin: job.salary_coin, salaryAmount: Number(job.salary_amount) };
+  if (minPractice != null) {
+    if (!JOBS.practiceSteps.includes(Number(minPractice)) || Number(minPractice) < postOf(b).minPractice) throw new JobError('bad_term', { field: 'minPractice' });
+    terms.minPractice = Number(minPractice);
+  }
+  if (salaryAmount != null) {
+    if (!JOBS.salaryAmounts.includes(Number(salaryAmount))) throw new JobError('bad_term', { field: 'salaryAmount' });
+    terms.salaryAmount = Number(salaryAmount);
   }
   await jobs.setTerms(db, job.id, terms);
   return { ...job, min_practice: terms.minPractice, salary_amount: terms.salaryAmount };
@@ -418,6 +438,22 @@ async function cycleOrder(db, owner, jobId, field, now = new Date()) {
   return { ...job, order_recipe: recipe, order_left: left };
 }
 
+/**
+ * Задать заказ ремесленнику явно (сайт): рецепт — из рецептов должности, сколько — из
+ * JOBS.orderCounts или 0 (снять). Бот листает по кругу (cycleOrder).
+ */
+async function setOrder(db, owner, jobId, { recipe, count }, now = new Date()) {
+  const job = await ownerJob(db, owner, jobId, now);
+  const recipes = orderRecipes(job.post);
+  if (!recipes.length) throw new JobError('no_post');
+  const left = count == null ? (Number(job.order_left) || JOBS.orderCounts[0]) : Number(count);
+  if (left !== 0 && !JOBS.orderCounts.includes(left)) throw new JobError('bad_term', { field: 'count' });
+  const key = recipe == null ? (recipes.includes(job.order_recipe) ? job.order_recipe : recipes[0]) : recipe;
+  if (!recipes.includes(key)) throw new JobError('bad_term', { field: 'recipe' });
+  await db.query('UPDATE jobs SET order_recipe = $2, order_left = $3 WHERE id = $1', [job.id, key, left]);
+  return { ...job, order_recipe: key, order_left: left };
+}
+
 /** Склады рода (постройки «склад»): склад территории — первым. */
 async function houseStorages(db, houseId, territoryId) {
   const { rows } = await db.query(
@@ -479,6 +515,6 @@ async function handleCheckEvent(db, event, now) {
 module.exports = {
   workPlan,
   JobError, postOf, usable, liveJob, jobOf, unfitReason, openVacancy, cycleTerm, closeVacancy,
-  apply, decide, hireOwn, quit, fire, applicationsSince: since,
+  apply, decide, hireOwn, quit, fire, applicationsSince: since, setTerms, setOrder,
   rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, scheduleCheck, handleCheckEvent, CHECK_EVENT
 };

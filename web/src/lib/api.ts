@@ -88,7 +88,30 @@ export type Action =
   | { name: 'scenario_stop_hp'; id: string; n?: number } | { name: 'scenario_seasons'; id: string; seasons?: string[] }
   | { name: 'scenario_stock'; id: string; item?: string | null; op?: '>=' | '<'; n?: number }
   | { name: 'step_add'; id: string; steps?: AfkStep[] } | { name: 'step_delete'; id: string; index: number }
-  | { name: 'reaction'; key?: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood'; value?: string | number };
+  | { name: 'reaction'; key?: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood'; value?: string | number }
+  // 👪 Род (этап 5)
+  | { name: 'house_rename'; newName?: string }
+  | { name: 'slime_emoji'; slimeId: number; emoji?: string | null }
+  | { name: 'slime_new'; ready?: boolean; lang?: string }
+  | { name: 'site_new'; kind: string; cost?: Record<string, number>; ask?: boolean; quarter?: boolean }
+  | { name: 'site_deliver'; id: number; foreign?: boolean; type?: string; quantity?: number | null }
+  | { name: 'site_cancel'; id: number }
+  | { name: 'build'; id: number; kind?: string; foreign?: boolean }
+  | { name: 'land_access'; territoryId: number; access?: string; tollCoin?: string; tollAmount?: number }
+  | { name: 'land_pk'; territoryId: number; forbidden: boolean }
+  | { name: 'storage_take'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
+  | { name: 'storage_put'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
+  | { name: 'storage_put_all'; storageId: number; mode: 'all' | 'nofood' }
+  | { name: 'settle'; id: number } | { name: 'rent'; id: number; coin: string; price: number }
+  | { name: 'room_price'; id: number; coin?: string; price?: number }
+  | { name: 'job_open'; buildingId: number; post: string }
+  | { name: 'job_terms'; jobId: number; minPractice?: number | null; salaryAmount?: number | null }
+  | { name: 'job_order'; jobId: number; recipe?: string | null; count?: number | null }
+  | { name: 'job_close'; jobId: number } | { name: 'job_apply'; jobId: number; post: string }
+  | { name: 'job_decide'; applicationId: number; slimeName: string; accept?: boolean }
+  | { name: 'job_hire_own'; jobId: number; workerId: number; workerName: string }
+  | { name: 'job_fire'; jobId: number; workerName: string | null }
+  | { name: 'job_quit' } | { name: 'shift'; post: string };
 
 /** Шаг сценария АФК (behavior.scenarios[].steps, GDD §3.5.3). */
 export type AfkStep =
@@ -248,5 +271,64 @@ export interface AfkView {
   reactions?: { hpLow: number; toolBroken: 'skip' | 'continue'; attacked: 'fight' | 'flee'; badFood: 'eat' | 'no_poor' | 'no_bad' };
   presets?: { key: string; resource: string | null; missing: string[] }[];
   editor?: AfkEditor | null;
+  actions: Action[];
+}
+
+// ── 👪 Род (этап 5) ────────────────────────────────────────────────────────────
+export interface HouseSlime {
+  id: number; name: string; emoji: string | null; state: string; afk: boolean; activityType: string | null;
+  q: number; r: number; xy: XY; terrain: string | null; territory: Named; region: Named; status: Status; inspired: boolean;
+  job: { post: string; kind: string; q: number; r: number; xy: XY } | null;
+}
+export interface NextSlime { ok: boolean; mastered: number; need: number; notInspired: string[]; full: boolean; max: number; count: number }
+export interface JobBrief { id: number; post: string; slimeId: number | null; workerName: string | null; hours: number; quota: number; debt: number; salaryCoin: string; apps: number }
+export interface HoldingBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null }
+export interface Holdings {
+  territories: { territoryId: number; name: Named; buildings: HoldingBuilding[] }[];
+  attention: { neglected: number; stalled: number; applications: number; debt: number };
+  storages: { id: number; kind: string; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
+  coins: { typeKey: string; quantity: number }[];
+}
+export interface LandBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; here: boolean; own: boolean; houseId: number; houseName: string | null; pct: number | null }
+export interface LandView {
+  territoryId: number | null; name: Named; starterZone: boolean; town?: boolean;
+  owner: { houseId: number; name: string | null; own: boolean; access: string; tollCoin: string | null; tollAmount: number | null; realm: string | null; pkForbidden: boolean } | null;
+  buildings: LandBuilding[];
+  can: { hut?: boolean; manor?: boolean; building?: boolean; access?: boolean };
+  kinds: { kind: string; cost: Record<string, number>; builder: number }[];
+  quarters?: { used: number; max: number } | null;
+  exit: { q: number; r: number; xy: XY; dir: string; steps: number } | null;
+  tolls: { typeKey: string; quantity: number }[];
+  hutAsk: { atLimit: boolean; canNew: boolean; max: number; huts: { id: number; status: string; q: number; r: number; xy: XY; pct: number | null; stock: Record<string, number> | null }[] } | null;
+  choices?: { accessModes: string[]; tollCoins: string[]; tollAmounts: number[] };
+}
+export interface HouseView {
+  now: string; locked: Tutorial | null; slime: SlimeCore;
+  house?: { id: number; name: string | null; nameRules: { min: number; max: number }; slimes: HouseSlime[]; nextSlime: NextSlime | null; emojis: string[]; emojiSet: number } | null;
+  holdings?: Holdings | null;
+  land?: LandView | null;
+  actions: Action[];
+}
+export interface Stack { id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null }
+export interface BuildingView {
+  now: string; slime: SlimeCore;
+  id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
+  territory: { id: number; name: Named };
+  durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
+  shelter: { occupants: number; capacity: number; home: boolean; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
+  storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[] } | null;
+  site: { pct: number; builder: number; need: { type: string; used: number; stock: number; total: number; have: number }[] } | null;
+  jobPost: {
+    post: string; skill: string | null; perk: string | null; defaultMin: number; craft: boolean;
+    choices: { practiceSteps: number[]; salaryAmounts: number[]; orderCounts: number[] };
+    job: {
+      id: number; minPractice: number; salaryCoin: string; salaryAmount: number; slimeId: number | null; workerName: string | null; debt: number; hours: number; quota: number;
+      order: { recipe: string | null; left: number; recipes: { key: string; output: string; inputs: Record<string, number> }[] } | null;
+      applications: { id: number; slimeId: number; name: string; houseName: string | null; practice: number | null }[];
+      candidates: { id: number; name: string; emoji: string | null }[];
+    } | null;
+    myApplication: boolean;
+  } | null;
+  features: string[];
   actions: Action[];
 }

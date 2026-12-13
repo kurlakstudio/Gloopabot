@@ -12,11 +12,10 @@ const world = require('../repositories/world');
 const realm = require('../repositories/realm');
 const holdingsService = require('../services/holdingsService');
 const houseService = require('../services/houseService');
-const holdingsSim = require('../sim/holdings');
+const { holdingsOf } = require('../views/houseView');
 const { stackName } = require('./item-view');
 const { escapeHtml } = require('../utils/html');
 const { pick } = require('./screens');
-const { JOBS } = require('../constants/jobs');
 
 /** Сколько построек показать на одном экране (лимит длины сообщения Telegram). */
 const MAX_BUILDINGS = 40;
@@ -25,21 +24,19 @@ function whereText(ctx, steps) {
   return steps === 0 ? ctx.t('holdings.here') : ctx.t('holdings.steps', { n: steps });
 }
 
-/** Строки постройки: сама постройка и её должность. */
-function buildingLines(ctx, b, now) {
+/** Строки постройки (из read-модели views/houseView.holdingsOf): сама постройка и её должность. */
+function buildingLines(ctx, b) {
   const kind = ctx.t(`building.${b.kind}`);
   const params = { kind, pct: b.pct, where: whereText(ctx, b.steps), ...coords.params(b) };
   const out = [ctx.t(`holdings.line_${b.status}`, params) + (b.stalled ? ctx.t('holdings.stalled') : '')];
   const j = b.job;
   if (j) {
     const post = ctx.t(`job.post_${j.post}`);
-    if (j.slime_id) {
-      const debt = Number(j.debt) > 0 ? ctx.t('holdings.worker_debt', { n: j.debt, coin: ctx.t(`item.${j.salary_coin}`) }) : '';
-      out.push(ctx.t('holdings.worker', {
-        post, name: escapeHtml(j.worker_name || '—'), hours: holdingsSim.quotaHours(j, now), quota: JOBS.quotaMinutes / 60
-      }) + debt);
+    if (j.slimeId) {
+      const debt = j.debt > 0 ? ctx.t('holdings.worker_debt', { n: j.debt, coin: ctx.t(`item.${j.salaryCoin}`) }) : '';
+      out.push(ctx.t('holdings.worker', { post, name: escapeHtml(j.workerName || '—'), hours: j.hours, quota: j.quota }) + debt);
     } else {
-      out.push(ctx.t('holdings.vacancy', { post, n: Number(j.apps) || 0 }));
+      out.push(ctx.t('holdings.vacancy', { post, n: j.apps }));
     }
   }
   return out;
@@ -54,9 +51,9 @@ function attentionLine(ctx, a) {
   return parts.length ? ctx.t('holdings.attention', { list: parts.join(' · ') }) : ctx.t('holdings.attention_ok');
 }
 
-/** Экран «Владения рода»: { text, keyboard }. */
+/** Экран «Владения рода» из read-модели (та же, что у сайта, GDD §13.8): { text, keyboard }. */
 async function holdingsScreen(db, ctx, slime, now = new Date()) {
-  const o = await holdingsService.overview(db, slime.house_id, slime, now);
+  const o = await holdingsOf(db, slime, now);
   const lines = [ctx.t('holdings.title', { house: escapeHtml(await realm.houseLabel(db, slime.house_id, ctx.lang)) })];
   const kb = new InlineKeyboard();
   const total = o.territories.reduce((s, t) => s + t.buildings.length, 0);
@@ -67,11 +64,11 @@ async function holdingsScreen(db, ctx, slime, now = new Date()) {
     let shown = 0;
     for (const t of o.territories) {
       if (shown >= MAX_BUILDINGS) break;
-      lines.push('', ctx.t('holdings.territory', { name: escapeHtml(pick(ctx.lang, t.ru, t.en) || '—') }));
+      lines.push('', ctx.t('holdings.territory', { name: escapeHtml(pick(ctx.lang, t.name.ru, t.name.en) || '—') }));
       for (const b of t.buildings) {
         if (shown >= MAX_BUILDINGS) break;
         shown += 1;
-        lines.push(...buildingLines(ctx, b, now));
+        lines.push(...buildingLines(ctx, b));
         const label = ctx.t('holdings.btn_building', { kind: ctx.t(`building.${b.kind}`), ...coords.params(b) });
         if (b.status === 'site') kb.text(`🏗 ${label}`, `l:s:${b.id}`).row();
         else if (b.status !== 'abandoned') kb.text(label, `h:bd:${b.id}`).row();
@@ -81,12 +78,12 @@ async function holdingsScreen(db, ctx, slime, now = new Date()) {
   }
   if (o.storages.length || o.coins.length) lines.push('', ctx.t('holdings.storages'));
   for (const s of o.storages) {
-    const p = { kind: ctx.t(`building.${s.building.kind}`), n: s.types, max: s.max, ...coords.params(s.building) };
+    const p = { kind: ctx.t(`building.${s.kind}`), n: s.types, max: s.max, ...coords.params(s) };
     lines.push(ctx.t('holdings.storage_line', p));
-    kb.text(ctx.t('holdings.btn_storage', p), `ho:s:${s.building.id}`).row();
+    kb.text(ctx.t('holdings.btn_storage', p), `ho:s:${s.id}`).row();
   }
   if (o.coins.length) {
-    lines.push(ctx.t('holdings.coins', { list: o.coins.map((c) => `${ctx.t(`item.${c.type_key}`)} ×${c.quantity}`).join(', ') }));
+    lines.push(ctx.t('holdings.coins', { list: o.coins.map((c) => `${ctx.t(`item.${c.typeKey}`)} ×${c.quantity}`).join(', ') }));
   }
   kb.text(ctx.t('common.back'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };

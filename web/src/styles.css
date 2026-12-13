@@ -159,3 +159,13 @@ body {
 .btn.small.danger { background: var(--hp); }
 .wizard { border-left: 3px solid var(--frame-strong); padding: 8px 12px; margin: 8px 0; background: rgba(60, 42, 24, 0.05); border-radius: 0 8px 8px 0; }
 .wizard .action-grid { margin-bottom: 8px; }
+
+/* Этап 5: род */
+.link { background: none; border: 0; padding: 0; font: inherit; color: var(--frame-strong); text-decoration: underline dotted; cursor: pointer; text-align: left; }
+.link:hover { color: var(--ink); }
+.slime-row { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; margin: 6px 0; max-width: 420px; }
+.emoji-grid .btn { padding: 4px 0; font-size: 18px; }
+.building-card { margin-top: 16px; background: rgba(255, 255, 255, 0.55); }
+.items li .wp-btns { margin-left: 8px; display: inline-flex; flex-wrap: wrap; }
+.btn.small.on { border: 2px solid var(--frame-strong); }

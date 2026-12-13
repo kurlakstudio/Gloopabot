@@ -6587,7 +6587,8 @@
     "line_no_order": "📜 no order — guarded",
     "line_no_materials": "📦 not enough materials in the house storage — guarded",
     "line_no_seeds": "📦 no grain in the house storage to sow — guarded",
-    "line_joke": "<i>{{joke}}</i>"
+    "line_joke": "<i>{{joke}}</i>",
+    "error_bad_term": "That value is not in the list."
   },
   "holdings": {
     "btn_open": "🏘 Holdings",
@@ -8385,6 +8386,28 @@
     "afk_deliver": "📦 Deliver to site",
     "afk_build": "🔨 Build",
     "afk_no_sites": "Your house has no building sites.",
-    "afk_no_quests": "No mastered quests."
+    "afk_no_quests": "No mastered quests.",
+    "nav_house": "House",
+    "house_select": "🔁 Select",
+    "house_open": "Open",
+    "house_close": "✖ Close",
+    "house_no_buildings": "Your house has no buildings yet. Lay one out below, in “🏰 Land”.",
+    "house_cost": "Build: {{cost}} · builder from {{min}}",
+    "house_job_terms": "📋 Terms",
+    "house_job_order": "📜 Order",
+    "house_min_practice": "📋 Skill from",
+    "house_salary": "🪙 Pay per hour",
+    "house_order_recipe": "📜 What to make",
+    "house_order_count": "🔢 How many",
+    "house_quota": "quota {{hours}}/{{quota}} h",
+    "house_in_bot": "Farm, town hall, library, market and quest board — in the bot for now (site stages 6–7).",
+    "house_features_in_bot": "Also here: {{list}} — in the bot for now.",
+    "house_feature_farm": "farm field",
+    "house_feature_townHall": "town hall duties",
+    "house_feature_library": "science",
+    "house_feature_market": "market",
+    "house_feature_board": "quest board",
+    "house_feature_station": "crafting at the station",
+    "house_feature_workshop": "workshop"
   }
 }

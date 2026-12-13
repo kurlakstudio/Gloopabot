@@ -466,4 +466,141 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
     });
   });
+
+  describe('род', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    const land = require('../../src/repositories/land');
+    let hutId;
+    let storageHut;
+
+    beforeAll(async () => {
+      await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, fatigue = 0, behavior = '{}'::jsonb WHERE id = $1", [slime.id]);
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+      await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key IN ('herbs', 'wood', 'berries')", [slime.id]);
+      await items.addToInventory(database, slime.id, { typeKey: 'herbs', quantity: 30, quality: 3 });
+      await items.addToInventory(database, slime.id, { typeKey: 'wood', quantity: 4, quality: 3 });
+      await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 3, quality: 1 });
+    });
+
+    test('/api/house: род без имени, один слайм, статус нового, владений нет, земля — стартовая зона с шалашом; действия', async () => {
+      const res = await get('/api/house');
+      expect(res.status).toBe(200);
+      const m = res.body;
+      expect(m.house).toMatchObject({ name: null, nameRules: { min: 2, max: 28 }, nextSlime: { ok: false, full: false, count: 1 }, emojiSet: 64 });
+      expect(m.house.slimes).toHaveLength(1);
+      expect(m.house.slimes[0]).toMatchObject({ id: slime.id, emoji: null, inspired: true, job: null, territory: { ru: expect.any(String) } });
+      expect(m.house.emojis.length).toBeGreaterThanOrEqual(128);
+      expect(m.holdings).toMatchObject({ territories: [], attention: { neglected: 0, stalled: 0, applications: 0, debt: 0 }, storages: [], coins: [] });
+      expect(m.land).toMatchObject({ starterZone: true, owner: null, can: { hut: true, manor: false, building: false, access: false }, kinds: [], hutAsk: null });
+      expect(m.land.exit).toMatchObject({ xy: { x: expect.any(Number) } });
+      const names = m.actions.map((a) => a.name);
+      expect(names).toEqual(expect.arrayContaining(['house_rename', 'slime_emoji', 'slime_new', 'site_new', 'goto']));
+      expect(names).not.toContain('land_access');
+      expect(m.actions.find((a) => a.name === 'site_new')).toMatchObject({ kind: 'hut', cost: { herbs: 30 }, ask: false });
+    });
+
+    test('имя рода: плохое — ключом slimes.house_name_invalid, годное — сохранено; значок из набора, чужой — 400; новый слайм — threshold', async () => {
+      expect((await post('house_rename', { name: 'x' })).body).toMatchObject({ error: 'house_name_invalid', key: 'slimes.house_name_invalid', min: 2, max: 28 });
+      expect((await post('house_rename', { name: '  Тестовый  род ' })).body.result).toEqual({ name: 'Тестовый род' });
+      expect((await get('/api/me')).body.house.name).toBe('Тестовый род');
+      expect((await post('slime_emoji', { slimeId: slime.id, emoji: '🐸' })).body.result).toEqual({ emoji: '🐸' });
+      expect((await get('/api/house')).body.house.slimes[0].emoji).toBe('🐸');
+      expect((await post('slime_emoji', { slimeId: slime.id, emoji: 'zzz' })).status).toBe(400);
+      expect((await post('slime_emoji', { slimeId: slime.id, emoji: null })).body.result).toEqual({ emoji: null });
+      expect((await post('slime_new', { lang: 'ru' })).body).toEqual({ error: 'threshold', key: 'inspiration.error_threshold' });
+    });
+
+    test('стройка шалаша: заложить, карточка с потребностями, сдать часть и всё, строить (ручное), nothing_needed, отменить — травы вернулись', async () => {
+      const made = await post('site_new', { kind: 'hut' });
+      expect(made.body.ok).toBe(true);
+      hutId = made.body.result.id;
+      let m = (await get('/api/house')).body;
+      expect(m.holdings.territories[0].buildings[0]).toMatchObject({ id: hutId, kind: 'hut', status: 'site', pct: 0, stalled: true, here: true, steps: 0 });
+      expect(m.holdings.attention.stalled).toBe(1);
+      expect(m.land.buildings[0]).toMatchObject({ id: hutId, own: true, here: true, pct: 0 });
+      expect(m.land.can.hut).toBe(false);
+      let b = (await get(`/api/house/building/${hutId}`)).body;
+      expect(b).toMatchObject({ kind: 'hut', status: 'site', own: true, here: true, site: { pct: 0, builder: 0, need: [{ type: 'herbs', used: 0, stock: 0, total: 30, have: 30 }] }, storage: null, jobPost: null });
+      expect(b.actions.map((a) => a.name)).toEqual(['site_deliver', 'site_cancel']);
+      expect((await post('site_deliver', { id: hutId, type: 'herbs', quantity: 10 })).body.result).toEqual({ moved: { herbs: 10 } });
+      b = (await get(`/api/house/building/${hutId}`)).body;
+      expect(b.site.need[0]).toMatchObject({ stock: 10, have: 20 });
+      expect(b.actions.map((a) => a.name)).toEqual(['site_deliver', 'build', 'site_cancel']);
+      expect((await post('build', { id: hutId })).body.ok).toBe(true);
+      expect((await players.getSlime(database, slime.id)).activity.type).toBe('build');
+      await post('stop');
+      expect((await post('site_deliver', { id: hutId })).body.result).toEqual({ moved: { herbs: 20 } });
+      expect((await post('site_deliver', { id: hutId })).body).toEqual({ error: 'nothing_needed', key: 'land.error_nothing_needed' });
+      expect((await post('site_cancel', { id: hutId })).body.result).toEqual({ cancelled: true });
+      expect((await post('site_cancel', { id: hutId })).body.key).toBe('land.error_not_site');
+      expect((await items.countByType(database, slime.id)).herbs).toBe(30);
+      expect((await get('/api/house')).body.holdings.territories).toEqual([]);
+      expect((await get(`/api/house/building/${hutId}`)).status).toBe(404);
+    });
+
+    test('склад и ночлег шалаша: положить, взять, всё кроме еды, заселиться; цена комнаты в шалаше — no_access', async () => {
+      storageHut = (await post('site_new', { kind: 'hut' })).body.result.id;
+      await land.setStatus(database, storageHut, 'active', { completedAt: new Date() });
+      let b = (await get(`/api/house/building/${storageHut}`)).body;
+      expect(b).toMatchObject({ status: 'active', durability: { value: 100, max: 100 }, storage: { content: [], types: 0, max: 10, usable: true }, shelter: { occupants: 0, capacity: 2, home: true, mine: null, rent: null } });
+      expect(b.hutUntil).toEqual(expect.any(String));
+      const names = b.actions.map((a) => a.name);
+      expect(names).toEqual(expect.arrayContaining(['storage_put', 'storage_put_all', 'settle']));
+      expect(names).not.toContain('storage_take');
+      const wood = b.storage.inventory.find((i) => i.typeKey === 'wood');
+      expect((await post('storage_put', { storageId: storageHut, itemId: wood.id, quantity: 2 })).body.result).toMatchObject({ typeKey: 'wood', quantity: 2 });
+      b = (await get(`/api/house/building/${storageHut}`)).body;
+      expect(b.storage.content).toEqual([expect.objectContaining({ typeKey: 'wood', quantity: 2 })]);
+      expect((await post('storage_take', { storageId: storageHut, itemId: b.storage.content[0].id, quantity: 1 })).body.result).toMatchObject({ typeKey: 'wood', quantity: 1 });
+      const all = await post('storage_put_all', { storageId: storageHut, mode: 'nofood' });
+      expect(all.body.result.moved).toBeGreaterThan(0);
+      b = (await get(`/api/house/building/${storageHut}`)).body;
+      expect(b.storage.content.some((i) => i.typeKey === 'berries')).toBe(false);
+      expect(b.storage.content.some((i) => i.typeKey === 'herbs')).toBe(true);
+      expect((await post('settle', { id: storageHut })).body.result).toEqual({ settled: true });
+      expect((await get(`/api/house/building/${storageHut}`)).body.shelter.mine).toEqual({ until: null });
+      expect((await post('room_price', { id: storageHut, coin: 'coin_copper', price: 5 })).body).toEqual({ error: 'no_access', key: 'house.error_no_access' });
+      const h = (await get('/api/house')).body;
+      expect(h.holdings.storages[0]).toMatchObject({ id: storageHut, kind: 'hut', max: 10, types: b.storage.content.length ? expect.any(Number) : 0 });
+      expect((await post('storage_take', { storageId: storageHut, itemId: 999999 })).body).toEqual({ error: 'no_item', key: 'house.error_no_item' });
+    });
+
+    test('работа: вакансия в своём складе, условия из списков (чужое — bad_term), нанять своего, уволиться, закрыть; доступ не владельцу — not_owner', async () => {
+      const cell = await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [slime.q, slime.r]);
+      const s = await players.getSlime(database, slime.id);
+      const { rows: [st] } = await database.query(
+        "INSERT INTO buildings (territory_id, q, r, kind, house_id, status, completed_at) VALUES ($1, $2, $3, 'storage', $4, 'active', now()) RETURNING id",
+        [cell.rows[0].territory_id, s.q, s.r, house.id]
+      );
+      st.id = Number(st.id);
+      let b = (await get(`/api/house/building/${st.id}`)).body;
+      expect(b.jobPost).toMatchObject({ post: 'storekeeper', skill: 'guarding', defaultMin: 0, job: null, choices: { practiceSteps: [0, 25, 50, 100, 250], salaryAmounts: [0, 1, 2, 3, 5, 10] } });
+      expect(b.actions.find((a) => a.name === 'job_open')).toEqual({ name: 'job_open', buildingId: st.id, post: 'storekeeper' });
+      const jobId = (await post('job_open', { buildingId: st.id })).body.result.id;
+      expect((await post('job_open', { buildingId: st.id })).body).toEqual({ error: 'exists', key: 'job.error_exists' });
+      b = (await get(`/api/house/building/${st.id}`)).body;
+      expect(b.jobPost.job).toMatchObject({ id: jobId, minPractice: 0, salaryAmount: 0, slimeId: null, applications: [], candidates: [{ id: slime.id }] });
+      expect(b.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['job_terms', 'job_hire_own', 'job_close']));
+      expect((await post('job_terms', { jobId, salaryAmount: 7 })).body).toMatchObject({ error: 'bad_term', key: 'job.error_bad_term' });
+      expect((await post('job_terms', { jobId, salaryAmount: 2, minPractice: 25 })).body.result).toEqual({ minPractice: 25, salaryAmount: 2 });
+      expect((await post('job_hire_own', { jobId, workerId: slime.id })).body).toMatchObject({ error: 'skill', key: 'job.error_skill', min: 25 });
+      await post('job_terms', { jobId, minPractice: 0 });
+      expect((await post('job_hire_own', { jobId, workerId: slime.id })).body.result).toEqual({ name: slime.name });
+      b = (await get(`/api/house/building/${st.id}`)).body;
+      expect(b.jobPost.job).toMatchObject({ slimeId: slime.id, workerName: slime.name, hours: 0, quota: 12 });
+      expect(b.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['job_fire', 'job_quit', 'shift']));
+      expect((await get('/api/house')).body.house.slimes[0].job).toMatchObject({ post: 'storekeeper', kind: 'storage' });
+      expect((await post('job_quit')).body.result).toEqual({ quit: true });
+      expect((await post('job_close', { jobId })).body.result).toEqual({ closed: true });
+      expect((await post('land_access', { access: 'closed' })).body).toEqual({ error: 'not_owner', key: 'land.error_not_owner' });
+      expect((await post('land_pk', { forbidden: true })).body.key).toBe('land.error_not_owner');
+      await database.query('DELETE FROM buildings WHERE id = $1', [st.id]);
+      // Путь новичка: род закрыт до конца пути — locked и too_early.
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('steps', jsonb_build_object('name', now())) WHERE user_id = $1", [USER]);
+      expect((await get('/api/house')).body.locked).toMatchObject({ step: 'gather', n: 2, total: 8 });
+      expect((await post('house_rename', { name: 'Ранний род' })).body.error).toBe('too_early');
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+  });
 });

@@ -6587,7 +6587,8 @@
     "line_no_order": "📜 заказа нет — сторожил",
     "line_no_materials": "📦 на складе рода не хватило материалов для заказа — сторожил",
     "line_no_seeds": "📦 на складе рода нет зерна для сева — сторожил",
-    "line_joke": "<i>{{joke}}</i>"
+    "line_joke": "<i>{{joke}}</i>",
+    "error_bad_term": "Такого значения нет в списке."
   },
   "holdings": {
     "btn_open": "🏘 Владения",
@@ -8385,6 +8386,28 @@
     "afk_deliver": "📦 Сдать на стройку",
     "afk_build": "🔨 Строить",
     "afk_no_sites": "У рода нет строек.",
-    "afk_no_quests": "Освоенных квестов нет."
+    "afk_no_quests": "Освоенных квестов нет.",
+    "nav_house": "Род",
+    "house_select": "🔁 Выбрать",
+    "house_open": "Открыть",
+    "house_close": "✖ Закрыть",
+    "house_no_buildings": "У рода пока нет построек. Заложить — ниже, в «🏰 Земля».",
+    "house_cost": "Стройка: {{cost}} · строитель от {{min}}",
+    "house_job_terms": "📋 Условия",
+    "house_job_order": "📜 Заказ",
+    "house_min_practice": "📋 Навык от",
+    "house_salary": "🪙 Оклад в час",
+    "house_order_recipe": "📜 Что делать",
+    "house_order_count": "🔢 Сколько",
+    "house_quota": "норма {{hours}}/{{quota}} ч",
+    "house_in_bot": "Ферма, ратуша, библиотека, рынок и доска поручений — пока в боте (этапы 6–7 сайта).",
+    "house_features_in_bot": "Здесь же: {{list}} — пока в боте.",
+    "house_feature_farm": "поле фермы",
+    "house_feature_townHall": "дела ратуши",
+    "house_feature_library": "наука",
+    "house_feature_market": "рынок",
+    "house_feature_board": "доска поручений",
+    "house_feature_station": "ремесло у станка",
+    "house_feature_workshop": "мастерская"
   }
 }

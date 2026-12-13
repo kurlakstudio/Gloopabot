@@ -16,17 +16,18 @@ const DIST = path.join(__dirname, '..', '..', 'web', 'dist');
 
 /**
  * Сервисы действий сайта: те же, что у бота (index.js передаёт свои), иначе — свои на системных часах.
- * @returns {{ activity, movement, afk }}
+ * @returns {{ activity, movement, afk, inspiration }}
  */
 function defaultServices(db, clock = systemClock) {
   const { createMovementService } = require('./movementService');
   const { createActivityService } = require('./activityService');
   const { createCombatService } = require('./combatService');
   const { createAfkService } = require('./afkService');
+  const { createInspirationService } = require('./inspirationService');
   const movement = createMovementService({ database: db, clock });
   const activity = createActivityService({ database: db, clock });
   const combat = createCombatService({ database: db, clock });
-  return { activity, movement, afk: createAfkService({ database: db, clock, movement, activity, combat }) };
+  return { activity, movement, afk: createAfkService({ database: db, clock, movement, activity, combat }), inspiration: createInspirationService({ database: db, clock }) };
 }
 
 /** Карты сайта (GDD §15.5): сцена окрестности, карта биома, рендерер — те же, что у бота. */
@@ -37,13 +38,13 @@ function defaultMaps() {
   return { photo: createMapPhotoService(), biome: createBiomeMapService(), renderer };
 }
 
-/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk }; maps — { photo, biome, renderer } (null — без карт). */
+/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk, inspiration }; maps — { photo, biome, renderer } (null — без карт). */
 function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db), maps } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.get('/health', (req, res) => res.json({ ok: true }));
   const actions = createActions({ database: db, ...services });
-  app.use('/api', createApiRouter({ database: db, houseEvents, actions, maps: maps === undefined ? defaultMaps() : maps, heartbeatMs }));
+  app.use('/api', createApiRouter({ database: db, houseEvents, actions, maps: maps === undefined ? defaultMaps() : maps, inspiration: services.inspiration || null, heartbeatMs }));
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir, { index: false, maxAge: '1y', immutable: true, setHeaders: (res, file) => {
       if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');

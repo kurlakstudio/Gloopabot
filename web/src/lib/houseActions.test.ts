@@ -1,0 +1,51 @@
+import { actionBody, actionErrorText, actionKey, actionLabel } from './actions';
+import type { Action } from './api';
+import { translate, stripTags, type Dict } from './i18n';
+import ru from '../../../src/locales/ru.json';
+
+// Этап 5: подписи, тела запросов и тексты ошибок действий рода — настоящая локаль бота.
+const t = (key: string, params?: Record<string, string | number | undefined>) => stripTags(translate({ ru: ru as Dict }, 'ru', key, params));
+
+describe('действия рода', () => {
+  test('подписи — кнопки бота: шалаш, усадьба, вид постройки, склад, ночлег, работа', () => {
+    expect(actionLabel(t, { name: 'site_new', kind: 'hut' })).toBe('🛖 Поставить шалаш (без претензии на землю)');
+    expect(actionLabel(t, { name: 'site_new', kind: 'manor' })).toBe('🏗 Заложить усадьбу на этой клетке');
+    expect(actionLabel(t, { name: 'site_new', kind: 'smithy' })).toBe('🏗 Кузница');
+    expect(actionLabel(t, { name: 'storage_take', storageId: 1, itemId: 2, typeKey: 'wood', quality: 3, max: 4 })).toBe('↩️ 🪵 Древесина 🔵 ×4');
+    expect(actionLabel(t, { name: 'storage_put_all', storageId: 1, mode: 'nofood' })).toBe('📦 Всё, кроме еды');
+    expect(actionLabel(t, { name: 'rent', id: 1, coin: 'coin_copper', price: 2 })).toBe('🛏 Снять комнату (2 × 🪙 Медная монета)');
+    expect(actionLabel(t, { name: 'land_pk', territoryId: 1, forbidden: true })).toBe('✅ Разрешить ПК на земле');
+    expect(actionLabel(t, { name: 'job_hire_own', jobId: 1, workerId: 2, workerName: 'Пирожок' })).toBe('✅ Нанять: Пирожок');
+    expect(actionLabel(t, { name: 'job_decide', applicationId: 1, slimeName: 'Гость', accept: false })).toBe('❌ Отказать: Гость');
+    expect(actionLabel(t, { name: 'slime_new' })).toBe('🥚 Новый слайм');
+  });
+
+  test('тело запроса: id постройки, стопка с количеством, значок слайму, условия работы', () => {
+    expect(actionBody({ name: 'site_deliver', id: 5, type: 'herbs', quantity: 10 }, 3)).toEqual({ slimeId: 3, id: 5, type: 'herbs', quantity: 10 });
+    expect(actionBody({ name: 'site_deliver', id: 5 }, null)).toEqual({ id: 5 });
+    expect(actionBody({ name: 'storage_take', storageId: 1, itemId: 2, typeKey: 'wood', quality: 3, max: 4, quantity: null }, null)).toEqual({ storageId: 1, itemId: 2, quantity: null });
+    // Значок — тому слайму, чей он, а не выбранному на экране.
+    expect(actionBody({ name: 'slime_emoji', slimeId: 9, emoji: '🐸' }, 3)).toEqual({ slimeId: 9, emoji: '🐸' });
+    expect(actionBody({ name: 'job_terms', jobId: 4, salaryAmount: 2 }, null)).toEqual({ jobId: 4, minPractice: null, salaryAmount: 2 });
+    expect(actionBody({ name: 'job_decide', applicationId: 8, slimeName: 'x' }, null)).toEqual({ applicationId: 8, accept: true });
+    expect(actionBody({ name: 'house_rename', newName: 'Род' }, null)).toEqual({ name: 'Род' });
+  });
+
+  test('ключи кнопок различают стопки, виды и заявки', () => {
+    const keys = ([
+      { name: 'storage_take', storageId: 1, itemId: 2, typeKey: 'wood', quality: 3, max: 4 },
+      { name: 'storage_take', storageId: 1, itemId: 3, typeKey: 'wood', quality: 3, max: 4 },
+      { name: 'site_new', kind: 'hut' }, { name: 'site_new', kind: 'manor' },
+      { name: 'job_decide', applicationId: 1, slimeName: 'a', accept: true }, { name: 'job_decide', applicationId: 1, slimeName: 'a', accept: false }
+    ] as Action[]).map(actionKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  test('ошибки — ключами сервера с параметрами: земля, склад, работа, имя рода', () => {
+    expect(actionErrorText(t, 'hut_limit', { key: 'land.error_hut_limit', max: 3 })).toBe('Шалашей у рода не больше 3.');
+    expect(actionErrorText(t, 'no_coins', { key: 'house.error_no_coins', amount: 2, coin: 'coin_copper' })).toBe('Не хватает монет: 2 × 🪙 Медная монета.');
+    expect(actionErrorText(t, 'skill', { key: 'job.error_skill', min: 25 })).toBe('Не хватает навыка: нужно от 25.');
+    expect(actionErrorText(t, 'house_name_taken', { key: 'slimes.house_name_taken', name: 'Чужаки' })).toBe('Имя Чужаки уже у другого рода. Придумай другое.');
+    expect(actionErrorText(t, 'threshold', { key: 'inspiration.error_threshold' })).toBe('Новый слайм пока недоступен — условия на экране.');
+  });
+});

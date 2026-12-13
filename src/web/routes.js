@@ -12,6 +12,7 @@ const { itemsView } = require('../views/itemsView');
 const { mapView, imageSignature } = require('../views/mapView');
 const { biomeView, guestBiomeView } = require('../views/biomeView');
 const { afkView } = require('../views/afkView');
+const { houseView, buildingView } = require('../views/houseView');
 const { ActionError } = require('./actions');
 const compression = require('compression');
 
@@ -70,7 +71,7 @@ async function loginAs(database, { id, firstName, username, acceptLanguage }) {
   });
 }
 
-function createApiRouter({ database, houseEvents, actions, maps = null, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
+function createApiRouter({ database, houseEvents, actions, maps = null, inspiration = null, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
   const api = express.Router();
   api.use(express.json({ limit: '64kb' }));
   api.use(session.sessionMiddleware);
@@ -152,6 +153,23 @@ function createApiRouter({ database, houseEvents, actions, maps = null, heartbea
   api.get('/work/:id?', screen(workView));
   api.get('/items/:id?', screen(itemsView));
   api.get('/afk/:id?', screen(afkView));
+
+  // 👪 Род (этап 5): слаймы и имя рода, владения, земля клетки; карточка постройки — отдельно
+  // (раньше /house/:id?, иначе «building» разобрался бы как :id).
+  api.get('/house/building/:bid', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const data = await buildingView(database, me, req.query.slime ?? me.slime?.id, Number(req.params.bid));
+    if (!data) return res.status(404).json({ error: 'not_found' });
+    return res.json(data);
+  }));
+  api.get('/house/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const data = await houseView(database, me, req.params.id ?? me.slime?.id, { inspiration });
+    if (!data) return res.status(404).json({ error: 'not_found' });
+    return res.json(data);
+  }));
 
   // 🗺 Карта (этап 3): геометрия сцены и действия — JSON; картинка — JPEG тем же рендерером, что у
   // бота (?v=подпись сцены — кеш на год, иначе no-cache и ETag).

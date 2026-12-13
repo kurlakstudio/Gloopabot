@@ -1,0 +1,357 @@
+'use strict';
+
+// Read-модель экрана «👪 Род» (GDD §3.7, §3.8.1, §3.9, §3.14, §8.3, §8.7, §13.8): слаймы рода и имя
+// рода, значки, новый слайм; владения (постройки и стройки по территориям, должности, склады, запас
+// рода); земля клетки (владелец, доступ, постройки, что можно заложить); карточка постройки (прочность,
+// содержание, ночлег, склад с содержимым, стройка с потребностями, должность с заявками). Числа и
+// ключи — без текста; имена территорий — данные мира ({ ru, en }).
+
+const coords = require('../sim/coords');
+const hex = require('../sim/hex');
+const buildingSim = require('../sim/building');
+const holdingsSim = require('../sim/holdings');
+const inspirationSim = require('../sim/inspiration');
+const players = require('../repositories/players');
+const items = require('../repositories/items');
+const land = require('../repositories/land');
+const world = require('../repositories/world');
+const jobs = require('../repositories/jobs');
+const inspirationRepo = require('../repositories/inspiration');
+const holdingsService = require('../services/holdingsService');
+const houseService = require('../services/houseService');
+const jobService = require('../services/jobService');
+const landService = require('../services/landService');
+const { starterExit } = require('../services/starterExitService');
+const { sectorOf } = require('../handlers/map-describe');
+const { BUILDINGS, LAND, TAVERN } = require('../constants/buildings');
+const { JOBS } = require('../constants/jobs');
+const { SLIME_EMOJI, SLIME_EMOJI_SET } = require('../constants/slimes');
+const { SLIME_NAME } = require('../constants/sim');
+const { RECIPES } = require('../constants/recipes');
+const { resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork } = require('./common');
+
+const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
+const here = (a, b) => Number(a.q) === Number(b.q) && Number(a.r) === Number(b.r);
+const place = (b) => ({ q: b.q, r: b.r, xy: coords.display(b.q, b.r) });
+
+/** Стопка склада или сумки — как itemOf, без снаряжения: id, вид, число, качество, мастер. */
+function stackOf(it) {
+  return { id: Number(it.id), typeKey: it.type_key, quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null, equippedSlot: it.equipped_slot || null };
+}
+
+/** Должность постройки для списков: работник, норма за сутки, долг, заявки. */
+function jobBrief(j, now) {
+  if (!j) return null;
+  return {
+    id: Number(j.id), post: j.post, slimeId: j.slime_id == null ? null : Number(j.slime_id), workerName: j.worker_name || null,
+    hours: holdingsSim.quotaHours(j, now), quota: JOBS.quotaMinutes / 60, debt: Number(j.debt) || 0, salaryCoin: j.salary_coin, apps: Number(j.apps) || 0
+  };
+}
+
+function buildingBrief(b, slime, now) {
+  return {
+    id: Number(b.id), kind: b.kind, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime),
+    pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null,
+    stalled: holdingsSim.stalled(b), job: jobBrief(b.job, now)
+  };
+}
+
+// ── Слаймы рода ───────────────────────────────────────────────────────────────
+
+/** Слаймы рода (GDD §8.3): кто, где, состояние, значок; статус нового слайма; набор значков. */
+async function slimesOf(db, slimes, house, { now, inspiration }) {
+  const list = [];
+  for (const s of slimes) {
+    const cell = await world.getCellInfo(db, s.q, s.r);
+    const job = await jobs.jobOfSlime(db, s.id);
+    list.push({
+      id: Number(s.id), name: s.name, emoji: s.emoji || null, state: s.state, afk: Boolean(s.afk), activityType: s.activity?.type || null,
+      ...place(s), terrain: cell?.terrain || null, territory: named(cell?.territory_ru, cell?.territory_en), region: named(cell?.region_ru, cell?.region_en),
+      status: statusOf(s, now), inspired: inspirationSim.testMode() || inspirationSim.isActive(s, now),
+      job: job ? { post: job.post, kind: job.kind, ...place(job) } : null
+    });
+  }
+  return {
+    id: Number(house.id), name: house.name || null, nameRules: { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength },
+    slimes: list, nextSlime: inspiration ? await inspiration.nextSlimeStatus(db, house.id) : null,
+    emojis: [...SLIME_EMOJI], emojiSet: SLIME_EMOJI_SET
+  };
+}
+
+// ── Владения ──────────────────────────────────────────────────────────────────
+
+/** «Владения рода» (GDD §8.7) для сайта и бота: территории с постройками, что требует внимания, склады, запас. */
+async function holdingsOf(db, slime, now) {
+  const o = await holdingsService.overview(db, slime.house_id, slime, now);
+  return {
+    territories: o.territories.map((t) => ({ territoryId: t.territoryId, name: named(t.ru, t.en), buildings: t.buildings.map((b) => buildingBrief(b, slime, now)) })),
+    attention: o.attention,
+    storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
+    coins: o.coins.map((c) => ({ typeKey: c.type_key, quantity: Number(c.quantity) }))
+  };
+}
+
+// ── Земля клетки ──────────────────────────────────────────────────────────────
+
+/** Виды построек, которые можно заложить здесь: своя земля — все обычные; клетка ратуши — кварталы. */
+function kindsFor({ quarters }) {
+  const out = [];
+  for (const [kind, def] of Object.entries(BUILDINGS)) {
+    if (def.claims || def.upgradeOf || def.disabled || def.claimless) continue;
+    if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
+    out.push({ kind, cost: def.cost, builder: def.builder });
+  }
+  return out;
+}
+
+/** Земля территории, где стоит слайм (GDD §3.8.1): владелец и доступ, постройки, что можно заложить. */
+async function landOf(db, slime) {
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  if (!cell?.territory_id) return { territoryId: null, name: named(null, null), starterZone: Boolean(cell?.is_starter_zone), owner: null, buildings: [], can: {}, kinds: [], exit: null, tolls: [], hutAsk: null };
+  const t = await land.getTerritory(db, cell.territory_id);
+  const info = await land.ownerInfo(db, t.id);
+  const mine = Number(info?.owner_house_id) === Number(slime.house_id);
+  const buildings = (await land.listBuildings(db, t.id)).map((b) => ({
+    id: Number(b.id), kind: b.kind, status: b.status, ...place(b), here: here(b, slime), own: Number(b.house_id) === Number(slime.house_id),
+    houseId: Number(b.house_id), houseName: b.house_name || null, pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null
+  }));
+  const occupied = await land.cellOccupied(db, slime.q, slime.r);
+  const ownHut = buildings.some((b) => b.kind === 'hut' && b.own && b.here);
+  const hall = cell.is_town ? (await land.buildingsAt(db, slime.q, slime.r)).find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of && b.status === 'active' && Number(b.house_id) === Number(slime.house_id)) : null;
+  const quarters = hall ? await landService.quartersOf(db, hall) : null;
+  const free = !cell.is_starter_zone && !info?.owner_house_id;
+  const ownManorSite = buildings.some((b) => b.kind === 'manor' && b.status === 'site' && b.own);
+  const can = {
+    hut: !ownHut && (cell.is_starter_zone || free || mine),
+    manor: free && !occupied && !ownManorSite,
+    building: mine && !cell.is_starter_zone && (quarters ? quarters.used < quarters.max : !occupied),
+    access: mine && !cell.is_starter_zone
+  };
+  const huts = await land.listHouseHuts(db, slime.house_id);
+  const ask = buildingSim.hutPrompt(huts, slime, LAND.hutsPerHouse);
+  const exit = cell.is_starter_zone ? await starterExit(db, slime) : null;
+  return {
+    territoryId: Number(t.id), name: named(cell.territory_ru, cell.territory_en), starterZone: Boolean(cell.is_starter_zone), town: Boolean(cell.is_town),
+    owner: info?.owner_house_id ? { houseId: Number(info.owner_house_id), name: info.house_name || null, own: mine, access: info.access, tollCoin: info.toll_coin, tollAmount: info.toll_amount, realm: info.realm_name || null, pkForbidden: Boolean(t.pk_forbidden) } : null,
+    buildings, can,
+    kinds: can.building ? kindsFor({ quarters }) : [],
+    quarters: quarters ? { used: quarters.used, max: quarters.max } : null,
+    // Куда идти к выходу — как bearing у бота: сосед — направление, дальше — сектор.
+    exit: exit ? { ...place(exit), steps: hex.distance(slime, exit), dir: hex.distance(slime, exit) === 1 ? hex.directionTo(slime, exit) : sectorOf(slime, exit) } : null,
+    tolls: mine ? (await inspirationRepo.listStock(db, slime.house_id)).filter((x) => x.type_key.startsWith('coin_')).map((c) => ({ typeKey: c.type_key, quantity: Number(c.quantity) })) : [],
+    hutAsk: ask.ask ? {
+      atLimit: ask.atLimit, canNew: ask.canNew, max: LAND.hutsPerHouse,
+      huts: await Promise.all(huts.map(async (h) => ({ id: Number(h.id), status: h.status, ...place(h), pct: h.status === 'site' ? Math.floor(buildingSim.progress(h.kind, h.used || {}) * 100) : null, stock: h.status === 'site' ? await land.siteStock(db, h.id) : null })))
+    } : null,
+    choices: { accessModes: [...LAND.accessModes], tollCoins: [...LAND.tollCoins], tollAmounts: [...LAND.tollAmounts] }
+  };
+}
+
+// ── Карточка постройки ────────────────────────────────────────────────────────
+
+/** Склад постройки: содержимое, ячейки, можно ли брать и класть отсюда, сумка для «положить». */
+async function storageOf(db, slime, b, mine) {
+  if (!holdingsService.STORAGE_KINDS.includes(b.kind) || !mine || !['active', 'neglected'].includes(b.status)) return null;
+  const content = (await houseService.listStorage(db, b.id)).map(stackOf);
+  const usable = b.status === 'active' && Boolean(await houseService.storageHere(db, slime, b.id));
+  return {
+    content, types: new Set(content.map((i) => i.typeKey)).size, max: await houseService.storageSlots(db, b), usable,
+    inventory: usable ? (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot).map(stackOf) : []
+  };
+}
+
+/** Стройплощадка: прогресс, строитель, по каждому материалу — вложено, на стройке, нужно, в сумке. */
+async function siteOf(db, slime, b) {
+  if (b.status !== 'site') return null;
+  const stock = await land.siteStock(db, b.id);
+  const have = await items.countByType(db, slime.id);
+  const def = BUILDINGS[b.kind];
+  return {
+    pct: Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100), builder: def.builder,
+    need: Object.entries(def.cost).map(([type, total]) => ({ type, used: Number(b.used?.[type]) || 0, stock: stock[type] || 0, total, have: have[type] || 0 }))
+  };
+}
+
+/** Должность постройки (GDD §3.14): требования, оклад, работник или заявки; свои слаймы без работы — кандидаты. */
+async function jobOf(db, slime, b, mine, now) {
+  const def = jobService.postOf(b);
+  if (!def) return null;
+  const job = await jobService.liveJob(db, await jobs.jobOfBuilding(db, b.id), now);
+  const out = {
+    post: def.post, skill: def.skill || null, perk: def.perk || null, defaultMin: def.minPractice, craft: Boolean(def.craft),
+    choices: { practiceSteps: JOBS.practiceSteps.filter((p) => p >= def.minPractice), salaryAmounts: [...JOBS.salaryAmounts], orderCounts: [...JOBS.orderCounts] },
+    job: null, myApplication: false
+  };
+  if (!job) return out;
+  out.job = {
+    id: Number(job.id), minPractice: Number(job.min_practice), salaryCoin: job.salary_coin, salaryAmount: Number(job.salary_amount), slimeId: job.slime_id == null ? null : Number(job.slime_id),
+    workerName: job.slime_id ? (await players.getSlime(db, job.slime_id))?.name || null : null, debt: Number(job.debt) || 0,
+    hours: holdingsSim.quotaHours(job, now), quota: JOBS.quotaMinutes / 60,
+    order: def.craft ? { recipe: RECIPES[job.order_recipe] ? job.order_recipe : null, left: Number(job.order_left) || 0, recipes: jobService.orderRecipes(def.post).map((key) => ({ key, output: RECIPES[key].output, inputs: RECIPES[key].inputs })) } : null,
+    applications: [], candidates: []
+  };
+  if (mine && !job.slime_id) {
+    for (const a of await jobs.pendingApplications(db, job.id, jobService.applicationsSince(now))) {
+      out.job.applications.push({
+        id: Number(a.id), slimeId: Number(a.slime_id), name: a.slime_name, houseName: a.house_name || null,
+        practice: def.skill ? Math.floor(Number((await items.getSkill(db, a.slime_id, def.skill)).practice)) : null
+      });
+    }
+    for (const s of await players.listSlimesOfHouse(db, slime.house_id)) {
+      if (!(await jobs.jobOfSlime(db, s.id))) out.job.candidates.push({ id: Number(s.id), name: s.name, emoji: s.emoji || null });
+    }
+  } else if (!mine && !job.slime_id) {
+    const my = await jobs.pendingOfSlime(db, slime.id, jobService.applicationsSince(now));
+    out.myApplication = Boolean(my && Number(my.job_id) === Number(job.id));
+  }
+  return out;
+}
+
+/** Ночлег постройки: занято мест, своё ли убежище слайма, цена комнаты. */
+async function shelterOf(db, slime, b, mine, now) {
+  const def = BUILDINGS[b.kind];
+  if (!def?.shelter) return null;
+  const my = await houseService.shelterOf(db, slime.id);
+  const own = Number(my?.building_id) === Number(b.id);
+  const home = houseService.HOME_KINDS.includes(b.kind);
+  const price = def.shelter.rent ? houseService.tavernPrice(b) : null;
+  return {
+    occupants: await houseService.occupants(db, b.id, now), capacity: def.shelter.capacity, home,
+    mine: own ? { until: my.paid_until ? new Date(my.paid_until).toISOString() : null } : null,
+    rent: price ? { coin: price.coin, price: price.price, forMe: !(home && mine), choices: { coins: [...LAND.tollCoins], prices: [...TAVERN.prices] } } : null
+  };
+}
+
+/**
+ * Действия карточки постройки: взять/положить — на месте у своего склада; стройка — сдать и строить
+ * на клетке (чужая — тоже, GDD §3.9.2), отменить — своя; ночлег — заселиться/снять на месте, цена — владельцу;
+ * должность — открыть/условия/нанять/уволить/закрыть владельцу, заявка — чужому на месте, уволиться — работнику.
+ */
+function buildingActions(slime, m, unlocked) {
+  const a = [];
+  const free = freeForWork(slime);
+  if (m.site) {
+    if (m.here && unlocked('land')) {
+      if (m.site.need.some((n) => n.have > 0 && n.used + n.stock < n.total)) a.push({ name: 'site_deliver', id: m.id, foreign: !m.own });
+      if (free && m.site.need.some((n) => n.used < n.total) && m.site.need.some((n) => n.stock > 0)) a.push({ name: 'build', id: m.id, kind: m.kind, foreign: !m.own });
+    }
+    if (m.own && unlocked('land')) a.push({ name: 'site_cancel', id: m.id });
+    return a;
+  }
+  if (m.storage?.usable && unlocked('storage')) {
+    for (const it of m.storage.content) a.push({ name: 'storage_take', storageId: m.id, itemId: it.id, typeKey: it.typeKey, quality: it.quality, max: it.quantity });
+    for (const it of m.storage.inventory) a.push({ name: 'storage_put', storageId: m.id, itemId: it.id, typeKey: it.typeKey, quality: it.quality, max: it.quantity });
+    if (m.storage.inventory.length) {
+      a.push({ name: 'storage_put_all', storageId: m.id, mode: 'all' });
+      a.push({ name: 'storage_put_all', storageId: m.id, mode: 'nofood' });
+    }
+  }
+  if (m.shelter && m.status === 'active') {
+    if (m.shelter.home && m.own && m.here && !m.shelter.mine) a.push({ name: 'settle', id: m.id });
+    if (m.shelter.rent?.forMe && m.here) a.push({ name: 'rent', id: m.id, coin: m.shelter.rent.coin, price: m.shelter.rent.price });
+    if (m.shelter.rent && m.own) a.push({ name: 'room_price', id: m.id });
+  }
+  if (m.jobPost && unlocked('shift')) {
+    const j = m.jobPost.job;
+    if (!j) {
+      if (m.own && m.status === 'active') a.push({ name: 'job_open', buildingId: m.id, post: m.jobPost.post });
+    } else if (m.own) {
+      a.push({ name: 'job_terms', jobId: j.id });
+      if (j.order) a.push({ name: 'job_order', jobId: j.id });
+      if (j.slimeId) a.push({ name: 'job_fire', jobId: j.id, workerName: j.workerName });
+      else {
+        for (const ap of j.applications) a.push({ name: 'job_decide', applicationId: ap.id, slimeName: ap.name });
+        for (const c of j.candidates) a.push({ name: 'job_hire_own', jobId: j.id, workerId: c.id, workerName: c.name });
+        a.push({ name: 'job_close', jobId: j.id });
+      }
+    } else if (!j.slimeId && m.here && !m.jobPost.myApplication) a.push({ name: 'job_apply', jobId: j.id, post: m.jobPost.post });
+    if (j && Number(j.slimeId) === Number(slime.id)) {
+      a.push({ name: 'job_quit' });
+      if (m.here && free) a.push({ name: 'shift', post: m.jobPost.post });
+    }
+  }
+  if (!m.here && m.own) a.push({ name: 'goto', target: `b${m.id}`, kind: 'building', q: m.q, r: m.r, steps: m.steps });
+  return a;
+}
+
+/** Карточка постройки или стройки для слайма; чужая — тоже (без склада и заявок хозяина). null — нет такой. */
+async function buildingModel(db, slime, buildingId, { now = new Date(), unlocked = () => true } = {}) {
+  const b = await land.getBuilding(db, buildingId);
+  if (!b || ['cancelled', 'ruined'].includes(b.status)) return null;
+  const def = BUILDINGS[b.kind] || {};
+  const mine = Number(b.house_id) === Number(slime.house_id);
+  const t = await land.getTerritory(db, b.territory_id);
+  const houseName = mine ? null : (await db.query('SELECT name FROM houses WHERE id = $1', [b.house_id])).rows[0]?.name || null;
+  const m = {
+    now: now.toISOString(), slime: slimeCore(slime, now),
+    id: Number(b.id), kind: b.kind, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime), own: mine, houseId: Number(b.house_id), houseName,
+    territory: { id: Number(b.territory_id), name: named(t?.name_ru, t?.name_en) },
+    durability: b.status === 'site' ? null : { value: Number(b.durability ?? def.durability) || 0, max: def.durability || 0 },
+    upkeep: def.upkeep || null,
+    hutUntil: b.kind === 'hut' && b.completed_at ? new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000).toISOString() : null,
+    shelter: b.status === 'site' ? null : await shelterOf(db, slime, b, mine, now),
+    storage: await storageOf(db, slime, b, mine),
+    site: await siteOf(db, slime, b),
+    jobPost: b.status === 'site' ? null : await jobOf(db, slime, b, mine, now),
+    // Ферма, ратуша, библиотека, рынок, доска — в боте (этапы 6–7 сайта).
+    features: ['farm', 'townHall', 'library', 'market', 'board', 'station', 'workshop'].filter((f) => def[f])
+  };
+  m.actions = buildingActions(slime, m, unlocked);
+  return m;
+}
+
+// ── Действия экрана рода ──────────────────────────────────────────────────────
+
+/** Действия экрана «Род»: имя рода, значки, новый слайм; заложить; доступ (владельцу). */
+function houseActions(slime, { house, land: l }, unlocked) {
+  const a = [];
+  if (unlocked('slimes')) {
+    a.push({ name: 'house_rename' });
+    for (const s of house.slimes) a.push({ name: 'slime_emoji', slimeId: s.id });
+    if (house.nextSlime && !house.nextSlime.full) a.push({ name: 'slime_new', ready: house.nextSlime.ok });
+  }
+  if (unlocked('land') && l && freeForWork(slime) && slime.state !== 'dead') {
+    if (l.can.hut) a.push({ name: 'site_new', kind: 'hut', cost: BUILDINGS.hut.cost, ask: Boolean(l.hutAsk) });
+    if (l.can.manor) a.push({ name: 'site_new', kind: 'manor', cost: BUILDINGS.manor.cost });
+    for (const k of l.kinds) a.push({ name: 'site_new', kind: k.kind, cost: k.cost, quarter: Boolean(l.quarters) });
+  }
+  if (unlocked('land') && l?.can.access) {
+    a.push({ name: 'land_access', territoryId: l.territoryId });
+    a.push({ name: 'land_pk', territoryId: l.territoryId, forbidden: Boolean(l.owner?.pkForbidden) });
+  }
+  if (l?.exit && unlocked('goto')) a.push({ name: 'goto', target: 'exit', kind: 'exit', ...l.exit, steps: hex.distance(slime, l.exit) });
+  return a;
+}
+
+/** Модель «Род» для слайма. unlocked(feature) — путь новичка; inspiration — сервис (статус нового слайма). */
+async function houseModel(db, slime, { now = new Date(), unlocked = () => true, user = null, house = null, inspiration = null } = {}) {
+  if (!unlocked('holdings') && !unlocked('slimes') && !unlocked('land')) {
+    return { now: now.toISOString(), locked: tutorialOf(user) || { step: 'digest', n: 8, total: 8 }, slime: slimeCore(slime, now) };
+  }
+  const slimes = await players.listSlimesOfHouse(db, slime.house_id);
+  const h = house || (await db.query('SELECT * FROM houses WHERE id = $1', [slime.house_id])).rows[0];
+  const m = {
+    now: now.toISOString(), locked: null, slime: slimeCore(slime, now),
+    house: unlocked('slimes') ? await slimesOf(db, slimes, h, { now, inspiration }) : null,
+    holdings: unlocked('holdings') ? await holdingsOf(db, slime, now) : null,
+    land: unlocked('land') ? await landOf(db, slime) : null
+  };
+  m.actions = houseActions(slime, { house: m.house || { slimes: [], nextSlime: null }, land: m.land }, unlocked);
+  return m;
+}
+
+/** Экран «Род» для игрока: слайм рода по slimeId. Рода без слаймов — null. */
+async function houseView(db, { user, house }, slimeId, { now = new Date(), inspiration = null } = {}) {
+  const { slime } = await resolveSlime(db, { user, house }, slimeId);
+  if (!slime) return null;
+  return houseModel(db, slime, { now, unlocked: unlockedFor(user), user, house, inspiration });
+}
+
+/** Карточка постройки для игрока: с точки зрения слайма рода по slimeId. */
+async function buildingView(db, { user, house }, slimeId, buildingId, { now = new Date() } = {}) {
+  const { slime } = await resolveSlime(db, { user, house }, slimeId);
+  if (!slime) return null;
+  return buildingModel(db, slime, buildingId, { now, unlocked: unlockedFor(user) });
+}
+
+module.exports = { houseView, houseModel, houseActions, buildingView, buildingModel, buildingActions, holdingsOf, landOf, slimesOf, kindsFor };

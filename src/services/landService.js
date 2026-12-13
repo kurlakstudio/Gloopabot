@@ -327,6 +327,14 @@ async function scheduleLandCheck(db, now) {
   return true;
 }
 
+/** Запрет ПК на своей земле (GDD §3.11; слой 8c): только владелец территории. @returns {boolean} */
+async function setPkForbidden(db, slime, territoryId, on) {
+  const t = await land.getTerritory(db, territoryId, { forUpdate: true });
+  if (!t || t.owner_house_id !== slime.house_id) return false;
+  await db.query('UPDATE territories SET pk_forbidden = $2 WHERE id = $1', [territoryId, on]);
+  return true;
+}
+
 async function handleLandCheckEvent(db, event, now) {
   await checkLand(db, now);
   await events.scheduleEvent(db, { type: LAND_CHECK_EVENT, dueAt: new Date(now.getTime() + LAND.checkHours * 3600 * 1000), payload: {} });
@@ -335,5 +343,5 @@ async function handleLandCheckEvent(db, event, now) {
 
 module.exports = {
   LandError, startSite, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
-  scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT, buildingsHere, quarterKind, quartersOf
+  scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT, buildingsHere, quarterKind, quartersOf, setPkForbidden
 };

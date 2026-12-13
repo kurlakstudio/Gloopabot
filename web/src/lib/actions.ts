@@ -47,6 +47,34 @@ export function actionLabel(t: T, a: Action): string {
     case 'scenario_repeat': return t(a.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off');
     case 'step_add': return t('afk.btn_add_step');
     case 'step_delete': return t('afk.btn_del_step', { n: a.index + 1 });
+    case 'house_rename': return t('slimes.btn_house_name');
+    case 'slime_emoji': return t('slimes.btn_emoji');
+    case 'slime_new': return t('slimes.btn_new');
+    case 'site_new':
+      if (a.kind === 'hut') return t('land.btn_new_hut');
+      if (a.kind === 'manor') return t('land.btn_new_manor');
+      return `🏗 ${t(`building.${a.kind}`)}`;
+    case 'site_deliver': return t('land.btn_deliver');
+    case 'site_cancel': return t('land.btn_cancel');
+    case 'build': return t('land.btn_build');
+    case 'land_access': return t('land.btn_access');
+    case 'land_pk': return t(a.forbidden ? 'pvp.btn_pk_allow' : 'pvp.btn_pk_forbid');
+    case 'storage_take': return t('house.btn_take', { item: stackName(t, a.typeKey, a.quality), n: a.quantity ?? a.max });
+    case 'storage_put': return `${stackName(t, a.typeKey, a.quality)} ×${a.quantity ?? a.max}`;
+    case 'storage_put_all': return t(a.mode === 'nofood' ? 'house.btn_put_all_but_food' : 'house.btn_put_all');
+    case 'settle': return t('house.btn_settle');
+    case 'rent': return t('house.btn_rent', { price: a.price, coin: t(`item.${a.coin}`) });
+    case 'room_price': return t('house.btn_price', { price: a.price ?? '' });
+    case 'job_open': return t('job.btn_open');
+    case 'job_terms': return t('web.house_job_terms');
+    case 'job_order': return t('web.house_job_order');
+    case 'job_close': return t('job.btn_close');
+    case 'job_apply': return t('job.btn_apply');
+    case 'job_decide': return a.accept === false ? `${t('job.btn_reject')}: ${a.slimeName}` : t('job.btn_accept_named', { name: a.slimeName });
+    case 'job_hire_own': return t('job.btn_accept_named', { name: a.workerName });
+    case 'job_fire': return t('job.btn_fire');
+    case 'job_quit': return t('job.btn_quit');
+    case 'shift': return t('job.btn_shift');
     default: return (a as { name: string }).name;
   }
 }
@@ -91,6 +119,23 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'step_add': body.id = a.id; body.steps = a.steps; break;
     case 'step_delete': body.id = a.id; body.index = a.index; break;
     case 'reaction': body.key = a.key; body.value = a.value; break;
+    case 'house_rename': body.name = a.newName ?? ''; break;
+    case 'slime_emoji': body.slimeId = a.slimeId; body.emoji = a.emoji ?? null; break;
+    case 'slime_new': body.lang = a.lang; break;
+    case 'site_new': body.kind = a.kind; break;
+    case 'site_deliver': body.id = a.id; if (a.type) { body.type = a.type; body.quantity = a.quantity ?? null; } break;
+    case 'site_cancel': case 'build': case 'settle': case 'rent': body.id = a.id; break;
+    case 'land_access': body.access = a.access; body.tollCoin = a.tollCoin; body.tollAmount = a.tollAmount; break;
+    case 'land_pk': body.forbidden = a.forbidden; break;
+    case 'storage_take': case 'storage_put': body.storageId = a.storageId; body.itemId = a.itemId; body.quantity = a.quantity ?? null; break;
+    case 'storage_put_all': body.storageId = a.storageId; body.mode = a.mode; break;
+    case 'room_price': body.id = a.id; body.coin = a.coin; body.price = a.price; break;
+    case 'job_open': body.buildingId = a.buildingId; break;
+    case 'job_terms': body.jobId = a.jobId; body.minPractice = a.minPractice ?? null; body.salaryAmount = a.salaryAmount ?? null; break;
+    case 'job_order': body.jobId = a.jobId; body.recipe = a.recipe ?? null; body.count = a.count ?? null; break;
+    case 'job_close': case 'job_apply': case 'job_fire': body.jobId = a.jobId; break;
+    case 'job_decide': body.applicationId = a.applicationId; body.accept = a.accept !== false; break;
+    case 'job_hire_own': body.jobId = a.jobId; body.workerId = a.workerId; break;
     default: break;
   }
   return body;
@@ -111,6 +156,15 @@ export function actionKey(a: Action): string {
     case 'scenario_add': return `scenario_add:${a.preset ?? 'own'}`;
     case 'step_delete': return `step_delete:${a.id}:${a.index}`;
     case 'reaction': return `reaction:${a.key}`;
+    case 'slime_emoji': return `slime_emoji:${a.slimeId}`;
+    case 'site_new': return `site_new:${a.kind}`;
+    case 'storage_take': case 'storage_put': return `${a.name}:${a.itemId}`;
+    case 'storage_put_all': return `storage_put_all:${a.mode}`;
+    case 'land_pk': return `land_pk:${a.forbidden}`;
+    case 'job_open': return `job_open:${a.buildingId}`;
+    case 'job_terms': case 'job_order': case 'job_close': case 'job_apply': case 'job_fire': return `${a.name}:${a.jobId}`;
+    case 'job_decide': return `job_decide:${a.applicationId}:${a.accept !== false}`;
+    case 'job_hire_own': return `job_hire_own:${a.workerId}`;
     default: return 'id' in a ? `${a.name}:${a.id}` : a.name;
   }
 }
@@ -123,7 +177,10 @@ export function actionErrorText(t: T, code: string, details: Record<string, unkn
   // Сервер назвал ключ текста (move.error_*, slime.wp_error_*) — он главнее.
   if (typeof details.key === 'string') {
     const missing = Array.isArray(details.missing) ? (details.missing as string[]).map((s) => t(`skill.${s}`)).join(', ') : undefined;
-    return t(details.key, { max: details.max as number | undefined, missing });
+    return t(details.key, {
+      max: details.max as number | undefined, min: details.min as number | undefined, missing, amount: details.amount as number | undefined,
+      name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined
+    });
   }
   if (code === 'bad_step') return t('afk.error_bad_step');
   if (code === 'too_early') return t('tutorial.too_early', { n: Number(details.n), total: Number(details.total), step: t(`tutorial.hint_${String(details.step)}`) });

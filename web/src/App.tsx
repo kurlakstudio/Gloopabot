@@ -9,6 +9,7 @@ import { WorkPage } from './pages/WorkPage';
 import { MapPage } from './pages/MapPage';
 import { ItemsPage } from './pages/ItemsPage';
 import { AfkPage } from './pages/AfkPage';
+import { HousePage } from './pages/HousePage';
 import { Layout } from './components/Layout';
 
 const queryClient = new QueryClient({
@@ -39,6 +40,7 @@ function Shell() {
           <Route path="/work" element={<WorkPage />} />
           <Route path="/items" element={<ItemsPage />} />
           <Route path="/afk" element={<AfkPage />} />
+          <Route path="/house" element={<HousePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>
