@@ -429,9 +429,9 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     const { translate } = require('../../src/locales');
     const view = renderFight((k, p) => translate('ru', k, p), { ...res, name: 'T' });
     expect(view.text).toContain('🎒 Потеряно: 🫐 Ягоды ×2');
-    // Итог охоты — кнопка «Охотиться ещё», а не «Открыть экран».
-    expect(view.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['a:hunt']);
-    expect(view.keyboard.inline_keyboard[0][0].text).toBe('🏹 Охотиться ещё');
+    // После гибели охотиться нельзя — вместо «Охотиться ещё» кнопка «Открыть экран» (срок воскрешения).
+    expect(view.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['s:open']);
+    expect(view.keyboard.inline_keyboard[0][0].text).toBe('🟢 Открыть экран');
 
     const dead = await players.getSlime(database, slime.id);
     expect(dead.state).toBe('dead');
