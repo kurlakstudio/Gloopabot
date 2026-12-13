@@ -24,7 +24,11 @@ npm run migrate      # apply sql/migrations/*.sql once each
 npm run world:generate  # generate Mezhdurechye into the DB (refuses if slimes exist)
 npm test             # Jest
 npm run lint:bugs    # bug-only ESLint rules (eslint-bugs.json)
+npm run web:build    # site → web/dist (served by the bot's Express); npm run web:dev — Vite with /api proxy
 ```
+
+How to run bot, worker and site locally (env, one polling per token, site without polling):
+[docs/tech/local-run.md](docs/tech/local-run.md).
 
 ## Layout
 
