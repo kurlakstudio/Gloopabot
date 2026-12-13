@@ -2,6 +2,12 @@ import { fireEvent, render } from '@testing-library/react';
 import { MapCanvas } from './MapCanvas';
 import type { MapScene } from '../lib/api';
 
+// Живой слой подменён заглушкой: в jsdom нет WebGL, проверяется только разметка MapCanvas.
+vi.mock('./MapStage', () => ({
+  MapStage: () => <div data-testid="stage" />,
+  preloadScene: () => Promise.resolve(),
+  layerUrl: (base: string, sc: { signature: string }, layer: string | null) => `${base}${layer ? `&layer=${layer}` : ''}&v=${sc.signature}`
+}));
 vi.mock('../lib/locale', () => ({ useLocale: () => ({ t: (k: string) => k, lang: 'ru', setLang: () => {}, ready: true }) }));
 
 const tile = (q: number, r: number, x: number, y: number, extra = {}) => ({
@@ -26,12 +32,31 @@ describe('MapCanvas (без WebGL — картинка целиком, как д
     const imgs = container.querySelectorAll('img');
     expect(imgs).toHaveLength(1);
     expect(imgs[0].getAttribute('src')).toBe('/api/map/image/7?lang=ru&v=sig1');
-    expect(container.querySelector('.map-wrap')).not.toHaveClass('live');
+    expect(container.querySelector('.map-wrap')).not.toHaveClass('map-animated');
     expect(container.querySelectorAll('polygon.hex[data-cell]')).toHaveLength(3);
     expect(container.querySelector('polyline.route')?.getAttribute('points')).toBe('450,400 550,400');
     fireEvent.click(container.querySelector('polygon[data-cell="1,0"]')!);
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ q: 1, r: 0 }));
     fireEvent.click(container.querySelector('polygon[data-cell="0,0"]')!);   // своя клетка — не ходить
     expect(onPick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MapCanvas (живой режим)', () => {
+  test('обёртка — map-animated, а не live: класс .live — пульсирующий индикатор в шапке (карта мигала, 2026-12-13)', () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome');
+    const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never);
+    const { container, getByTestId } = render(
+      <MapCanvas scene={scene} imageBase="/api/map/image/7?lang=ru" center={{ q: 0, r: 0 }} route={[]} onPick={null} lang="ru" />
+    );
+    const wrap = container.querySelector('.map-wrap')!;
+    expect(wrap).toHaveClass('map-animated');
+    expect(wrap).not.toHaveClass('live');
+    expect(getByTestId('stage')).toBeInTheDocument();
+    // До первой сцены Pixi — заставка: картинка целиком; слоёв земли и верха в DOM нет (они в Pixi).
+    const srcs = [...container.querySelectorAll('img')].map((i) => i.getAttribute('src'));
+    expect(srcs).toEqual(['/api/map/image/7?lang=ru&v=sig1']);
+    ua.mockRestore();
+    ctx.mockRestore();
   });
 });

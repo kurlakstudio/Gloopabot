@@ -89,3 +89,31 @@ describe('живая карта: математика анимации', () => {
     expect(depthAmong([100, 200, 300], 999)).toBe(2.5);
   });
 });
+
+describe('айдл монстров', () => {
+  test('monsterIdle: дышит и качается в своих пределах; вздрог зверя — подскок, у босса — раздувание без подскока', async () => {
+    const { monsterIdle, MONSTER_IDLE } = await import('./motion');
+    let maxLift = 0;
+    let maxPuff = 0;
+    for (let t = 0; t < 20000; t += 16) {
+      const m = monsterIdle('monster', t, 3);
+      expect(Math.abs(m.rot)).toBeLessThanOrEqual(MONSTER_IDLE.monster.sway + 1e-9);
+      expect(m.sy).toBeGreaterThan(0.9);
+      expect(m.sy).toBeLessThan(1.2);
+      maxLift = Math.max(maxLift, m.lift);
+      const b = monsterIdle('boss', t, 3);
+      expect(b.lift).toBe(0);
+      expect(b.aura).toBeGreaterThanOrEqual(0);
+      expect(b.aura).toBeLessThanOrEqual(1);
+      maxPuff = Math.max(maxPuff, b.sx);
+    }
+    expect(maxLift).toBeGreaterThan(MONSTER_IDLE.monster.lift * 0.9);   // за 20 с зверь хотя бы раз подскочил
+    expect(maxPuff).toBeGreaterThan(1.05);                              // босс раздувался
+    expect(monsterIdle('monster', 0, 0).aura).toBe(0);
+  });
+
+  test('monsterIdle: разные seed — вразнобой', async () => {
+    const { monsterIdle } = await import('./motion');
+    expect(monsterIdle('monster', 1000, 1).sy).not.toBeCloseTo(monsterIdle('monster', 1000, 2).sy, 4);
+  });
+});

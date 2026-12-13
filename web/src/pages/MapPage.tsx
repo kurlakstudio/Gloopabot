@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type BiomeView, type Dir, type GotoTarget, type MapView, type Named } from '../lib/api';
 import { useLocale } from '../lib/locale';
@@ -38,13 +38,17 @@ export function MapPage() {
   // доводит слайма сама, событие рода приходит не на каждый шаг).
   const arrivesAt = view.data?.motion?.arrivesAt;
   const offsetMs = view.data ? clockOffset(view.data.now, view.dataUpdatedAt) : 0;
+  // Поправка часов меняется с каждым ответом: в зависимостях таймера её нет, иначе запоздалый шаг
+  // (воркер ещё не применил) перечитывал бы карту по кругу каждые ARRIVAL_REFETCH_MS.
+  const offsetRef = useRef(offsetMs);
+  offsetRef.current = offsetMs;
   const refetch = view.refetch;
   useEffect(() => {
     if (!arrivesAt) return;
-    const delay = Date.parse(arrivesAt) - (Date.now() + offsetMs) + ARRIVAL_REFETCH_MS;
+    const delay = Date.parse(arrivesAt) - (Date.now() + offsetRef.current) + ARRIVAL_REFETCH_MS;
     const id = window.setTimeout(() => { refetch(); }, Math.max(ARRIVAL_REFETCH_MS, delay));
     return () => window.clearTimeout(id);
-  }, [arrivesAt, offsetMs, refetch]);
+  }, [arrivesAt, refetch]);
   if (view.isPending) return <p>{t('web.loading')}</p>;
   if (view.isError) return <p className="err">{t('web.error', { code: (view.error as Error).message })}</p>;
   const m = view.data!;

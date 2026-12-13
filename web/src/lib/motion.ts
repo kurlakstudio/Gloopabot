@@ -138,3 +138,39 @@ export function depthAmong(ys: number[], y: number): number {
   for (let i = 0; i < ys.length; i++) if (ys[i] <= y) z = i;
   return z + 0.5;
 }
+
+/**
+ * Айдл монстра и босса: дыхание, покачивание вокруг ног и время от времени «вздрог» — у зверя
+ * подскок, у босса — грозное раздувание; aura — пульс свечения под боссом (0..1). Период вздрога
+ * и фаза — от seed: звери на карте живут вразнобой.
+ */
+export const MONSTER_IDLE = {
+  monster: { amp: 0.04, speed: 1.7, sway: 0.045, swaySpeed: 0.9, every: [3500, 7000], twitchMs: 420, lift: 6, puff: 0, auraSpeed: 0 },
+  boss: { amp: 0.028, speed: 1.0, sway: 0.018, swaySpeed: 0.5, every: [6000, 10000], twitchMs: 800, lift: 0, puff: 0.07, auraSpeed: 1.6 }
+} as const;
+
+export interface IdlePose { sx: number; sy: number; rot: number; lift: number; aura: number }
+
+const frac = (v: number) => v - Math.floor(v);
+
+export function monsterIdle(kind: 'monster' | 'boss', t: number, seed: number): IdlePose {
+  const c = MONSTER_IDLE[kind];
+  const sec = t / 1000;
+  const phase = frac(seed * 0.6180339887) * Math.PI * 2;
+  const b = Math.sin(sec * c.speed + phase);
+  let sx = 1 - c.amp * 0.7 * b;
+  let sy = 1 + c.amp * b;
+  const rot = c.sway * Math.sin(sec * c.swaySpeed + phase * 1.3);
+  const period = c.every[0] + (c.every[1] - c.every[0]) * frac(seed * 0.7548776662);
+  const local = (((t + frac(seed * 0.5698402910) * period) % period) + period) % period;
+  let lift = 0;
+  if (local < c.twitchMs) {
+    const s = local / c.twitchMs;
+    const arc = Math.sin(Math.PI * s);
+    lift = c.lift * arc;
+    sy *= 1 + 0.1 * arc * (c.lift ? 1 : 0) + c.puff * arc;
+    sx *= 1 - 0.05 * arc * (c.lift ? 1 : 0) + c.puff * arc;
+  }
+  const aura = c.auraSpeed ? 0.5 + 0.5 * Math.sin(sec * c.auraSpeed + phase) : 0;
+  return { sx, sy, rot, lift, aura };
+}

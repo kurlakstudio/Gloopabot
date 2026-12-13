@@ -3,7 +3,7 @@ import type { MapScene, MapTile, MapContextTile, MapMotion } from '../lib/api';
 import { hexPointsAttr } from '../lib/hexmap';
 import { useLocale } from '../lib/locale';
 import { sceneShift, stepTiming, type Pt } from '../lib/motion';
-import { MapStage, preloadSceneSprites } from './MapStage';
+import { MapStage, layerUrl as buildLayerUrl, preloadScene } from './MapStage';
 
 type AnyTile = MapTile | MapContextTile;
 
@@ -42,6 +42,7 @@ const prefersReduced = (): boolean =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadImage(src: string): Promise<void> {
+  // Запасной режим (без Pixi): картинку целиком загрузить до подмены.
   const img = new Image();
   img.src = src;
   return img.decode().catch(() => undefined);
@@ -68,8 +69,10 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
   const stackRef = useRef<HTMLDivElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<AnyTile | null>(null);
+  // Pixi нарисовал первую сцену: до того — заставка, картинка целиком.
+  const [stageReady, setStageReady] = useState(false);
 
-  const layerUrl = (sc: MapScene, layer: 'ground' | 'top' | null) => `${imageBase}${layer ? `&layer=${layer}` : ''}&v=${sc.signature}`;
+  const layerUrl = (sc: MapScene, layer: 'ground' | 'top' | null) => buildLayerUrl(imageBase, sc, layer);
 
   // Новая сцена: дождаться слоёв и спрайтов, потом показать (без мигания пустой земли).
   useEffect(() => {
@@ -78,9 +81,7 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
       return;
     }
     let cancelled = false;
-    const ready = live
-      ? Promise.all([loadImage(layerUrl(scene, 'ground')), loadImage(layerUrl(scene, 'top')), preloadSceneSprites(scene)])
-      : loadImage(layerUrl(scene, null));
+    const ready = live ? preloadScene(scene, imageBase) : loadImage(layerUrl(scene, null));
     ready.then(() => {
       if (cancelled) return;
       const prev = shownRef.current.scene;
@@ -135,19 +136,20 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
 
   const clickable = (x: AnyTile) => Boolean(onPick) && x.passable && !(x.q === shown.center.q && x.r === shown.center.r);
   return (
-    <div className={`map-wrap${live ? ' live' : ''}`} lang={lang}>
+    <div className={`map-wrap${live ? ' map-animated' : ''}`} lang={lang}>
       {ghost && (
         <div ref={ghostRef} className="map-ghost" aria-hidden="true">
           <img src={layerUrl(ghost.scene, 'ground')} alt="" className="map-img" draggable={false} />
           <img src={layerUrl(ghost.scene, 'top')} alt="" className="map-layer" draggable={false} />
         </div>
       )}
-      <div ref={stackRef} className="map-stack">
+      <div ref={stackRef} className="map-stack" style={live ? { aspectRatio: `${sc.width} / ${sc.height}` } : undefined}>
         {live ? (
           <>
-            <img src={layerUrl(sc, 'ground')} alt="" className="map-img" draggable={false} />
-            <MapStage scene={sc} step={step} offsetMs={offsetMs} route={livePts} reduced={reduced} onFail={() => setLive(false)} />
-            <img src={layerUrl(sc, 'top')} alt="" className="map-layer" draggable={false} />
+            {/* Вся сцена — в Pixi (земля, объекты, верх): подмена за один кадр, без мигания <img>. */}
+            {!stageReady && <img src={layerUrl(sc, null)} alt="" className="map-layer" draggable={false} />}
+            <MapStage scene={sc} imageBase={imageBase} step={step} offsetMs={offsetMs} route={livePts} reduced={reduced}
+              onReady={() => setStageReady(true)} onFail={() => setLive(false)} />
           </>
         ) : (
           <img src={layerUrl(sc, null)} alt="" className="map-img" draggable={false} />

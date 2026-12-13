@@ -2,24 +2,28 @@ import { useEffect, useRef } from 'react';
 import type { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { MapObject, MapScene } from '../lib/api';
 import {
-  breath, dashSegments, depthAmong, follow, hopPose, sceneShift, stepTarget,
+  breath, dashSegments, depthAmong, follow, hopPose, monsterIdle, sceneShift, stepTarget,
   type Pt, type QR, type StepTiming
 } from '../lib/motion';
 
-// Живой слой карты (docs/tech/web-client.md §3.5): объекты окрестности поверх слоя земли — PixiJS
-// (WebGL, без него — canvas). Спрайты рисует сервер (/api/map/sprite: тот же рендерер, что у бота),
-// здесь они дышат, свой слайм прыгает по шагу пути, за ним бежит пунктир маршрута, при приземлении
-// — пыль или брызги. Pixi грузится отдельным чанком: страницы без карты его не тянут.
+// Живая карта (docs/tech/web-client.md §3.5) целиком на PixiJS (WebGL, без него — canvas): слой земли,
+// тени, объекты, слой верха (серверные картинки ?layer=ground|top) и пунктир пути — в одной сцене,
+// поэтому новая сцена подменяет старую за один кадр, без мигания картинок. Спрайты объектов рисует
+// сервер (/api/map/sprite: тот же рендерер, что у бота); здесь слаймы дышат, звери качаются и
+// вздрагивают, под боссом пульсирует свечение, свой слайм прыгает по шагу пути, при приземлении —
+// пыль или брызги. Pixi грузится отдельным чанком: страницы без карты его не тянут.
 
 type Pixi = typeof import('pixi.js');
 let pixiModule: Promise<Pixi> | null = null;
 const loadPixi = (): Promise<Pixi> => (pixiModule ??= import('pixi.js'));
 
+// Спрайты объектов — кеш на всё время вкладки (их немного, повторяются); слои земли и верха —
+// свои на каждую сцену: старые выгружаются из видеопамяти, когда сцену сменили.
 const textures = new Map<string, Promise<Texture | null>>();
+const layerTextures = new Map<string, Promise<Texture | null>>();
 
-/** Текстура спрайта по адресу (кеш на всё время вкладки); null — картинка не загрузилась. */
-function loadTexture(url: string): Promise<Texture | null> {
-  let p = textures.get(url);
+function loadInto(cache: Map<string, Promise<Texture | null>>, url: string): Promise<Texture | null> {
+  let p = cache.get(url);
   if (!p) {
     p = loadPixi().then(async ({ Texture: T }) => {
       const img = new Image();
@@ -29,27 +33,47 @@ function loadTexture(url: string): Promise<Texture | null> {
         await img.decode();
         return T.from(img);
       } catch {
-        textures.delete(url);   // попробовать снова со следующей сценой
+        cache.delete(url);   // попробовать снова со следующей сценой
         return null;
       }
     });
-    textures.set(url, p);
+    cache.set(url, p);
   }
   return p;
 }
 
-/** Загрузить спрайты сцены заранее — сцену меняют, когда всё готово (без мигания объектов). */
-export async function preloadSceneSprites(scene: MapScene): Promise<void> {
+const loadTexture = (url: string) => loadInto(textures, url);
+
+function dropLayer(url: string) {
+  const p = layerTextures.get(url);
+  layerTextures.delete(url);
+  p?.then((t) => t?.destroy(true));
+}
+
+/** Адрес слоя картинки сцены: земля, верх или целиком (null — для запасного режима и заставки). */
+export function layerUrl(imageBase: string, sc: MapScene, layer: 'ground' | 'top' | null): string {
+  return `${imageBase}${layer ? `&layer=${layer}` : ''}&v=${sc.signature}`;
+}
+
+/** Загрузить сцену заранее — слои и спрайты: её показывают, когда всё готово. */
+export async function preloadScene(scene: MapScene, imageBase: string): Promise<void> {
   const urls = new Set(scene.objects.flatMap((o) => [o.sprite, o.shadow]));
-  await Promise.all([...urls].map(loadTexture));
+  await Promise.all([
+    ...[...urls].map(loadTexture),
+    loadInto(layerTextures, layerUrl(imageBase, scene, 'ground')),
+    loadInto(layerTextures, layerUrl(imageBase, scene, 'top'))
+  ]);
 }
 
 const WATER = new Set(['river', 'sea', 'marsh', 'floodplain', 'coast']);
 const ROUTE = { color: 0xb8432f, width: 5, dash: 12, gap: 9, speed: 0.03 };
 const RING = { color: 0xffd166, width: 3 };
+const AURA = { color: 0xff4a2e, min: 0.12, max: 0.42 };
 
 interface Props {
   scene: MapScene;
+  /** Адрес картинки сцены без слоя: /api/map/image/<id>?lang=… */
+  imageBase: string;
   /** Шаг своего слайма во времени сервера; null — стоит. */
   step: (StepTiming & { from: QR; to: QR }) | null;
   /** Поправка к Date.now() до часов сервера. */
@@ -57,31 +81,39 @@ interface Props {
   /** Остаток пути после текущего шага — центры клеток сцены. */
   route: Pt[];
   reduced: boolean;
+  /** Первая сцена нарисована — можно убрать заставку. */
+  onReady: () => void;
   /** Pixi не поднялся (нет WebGL и canvas, ошибка) — показать картинку целиком. */
   onFail: () => void;
 }
 
 interface Dust { g: Graphics; vx: number; vy: number; age: number }
+interface Idle {
+  sprite: Sprite; shadow: Sprite; obj: MapObject; kind: 'slime' | 'monster' | 'boss'; seed: number; aura: Graphics | null;
+}
 interface Live {
   app: Application;
-  shadows: Container; objects: Container; overlay: Container;
+  ground: Sprite; shadows: Container; objects: Container; overlay: Container; top: Sprite;
   route: Graphics;
+  layers: string[];
   self: { sprite: Sprite; shadow: Sprite; ring: Graphics; obj: MapObject } | null;
-  idle: { sprite: Sprite; kind: 'slime' | 'monster'; phase: number }[];
+  idle: Idle[];
   ys: number[];
   cur: Pt | null;
   lastHop: number;
   dust: Dust[];
 }
 
-export function MapStage({ scene, step, offsetMs, route, reduced, onFail }: Props) {
+export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onReady, onFail }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<Live | null>(null);
-  const props = useRef({ scene, step, offsetMs, route, reduced });
-  props.current = { scene, step, offsetMs, route, reduced };
+  const props = useRef({ scene, imageBase, step, offsetMs, route, reduced });
+  props.current = { scene, imageBase, step, offsetMs, route, reduced };
   const built = useRef<MapScene | null>(null);
   const failRef = useRef(onFail);
   failRef.current = onFail;
+  const readyRef = useRef(onReady);
+  readyRef.current = onReady;
 
   // Поднять Pixi один раз на компонент.
   useEffect(() => {
@@ -99,16 +131,23 @@ export function MapStage({ scene, step, offsetMs, route, reduced, onFail }: Prop
         const canvas = app.canvas;
         canvas.className = 'map-layer map-live';
         host.current?.appendChild(canvas);
+        // Порядок как у рендерера: земля → тени → объекты → пыль → верх (полоски, погода, подписи) → путь.
+        const ground = new PIXI.Sprite(PIXI.Texture.EMPTY);
         const shadows = new PIXI.Container();
         const objects = new PIXI.Container();
         objects.sortableChildren = true;
-        const routeG = new PIXI.Graphics();
         const overlay = new PIXI.Container();
-        app.stage.addChild(shadows, objects, routeG, overlay);
-        live.current = { app, shadows, objects, overlay, route: routeG, self: null, idle: [], ys: [], cur: null, lastHop: -1, dust: [] };
-        await build(PIXI, live.current, props.current.scene, null);
-        built.current = props.current.scene;
-        app.ticker.add((ticker) => frame(PIXI, live.current!, ticker.deltaMS));
+        const top = new PIXI.Sprite(PIXI.Texture.EMPTY);
+        const routeG = new PIXI.Graphics();
+        app.stage.addChild(ground, shadows, objects, overlay, top, routeG);
+        const l: Live = { app, ground, shadows, objects, overlay, top, route: routeG, layers: [], self: null, idle: [], ys: [], cur: null, lastHop: -1, dust: [] };
+        live.current = l;
+        const first = props.current.scene;
+        built.current = first;
+        await build(PIXI, l, first, props.current.imageBase, null);
+        if (live.current !== l) return;
+        app.ticker.add((ticker) => frame(PIXI, l, ticker.deltaMS));
+        readyRef.current();
       } catch (err) {
         console.warn('[map] живой слой не поднялся:', err);
         if (!cancelled) failRef.current();
@@ -116,6 +155,7 @@ export function MapStage({ scene, step, offsetMs, route, reduced, onFail }: Prop
     })();
     return () => {
       cancelled = true;
+      live.current?.layers.forEach(dropLayer);
       live.current = null;
       built.current = null;
       if (app?.renderer) app.destroy(true, { children: true });
@@ -123,20 +163,34 @@ export function MapStage({ scene, step, offsetMs, route, reduced, onFail }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Новая сцена — пересобрать объекты (текстуры уже в кеше: MapCanvas ждёт preloadSceneSprites).
+  // Новая сцена — пересобрать (MapCanvas меняет сцену, когда preloadScene всё загрузил).
   useEffect(() => {
     const l = live.current;
     if (!l || built.current === scene) return;
     const prev = built.current;
     built.current = scene;
-    loadPixi().then((PIXI) => { if (live.current === l) build(PIXI, l, scene, prev); });
+    const base = imageBase;
+    loadPixi().then((PIXI) => { if (live.current === l && built.current === scene) build(PIXI, l, scene, base, prev); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
 
-  /** Пересобрать спрайты сцены; свой слайм сохраняет место на экране (с поправкой на сдвиг сцен). */
-  async function build(PIXI: Pixi, l: Live, sc: MapScene, prev: MapScene | null) {
+  /**
+   * Пересобрать сцену за один кадр: всё грузится до первой правки, сама подмена — синхронно.
+   * Свой слайм сохраняет место на экране (с поправкой на сдвиг сцен).
+   */
+  async function build(PIXI: Pixi, l: Live, sc: MapScene, base: string, prev: MapScene | null) {
     const tex = new Map<string, Texture | null>();
-    await Promise.all(sc.objects.flatMap((o) => [o.sprite, o.shadow]).map(async (u) => tex.set(u, await loadTexture(u))));
-    if (live.current !== l) return;
+    const groundUrl = layerUrl(base, sc, 'ground');
+    const topUrl = layerUrl(base, sc, 'top');
+    const [groundTex, topTex] = await Promise.all([
+      loadInto(layerTextures, groundUrl), loadInto(layerTextures, topUrl),
+      ...sc.objects.flatMap((o) => [o.sprite, o.shadow]).map(async (u) => { tex.set(u, await loadTexture(u)); })
+    ]);
+    if (live.current !== l || built.current !== sc) return;
+    l.ground.texture = groundTex ?? PIXI.Texture.EMPTY;
+    l.top.texture = topTex ?? PIXI.Texture.EMPTY;
+    for (const old of l.layers) if (old !== groundUrl && old !== topUrl) dropLayer(old);
+    l.layers = [groundUrl, topUrl];
     for (const c of [l.shadows, l.objects, l.overlay]) c.removeChildren().forEach((ch) => ch.destroy());
     l.dust = [];
     l.idle = [];
@@ -166,8 +220,20 @@ export function MapStage({ scene, step, offsetMs, route, reduced, onFail }: Prop
         l.self = { sprite, shadow, ring, obj: o };
       } else {
         l.ys.push(o.y);
-        if (o.type === 'slime') l.idle.push({ sprite, kind: 'slime', phase: i * 1.7 });
-        else if (o.type === 'monster' || o.type === 'boss') l.idle.push({ sprite, kind: 'monster', phase: i * 2.3 });
+        // seed от места на карте: тот же зверь после перечитывания сцены не сбивается с ритма.
+        const seed = Math.round(o.x * 7 + o.y * 13);
+        if (o.type === 'slime') l.idle.push({ sprite, shadow, obj: o, kind: 'slime', seed, aura: null });
+        else if (o.type === 'monster' || o.type === 'boss') {
+          let aura: Graphics | null = null;
+          if (o.type === 'boss') {
+            aura = new PIXI.Graphics().ellipse(0, 0, o.h * 0.55, o.h * 0.18).fill({ color: AURA.color });
+            aura.blendMode = 'add';
+            aura.position.set(o.x, o.y);
+            aura.zIndex = i - 0.5;
+            l.objects.addChild(aura);
+          }
+          l.idle.push({ sprite, shadow, obj: o, kind: o.type, seed, aura });
+        }
       }
     });
     // Свой слайм был на старой сцене в keepCur: в координатах новой — минус сдвиг между сценами.
@@ -186,9 +252,20 @@ export function MapStage({ scene, step, offsetMs, route, reduced, onFail }: Prop
     const { scene: sc, step: st, offsetMs: off, route: rt, reduced: rd } = props.current;
     const now = Date.now() + off;
     if (!rd) for (const it of l.idle) {
-      const b = breath(it.kind, now, it.phase);
-      it.sprite.scale.set(b.sx, b.sy);
-    }
+      if (it.kind === 'slime') {
+        const b = breath('slime', now, it.seed);
+        it.sprite.scale.set(b.sx, b.sy);
+        continue;
+      }
+      const p = monsterIdle(it.kind, now, it.seed);
+      it.sprite.position.set(it.obj.x, it.obj.y - p.lift);
+      it.sprite.scale.set(p.sx, p.sy);
+      it.sprite.rotation = p.rot;
+      const k = 1 - p.lift / 30;
+      it.shadow.scale.set(k);
+      it.shadow.alpha = k;
+      if (it.aura) it.aura.alpha = AURA.min + (AURA.max - AURA.min) * p.aura;
+    } else for (const it of l.idle) if (it.aura) it.aura.alpha = AURA.min;
     const self = l.self;
     if (self) {
       const rest = { x: self.obj.x, y: self.obj.y };
