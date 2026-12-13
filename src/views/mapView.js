@@ -19,7 +19,6 @@ const items = require('../repositories/items');
 const land = require('../repositories/land');
 const waypoints = require('../services/waypointService');
 const { starterExit } = require('../services/starterExitService');
-const { OVERLOAD } = require('../constants/recipes');
 const { MAP_RENDER } = require('../constants/map-render');
 const { describeNeighbourhood } = require('../handlers/map-describe');
 const { translate } = require('../locales');
@@ -151,7 +150,7 @@ function mapActions(slime, { arrows, targets, marks }, unlocked) {
 async function mapModel(db, slime, { now = new Date(), unlocked = () => true, lang = 'ru', mapPhoto, user = null, accessible = false } = {}) {
   if (!unlocked('menu.map')) return { now: now.toISOString(), locked: tutorialOf(user) || { step: 'eat', n: 3, total: 8 }, slime: slimeCore(slime, now) };
   const cell = await world.getCellInfo(db, slime.q, slime.r);
-  const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1;
+  const { factor: slow, load } = await items.stepFactorOf(db, slime.id); // перегруз — дольше, обувь — быстрее (GDD §3.13)
   const [scene, nearby, arrows, here, targets, marks] = await Promise.all([
     mapPhoto ? mapPhoto.sceneFor(db, slime, lang) : null,
     players.listSlimesAtCell(db, slime.q, slime.r, slime.id),
@@ -179,7 +178,7 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
     climate: climateOf(now),
     nearby: nearby.map((s) => ({ id: s.id, name: s.name, houseId: s.house_id, houseName: s.house_name || null, own: s.house_id === slime.house_id })),
     arrows,
-    overload: slow > 1,
+    overload: load.over,
     route: remainingRoute(slime.activity),
     scene: scene ? geometryOf(scene, lang) : null,
     targets,

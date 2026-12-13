@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Альфа Gloopabot: второй день</title>
+<meta name="claude:search" content="Отчёт для тестеров альфа-теста игры про слаймов в Telegram за второй день: сколько игроков и слаймов, первые усадьбы и дуэли, кто от чего погибал, что сделано и что изменилось в боте за день. Сочные зелёные цвета, крупные цифры, столбики активности по часам и списки навыков и ресурсов.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+.kpi small{display:block;font-size:14px;color:#2f5a22;font-weight:700}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+.firsts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.firsts div{background:var(--bg);border:2px solid var(--deep);border-radius:18px;padding:16px}
+.firsts b{display:block;font-size:20px;color:var(--deep)}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+footer a{color:var(--deep)}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Второй день альфы: первые усадьбы и первые дуэли</h1>
+      <p>С утра 12 декабря до утра 13-го слаймы достроили две усадьбы, сошлись в семи дуэлях, тринадцать раз умерли и тринадцать раз воскресли. А бот за это время получил шестнадцать правок.</p>
+      <div class="kpis">
+        <div class="kpi"><b>30</b><span>игроков</span><small>+3 за день</small></div>
+        <div class="kpi"><b>58</b><span>слаймов</span><small>+18 за день</small></div>
+        <div class="kpi"><b>11 594</b><span>записей в журналах</span><small>+5 199 за день</small></div>
+        <div class="kpi"><b>173</b><span>освоенных навыка</span><small>+90 за день</small></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="Слайм в шляпе стоит у достроенной усадьбы">
+      <circle cx="270" cy="46" r="22" fill="#f6ffde"/>
+      <ellipse cx="160" cy="216" rx="145" ry="16" fill="#5fae16"/>
+      <path d="M190 206 L190 136 L240 104 L290 136 L290 206 Z" fill="#e9d9a8" stroke="#10240f" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M182 138 L240 98 L298 138" fill="none" stroke="#10240f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="226" y="160" width="28" height="46" fill="#7a4a1f" stroke="#10240f" stroke-width="4"/>
+      <rect x="262" y="150" width="18" height="18" fill="#bfe9ff" stroke="#10240f" stroke-width="4"/>
+      <path d="M40 210 C34 160 64 112 112 112 C160 112 194 160 184 210 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5"/>
+      <ellipse cx="84" cy="140" rx="16" ry="9" fill="#fff" opacity=".7"/>
+      <path d="M62 112 q50 -22 100 0" fill="#d9b66a" stroke="#10240f" stroke-width="5" stroke-linecap="round"/>
+      <path d="M86 102 q26 -16 52 0 l-4 12 q-22 -8 -44 0 Z" fill="#d9b66a" stroke="#10240f" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="92" cy="156" r="6" fill="#10240f"/><circle cx="132" cy="156" r="6" fill="#10240f"/>
+      <path d="M98 180 q14 12 28 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+    </svg>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>Днём вы играли, ночью играли слаймы</h2>
+    <p>Записи в журналах родов по часам. Днём ровно по 180–230 записей в час, а самый живой час — три ночи: 342 записи. Каждый час что-то происходило у 22–26 родов из 30, то есть почти у всех.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Записей в журнале за час, 12.12 09:00 — 13.12 07:00 по времени сервера. Под столбиком — число родов, у которых в этот час что-то случилось. Провал в 22:00 — бот полчаса стоял на обновлении, а не ваша лень.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Чем были заняты слаймы</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">Только за второй день. Пустых походов за ресурсами по-прежнему каждый третий. Зато бой стал честнее: 121 победа против 185 бегств, в первую ночь было 60 против 184.</p>
+    </div>
+    <div>
+      <h2>Самые прокачанные навыки</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Суммарная практика всех слаймов за всё время. Блок за день вырос с 371 до 933: кто-то очень любит стоять в защите. Появились Охота, Стройка и Лесозаготовка.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Что лежит в сумках</h2>
+      <div class="bars" id="bag"></div>
+      <p class="note" style="margin-top:12px">А на складах шалашей и усадеб уже другая картина: 522 глины, 479 камня и 469 древесины. Стройматериалы перестали таскать на себе.</p>
+    </div>
+    <div>
+      <h2>Что приготовили и смастерили</h2>
+      <div class="bars" id="craft"></div>
+      <p class="note" style="margin-top:12px">Из 169 поделок за день 156 — еда. Но появилось и первое снаряжение: 3 кожаных доспеха, 2 тростниковые шляпы, льняная рубаха, медный меч, медный топор и медная кирка. Бонусы снаряжения теперь видны в «🎒 Вещах».</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Первые в летописи за этот день</h2>
+    <div class="firsts" id="firsts"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Мир строится и воюет</h2>
+      <ul>
+        <li><b>31 слайм из 58</b> живёт за пределами стартовой зоны.</li>
+        <li><b>8 шалашей</b> стоят, 6 из них достроены за этот день. Ещё <b>10 шалашей</b> разграблены: за день 8 удачных налётов. Стартовая зона безопасна, а дальше — как повезёт.</li>
+        <li><b>2 усадьбы</b> достроены, ещё <b>6</b> строятся. И кто-то уже заложил <b>ратушу</b>.</li>
+        <li><b>3 страны</b> с названиями, <b>первый вассал</b> присягнул. Безземельные роды теперь присягают как рыцари: налога не платят, только служат.</li>
+        <li><b>9 раз</b> слаймы помогли чужой стройке, 5 из них за этот день.</li>
+        <li><b>13 смертей</b> за день: 3 от зайца-кусаки, по 2 от монетного голема и жука-слизнееда, по одной от молодого чертополоха и каменного краба — и 4 от чужих слаймов в дуэлях. Все 13 воскресли.</li>
+        <li><b>34 отравления</b> за день. Проверяйте, что едите, и готовьте: лепёшка безопаснее сырых грибов.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Новички и самоиграйка</h2>
+      <ul>
+        <li><b>3 новых игрока</b> пришли за день. Для них с полудня работает <b>путь новичка</b>: 8 шагов, кнопки открываются постепенно. Один новичок прошёл три шага (имя, сбор, еда), один пропустил путь сразу.</li>
+        <li><b>57 слаймов из 58</b> живут в самоиграйке, свой АФК-сценарий сейчас включён у одного. За день слаймы сами 31 раз что-то выдумали, 25 раз принесли сувенир, 20 раз спели и 25 раз потерялись.</li>
+        <li><b>Активны за сутки</b> 22 игрока из 30, в журналах за сутки отметились все 30 родов.</li>
+        <li><b>Трое</b> дошли до босса на охоте. Ни один его не одолел.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Ещё никто не сделал — можно стать первым</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Что поменялось в боте за день</h2>
+    <p>С 11:00 до 21:00 12 декабря в игру ушло шестнадцать правок. Почти все — по вашим вопросам и замечаниям.</p>
+    <div class="cols">
+      <div>
+        <h3>Починили</h3>
+        <ul>
+          <li><b>Во сне нельзя есть.</b> Спящему слайму показывалась кнопка «Съесть», и она срабатывала. Теперь вместо неё строка «😴 Спит — во сне не едят».</li>
+          <li><b>Склад усадьбы под шалашом.</b> Если шалаш стоял на клетке усадьбы, в «🎒 Вещах» был виден только склад шалаша. Теперь кнопка у каждого доступного склада: шалаш, усадьба, склад рода.</li>
+          <li><b>Присяга, приглашение и союз — по имени рода,</b> а не по имени слайма.</li>
+          <li><b>В дуэли после хода кнопки прячутся.</b> Вместо «Ход уже выбран» — экран ожидания с таймером до конца раунда и кнопкой «🔄 Обновить».</li>
+          <li><b>Чья стройка — видно и при сдаче материалов.</b> Один из вас случайно вкладывал ресурсы в чужую усадьбу. Теперь на экране сдачи строка «👤 Чья», а ответ прямо говорит, что сдано на чужую стройку.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Новое по вашим просьбам</h3>
+        <ul>
+          <li><b>«⚔️ Напасть» переехала в «🔨 Дела».</b> Сбежавший из дуэли слайм 60 секунд не может ни напасть, ни быть атакованным.</li>
+          <li><b>Род соперника виден в дуэли,</b> а род без имени везде подписан «безфамильный». Назовите род, чтобы вас узнавали.</li>
+          <li><b>Бонусы снаряжения в «🎒 Вещах»:</b> у каждой надетой вещи написано, что она даёт — урон, броню, скорость или бонус инструмента.</li>
+          <li><b>Склад: «✏️ Сколько?».</b> Взять или положить число текстом, а не только «×1» и «×всё».</li>
+          <li><b>Сон в убежище.</b> В «Делах» видно, где заснёт слайм: «🛏 Поспать в убежище» на клетке шалаша, «💤 Поспать где придётся» в стороне, рядом «🧭 Идти в убежище». Отдых даёт только сон в убежище.</li>
+          <li><b>Карта окрестности:</b> границы стран полосой цвета страны, названия стран плашками за краем острова.</li>
+          <li><b>128 значков слайма</b> вместо 64: второй набор из 64 — звери леса, птицы, река и море, урожай, небо, сокровища, музыка, еда.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Правила и дальше</h3>
+        <ul>
+          <li><b>Путь новичка.</b> Новый игрок проходит 8 шагов: имя, сбор, еда, освоение навыка, сценарий, вдохновение, АФК, сводка. Кнопки открываются по шагам, слайм каждый раз что-то говорит. Можно пропустить. Вы, кто начал раньше, видите всё сразу.</li>
+          <li><b>Рыцарь — безземельный титул.</b> Род без земли присягает барону или выше, налога не платит, только служит, уйти может свободно. Построил усадьбу — стал бароном у того же господина. Внутри одной страны ни пошлин, ни запретов на чужих землях.</li>
+          <li><b>Предел на время теста — 20 слаймов в роду.</b> Список слаймов — страницами по 8, в шапке видны все.</li>
+          <li><b>Веб-клиент.</b> Решено делать сайт-зеркало бота с тем же аккаунтом, входом через Telegram и живым обновлением. Уведомления остаются в боте. Первые два этапа уже в работе.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Нашли баг, что-то непонятно или просто смешно — пишите в группу. Каждый отзыв читаем.</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Цифры — срез на 13 декабря 2026, 07:15, по всем игрокам альфы, включая разработчика; служебный слайм-мишень не считается. «За день» — с 09:15 12 декабря. Список изменений — на 12 декабря, 21:00. Предыдущий отчёт: <a href="https://claude.ai/artifact/TGUWpfHhXgszVfc2Jz8W1p">первая ночь альфы</a>.</div></footer>
+
+<script>
+{
+const esc = (s) => String(s);
+const hours = [[9,177,22],[10,243,25],[11,177,24],[12,204,23],[13,208,22],[14,232,24],[15,182,25],[16,214,25],[17,172,25],[18,198,22],[19,216,23],[20,316,23],[21,269,21],[22,83,24],[23,261,26],[0,274,24],[1,342,26],[2,308,25],[3,254,23],[4,280,22],[5,264,23],[6,296,25]];
+const maxH = Math.max(...hours.map(h => h[1]));
+document.getElementById('hours').innerHTML = hours.map(([h, n, r]) =>
+  `<div title="${h}:00 — ${n} записей, ${r} родов"><em>${n}</em><i style="height:${n / maxH * 80}%"></i><small>${String(h).padStart(2,'0')}</small><small>${r}</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${esc(l)}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('ru')}</b></div>`).join('');
+};
+bars('acts', [['Удачный сбор',1315],['Дошёл куда шёл',953],['Блуждания',874],['Пустой сбор',653],['Сбежал из боя',185],['Смастерил',169],['Победа в бою',121],['Выспался',117],['Шаг стройки',86],['Сдал материалы',50],['Отравился',34],['Умер и воскрес',13]], [3,4,10]);
+bars('skills', [['Собирательство',1929],['Странствие',1788],['Блок',933],['Натиск',625],['Плевок',458],['Кулинария',355],['Охота',172],['Скрытность',169],['Стройка',134],['Лесозаготовка',130]]);
+bars('bag', [['Травы',1582],['Ягоды',405],['Лён',166],['Дикие злаки',123],['Древесина',111],['Глина',67],['Камень',58],['Мясо',57],['Шкуры',56],['Хитин',55]]);
+bars('craft', [['Лепёшка',53],['Ягодный сбор',52],['Печёные грибы',23],['Жареное мясо',22],['Жареная рыба',6],['Кожаный доспех',3],['Тростниковая шляпа',2],['Прочее снаряжение',8]], [5,6,7]);
+
+const firsts = [['Первая усадьба','Достроена в 15:03. Вечером — вторая. У обеих стран теперь есть земля.'],['Первая дуэль','Семь боёв слайм против слайма за день. Самый упорный — 13 раундов.'],['Первый вассал','Один род присягнул другому. Страна растёт.'],['Первая ратуша','Заложена. До крыши ещё далеко.'],['Первый медный меч','И первая медная кирка с топором. Кузнецы проснулись.'],['Первый босс','Трое охотников встретили вожака. Все трое живы, вожак тоже.']];
+document.getElementById('firsts').innerHTML = firsts.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+
+const zero = [['Медная монета','Монетный голем убил двоих, а монет так никто и не видел.'],['Лот на рынке','Рынок пуст второй день. 1 582 травы ждут покупателя.'],['Квест','Доска квестов ждёт первого заказчика.'],['Группа','Никто ещё не ходил вместе.'],['Победа над боссом','Трое встретили, никто не одолел.'],['Достроенная ратуша','Одна заложена.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

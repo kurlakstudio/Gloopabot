@@ -12,7 +12,8 @@ const needs = require('../sim/needs');
 const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
 const items = require('../repositories/items');
-const { OVERLOAD } = require('../constants/recipes');
+const equipment = require('../sim/equipment');
+const { WEAR_PER_USE } = require('../constants/equipment');
 const { isAuto } = require('../sim/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { practice } = require('./practice');
@@ -60,8 +61,8 @@ function createMovementService({ database, clock, random = Math.random }) {
       // Сезон: затопленные поймы непроходимы, шаг быстрее или медленнее (GDD §3.11).
       const fx = worldSim.effectsAt(clock.now());
       const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
-      // Перегруз (GDD §3.13.2): вещи тяжелее грузоподъёмности — шаг вдвое дольше.
-      const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1;
+      // Перегруз (GDD §3.13.2) — шаг вдвое дольше; черевички (§3.13.1) — быстрее.
+      const slow = (await items.stepFactorOf(db, slime.id)).factor;
       const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier * slow);
       if (!plan) throw new MovementError('no_path');
 
@@ -108,7 +109,7 @@ function createMovementService({ database, clock, random = Math.random }) {
     const fx = worldSim.effectsAt(clock.now());
     // Разлив: шаг по затопленной пойме вдвое дольше и утомляет вдвое сильнее.
     const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
-    const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1; // перегруз (GDD §3.13.2)
+    const { factor: slow, load } = await items.stepFactorOf(db, slime.id); // перегруз и обувь (GDD §3.13)
     const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier * slow);
     // Ходьба утомляет (техдизайн слоя 2, §3.1); летом и в жару — сильнее (слой 6).
     const stepTerrain = terrainAt(result.position.q, result.position.r);
@@ -117,8 +118,11 @@ function createMovementService({ database, clock, random = Math.random }) {
     });
     // «Странствие» растёт от шагов и увеличивает грузоподъёмность (слой 7c).
     await practice(db, slime, 'travel', { manual: !isAuto(slime), now: clock.now() });
+    // Обувь для дороги (хитиновые черевички) изнашивается на каждом шаге (GDD §3.13.1).
+    const shoes = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { move: true });
+    await items.wearItems(db, shoes.map((i) => i.id), WEAR_PER_USE);
     // Хомяк в самоиграйке (GDD §3.5.7): с перегрузом на каждом шаге может уронить стопку.
-    if (slime.autoplay_since && slime.temperament === 'hamster' && slow > 1 && random() < TEMPERAMENTS.hamster.dropChance) {
+    if (slime.autoplay_since && slime.temperament === 'hamster' && load.over && random() < TEMPERAMENTS.hamster.dropChance) {
       const loose = (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && i.type_key !== 'book');
       const lost = loose[Math.floor(random() * loose.length)];
       if (lost) {

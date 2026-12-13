@@ -18,6 +18,11 @@ function gatherSpeedMultiplier(equipped, skill) {
   return working(equipped).reduce((m, i) => m * (GEAR[i.type_key].gatherSpeed?.[skill] || 1), 1);
 }
 
+/** Множитель времени шага по карте от надетого (хитиновые черевички — 0,9). */
+function moveSpeedMultiplier(equipped) {
+  return working(equipped).reduce((m, i) => m * (GEAR[i.type_key].moveSpeed || 1), 1);
+}
+
 /** Боевые бонусы: урон по действию и броня. */
 function combatBonuses(equipped) {
   const damage = { melee: 0, ranged: 0, block: 0 };
@@ -30,12 +35,13 @@ function combatBonuses(equipped) {
   return { damage, armor };
 }
 
-/** Предметы, которые изнашиваются от занятия: инструмент добычи или боевой набор. */
-function itemsWornBy(equipped, { gatherSkill = null, combat = false }) {
+/** Предметы, которые изнашиваются от занятия: инструмент добычи, боевой набор или обувь в пути. */
+function itemsWornBy(equipped, { gatherSkill = null, combat = false, move = false }) {
   return working(equipped).filter((i) => {
     const g = GEAR[i.type_key];
     if (gatherSkill) return g.tool?.skill === gatherSkill || Boolean(g.gatherSpeed?.[gatherSkill]);
     if (combat) return Boolean(g.damage) || Boolean(g.armor);
+    if (move) return Boolean(g.moveSpeed);
     return false;
   });
 }
@@ -64,4 +70,4 @@ function repairPlan(item) {
   };
 }
 
-module.exports = { hasToolFor, gatherSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };
+module.exports = { hasToolFor, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };

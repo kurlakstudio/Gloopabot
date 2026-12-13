@@ -237,6 +237,35 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     expect(Number((await players.getSlime(database, slime.id)).fatigue)).toBeGreaterThan(0);
   });
 
+  test('хитиновые черевички: выделка из 4 хитина, шаг ×0,9, износ −1 за шаг (GDD §3.13.1)', async () => {
+    const { GEAR } = require('../../src/constants/equipment');
+    const slime = await slimeAt(meadowCell);
+    await items.addToInventory(database, slime.id, { typeKey: 'chitin', quantity: 4 });
+    await activity.startCraft(slime.id, 'chitin_shoes');
+    await finishActivity();
+    const shoes = (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'chitin_shoes');
+    expect(shoes).toBeTruthy();
+    expect(Number(shoes.durability)).toBe(GEAR.chitin_shoes.durability);
+    expect((await items.countByType(database, slime.id)).chitin || 0).toBe(0);
+
+    const terrainAt = await world.loadTerrainMap(database);
+    const hex = require('../../src/sim/hex');
+    const dir = hex.DIRECTION_KEYS.find((d) => {
+      const n = hex.neighbor(slime.q, slime.r, d);
+      return terrainAt(n.q, n.r) && !['river', 'mountain', 'sea'].includes(terrainAt(n.q, n.r));
+    });
+    const barefoot = await movement.startStep(slime.id, dir, slime);
+    await movement.stop(slime.id);
+    expect((await items.stepFactorOf(database, slime.id)).factor).toBe(1);
+    await database.transaction((db) => items.equip(db, slime.id, shoes.id, 'shoes'));
+    expect((await items.stepFactorOf(database, slime.id)).factor).toBeCloseTo(0.9);
+    const shod = await movement.startStep(slime.id, dir, slime);
+    expect(shod.firstStepAt - clock.now()).toBeCloseTo((barefoot.firstStepAt - clock.now()) * 0.9, -2);
+    await finishActivity();
+    const worn = (await items.listEquipped(database, slime.id)).find((i) => i.id === shoes.id);
+    expect(worn.durability).toBe(GEAR.chitin_shoes.durability - 1);
+  });
+
   test('сбор начинается и во время пути: путь прерывается', async () => {
     const slime = await slimeAt(meadowCell);
     const target = await world.getSpawnCell(database);

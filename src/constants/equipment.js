@@ -11,7 +11,8 @@ const SLOTS = Object.freeze({
 // Предметы снаряжения: слот, прочность (максимум), эффекты.
 // tool.skill — ускоряет добычу этим навыком (без инструмента дерево и руда вдвое дольше);
 // gatherSpeed — множитель времени добычи навыком; damage — бонус урона действию;
-// armor — характеристика «броня» (GDD §3.12.2).
+// armor — характеристика «броня» (GDD §3.12.2); moveSpeed — множитель времени шага по карте
+// (изнашивается на каждом шаге).
 // repair — починка (GDD §4.2; слой 6b): материал, из которого предмет сделан, сколько его на
 // полную починку и навык мастера. Металл чинится монетами того же металла. Потраченное уничтожается.
 const GEAR = Object.freeze({
@@ -25,7 +26,9 @@ const GEAR = Object.freeze({
   copper_axe:   { slot: 'tool',   durability: 150, tool: { skill: 'woodcutting' }, gatherSpeed: { woodcutting: 0.75 },
                   repair: { material: 'coin_copper', full: 20, skill: 'smithing' } },
   copper_sword: { slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } },
-  linen_shirt:  { slot: 'clothing', durability: 80, gatherSpeed: { foraging: 0.9 }, repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } }
+  linen_shirt:  { slot: 'clothing', durability: 80, gatherSpeed: { foraging: 0.9 }, repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } },
+  // Хитиновые черевички (решение владельца 2026-12-13): +10 % к скорости странствий — шаг −10 % времени.
+  chitin_shoes: { slot: 'shoes', durability: 200, moveSpeed: 0.9, repair: { material: 'chitin', full: 2, skill: 'tanning' } }
 });
 
 // Починка: каждая снижает максимум прочности на 5 % — вечных вещей нет; занимает время.

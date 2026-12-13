@@ -45,6 +45,7 @@ const ITEM_TYPES = Object.freeze({
   club:       { kind: 'gear', weight: 2.0 },
   reed_hat:   { kind: 'gear', weight: 0.5 },
   hide_armor: { kind: 'gear', weight: 4.0 },
+  chitin_shoes: { kind: 'gear', weight: 0.6 },
   // Еда (готовка)
   baked_mushrooms: { kind: 'food', weight: 0.2 },
   fried_fish:      { kind: 'food', weight: 0.4 },

@@ -25,6 +25,7 @@ const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
 const { FATIGUE } = require('../constants/needs');
+const needs = require('../sim/needs');
 const { SLIME_NAME } = require('../constants/sim');
 const { renderMessage, splitLongText } = require('../worker/sender');
 
@@ -135,6 +136,21 @@ function parseFatigueArgs(arg) {
   if (!/^\d+$/.test(a)) return null;
   const n = Number(a);
   return n <= FATIGUE.max ? n : null;
+}
+
+/** Предел аргумента /admin_hp (выше всё равно срежется до максимума здоровья слайма). */
+const ADMIN_HP_MAX = 999;
+
+/**
+ * Аргумент /admin_hp: здоровье 1..ADMIN_HP_MAX, пусто — 1.
+ * @returns {number|null}
+ */
+function parseHpArgs(arg) {
+  const a = String(arg || '').trim();
+  if (!a) return 1;
+  if (!/^\d+$/.test(a)) return null;
+  const n = Number(a);
+  return n >= 1 && n <= ADMIN_HP_MAX ? n : null;
 }
 
 function registerAdminHandlers(bot, { database, combat = null, digest = null }) {
@@ -320,6 +336,31 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
     await players.updateSlimeNeeds(database, user.selected_slime_id, { fatigue: n });
     logAdminAction(ctx, 'fatigue', { slimeId: user.selected_slime_id, fatigue: n });
     await ctx.reply(ctx.t('admin.fatigue_done', { n, max: FATIGUE.max }));
+  }));
+
+  // /admin_hp [n] — у выбранного (живого) слайма здоровье ровно n, не выше максимума (по умолчанию 1):
+  // проверить итог боя с гибелью — кнопку «Открыть экран» вместо «Охотиться ещё» (пожелание 2026-12-12).
+  bot.command('admin_hp', adminOnly(async (ctx) => {
+    const n = parseHpArgs(ctx.match);
+    if (n === null) {
+      await ctx.reply(ctx.t('admin.hp_usage', { max: ADMIN_HP_MAX }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    if (slime.state === 'dead') {
+      await ctx.reply(ctx.t('admin.hp_dead'));
+      return;
+    }
+    const now = new Date();
+    const hp = Math.min(n, needs.maxStats(slime.food_slots, now).hp);
+    await players.updateSlimeNeeds(database, slime.id, { hp, hp_at: now });
+    logAdminAction(ctx, 'hp', { slimeId: slime.id, hp });
+    await ctx.reply(ctx.t('admin.hp_done', { n: hp, max: needs.maxStats(slime.food_slots, now).hp }));
   }));
 
   // /admin_starter — выбранный (свободный) слайм встаёт в центр стартовой зоны: проверить
@@ -527,4 +568,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null }) 
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parseFatigueArgs, parseHpArgs, adminOnly };

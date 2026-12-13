@@ -282,6 +282,15 @@ describe('шутки боя (GDD §8.1.3): победа — своя у кажд
     expect(digest.templateKey({ type: 'fight.win', params: { monster: 'slug_beetle' } })).toBe('fight_win_slug_beetle');
   });
 
+  test('кнопка итога: после победы и бегства — «Охотиться ещё», после гибели — «Открыть экран» (пожелание игрока 2026-12-12)', () => {
+    const btns = (p) => renderFight(t, { name: 'Б', monster: 'steppe_wolf', lost: [], worn: [], loot: [], ...p }, first)
+      .keyboard.inline_keyboard.flat().map((b) => [b.text, b.callback_data]);
+    for (const outcome of ['win', 'fled', 'raid_over']) {
+      expect(btns({ outcome })).toEqual([[translate('ru', 'fight.btn_hunt_again'), 'a:hunt']]);
+    }
+    expect(btns({ outcome: 'dead' })).toEqual([[translate('ru', 'slime.btn_open'), 's:open']]);
+  });
+
   test('итог боя: победа — шутка этого монстра; бегство и гибель — свои шутки', () => {
     const round = { slimeAction: 'melee', monsterAction: 'block', damageToMonster: 8, damageToSlime: 2 };
     const win = renderFight(t, { name: 'Воинк', monster: 'slug_beetle', outcome: 'win', round, loot: [{ typeKey: 'chitin', quantity: 1 }] }, first).text;

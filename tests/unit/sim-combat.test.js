@@ -76,6 +76,32 @@ describe('снаряжение (GDD §3.13)', () => {
     expect(equipment.itemsWornBy([axe, club, hat], { gatherSkill: 'woodcutting' })).toEqual([axe]);
     expect(equipment.itemsWornBy([axe, club, armor], { combat: true })).toEqual([club, armor]);
   });
+
+  test('хитиновые черевички: шаг ×0,9, пока не сломаны; изнашиваются только в пути (GDD §3.13.1)', () => {
+    const shoes = { type_key: 'chitin_shoes', durability: 3 };
+    const brokenShoes = { type_key: 'chitin_shoes', durability: 0 };
+    expect(equipment.moveSpeedMultiplier([shoes, hat, axe])).toBeCloseTo(0.9);
+    expect(equipment.moveSpeedMultiplier([brokenShoes])).toBe(1);
+    expect(equipment.moveSpeedMultiplier([])).toBe(1);
+    expect(equipment.itemsWornBy([axe, club, hat, shoes], { move: true })).toEqual([shoes]);
+    // Регресс: добыча и бой обувь не изнашивают, старые правила износа не меняются.
+    expect(equipment.itemsWornBy([axe, club, shoes], { gatherSkill: 'woodcutting' })).toEqual([axe]);
+    expect(equipment.itemsWornBy([club, armor, shoes], { combat: true })).toEqual([club, armor]);
+    expect(equipment.itemsWornBy([axe, shoes], {})).toEqual([]);
+  });
+
+  test('черевички — рецепт выделки из хитина, слот «Обувь», подпись бонуса', () => {
+    const { RECIPES } = require('../../src/constants/recipes');
+    const { GEAR, SLOTS } = require('../../src/constants/equipment');
+    const { gearBonus } = require('../../src/handlers/item-view');
+    expect(RECIPES.chitin_shoes).toMatchObject({ skill: 'tanning', inputs: { chitin: 4 }, output: 'chitin_shoes' });
+    expect(SLOTS.civil).toContain(GEAR.chitin_shoes.slot);
+    const t = (k, p) => (k === 'gear.bonus_move' ? `шаг −${p.pct} %` : k);
+    expect(gearBonus({ t }, 'chitin_shoes')).toBe('шаг −10 %');
+    // Регресс: у шляпы подпись прежняя — только собирательство.
+    const t2 = (k, p) => (k === 'gear.bonus_speed' ? `${p.skill} −${p.pct} %` : k);
+    expect(gearBonus({ t: t2 }, 'reed_hat')).toBe('skill.foraging −10 %');
+  });
 });
 
 describe('здоровье', () => {

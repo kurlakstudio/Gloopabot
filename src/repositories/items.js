@@ -201,6 +201,18 @@ async function overloadOf(db, slimeId) {
   return { over: weight > baseWeightKg + 1e-9, weight, max: baseWeightKg };
 }
 
+/**
+ * Множитель времени шага от вещей (GDD §3.13): перегруз (×2) и надетое (хитиновые черевички ×0,9).
+ * @returns {{factor:number, load:{over, weight, max}}}
+ */
+async function stepFactorOf(db, slimeId) {
+  const { OVERLOAD } = require('../constants/recipes');
+  const { moveSpeedMultiplier } = require('../sim/equipment');
+  const load = await overloadOf(db, slimeId);
+  const factor = (load.over ? OVERLOAD.stepMultiplier : 1) * moveSpeedMultiplier(await listEquipped(db, slimeId));
+  return { factor, load };
+}
+
 async function inventoryLimits(db, slimeId) {
   const { INVENTORY, CARRY } = require('../constants/recipes');
   const { rows } = await db.query("SELECT practice FROM slime_skills WHERE slime_id = $1 AND skill = 'travel'", [slimeId]);
@@ -225,5 +237,5 @@ async function listSkills(db, slimeId) {
 module.exports = {
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
   addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
-  getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack, overloadOf
+  getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack, overloadOf, stepFactorOf
 };
