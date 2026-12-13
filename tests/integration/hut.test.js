@@ -301,6 +301,7 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `l:dl:${site.id}`);
     let out = ctx.out.edits.at(-1);
     expect(out.text).toContain(`Сдать материалы роду «безфамильный»`);
+    expect(out.text).toContain('Тебе — практика «Поручений»');
     expect(out.text).toMatch(/<i>.+<\/i>/);
     expect(buttons(out.extra)).toEqual([`l:dlf:${site.id}`, `l:s:${site.id}`]);
     await bot.sendCallback(ctx, `l:dlf:${site.id}`);
@@ -319,6 +320,7 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `l:b:${site.id}`);
     out = ctx.out.edits.at(-1);
     expect(out.text).toContain(`Помочь роду «безфамильный» строить?`);
+    expect(out.text).toContain('практика «Строительства» и «Поручений»');
     expect(buttons(out.extra)).toEqual([`l:bf:${site.id}`, `l:s:${site.id}`]);
     expect((await players.getSlime(database, helper.slime.id)).activity).toBeNull();
     await bot.sendCallback(ctx, `l:bf:${site.id}`);

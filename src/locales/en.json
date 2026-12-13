@@ -5706,8 +5706,8 @@
     "error_quarters_full": "All town quarters are taken: {{max}}. A bigger settlement has more.",
     "quarter_title": "🏛 <b>Town quarter</b> — {{used}} of {{max}} taken. One of each building.",
     "btn_new_quarter": "🏛 Build in a town quarter",
-    "help_confirm_build": "🤝 <b>Help house “{{house}}” build?</b>\n{{kind}} site — {{pct}}%, cell {{x}}, {{y}}.\nMaterials on the site go into their building, and the building will be theirs. You get “Construction” practice.",
-    "help_confirm_deliver": "🤝 <b>Give materials to house “{{house}}”?</b>\n{{kind}} site — {{pct}}%, cell {{x}}, {{y}}.\nThey come back only if the owners cancel the site. The building will be theirs.",
+    "help_confirm_build": "🤝 <b>Help house “{{house}}” build?</b>\n{{kind}} site — {{pct}}%, cell {{x}}, {{y}}.\nMaterials on the site go into their building, and the building will be theirs. You get “Construction” and “Errands” practice.",
+    "help_confirm_deliver": "🤝 <b>Give materials to house “{{house}}”?</b>\n{{kind}} site — {{pct}}%, cell {{x}}, {{y}}.\nThey come back only if the owners cancel the site. The building will be theirs. You get “Errands” practice.",
     "btn_help_yes": "✅ Yes, help",
     "help_confirm_joke": [
       "Building for others is like petting someone else's cat: lovely, but you can't take it home.",
