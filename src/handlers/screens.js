@@ -413,13 +413,13 @@ async function mapSection(db, ctx, slime) {
   }
   // Роза из 6 гексовых направлений (GDD §15.5): на стрелке — ландшафт клетки и время шага.
   const arrow = {};
-  const load = await items.overloadOf(db, slime.id); // перегруз — шаг дольше (GDD §3.13.2)
+  const { factor: slow, load } = await items.stepFactorOf(db, slime.id); // перегруз — дольше, обувь — быстрее (GDD §3.13)
   if (load.over) lines.push(ctx.t('inventory.overload', { weight: fmt1(load.weight), max: load.max, n: OVERLOAD.stepMultiplier }));
   // В пути стрелок нет — только «Стоп» (как в Делах: занят — кнопок других дел нет).
   if (moving) {
     kb.text(ctx.t(ctx.accessible ? 'a11y.btn_stop' : 'slime.btn_stop'), 's:stop:map').row();
   } else {
-    for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir, new Date(), load.over ? OVERLOAD.stepMultiplier : 1);
+    for (const dir of ['nw', 'ne', 'w', 'e', 'sw', 'se']) arrow[dir] = await arrowLabel(db, ctx, slime, dir, new Date(), slow);
     kb.text(arrow.nw, 's:mv:nw').text(arrow.ne, 's:mv:ne').row()
       .text(arrow.w, 's:mv:w').text(arrow.e, 's:mv:e').row()
       .text(arrow.sw, 's:mv:sw').text(arrow.se, 's:mv:se').row();

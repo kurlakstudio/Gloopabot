@@ -13,6 +13,7 @@ const RECIPES = Object.freeze({
   club:            { skill: 'carpentry', minutes: 10, inputs: { wood: 4 },          output: 'club' },
   reed_hat:        { skill: 'carpentry', minutes: 10, inputs: { reed: 4 },          output: 'reed_hat' },
   hide_armor:      { skill: 'tanning',   minutes: 20, inputs: { hide: 3 },          output: 'hide_armor' },
+  chitin_shoes:    { skill: 'tanning',   minutes: 15, inputs: { chitin: 4 },        output: 'chitin_shoes' },
   // Кузнечество (слой 6b): медные инструменты быстрее каменных, чинятся медными монетами.
   copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 4, wood: 1 }, output: 'copper_pick' },
   copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 3, wood: 2 }, output: 'copper_axe' },

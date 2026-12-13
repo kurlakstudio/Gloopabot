@@ -15,7 +15,6 @@ const gathering = require('../sim/gathering');
 const { isPassable } = require('../sim/terrain');
 const { stepDurationMs } = require('../sim/movement');
 const { GAME } = require('../constants/world');
-const { OVERLOAD } = require('../constants/recipes');
 const items = require('../repositories/items');
 
 const CLOCKWISE = ['ne', 'e', 'se', 'sw', 'w', 'nw'];
@@ -109,7 +108,7 @@ function territoryName(lang, cell) {
  */
 async function describeNeighbourhood(db, slime, { t, lang, now = new Date(), escape = (s) => s }) {
   const data = await loadAround(db, slime);
-  const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1; // перегруз (GDD §3.13.2)
+  const slow = (await items.stepFactorOf(db, slime.id)).factor; // перегруз и обувь (GDD §3.13)
   const at = (q, r) => data.cells.find((c) => c.q === q && c.r === r) || null;
   const center = at(slime.q, slime.r);
   const fx = worldSim.effectsAt(now);

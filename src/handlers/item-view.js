@@ -30,7 +30,7 @@ function poisonEffect(t, poisonKey) {
 
 /**
  * Что даёт снаряжение (GDD §3.13.1): «Натиск +3», «броня 3», «инструмент: Лесозаготовка»,
- * «Горное дело −25 % времени». Показывается в сумке и на экране снаряжения — иначе бонусы
+ * «Горное дело −25 % времени», «шаг по карте −10 % времени». Показывается в сумке и на экране снаряжения — иначе бонусы
  * одежды в игре никому не видны (пожелание игрока 2026-12-12).
  */
 function gearBonus(ctx, typeKey) {
@@ -43,6 +43,7 @@ function gearBonus(ctx, typeKey) {
   for (const [skill, m] of Object.entries(g.gatherSpeed || {})) {
     if (m < 1) parts.push(ctx.t('gear.bonus_speed', { skill: ctx.t(`skill.${skill}`), pct: Math.round((1 - m) * 100) }));
   }
+  if (g.moveSpeed && g.moveSpeed < 1) parts.push(ctx.t('gear.bonus_move', { pct: Math.round((1 - g.moveSpeed) * 100) }));
   return parts.join(', ');
 }
 

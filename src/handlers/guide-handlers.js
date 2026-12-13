@@ -18,6 +18,7 @@ const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD } = require('../constants/recipes');
+const { GEAR } = require('../constants/equipment');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
 const { JOB_POSTS, JOBS } = require('../constants/jobs');
@@ -42,7 +43,7 @@ const SECTIONS = Object.freeze({
     midTime: SCARCITY.medium.time, midFail: pct(SCARCITY.medium.fail), lowTime: SCARCITY.low.time, lowFail: pct(SCARCITY.low.fail),
     q1: pct(NATURAL_QUALITY[0][1]), q2: pct(NATURAL_QUALITY[1][1]), q3: pct(NATURAL_QUALITY[2][1]),
     i1: QUALITY_ICON[1], i2: QUALITY_ICON[2], i3: QUALITY_ICON[3], cap: QUALITY_ICON[QUALITY_CAP],
-    overload: OVERLOAD.stepMultiplier,
+    overload: OVERLOAD.stepMultiplier, shoes: pct(1 - GEAR.chitin_shoes.moveSpeed),
     helpHours: CONSTRUCTION.helpNotifyHours
   }),
   hunt: () => ({
