@@ -94,6 +94,24 @@ function motionOf(slime, arrows) {
 }
 
 /**
+ * Погода для живой карты (сайт рисует её частицами, слой top — без неё): сезон и вид погоды
+ * (GDD §3.11), seed — от начала погоды и клетки (как у рендерера: картинка не прыгает при
+ * перечитывании), середина острова (туман гуще к краям), верх плашки сезона (тучи над ней) и
+ * адреса картинок туч и тумана (docs/art).
+ */
+function weatherOf(scene, assets) {
+  const c = scene.climate;
+  if (!c) return null;
+  const v = assets ? `?v=${encodeURIComponent(assets)}` : '';
+  return {
+    season: c.season, kind: c.weather,
+    seed: ((Math.floor((c.weatherFrom || 0) / 1000) ^ Math.imul(scene.center.q + 7, 2654435761) ^ scene.center.r) >>> 0),
+    centerY: Math.round(scene.climateCenterY ?? scene.height / 2), top: Math.round(scene.climateTop ?? 120),
+    images: { cloud: `/api/map/assets/weather/cloud.png${v}`, fog: `/api/map/assets/weather/fog.png${v}` }
+  };
+}
+
+/**
  * Геометрия сцены для наложения в браузере: клетки с экранными координатами и что на них, объекты
  * для живой карты и цвет, которым их красит погода (tint). assets — версия ассетов (кеш спрайтов).
  */
@@ -113,11 +131,12 @@ function geometryOf(scene, lang, { assets = null } = {}) {
     signature: imageSignature(scene, lang),
     width: scene.width, height: scene.height, hex: { size: MAP_RENDER.hexSize, squash: MAP_RENDER.squash },
     tiles,
-    context: scene.context.map((c) => ({ q: c.q, r: c.r, xy: coords.display(c.q, c.r), x: Math.round(c.x), y: Math.round(c.y), terrain: c.terrain, distance: c.distance, passable: isPassable(c.terrain) })),
+    context: scene.context.map((c) => ({ q: c.q, r: c.r, xy: coords.display(c.q, c.r), x: Math.round(c.x), y: Math.round(c.y), terrain: c.terrain, distance: c.distance, passable: isPassable(c.terrain), flooded: Boolean(c.flooded) })),
     labels: scene.labels.map((l) => ({ territoryId: l.territoryId, text: l.text, x: Math.round(l.x), y: Math.round(l.y) })),
     realmLabels: (scene.realmLabels || []).map((l) => ({ text: l.text, own: Boolean(l.own), color: l.color, x: Math.round(l.x), y: Math.round(l.y) })),
     objects: objectsOf(scene, assets),
-    tint: frameTint(scene.climate)
+    tint: frameTint(scene.climate),
+    weather: weatherOf(scene, assets)
   };
 }
 
@@ -248,4 +267,4 @@ function imageSignature(scene, lang) {
   return crypto.createHash('sha1').update(`${lang}|${mapScene.sceneSignature(scene)}`).digest('hex').slice(0, 16);
 }
 
-module.exports = { mapView, mapModel, mapActions, arrowsOf, climateOf, geometryOf, objectsOf, motionOf, gotoTargetsOf, imageSignature, DIRS };
+module.exports = { mapView, mapModel, mapActions, arrowsOf, climateOf, geometryOf, objectsOf, motionOf, weatherOf, gotoTargetsOf, imageSignature, DIRS };

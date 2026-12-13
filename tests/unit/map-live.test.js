@@ -4,7 +4,7 @@
 const { buildMapScene } = require('../../src/services/mapScene');
 const { spriteQuery, parseSpriteQuery } = require('../../src/services/mapSprites');
 const { frameTint } = require('../../src/services/mapAtmosphere');
-const { objectsOf, motionOf, geometryOf } = require('../../src/views/mapView');
+const { objectsOf, motionOf, geometryOf, weatherOf } = require('../../src/views/mapView');
 
 let hasCanvas = true;
 try { require('canvas'); } catch (err) { hasCanvas = false; }
@@ -66,6 +66,27 @@ describe('mapRenderer: слои для сайта', () => {
     expect(ctx.getImageData(Math.round(self.x), Math.round(self.y), 1, 1).data[3]).toBe(0);
     expect(ctx.getImageData(8, 200, 1, 1).data[3]).toBeGreaterThan(0);
     expect(() => renderer.renderMapScene(s, { layer: 'sky' })).toThrow(/слой/);
+  });
+
+  testCanvas('top без погоды (её рисует сайт): дождь и ясно отличаются только плашкой сезона', async () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const { loadImage, createCanvas } = require('canvas');
+    const pixels = async (buf) => {
+      const img = await loadImage(buf);
+      const cv = createCanvas(img.width, img.height);
+      cv.getContext('2d').drawImage(img, 0, 0);
+      return cv.getContext('2d').getImageData(0, 0, img.width, img.height);
+    };
+    const rain = scene({ weather: 'rain', season: 'spring' });
+    const clear = scene({ weather: 'clear', season: 'spring' });
+    const a = await pixels(renderer.renderMapScene(rain, { layer: 'top' }));
+    const b = await pixels(renderer.renderMapScene(clear, { layer: 'top' }));
+    const below = (rain.climateTop + 80) * a.width * 4;   // ниже плашки сезона и погоды
+    let diff = 0;
+    for (let i = below; i < a.data.length; i++) if (a.data[i] !== b.data[i]) diff++;
+    expect(diff).toBe(0);
+    // На полной картинке бота дождь по-прежнему есть.
+    expect(Buffer.compare(renderer.renderMapScene(rain), renderer.renderMapScene(clear))).not.toBe(0);
   });
 
   testCanvas('спрайт объекта: PNG, точка опоры в центре холста, фигура над ней; тень — отдельно', async () => {
@@ -142,6 +163,18 @@ describe('mapView: объекты и шаг для живой карты', () =>
     const g = geometryOf(s, 'ru', { assets: '1:2' });
     expect(g.objects).toHaveLength(objs.length);
     expect(g.tint).toBe(frameTint(s.climate));
+  });
+
+  test('weatherOf: вид и сезон, seed от начала погоды и клетки, картинки туч и тумана с версией', () => {
+    const s = scene({ weather: 'storm', season: 'summer', weatherFrom: 1765000000000 });
+    const w = weatherOf(s, '3:9');
+    expect(w).toMatchObject({ season: 'summer', kind: 'storm', centerY: expect.any(Number), top: expect.any(Number) });
+    expect(w.seed).toBe(weatherOf(s, null).seed);
+    expect(weatherOf(scene({ weather: 'storm', season: 'summer', weatherFrom: 1765000999000 }), null).seed).not.toBe(w.seed);
+    expect(w.images).toEqual({ cloud: '/api/map/assets/weather/cloud.png?v=3%3A9', fog: '/api/map/assets/weather/fog.png?v=3%3A9' });
+    expect(geometryOf(s, 'ru').weather).toMatchObject({ kind: 'storm' });
+    expect(geometryOf(s, 'ru').context.every((c) => typeof c.flooded === 'boolean')).toBe(true);
+    expect(weatherOf({ ...s, climate: null }, null)).toBeNull();
   });
 
   const slime = (activity) => ({ q: 3, r: 4, activity });

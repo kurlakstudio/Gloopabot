@@ -268,7 +268,7 @@ export interface MapTile {
   boss: { key: string; hp: number; hpMax: number } | null; icons: { resource: string; level: string }[];
   realm: { rulerId: number; own: boolean } | null;
 }
-export interface MapContextTile { q: number; r: number; xy: XY; x: number; y: number; terrain: string; distance: number; passable: boolean }
+export interface MapContextTile { q: number; r: number; xy: XY; x: number; y: number; terrain: string; distance: number; passable: boolean; flooded?: boolean }
 export interface MapScene {
   signature: string; width: number; height: number; hex: { size: number; squash: number };
   tiles: MapTile[]; context: MapContextTile[];
@@ -278,6 +278,12 @@ export interface MapScene {
   objects: MapObject[];
   /** Цвет умножения объектов: сезон и непогода (#rrggbb, белый — без окраски). */
   tint: string;
+  /** Погода для живой карты (сайт рисует её частицами; слой top — без неё). */
+  weather?: MapWeather | null;
+}
+export interface MapWeather {
+  season: string; kind: string; seed: number; centerY: number; top: number;
+  images: { cloud: string; fog: string };
 }
 export interface MapObject {
   type: 'slime' | 'building' | 'decor' | 'monster' | 'boss'; x: number; y: number; h: number; self: boolean;

@@ -5,13 +5,14 @@ import {
   breath, dashSegments, depthAmong, follow, hopPose, monsterIdle, sceneShift, stepTarget,
   type Pt, type QR, type StepTiming
 } from '../lib/motion';
+import { createWeather, preloadWeather, type WeatherLayer } from './mapWeather';
 
 // Живая карта (docs/tech/web-client.md §3.5) целиком на PixiJS (WebGL, без него — canvas): слой земли,
 // тени, объекты, слой верха (серверные картинки ?layer=ground|top) и пунктир пути — в одной сцене,
 // поэтому новая сцена подменяет старую за один кадр, без мигания картинок. Спрайты объектов рисует
 // сервер (/api/map/sprite: тот же рендерер, что у бота); здесь слаймы дышат, звери качаются и
 // вздрагивают, под боссом пульсирует свечение, свой слайм прыгает по шагу пути, при приземлении —
-// пыль или брызги. Pixi грузится отдельным чанком: страницы без карты его не тянут.
+// пыль или брызги; погода и рябь воды — mapWeather. Pixi грузится отдельным чанком: страницы без карты его не тянут.
 
 type Pixi = typeof import('pixi.js');
 let pixiModule: Promise<Pixi> | null = null;
@@ -61,7 +62,8 @@ export async function preloadScene(scene: MapScene, imageBase: string): Promise<
   await Promise.all([
     ...[...urls].map(loadTexture),
     loadInto(layerTextures, layerUrl(imageBase, scene, 'ground')),
-    loadInto(layerTextures, layerUrl(imageBase, scene, 'top'))
+    loadInto(layerTextures, layerUrl(imageBase, scene, 'top')),
+    loadPixi().then((PIXI) => preloadWeather(PIXI, scene.weather))
   ]);
 }
 
@@ -93,7 +95,8 @@ interface Idle {
 }
 interface Live {
   app: Application;
-  ground: Sprite; shadows: Container; objects: Container; overlay: Container; top: Sprite;
+  ground: Sprite; water: Container; shadows: Container; objects: Container; overlay: Container; sky: Container; top: Sprite;
+  weather: WeatherLayer | null;
   route: Graphics;
   layers: string[];
   self: { sprite: Sprite; shadow: Sprite; ring: Graphics; obj: MapObject } | null;
@@ -131,16 +134,22 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
         const canvas = app.canvas;
         canvas.className = 'map-layer map-live';
         host.current?.appendChild(canvas);
-        // Порядок как у рендерера: земля → тени → объекты → пыль → верх (полоски, погода, подписи) → путь.
+        // Порядок: земля → вода (рябь) → тени → объекты → пыль → небо (погода) → верх (полоски,
+        // подписи, рамка) → путь.
         const ground = new PIXI.Sprite(PIXI.Texture.EMPTY);
+        const water = new PIXI.Container();
         const shadows = new PIXI.Container();
         const objects = new PIXI.Container();
         objects.sortableChildren = true;
         const overlay = new PIXI.Container();
+        const sky = new PIXI.Container();
         const top = new PIXI.Sprite(PIXI.Texture.EMPTY);
         const routeG = new PIXI.Graphics();
-        app.stage.addChild(ground, shadows, objects, overlay, top, routeG);
-        const l: Live = { app, ground, shadows, objects, overlay, top, route: routeG, layers: [], self: null, idle: [], ys: [], cur: null, lastHop: -1, dust: [] };
+        app.stage.addChild(ground, water, shadows, objects, overlay, sky, top, routeG);
+        const l: Live = {
+          app, ground, water, shadows, objects, overlay, sky, top, weather: null, route: routeG, layers: [],
+          self: null, idle: [], ys: [], cur: null, lastHop: -1, dust: []
+        };
         live.current = l;
         const first = props.current.scene;
         built.current = first;
@@ -182,13 +191,18 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
     const tex = new Map<string, Texture | null>();
     const groundUrl = layerUrl(base, sc, 'ground');
     const topUrl = layerUrl(base, sc, 'top');
-    const [groundTex, topTex] = await Promise.all([
-      loadInto(layerTextures, groundUrl), loadInto(layerTextures, topUrl),
+    const [groundTex, topTex, weather] = await Promise.all([
+      loadInto(layerTextures, groundUrl), loadInto(layerTextures, topUrl), createWeather(PIXI, sc, props.current.reduced),
       ...sc.objects.flatMap((o) => [o.sprite, o.shadow]).map(async (u) => { tex.set(u, await loadTexture(u)); })
     ]);
-    if (live.current !== l || built.current !== sc) return;
+    if (live.current !== l || built.current !== sc) { weather.destroy(); return; }
     l.ground.texture = groundTex ?? PIXI.Texture.EMPTY;
     l.top.texture = topTex ?? PIXI.Texture.EMPTY;
+    l.weather?.destroy();
+    l.weather = weather;
+    l.water.addChild(weather.water);
+    l.sky.addChild(weather.sky);
+    weather.update(0, Date.now() + props.current.offsetMs);
     for (const old of l.layers) if (old !== groundUrl && old !== topUrl) dropLayer(old);
     l.layers = [groundUrl, topUrl];
     for (const c of [l.shadows, l.objects, l.overlay]) c.removeChildren().forEach((ch) => ch.destroy());
@@ -251,6 +265,7 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
   function frame(PIXI: Pixi, l: Live, dt: number) {
     const { scene: sc, step: st, offsetMs: off, route: rt, reduced: rd } = props.current;
     const now = Date.now() + off;
+    l.weather?.update(dt, now);
     if (!rd) for (const it of l.idle) {
       if (it.kind === 'slime') {
         const b = breath('slime', now, it.seed);

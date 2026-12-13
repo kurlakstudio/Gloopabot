@@ -20,6 +20,7 @@ const { guideView } = require('../views/guideView');
 const { feedView } = require('../views/feedView');
 const { ActionError } = require('./actions');
 const { parseSpriteQuery } = require('../services/mapSprites');
+const { MAP_RENDER } = require('../constants/map-render');
 
 const SPRITE_CACHE_LIMIT = 400;
 const compression = require('compression');
@@ -135,6 +136,16 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     return sendImage(req, res, drawn.buffer, drawn.signature);
   }));
 
+  // Картинки погоды для живой карты (тучи, туман — docs/art): статикой из папки ассетов карты, без
+  // входа; с ?v=<версия ассетов> — кеш на год.
+  api.use('/map/assets', express.static(MAP_RENDER.assetsDir, {
+    index: false, dotfiles: 'deny',
+    setHeaders: (res) => {
+      const version = maps?.photo?.assetsVersion ? maps.photo.assetsVersion() : null;
+      res.set('Cache-Control', version && res.req.query.v === version ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
+    }
+  }));
+  api.use('/map/assets', (req, res) => res.status(404).json({ error: 'not_found' }));
   // Спрайт объекта сцены для живой карты (docs/tech/web-client.md §3.5): адрес целиком описывает,
   // что рисовать (mapSprites), — без входа: это арт, не данные игрока. С ?v=<версия ассетов> — кеш на год.
   const sprites = new Map();   // ключ запроса → PNG; LRU по порядку вставки

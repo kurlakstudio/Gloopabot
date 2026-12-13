@@ -1019,14 +1019,14 @@ function drawRealmLabel(ctx, l) {
   ctx.restore();
 }
 
-// Слои картинки: all — целиком (бот); сайт рисует объекты сам (спрайты renderObjectSprite) между
-// слоями ground — земля (JPEG) и top — полоски, погода, значки, подписи, рамка (PNG с прозрачностью).
+// Слои картинки: all — целиком (бот); сайт рисует объекты и погоду сам (спрайты renderObjectSprite,
+// частицы) между слоями ground — земля (JPEG) и top — полоски, значки, подписи, рамка (PNG с прозрачностью).
 const LAYERS = new Set(['all', 'ground', 'top']);
 
 /**
  * Картинка сцены. layer: 'all' (по умолчанию) — всё, как в боте; 'ground' — земля с тоном кадра
- * (сезон и затемнение непогодой) без объектов; 'top' — всё, что поверх объектов, на прозрачном фоне.
- * all = ground + объекты (тень, фигура) + top, тем же порядком.
+ * (сезон и затемнение непогодой) без объектов; 'top' — полоски, значки, подписи, плашка и рамка на
+ * прозрачном фоне, без погоды (её сайт рисует частицами). all = ground + объекты + погода + top.
  * @returns {Buffer|null} JPEG (all, ground) или PNG (top); null — canvas недоступен.
  */
 function renderMapScene(scene, { layer = 'all' } = {}) {
@@ -1048,7 +1048,6 @@ function renderMapScene(scene, { layer = 'all' } = {}) {
   }
   for (const row of scene.rows) for (const o of row.objects) drawObjectBars(ctx, o);
   if (layer === 'all') atmosphere.drawAtmosphere(ctx, scene, { loadAsset, seededRandom });
-  else atmosphere.drawAtmosphereEffects(ctx, scene, { loadAsset, seededRandom });
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
   for (const t of scene.tiles) drawCoords(ctx, t);

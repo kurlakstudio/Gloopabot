@@ -327,6 +327,14 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(sprite.headers['cache-control']).toBe('public, max-age=31536000, immutable');
       expect(Buffer.compare(sprite.body, (await request(app).get(self[0].sprite)).body)).toBe(0);
       expect((await request(app).get(self[0].shadow)).status).toBe(200);
+      // Погода — частицами на сайте: вид, сезон, картинки туч и тумана статикой без входа.
+      expect(m.scene.weather).toMatchObject({ kind: m.climate.weather, season: m.climate.season, seed: expect.any(Number) });
+      const cloud = await request(app).get(m.scene.weather.images.cloud);
+      expect(cloud.status).toBe(200);
+      expect(cloud.headers['content-type']).toBe('image/png');
+      expect(cloud.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect((await request(app).get('/api/map/assets/weather/nope.png')).status).toBe(404);
+      expect((await request(app).get('/api/map/assets/..%2F..%2Fconstants%2Fmap-render.js')).status).not.toBe(200);
     });
 
     test('шаг стрелкой — путь; повтор — already_moving ключом move.error_*; в пути только «Стоп»; стоп', async () => {
