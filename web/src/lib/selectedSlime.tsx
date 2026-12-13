@@ -20,6 +20,6 @@ export function useSelectedSlime(): SelectedSlime {
 }
 
 /** Путь read-модели экрана для выбранного слайма: /slime, /slime/12, /work/12… */
-export function screenPath(screen: 'slime' | 'work' | 'items' | 'map' | 'afk' | 'house' | 'trade' | 'realm', slimeId: number | null): string {
+export function screenPath(screen: 'slime' | 'work' | 'items' | 'map' | 'afk' | 'house' | 'trade' | 'realm' | 'profile', slimeId: number | null): string {
   return slimeId ? `/${screen}/${slimeId}` : `/${screen}`;
 }

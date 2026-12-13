@@ -23,9 +23,10 @@ describe('workActions', () => {
     expect(workActions(free, { resources, shelter: null }).at(-1)).toMatchObject({ shelter: false, hasShelter: false, kind: null });
   });
 
-  test('занят — только «Стоп» (как в боте); в бою и погибшему — ничего; в пути — «Стоп»', () => {
+  test('занят — только «Стоп» (как в боте); в бою — четыре хода, погибшему — ничего; в пути — «Стоп»', () => {
     expect(workActions(busy, { resources, shelter: null })).toEqual([{ name: 'stop' }]);
-    expect(workActions({ ...free, activity: { type: 'fight' } }, { resources, shelter: null })).toEqual([]);
+    expect(workActions({ ...free, activity: { type: 'fight' } }, { resources, shelter: null }).map((a) => `${a.name}:${a.action}`))
+      .toEqual(['fight_turn:melee', 'fight_turn:ranged', 'fight_turn:block', 'fight_turn:flee']);
     expect(workActions({ ...free, state: 'dead', activity: { type: 'dead' } }, { resources, shelter: null })).toEqual([]);
     expect(workActions({ ...free, activity: { type: 'move' } }, { resources, shelter: null })).toEqual([{ name: 'stop' }]);
   });

@@ -7,6 +7,7 @@ import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
 import { MapCanvas } from '../components/MapCanvas';
+import { Html } from '../components/Html';
 
 const pick = (lang: 'ru' | 'en', n: Named | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
 const GRID: Dir[][] = [['nw', 'ne'], ['w', 'e'], ['sw', 'se']];
@@ -61,7 +62,12 @@ export function MapPage() {
       <p>{m.nearby!.length ? t('slime.nearby', { list: m.nearby!.map((s) => t('slime.nearby_item', { name: s.name, house: s.houseName || t('common.house_nameless') })).join(', ') }) : t('slime.nearby_none')}</p>
       {m.overload && <p className="err">{t('web.map_overload')}</p>}
 
-      {m.scene && imageUrl ? (
+      {m.description ? (
+        // Режим для незрячих (GDD §8.4): окрестность текстом вместо картинки — те же строки, что у бота.
+        <section className="scenario a11y" aria-label={t('web.map_a11y')}>
+          {m.description.map((line, i) => (line ? <Html key={i} text={line} /> : <br key={i} />))}
+        </section>
+      ) : m.scene && imageUrl ? (
         <MapCanvas scene={m.scene} imageUrl={imageUrl} center={{ q: cell.q, r: cell.r }} route={m.route ?? []} lang={lang}
           onPick={has('move') ? (tile) => action.act({ name: 'move', q: tile.q, r: tile.r }) : null} />
       ) : <p className="muted">{t('web.map_no_image')}</p>}

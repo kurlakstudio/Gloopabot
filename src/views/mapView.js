@@ -21,6 +21,8 @@ const waypoints = require('../services/waypointService');
 const { starterExit } = require('../services/starterExitService');
 const { OVERLOAD } = require('../constants/recipes');
 const { MAP_RENDER } = require('../constants/map-render');
+const { describeNeighbourhood } = require('../handlers/map-describe');
+const { translate } = require('../locales');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable } = require('./common');
 
 const DIRS = ['nw', 'ne', 'w', 'e', 'sw', 'se'];
@@ -146,7 +148,7 @@ function mapActions(slime, { arrows, targets, marks }, unlocked) {
  * Модель «Карты» для слайма. mapPhoto — сервис сцены (createMapPhotoService: sceneFor); lang — язык
  * подписей сцены (названия территорий и стран — данные мира, не локаль).
  */
-async function mapModel(db, slime, { now = new Date(), unlocked = () => true, lang = 'ru', mapPhoto, user = null } = {}) {
+async function mapModel(db, slime, { now = new Date(), unlocked = () => true, lang = 'ru', mapPhoto, user = null, accessible = false } = {}) {
   if (!unlocked('menu.map')) return { now: now.toISOString(), locked: tutorialOf(user) || { step: 'eat', n: 3, total: 8 }, slime: slimeCore(slime, now) };
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const slow = (await items.overloadOf(db, slime.id)).over ? OVERLOAD.stepMultiplier : 1;
@@ -159,9 +161,14 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
     waypointsOf(db, slime, cell, unlocked('waypoints'))
   ]);
   const owner = cell?.territory_id && !cell.is_starter_zone ? await land.ownerInfo(db, cell.territory_id) : null;
+  // Режим для незрячих (GDD §8.4): окрестность текстом вместо картинки — те же строки, что у бота.
+  const description = accessible
+    ? await describeNeighbourhood(db, slime, { t: (key, params) => translate(lang, key, params), lang, now })
+    : null;
   return {
     now: now.toISOString(),
     locked: null,
+    description,
     slime: slimeCore(slime, now),
     cell: {
       q: slime.q, r: slime.r, xy: coords.display(slime.q, slime.r), terrain: cell.terrain, territoryId: cell.territory_id ?? null, starterZone: Boolean(cell.is_starter_zone),
@@ -185,7 +192,7 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
 async function mapView(db, { user, house }, slimeId, { now = new Date(), lang = 'ru', mapPhoto } = {}) {
   const { slime } = await resolveSlime(db, { user, house }, slimeId);
   if (!slime) return null;
-  return mapModel(db, slime, { now, unlocked: unlockedFor(user), lang, mapPhoto, user });
+  return mapModel(db, slime, { now, unlocked: unlockedFor(user), lang, mapPhoto, user, accessible: Boolean(user?.accessible) });
 }
 
 /** Подпись сцены для адреса картинки (та же, что scene.signature в модели): язык и сцена. */

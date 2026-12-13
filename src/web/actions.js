@@ -44,6 +44,16 @@ const { PvpError } = require('../services/pvpService');
 const { MARKET, QUESTS } = require('../constants/buildings');
 const { AUCTION, TAX } = require('../constants/realm');
 const PARTY_MAX = require('../constants/war').PARTY.maxSize;
+const { CombatError } = require('../services/combatService');
+const bookService = require('../services/bookService');
+const tutorialService = require('../services/tutorialService');
+const { setAccessible } = require('../middlewares/accessible');
+const digestSim = require('../sim/digest');
+const { MILESTONES } = require('../constants/skills');
+const { INSPIRATION_ITEMS } = require('../constants/inspiration');
+const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
+const { TZ_LIMIT } = require('../views/profileView');
+const { FIGHT_ACTIONS } = require('../views/workView');
 
 /**
  * Ошибка действия: code — код сервиса, details — параметры текста, status — HTTP, key — ключ локали
@@ -77,11 +87,15 @@ const FEATURE_OF = Object.freeze({
   realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm',
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
-  pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp'
+  pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
+  hunt: 'hunt', raid: 'bosses',
+  book_literacy: 'books', book_read: 'books', book_copy: 'books', book_write: 'books',
+  inspiration_activate: 'inspiration', inspiration_auto: 'inspiration', inspiration_seen: 'inspiration',
+  digest_now: 'digest', notify_freq: 'notify', notify_category: 'notify', notify_dnd: 'notify', notify_dnd_hours: 'notify', notify_tz: 'notify'
 });
 
 /** Ручные действия: выключают АФК и самоиграйку (те же, что MANUAL_ACTIONS бота: s:mv, s:goto, a:g, a:sleep, a:c, a:rp). */
-const MANUAL = new Set(['gather', 'sleep', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack']);
+const MANUAL = new Set(['gather', 'sleep', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
 
 const ALL_SLOTS = new Set([...SLOTS.combat, ...SLOTS.civil]);
 
@@ -104,7 +118,7 @@ function int(v, name) {
 
 const DIRS = new Set(['nw', 'ne', 'w', 'e', 'sw', 'se']);
 
-function createActions({ database, activity, movement, afk, inspiration = null, trade = null, pvp = null }) {
+function createActions({ database, activity, movement, afk, inspiration = null, trade = null, pvp = null, combat = null, digest = null }) {
   const handlers = {
     sleep: (slime) => activity.startSleep(slime.id),
     // «Стоп» из любого раздела: путь останавливает movementService, занятие — activityService.
@@ -488,6 +502,109 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     banditry: (slime, body) => activity.startBanditry(slime.id, id(body.buildingId, 'buildingId'))
   });
 
+  // ── Этап 7: охота и бой, книги, вдохновение, путь новичка, уведомления, режим для незрячих ──
+  /** Бой для клиента: занятие, здоровье и исход — как сообщение боя у бота (fight-view). */
+  const fightResult = (r) => ({
+    found: r.found ?? true, outcome: r.outcome || 'start', monster: r.monster || r.activity?.monster || null, round: r.round || null,
+    activity: r.activity ? { round: r.activity.round, monsterHp: Math.max(0, r.activity.monster_hp), monsterMax: r.activity.monster_max || null, turnUntil: r.activity.turn_until || null } : null,
+    hp: r.hp == null ? null : Math.round(r.hp), hpMax: r.hpMax == null ? null : Math.round(r.hpMax),
+    loot: r.loot || [], lost: r.lost || [], worn: r.worn || [], mastered: r.mastered || [], bossMet: Boolean(r.bossMet), sneaked: r.sneaked || null, minutes: r.minutes ?? null
+  });
+  /** Настройки уведомлений: изменить и переставить сводки — как change() у бота (notify-handlers). */
+  async function changeNotify(user, fn) {
+    return database.transaction(async (db) => {
+      const fresh = await players.getUser(db, user.user_id);
+      const settings = digestSim.normalizeSettings(fresh.notification_settings);
+      const offset = digestSim.tzOffset(fresh);
+      const next = fn(settings, offset);
+      if (next.offset !== undefined && next.offset !== offset) await players.setTimezoneOffset(db, user.user_id, next.offset);
+      await players.setNotificationSettings(db, user.user_id, next.settings || settings);
+      if (digest) await digest.reschedule(db, user.user_id);
+      return { settings: next.settings || settings, offset: next.offset ?? offset };
+    });
+  }
+  const bool = (v, name) => { if (typeof v !== 'boolean') throw new ActionError('bad_request', { field: name }, 400); return v; };
+  Object.assign(handlers, {
+    // Охота (GDD §3.6.1): дичь есть — бой сразу; нет — поиск положенное время (итог придёт уведомлением).
+    hunt: async (slime) => fightResult(await need(combat, 'no_combat').startHunt(slime.id)),
+    // Рейд-босс или страж руин территории: бой вручную, здоровье босса общее.
+    raid: async (slime, body) => fightResult(await need(combat, 'no_combat').startRaid(slime.id, id(body.bossId, 'bossId'))),
+    // Ход в бою с монстром (кнопки f:* бота). Исход — в ответе; бой окончен — занятие снято.
+    fight_turn: async (slime, body) => {
+      const action = str(body.action, 'action');
+      if (!FIGHT_ACTIONS.includes(action)) throw new ActionError('bad_request', { field: 'action' }, 400);
+      return fightResult(await need(combat, 'no_combat').act(slime.id, action));
+    },
+    // Книги (GDD §5.1.2): перк «Грамотность», прочесть, переписать, написать — те же занятия, что у бота.
+    book_literacy: async (slime) => {
+      const ok = await database.transaction((db) => bookService.takeLiteracy(db, slime.id));
+      if (!ok) throw new ActionError('literacy_locked', { milestone: MILESTONES[0] }, 409, 'book.literacy_locked');
+      return { literate: true };
+    },
+    book_read: (slime, body) => activity.startRead(slime.id, id(body.id, 'id')),
+    book_copy: (slime, body) => activity.startCopy(slime.id, id(body.id, 'id')),
+    book_write: (slime, body) => {
+      const milestone = int(body.milestone, 'milestone');
+      if (!MILESTONES[milestone]) throw new ActionError('bad_request', { field: 'milestone' }, 400);
+      return activity.startWrite(slime.id, str(body.skill, 'skill'), milestone);
+    },
+    // Вдохновение (GDD §7.1): активировать из запаса рода, автопродление. Покупка — только в боте.
+    inspiration_activate: async (slime, body, me) => {
+      const typeKey = str(body.typeKey, 'typeKey');
+      if (!INSPIRATION_ITEMS[typeKey]) throw new ActionError('bad_request', { field: 'typeKey' }, 400);
+      const until = await need(inspiration, 'no_inspiration').activate(me.user.user_id, slime.id, typeKey);
+      return { until: new Date(until).toISOString() };
+    },
+    inspiration_auto: async (slime, body, me) => {
+      const on = bool(body.on, 'on');
+      await need(inspiration, 'no_inspiration').setAutoRenew(me.user.user_id, slime.id, on);
+      return { autoRenew: on };
+    },
+    // Заглянул в «✨ Вдохновение» на сайте — шаг пути закрыт (как i:open у бота).
+    inspiration_seen: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'inspiration' })) }),
+    // Имя слайма — форма вместо текстового ввода бота; закрывает первый шаг пути (GDD §9.2).
+    slime_rename: async (slime, body, me) => {
+      const name = normalizeSlimeName(String(body.name ?? ''));
+      if (!name) throw new ActionError('bad_name', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }, 400, 'slime.rename_invalid');
+      if (!(await players.renameSlime(database, slime.id, name))) throw new ActionError('name_taken', { name }, 409, 'slime.rename_taken');
+      await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name' }));
+      return { name };
+    },
+    tutorial_keep_name: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name' })) }),
+    tutorial_skip: async (slime, body, me) => ({ skipped: await database.transaction((db) => tutorialService.skip(db, me.user.user_id)) }),
+    // Сводка по запросу (GDD §8.1): собирается сейчас; текст — в ответе, следующая плановая — как обычно.
+    digest_now: async (slime, body, me) => ({ text: await database.transaction((db) => need(digest, 'no_digest').sendDigest(db, me.user.user_id, { enqueue: false })) }),
+    // Уведомления (GDD §8.1): явные значения вместо перебора по кругу.
+    notify_freq: (slime, body, me) => {
+      const n = int(body.n, 'n');
+      if (!DIGEST_HOURS[n]) throw new ActionError('bad_request', { field: 'n' }, 400);
+      return changeNotify(me.user, (s) => ({ settings: { ...s, digestPerDay: n } }));
+    },
+    notify_category: (slime, body, me) => {
+      const c = str(body.category, 'category');
+      if (!ALERT_CATEGORIES.includes(c)) throw new ActionError('bad_request', { field: 'category' }, 400);
+      const on = bool(body.on, 'on');
+      return changeNotify(me.user, (s) => ({ settings: { ...s, categories: { ...s.categories, [c]: on } } }));
+    },
+    notify_dnd: (slime, body, me) => {
+      const enabled = bool(body.enabled, 'enabled');
+      return changeNotify(me.user, (s) => ({ settings: { ...s, dnd: { ...s.dnd, enabled } } }));
+    },
+    notify_dnd_hours: (slime, body, me) => {
+      const start = int(body.start, 'start');
+      const end = int(body.end, 'end');
+      if (start < 0 || end < 0 || start > 23 || end > 23) throw new ActionError('bad_request', { field: 'hours' }, 400);
+      return changeNotify(me.user, (s) => ({ settings: { ...s, dnd: { ...s.dnd, start, end } } }));
+    },
+    notify_tz: (slime, body, me) => {
+      const offset = Number(body.offset);
+      if (!Number.isInteger(offset) || offset % 60 !== 0 || offset < TZ_LIMIT.min || offset > TZ_LIMIT.max) throw new ActionError('bad_request', { field: 'offset' }, 400);
+      return changeNotify(me.user, () => ({ offset }));
+    },
+    // Режим для незрячих (GDD §8.4): карта текстом; действует и в боте.
+    accessible: async (slime, body, me) => ({ accessible: await setAccessible(database, me.user.user_id, bool(body.on, 'on')) })
+  });
+
   /** Ручное действие: АФК — выкл. (с записью, как в боте), простой — заново, самоиграйка — выкл. */
   async function takeover(slime) {
     if (slime.afk) await afk.setAfk(slime.id, false);
@@ -517,7 +634,8 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       const result = await handler(slime, body, { user, house });
       return { ok: true, result: result ?? null };
     } catch (err) {
-      if (err instanceof ActivityError) throw new ActionError(err.code, err.details);
+      // Веха теории — числом вехи, как в алерте бота (book-handlers): {{theory}} в activity.error_wrong_book.
+      if (err instanceof ActivityError) throw new ActionError(err.code, err.details?.theory != null ? { ...err.details, theory: MILESTONES[err.details.theory] ?? '—' } : err.details);
       if (err instanceof MovementError) throw new ActionError(err.code, {}, 409, `move.error_${err.code}`);
       if (err instanceof waypoints.WaypointError) throw new ActionError(err.code, err.details, 409, `slime.wp_error_${err.code}`);
       if (err instanceof AfkError) throw new ActionError(err.code, err.details, 409, `afk.error_${err.code}`);
@@ -533,6 +651,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       if (err instanceof warService.WarError) throw new ActionError(err.code, err.details, 409, `war.error_${err.code}`);
       if (err instanceof partyService.PartyError) throw new ActionError(err.code, { max: PARTY_MAX }, 409, `party.error_${err.code}`);
       if (err instanceof PvpError) throw new ActionError(err.code, err.params || {}, 409, `pvp.error_${err.code}`);
+      if (err instanceof CombatError) throw new ActionError(err.code, {}, 409, `fight.error_${err.code}`);
       throw err;
     }
   }

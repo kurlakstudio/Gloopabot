@@ -169,3 +169,12 @@ body {
 .building-card { margin-top: 16px; background: rgba(255, 255, 255, 0.55); }
 .items li .wp-btns { margin-left: 8px; display: inline-flex; flex-wrap: wrap; }
 .btn.small.on { border: 2px solid var(--frame-strong); }
+
+/* Этап 7: лента уведомлений, раскрывающиеся блоки, шаги пути новичка */
+details.scenario > summary { cursor: pointer; font-weight: 600; }
+.feed { list-style: none; padding: 0; margin: 0; }
+.feed-item { border-bottom: 1px solid var(--frame); padding: 8px 0; }
+.feed-item.skipped { opacity: .7; }
+.feed-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.steps li.on { font-weight: 600; }
+.a11y p { margin: 4px 0; }

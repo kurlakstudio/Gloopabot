@@ -39,6 +39,8 @@ export interface Me {
   lang: 'ru' | 'en';
   house: { id: number; name: string | null };
   slime: { id: number; name: string; emoji: string | null } | null;
+  /** Режим для незрячих (GDD §8.4): карта текстом. */
+  accessible: boolean;
 }
 
 export interface Status {
@@ -130,7 +132,56 @@ export type Action =
   | { name: 'realm_leave' } | { name: 'realm_release'; houseId: number; houseName: string | null } | { name: 'realm_tax'; houseId: number; houseName: string | null; rate: number } | { name: 'realm_name'; newName?: string }
   | { name: 'war_declare'; casus?: string; defenderId?: number; territoryId?: number } | { name: 'war_call'; id: number; join?: boolean } | { name: 'war_peace'; warId: number } | { name: 'siege' }
   | { name: 'party_invite'; targetName?: string } | { name: 'party_respond'; id: number; accept?: boolean } | { name: 'party_guard'; guard: boolean } | { name: 'party_leave'; leader: boolean } | { name: 'party_attack' }
-  | { name: 'pvp_attack'; targetId: number; targetName: string; outlaw: boolean } | { name: 'pvp_turn'; action: 'melee' | 'ranged' | 'block' | 'flee' } | { name: 'banditry'; buildingId: number; kind: string };
+  | { name: 'pvp_attack'; targetId: number; targetName: string; outlaw: boolean } | { name: 'pvp_turn'; action: 'melee' | 'ranged' | 'block' | 'flee' } | { name: 'banditry'; buildingId: number; kind: string }
+  // 🔨 Охота и бой, 🟢 остальное (этап 7)
+  | { name: 'hunt'; monsters: string[] } | { name: 'raid'; bossId: number; bossKey: string; ruins: boolean } | { name: 'fight_turn'; action: FightAction }
+  | { name: 'slime_rename'; newName?: string } | { name: 'tutorial_keep_name' } | { name: 'tutorial_skip' }
+  | { name: 'book_literacy' } | { name: 'book_read'; id: number; skill: string; milestone: number } | { name: 'book_copy'; id: number; skill: string; milestone: number }
+  | { name: 'book_write'; skill: string; milestone: number }
+  | { name: 'inspiration_activate'; typeKey: string; quantity: number; days: number } | { name: 'inspiration_auto'; on: boolean } | { name: 'inspiration_seen' }
+  | { name: 'digest_now' } | { name: 'notify_freq'; n: number } | { name: 'notify_category'; category: string; on: boolean }
+  | { name: 'notify_dnd'; enabled: boolean } | { name: 'notify_dnd_hours'; start: number; end: number } | { name: 'notify_tz'; offset: number; delta: number }
+  | { name: 'accessible'; on: boolean };
+
+export type FightAction = 'melee' | 'ranged' | 'block' | 'flee';
+
+/** Бой с монстром (занятие fight) — из read-модели 🔨 Дела. */
+export interface FightBlock {
+  monster: string; round: number; monsterHp: number; monsterMax: number; boss: number | null; afk: boolean; tactic: string | null;
+  last: { me: FightAction; it: FightAction; dealt: number; taken: number } | null; turnUntil: string | null; turnSeconds: number;
+}
+
+/** Ответ действий hunt / raid / fight_turn: как сообщение боя у бота. */
+export interface FightResult {
+  found: boolean; outcome: 'start' | 'continue' | 'win' | 'fled' | 'dead' | 'raid_over'; monster: string | null; round: { slimeAction: FightAction; monsterAction: FightAction; damageToMonster: number; damageToSlime: number } | null;
+  activity: { round: number; monsterHp: number; monsterMax: number | null; turnUntil: string | null } | null; hp: number | null; hpMax: number | null;
+  loot: { typeKey: string; quantity: number }[]; lost: { typeKey: string; quantity: number }[]; worn: { typeKey: string; from: number; to: number }[]; mastered: string[];
+  bossMet: boolean; sneaked: string | null; minutes: number | null;
+}
+
+/** Read-модель /api/profile: путь новичка, книги, вдохновение, уведомления, режим для незрячих. */
+export interface ProfileView {
+  now: string; slime: SlimeCore; nameRules: { min: number; max: number };
+  tutorial: { step: string; n: number; total: number; steps: { key: string; done: boolean }[]; progress: { n: number; total: number; skill: string } | null; section: string | null } | null;
+  books: {
+    literate: boolean; literacyReady: boolean; books: { id: number; skill: string; milestone: number; author: string | null; copyist: string | null }[];
+    writable: { skill: string; milestone: number }[]; milestones: number[]; cost: { write: Record<string, number>; copy: Record<string, number> };
+    minutes: { write: number; copy: number; readPerMilestone: number };
+  } | null;
+  inspiration: {
+    testMode: boolean; active: boolean; until: string | null; source: string | null; autoRenew: boolean;
+    stock: { typeKey: string; quantity: number; days: number }[]; items: { typeKey: string; days: number; price: number }[];
+  } | null;
+  notify: {
+    digestPerDay: number; options: number[]; categories: { key: string; on: boolean }[]; dnd: { enabled: boolean; start: number; end: number };
+    tzOffset: number; tzLimit: { min: number; max: number }; localTime: string;
+  } | null;
+  accessible: boolean;
+  actions: Action[];
+}
+
+export interface GuideView { lang: 'ru' | 'en'; sections: { key: string; title: string; text: string }[] }
+export interface FeedView { lang: 'ru' | 'en'; messages: { id: number; kind: string; status: string; at: string; slimeId: number | null; text: string }[] }
 
 /** Шаг сценария АФК (behavior.scenarios[].steps, GDD §3.5.3). */
 export type AfkStep =
@@ -170,6 +221,7 @@ export interface WorkView {
   resources: { resource: string; minutes: number; skill: string; inSeason: boolean; depleted: boolean }[];
   monsters: string[];
   bosses: { id: number; bossKey: string; resource: string; hp: number; hpMax: number; ruins: boolean }[];
+  fight: FightBlock | null;
   shelter: { buildingId: number; kind: string; q: number; r: number; here: boolean; steps: number } | null;
   rest: { pct: number; until: string } | null;
   sickUntil: string | null;
@@ -232,6 +284,8 @@ export interface MapView {
   now: string;
   locked: Tutorial | null;
   slime: SlimeCore;
+  /** Режим для незрячих: окрестность текстом (строки с HTML-разметкой бота). */
+  description?: string[] | null;
   cell?: {
     q: number; r: number; xy: XY; terrain: string; territoryId: number | null; starterZone: boolean;
     region: Named; district: Named; territory: Named;

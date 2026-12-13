@@ -8438,6 +8438,19 @@
     "realm_round": "Round {{round}}",
     "realm_fight_refresh_hint": "The fight screen refreshes on events; a move takes 30 seconds.",
     "trade_market": "🏪 Market",
-    "trade_exchange": "🤝 Exchange"
+    "trade_exchange": "🤝 Exchange",
+    "nav_more": "More",
+    "fight_afk": "🧠 The AFK tactic ({{tactic}}) fights this one: a round per game minute. Press a move to take over.",
+    "tutorial_title": "🪄 Beginner path · step {{n}} of {{total}}",
+    "inspiration_buy_in_bot": "⭐ Buy in Telegram",
+    "more_digest_locked": "📜 The digest unlocks at the end of the beginner path.",
+    "more_notify_locked": "⚙️ Notification settings unlock at the end of the beginner path.",
+    "more_a11y": "♿ Screen-reader mode",
+    "more_feed": "🔔 Notifications",
+    "more_feed_empty": "Nothing yet — notifications about your slimes will show up here and in Telegram.",
+    "more_feed_skipped": "not sent: muted or quiet hours",
+    "more_feed_pending": "sending…",
+    "more_feed_more": "Show more",
+    "map_a11y": "Surroundings as text"
   }
 }

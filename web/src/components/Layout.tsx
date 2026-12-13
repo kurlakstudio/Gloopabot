@@ -12,7 +12,7 @@ export function slimeLabel(s: { name: string; emoji: string | null }) {
   return s.emoji ? `${s.emoji} ${s.name}` : s.name;
 }
 
-/** Разделы сайта — нижнее меню бота: 🟢 🗺 🔨 🎒 🧠 и 👪 Род (слаймы, владения, земля — из 🟢 и 🔨 бота). */
+/** Разделы сайта — нижнее меню бота: 🟢 🗺 🔨 🎒 🧠, 👪 Род, 💰 Торг, 🏳 Страна и ⚙️ Ещё (уведомления, лента, справочник). */
 const TABS: { to: string; key: string; icon: string }[] = [
   { to: '/', key: 'web.nav_slime', icon: '🟢' },
   { to: '/map', key: 'web.nav_map', icon: '🗺' },
@@ -21,7 +21,8 @@ const TABS: { to: string; key: string; icon: string }[] = [
   { to: '/afk', key: 'web.nav_afk', icon: '🧠' },
   { to: '/house', key: 'web.nav_house', icon: '👪' },
   { to: '/trade', key: 'web.nav_trade', icon: '💰' },
-  { to: '/realm', key: 'web.nav_realm', icon: '🏳' }
+  { to: '/realm', key: 'web.nav_realm', icon: '🏳' },
+  { to: '/more', key: 'web.nav_more', icon: '⚙️' }
 ];
 
 /**

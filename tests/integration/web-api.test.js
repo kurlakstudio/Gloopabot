@@ -751,4 +751,235 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await post('siege')).body.error).toBe('no_war');
     });
   });
+
+  // ── Этап 7: бой и охота, путь новичка, книги, вдохновение, уведомления, лента, справочник ──
+  describe('бой, книги, уведомления и справочник', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    const reserves = require('../../src/repositories/reserves');
+    const bookService = require('../../src/services/bookService');
+    const inspirationRepo = require('../../src/repositories/inspiration');
+    const { MILESTONES } = require('../../src/constants/skills');
+    const { SECTIONS } = require('../../src/views/guideView');
+    const { SLIME_NAME } = require('../../src/constants/sim');
+    let territoryId;
+
+    const freeSlime = async () => {
+      await database.query("UPDATE scheduled_events SET status = 'cancelled' WHERE status = 'pending' AND (payload->>'slimeId')::bigint = $1", [slime.id]);
+      await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, fatigue = 0, state = 'alive', hp = 100, hp_at = now() WHERE id = $1", [slime.id]);
+    };
+
+    beforeAll(async () => {
+      await freeSlime();
+      const s = await players.getSlime(database, slime.id);
+      territoryId = (await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [s.q, s.r])).rows[0].territory_id;
+      await database.query("UPDATE users SET tutorial = '{}'::jsonb WHERE user_id = $1", [USER]);
+    });
+
+    afterAll(async () => {
+      await freeSlime();
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()), accessible = false WHERE user_id = $1", [USER]);
+      await database.query('UPDATE raid_bosses SET defeated_at = now() WHERE territory_id = $1 AND defeated_at IS NULL', [territoryId]);
+    });
+
+    test('путь новичка на сайте: шаг «имя», имя формой (ошибки ключами) закрывает шаг; «оставить имя»; пропуск открывает всё', async () => {
+      let p = (await get('/api/profile')).body;
+      expect(p.tutorial).toMatchObject({ step: 'name', n: 1, total: 8, section: null });
+      expect(p.tutorial.steps.map((x) => x.key)).toEqual(['name', 'gather', 'eat', 'master', 'scenario', 'inspiration', 'afk', 'digest']);
+      expect(p.books).toBeNull(); // до конца пути
+      expect(p.inspiration).toBeNull();
+      expect(p.notify).toBeNull();
+      expect(p.actions.map((a) => a.name)).toEqual(['slime_rename', 'tutorial_keep_name', 'tutorial_skip', 'accessible']);
+      expect((await get('/api/slime')).body.tutorial).toEqual({ step: 'name', n: 1, total: 8 });
+
+      expect((await post('slime_rename', { name: '!' })).body).toEqual({ error: 'bad_name', key: 'slime.rename_invalid', min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength });
+      const taken = (await ensurePlayer(database, { userId: USER + 9, firstName: 'Чужой', language: 'ru' })).slime.name;
+      expect((await post('slime_rename', { name: taken })).body).toEqual({ error: 'name_taken', key: 'slime.rename_taken', name: taken });
+      expect((await post('slime_rename', { name: 'Веб Слайм' })).body.result).toEqual({ name: 'Веб Слайм' });
+      p = (await get('/api/profile')).body;
+      expect(p.slime.name).toBe('Веб Слайм');
+      expect(p.tutorial.step).toBe('gather');
+      expect(p.actions.map((a) => a.name)).toEqual(['slime_rename', 'tutorial_skip', 'accessible']);
+
+      await database.query("UPDATE users SET tutorial = '{}'::jsonb WHERE user_id = $1", [USER]);
+      expect((await post('tutorial_keep_name')).body.result).toEqual({ done: true });
+      expect((await get('/api/profile')).body.tutorial.step).toBe('gather');
+      expect((await post('hunt')).body).toMatchObject({ error: 'too_early', step: 'gather' }); // охота — с конца пути
+      expect((await post('tutorial_skip')).body.result).toEqual({ skipped: true });
+      p = (await get('/api/profile')).body;
+      expect(p.tutorial).toBeNull();
+      expect(p.books).not.toBeNull();
+      expect(p.notify).not.toBeNull();
+      expect((await post('tutorial_skip')).body.result).toEqual({ skipped: false });
+    });
+
+    test('бой с боссом: вылазка → снимок боя в /api/work с четырьмя ходами → ход до исхода; ошибки ключами', async () => {
+      const boss = await reserves.spawnBoss(database, { territoryId, resource: 'berries', bossKey: 'thorn_giant', hp: 1, at: new Date() });
+      let w = (await get('/api/work')).body;
+      expect(w.bosses).toEqual([expect.objectContaining({ id: Number(boss.id), bossKey: 'thorn_giant', resource: 'berries', hp: 1, hpMax: 1, ruins: false })]);
+      expect(w.fight).toBeNull();
+      expect(w.actions.find((a) => a.name === 'raid')).toEqual({ name: 'raid', bossId: Number(boss.id), bossKey: 'thorn_giant', ruins: false });
+      expect((await post('raid', { bossId: 999999 })).body).toEqual({ error: 'no_boss', key: 'fight.error_no_boss' });
+      expect((await post('fight_turn', { action: 'melee' })).body).toEqual({ error: 'not_fighting', key: 'fight.error_not_fighting' });
+
+      const started = (await post('raid', { bossId: Number(boss.id) })).body.result;
+      expect(started).toMatchObject({ found: true, outcome: 'start', monster: 'thorn_giant', activity: { round: 1, monsterHp: 1, monsterMax: 1 }, hp: expect.any(Number) });
+      w = (await get('/api/work')).body;
+      expect(w.fight).toMatchObject({ monster: 'thorn_giant', round: 1, monsterHp: 1, monsterMax: 1, boss: Number(boss.id), afk: false, last: null, turnSeconds: 30 });
+      expect(w.fight.turnUntil).toBeTruthy();
+      expect(w.slime.activity).toMatchObject({ type: 'fight', textKey: 'slime.fighting' });
+      expect(w.actions).toEqual(['melee', 'ranged', 'block', 'flee'].map((action) => ({ name: 'fight_turn', action })));
+      expect((await post('fight_turn', { action: 'kick' })).status).toBe(400);
+      expect((await post('raid', { bossId: Number(boss.id) })).body).toEqual({ error: 'busy', key: 'fight.error_busy' });
+
+      let r;
+      for (let i = 0; i < 40; i++) {
+        r = (await post('fight_turn', { action: 'melee' })).body.result;
+        expect(r).toMatchObject({ monster: 'thorn_giant', round: expect.objectContaining({ slimeAction: 'melee' }) });
+        if (r.outcome !== 'continue') break;
+        expect(r.activity.round).toBeGreaterThan(1);
+      }
+      expect(['win', 'dead', 'fled', 'raid_over']).toContain(r.outcome);
+      if (r.outcome === 'win') {
+        expect(Array.isArray(r.loot)).toBe(true);
+        expect((await reserves.getBoss(database, boss.id)).defeated_at).not.toBeNull();
+      }
+      w = (await get('/api/work')).body;
+      expect(w.fight).toBeNull();
+      expect((await post('fight_turn', { action: 'block' })).body.key).toBe('fight.error_not_fighting');
+      await freeSlime();
+    });
+
+    test('охота: нашёл зверя — бой, не нашёл — поиск положенное время; ответ как сообщение бота', async () => {
+      const w = (await get('/api/work')).body;
+      expect(w.monsters.length).toBeGreaterThan(0);
+      expect(w.actions.find((a) => a.name === 'hunt')).toEqual({ name: 'hunt', monsters: w.monsters });
+      const r = (await post('hunt')).body.result;
+      const after = (await get('/api/work')).body;
+      if (r.found) {
+        expect(r).toMatchObject({ outcome: 'start', activity: { round: 1 } });
+        expect(after.fight).toMatchObject({ monster: r.monster, round: 1 });
+      } else {
+        expect(r).toMatchObject({ found: false, outcome: 'start', minutes: expect.any(Number) });
+        expect(after.slime.activity).toMatchObject({ type: 'hunt_search' });
+      }
+      expect((await post('hunt')).body).toEqual({ error: 'busy', key: 'fight.error_busy' });
+      await freeSlime();
+    });
+
+    test('книги: «Грамотность» по первой вехе, написать книгу — занятие, книга в сумке — прочесть/переписать, ошибки занятий', async () => {
+      await items.saveSkill(database, slime.id, 'foraging', { practice: MILESTONES[0], manual_successes: 5, mastered_at: new Date() }, new Date());
+      let p = (await get('/api/profile')).body;
+      expect(p.books).toMatchObject({ literate: false, literacyReady: true, books: [], writable: [{ skill: 'foraging', milestone: 0 }], milestones: MILESTONES, cost: { write: { linen_cloth: 3 }, copy: { linen_cloth: 1 } } });
+      expect(p.actions.filter((a) => a.name.startsWith('book_'))).toEqual([{ name: 'book_literacy' }]);
+      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'need_literacy' });
+      expect((await post('book_literacy')).body.result).toEqual({ literate: true });
+      expect((await post('book_literacy')).body.result).toEqual({ literate: true }); // повтор — без изменений
+      p = (await get('/api/profile')).body;
+      expect(p.books.literate).toBe(true);
+      expect(p.actions.find((a) => a.name === 'book_write')).toEqual({ name: 'book_write', skill: 'foraging', milestone: 0 });
+
+      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'no_inputs', missing: ['linen_cloth'] });
+      expect((await post('book_write', { skill: 'foraging', milestone: 9 })).status).toBe(400);
+      expect((await post('book_write', { skill: 'foraging', milestone: 3 })).body.error).toBe('book_too_high');
+      await items.addToInventory(database, slime.id, { typeKey: 'linen_cloth', quantity: 3, quality: 3 });
+      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).status).toBe(200);
+      expect((await get('/api/slime')).body.slime.activity).toMatchObject({ type: 'book', textKey: 'slime.book_write' });
+      expect((await get('/api/profile')).body.actions.map((a) => a.name)).not.toContain('book_write'); // занят
+      expect((await post('stop')).body.result).toEqual({ stopped: true });
+
+      const bookId = await bookService.addBook(database, slime.id, { skill: 'foraging', milestone: 0, author: 'Автор' });
+      p = (await get('/api/profile')).body;
+      expect(p.books.books).toEqual([{ id: Number(bookId), skill: 'foraging', milestone: 0, author: 'Автор', copyist: null }]);
+      expect(p.actions.filter((a) => a.name === 'book_read' || a.name === 'book_copy')).toEqual([
+        { name: 'book_read', id: Number(bookId), skill: 'foraging', milestone: 0 }, { name: 'book_copy', id: Number(bookId), skill: 'foraging', milestone: 0 }
+      ]);
+      // Читать — только в убежище: есть шалаш на клетке (блок «род») — чтение началось, иначе — ошибка занятия.
+      const read = await post('book_read', { id: Number(bookId) });
+      if (read.status === 200) {
+        expect((await get('/api/slime')).body.slime.activity).toMatchObject({ type: 'book', textKey: 'slime.book_read' });
+        expect((await post('stop')).body.result).toEqual({ stopped: true });
+      } else expect(read.body.error).toBe('read_in_shelter');
+      expect((await post('book_copy', { id: 999999 })).body.error).toBe('no_book');
+      await database.query('DELETE FROM items WHERE id = $1', [bookId]);
+    });
+
+    test('вдохновение: запас рода → активировать, автопродление; взгляд закрывает шаг пути', async () => {
+      await inspirationRepo.addStock(database, house.id, 'inspiration_1d', 2);
+      await database.query('UPDATE slimes SET auto_renew = false WHERE id = $1', [slime.id]);
+      let p = (await get('/api/profile')).body;
+      expect(p.inspiration).toMatchObject({ testMode: true, active: true, autoRenew: false, stock: [{ typeKey: 'inspiration_1d', quantity: 2, days: 1 }] });
+      expect(p.inspiration.items.map((i) => i.typeKey)).toEqual(['inspiration_30d', 'inspiration_7d', 'inspiration_1d']);
+      expect(p.actions.filter((a) => a.name.startsWith('inspiration_'))).toEqual([
+        { name: 'inspiration_activate', typeKey: 'inspiration_1d', quantity: 2, days: 1 }, { name: 'inspiration_auto', on: true }
+      ]);
+      expect((await post('inspiration_activate', { typeKey: 'inspiration_7d' })).body).toEqual({ error: 'no_item', key: 'inspiration.error_no_item' });
+      expect((await post('inspiration_activate', { typeKey: 'nope' })).status).toBe(400);
+      const act = (await post('inspiration_activate', { typeKey: 'inspiration_1d' })).body.result;
+      expect(new Date(act.until).getTime()).toBeGreaterThan(Date.now());
+      expect((await post('inspiration_auto', { on: true })).body.result).toEqual({ autoRenew: true });
+      p = (await get('/api/profile')).body;
+      expect(p.inspiration).toMatchObject({ autoRenew: true, source: 'item', stock: [{ typeKey: 'inspiration_1d', quantity: 1 }] });
+      expect(p.actions.find((a) => a.name === 'inspiration_auto')).toEqual({ name: 'inspiration_auto', on: false });
+
+      // Путь на шаге «вдохновение»: заглянул на сайте — шаг закрыт, следующий — АФК.
+      await database.query("UPDATE users SET tutorial = $2 WHERE user_id = $1", [USER, JSON.stringify({ steps: Object.fromEntries(['name', 'gather', 'eat', 'master', 'scenario'].map((k) => [k, '2026-01-01T00:00:00Z'])) })]);
+      expect((await get('/api/profile')).body.tutorial).toMatchObject({ step: 'inspiration', section: 'inspiration' });
+      expect((await post('inspiration_seen')).body.result).toEqual({ done: true });
+      expect((await get('/api/profile')).body.tutorial.step).toBe('afk');
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+
+    test('уведомления: частота (сводка переставлена), категория, тихие часы, пояс; сводка по запросу; режим для незрячих — карта текстом', async () => {
+      let p = (await get('/api/profile')).body;
+      expect(p.notify).toMatchObject({ digestPerDay: 2, options: [4, 2, 1, 0], dnd: { enabled: false, start: 23, end: 8 }, tzOffset: 0, tzLimit: { min: -720, max: 840 } });
+      expect(p.notify.categories).toEqual(['death', 'afk', 'mastery', 'results'].map((key) => ({ key, on: true })));
+      expect(p.notify.localTime).toMatch(/^\d\d:\d\d$/);
+      expect((await post('notify_freq', { n: 3 })).status).toBe(400);
+      expect((await post('notify_freq', { n: 4 })).body.result.settings.digestPerDay).toBe(4);
+      const { rows: digests } = await database.query("SELECT 1 FROM scheduled_events WHERE type = 'house.digest' AND status = 'pending' AND (payload->>'userId')::bigint = $1", [USER]);
+      expect(digests).toHaveLength(1);
+      expect((await post('notify_category', { category: 'afk', on: false })).status).toBe(200);
+      expect((await post('notify_category', { category: 'nope', on: false })).status).toBe(400);
+      expect((await post('notify_dnd', { enabled: true })).status).toBe(200);
+      expect((await post('notify_dnd_hours', { start: 22, end: 7 })).status).toBe(200);
+      expect((await post('notify_dnd_hours', { start: 25, end: 7 })).status).toBe(400);
+      expect((await post('notify_tz', { offset: 125 })).status).toBe(400);
+      expect((await post('notify_tz', { offset: 180 })).body.result.offset).toBe(180);
+      p = (await get('/api/profile')).body;
+      expect(p.notify).toMatchObject({ digestPerDay: 4, dnd: { enabled: true, start: 22, end: 7 }, tzOffset: 180 });
+      expect(p.notify.categories.find((c) => c.key === 'afk').on).toBe(false);
+      expect(p.actions.find((a) => a.name === 'notify_dnd_hours')).toEqual({ name: 'notify_dnd_hours', start: 22, end: 7 });
+      expect(p.actions.filter((a) => a.name === 'notify_tz').map((a) => a.offset)).toEqual([120, 240]);
+
+      const digest = (await post('digest_now')).body.result;
+      expect(digest === null || typeof digest.text === 'string' || digest.text === null).toBe(true);
+
+      expect((await get('/api/me')).body.accessible).toBe(false);
+      expect((await get('/api/map')).body.description).toBeNull();
+      expect((await post('accessible', { on: true })).body.result).toEqual({ accessible: true });
+      expect((await get('/api/me')).body.accessible).toBe(true);
+      const map = (await get('/api/map?lang=en')).body;
+      expect(map.description.length).toBeGreaterThan(3);
+      expect(map.description[0]).toContain('Around you');
+      expect((await get('/api/profile')).body.actions.at(-1)).toEqual({ name: 'accessible', on: false });
+      expect((await post('accessible', { on: false })).body.result).toEqual({ accessible: false });
+      expect((await post('accessible', { on: 'yes' })).status).toBe(400);
+    });
+
+    test('лента: уведомления игрока из очереди с текстом на языке; справочник: разделы бота с числами', async () => {
+      await database.transaction((db) => events.enqueueMessage(db, { chatId: USER, payload: { key: 'slime.renamed', params: { name: 'Веб Слайм' } } }));
+      const feed = (await get('/api/feed?lang=ru&limit=5')).body;
+      expect(feed.lang).toBe('ru');
+      expect(feed.messages.length).toBeGreaterThan(0);
+      expect(feed.messages.length).toBeLessThanOrEqual(5);
+      expect(feed.messages[0]).toMatchObject({ kind: 'text', status: 'pending', slimeId: null });
+      expect(feed.messages[0].text).toContain('Веб Слайм');
+      expect((await get('/api/feed')).body.lang).toBe('en'); // язык игрока
+      const guide = (await get('/api/guide?lang=en')).body;
+      expect(guide.sections.map((s) => s.key)).toEqual(Object.keys(SECTIONS));
+      for (const s of guide.sections) expect(s.text).not.toMatch(/\{\{/);
+      expect((await get('/api/guide?lang=xx')).body.lang).toBe('ru');
+    });
+  });
 });

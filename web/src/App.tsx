@@ -12,6 +12,7 @@ import { AfkPage } from './pages/AfkPage';
 import { HousePage } from './pages/HousePage';
 import { TradePage } from './pages/TradePage';
 import { RealmPage } from './pages/RealmPage';
+import { MorePage } from './pages/MorePage';
 import { Layout } from './components/Layout';
 
 const queryClient = new QueryClient({
@@ -45,6 +46,7 @@ function Shell() {
           <Route path="/house" element={<HousePage />} />
           <Route path="/trade" element={<TradePage />} />
           <Route path="/realm" element={<RealmPage />} />
+          <Route path="/more" element={<MorePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

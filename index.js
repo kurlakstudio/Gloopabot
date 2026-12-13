@@ -120,7 +120,7 @@ bot.catch((err) => {
 async function main() {
   await database.init();
   // Действия и карты сайта — те же сервисы и кеши, что у бота.
-  startWebServer({ services: { activity, movement, afk, inspiration, trade, pvp }, maps: { photo: mapPhoto, biome: biomePhoto, renderer: require('./src/services/mapRenderer') } });
+  startWebServer({ services: { activity, movement, afk, inspiration, trade, pvp, combat, digest }, maps: { photo: mapPhoto, biome: biomePhoto, renderer: require('./src/services/mapRenderer') } });
   const runner = run(bot);
   console.log('[BOOT] Бот запущен');
   // Описание бота — из локалей; ошибка Telegram не мешает работе (GDD §9.0).

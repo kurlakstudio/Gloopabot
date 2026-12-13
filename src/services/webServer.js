@@ -16,7 +16,7 @@ const DIST = path.join(__dirname, '..', '..', 'web', 'dist');
 
 /**
  * Сервисы действий сайта: те же, что у бота (index.js передаёт свои), иначе — свои на системных часах.
- * @returns {{ activity, movement, afk, inspiration, trade, pvp }}
+ * @returns {{ activity, movement, afk, inspiration, trade, pvp, combat, digest }}
  */
 function defaultServices(db, clock = systemClock) {
   const { createMovementService } = require('./movementService');
@@ -26,12 +26,14 @@ function defaultServices(db, clock = systemClock) {
   const { createInspirationService } = require('./inspirationService');
   const { createTradeService } = require('./tradeService');
   const { createPvpService } = require('./pvpService');
+  const { createDigestService } = require('./digestService');
   const movement = createMovementService({ database: db, clock });
   const activity = createActivityService({ database: db, clock });
   const combat = createCombatService({ database: db, clock });
   return {
     activity, movement, afk: createAfkService({ database: db, clock, movement, activity, combat }), inspiration: createInspirationService({ database: db, clock }),
-    trade: createTradeService({ database: db, clock }), pvp: createPvpService({ database: db, clock, activity, combat })
+    trade: createTradeService({ database: db, clock }), pvp: createPvpService({ database: db, clock, activity, combat }),
+    combat, digest: createDigestService({ database: db, clock })
   };
 }
 
@@ -43,7 +45,7 @@ function defaultMaps() {
   return { photo: createMapPhotoService(), biome: createBiomeMapService(), renderer };
 }
 
-/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk, inspiration, trade, pvp }; maps — { photo, biome, renderer } (null — без карт). */
+/** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk, inspiration, trade, pvp, combat, digest }; maps — { photo, biome, renderer } (null — без карт). */
 function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db), maps } = {}) {
   const app = express();
   app.disable('x-powered-by');

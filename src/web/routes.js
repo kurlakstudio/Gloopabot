@@ -15,6 +15,9 @@ const { afkView } = require('../views/afkView');
 const { houseView, buildingView } = require('../views/houseView');
 const { tradeView } = require('../views/tradeView');
 const { realmView } = require('../views/realmView');
+const { profileView } = require('../views/profileView');
+const { guideView } = require('../views/guideView');
+const { feedView } = require('../views/feedView');
 const { ActionError } = require('./actions');
 const compression = require('compression');
 
@@ -60,7 +63,8 @@ function meJson({ user, house, slime }) {
     user: { id: Number(user.user_id), firstName: user.first_name, username: user.username },
     lang: SUPPORTED_LANGUAGES.includes(user.language) ? user.language : normalizeLanguage(user.language),
     house: { id: house.id, name: house.name },
-    slime: slime ? { id: slime.id, name: slime.name, emoji: slime.emoji || null } : null
+    slime: slime ? { id: slime.id, name: slime.name, emoji: slime.emoji || null } : null,
+    accessible: Boolean(user.accessible) // режим для незрячих (GDD §8.4): карта — текстом
   };
 }
 
@@ -179,6 +183,18 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     const data = await realmView(database, me, req.params.id ?? me.slime?.id, { pvp });
     if (!data) return res.status(404).json({ error: 'not_found' });
     return res.json(data);
+  }));
+  // Этап 7: остальное экрана 🟢 (путь новичка, книги, вдохновение, уведомления), справочник, лента.
+  api.get('/profile/:id?', screen(profileView));
+  api.get('/guide', (req, res) => {
+    const lang = LOCALES[req.query.lang] ? req.query.lang : 'ru';
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.json({ lang, sections: guideView(lang) });
+  });
+  api.get('/feed', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    return res.json(await feedView(database, me.user, { lang: LOCALES[req.query.lang] ? req.query.lang : null, limit: req.query.limit }));
   }));
   api.get('/house/:id?', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);

@@ -114,6 +114,26 @@ export function actionLabel(t: T, a: Action): string {
     case 'pvp_attack': return `${a.outlaw ? '☠️ ' : ''}⚔️ ${a.targetName}`;
     case 'pvp_turn': return `${PVP_EMOJI[a.action]} ${t(`fight.act_${a.action}`)}`;
     case 'banditry': return `${t('banditry.btn')}: ${t(`building.${a.kind}`)}`;
+    case 'hunt': return t('action.hunt', { monsters: a.monsters.map((m) => t(`monster.${m}`)).join(', ') });
+    case 'raid': return a.ruins ? t('ruins.btn_fight') : t('raid.btn_fight', { boss: t(`monster.${a.bossKey}`) });
+    case 'fight_turn': return `${PVP_EMOJI[a.action]} ${t(`fight.act_${a.action}`)}`;
+    case 'slime_rename': return t('slime.btn_rename');
+    case 'tutorial_keep_name': return t('tutorial.btn_keep_name');
+    case 'tutorial_skip': return t('tutorial.btn_skip');
+    case 'book_literacy': return t('book.btn_literacy');
+    case 'book_read': return t('book.btn_read', { skill: t(`skill.${a.skill}`), milestone: a.milestone });
+    case 'book_copy': return t('book.btn_copy');
+    case 'book_write': return `${t(`skill.${a.skill}`)} · ${t('book.btn_milestone', { milestone: a.milestone })}`;
+    case 'inspiration_activate': return `${t('inspiration.btn_activate', { item: t(`item.${a.typeKey}`) })} ×${a.quantity}`;
+    case 'inspiration_auto': return t(a.on ? 'inspiration.btn_auto_on' : 'inspiration.btn_auto_off');
+    case 'inspiration_seen': return t('inspiration.btn_open');
+    case 'digest_now': return t('notify.btn_digest');
+    case 'notify_freq': return t(`notify.freq_${a.n}`);
+    case 'notify_category': return `${a.on ? '▫️' : '✅'} ${t(`notify.cat_${a.category}`)}`;
+    case 'notify_dnd': return t(a.enabled ? 'notify.btn_dnd_on' : 'notify.btn_dnd_off');
+    case 'notify_dnd_hours': return `${t('notify.btn_dnd_start', { hour: a.start })} · ${t('notify.btn_dnd_end', { hour: a.end })}`;
+    case 'notify_tz': return t(a.delta > 0 ? 'notify.btn_tz_plus' : 'notify.btn_tz_minus');
+    case 'accessible': return t(a.on ? 'a11y.btn_enable' : 'a11y.btn_disable');
     default: return (a as { name: string }).name;
   }
 }
@@ -206,6 +226,18 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'pvp_attack': body.targetId = a.targetId; break;
     case 'pvp_turn': body.action = a.action; break;
     case 'banditry': body.buildingId = a.buildingId; break;
+    case 'raid': body.bossId = a.bossId; break;
+    case 'fight_turn': body.action = a.action; break;
+    case 'slime_rename': body.name = a.newName ?? ''; break;
+    case 'book_read': case 'book_copy': body.id = a.id; break;
+    case 'book_write': body.skill = a.skill; body.milestone = a.milestone; break;
+    case 'inspiration_activate': body.typeKey = a.typeKey; break;
+    case 'inspiration_auto': case 'accessible': body.on = a.on; break;
+    case 'notify_freq': body.n = a.n; break;
+    case 'notify_category': body.category = a.category; body.on = a.on; break;
+    case 'notify_dnd': body.enabled = a.enabled; break;
+    case 'notify_dnd_hours': body.start = a.start; body.end = a.end; break;
+    case 'notify_tz': body.offset = a.offset; break;
     default: break;
   }
   return body;
@@ -246,6 +278,13 @@ export function actionKey(a: Action): string {
     case 'war_peace': return `war_peace:${a.warId}`;
     case 'pvp_turn': return `pvp_turn:${a.action}`;
     case 'banditry': return `banditry:${a.buildingId}`;
+    case 'raid': return `raid:${a.bossId}`;
+    case 'fight_turn': return `fight_turn:${a.action}`;
+    case 'book_write': return `book_write:${a.skill}:${a.milestone}`;
+    case 'inspiration_activate': return `inspiration_activate:${a.typeKey}`;
+    case 'notify_freq': return `notify_freq:${a.n}`;
+    case 'notify_category': return `notify_category:${a.category}`;
+    case 'notify_tz': return `notify_tz:${a.offset}`;
     default: return 'id' in a ? `${a.name}:${a.id}` : a.name;
   }
 }
@@ -262,7 +301,8 @@ export function actionErrorText(t: T, code: string, details: Record<string, unkn
       max: details.max as number | undefined, min: details.min as number | undefined, missing, amount: details.amount as number | undefined,
       name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined,
       days: details.days as number | undefined, done: details.done as number | undefined, n: details.n as number | undefined,
-      fee: details.fee as number | undefined, feeCoin: details.feeCoin ? t(`item.${String(details.feeCoin)}`) : undefined, seconds: details.seconds as number | undefined
+      fee: details.fee as number | undefined, feeCoin: details.feeCoin ? t(`item.${String(details.feeCoin)}`) : undefined, seconds: details.seconds as number | undefined,
+      milestone: details.milestone as number | undefined
     });
   }
   if (code === 'bad_step') return t('afk.error_bad_step');
@@ -273,7 +313,9 @@ export function actionErrorText(t: T, code: string, details: Record<string, unkn
     amount: details.amount as number | undefined, min: details.min as number | undefined,
     coin: details.coin ? t(`item.${String(details.coin)}`) : undefined,
     station: details.station ? t(`building.${String(details.station)}`) : undefined,
-    knowledge: details.knowledge ? t(`science.k_${String(details.knowledge)}`) : undefined
+    knowledge: details.knowledge ? t(`science.k_${String(details.knowledge)}`) : undefined,
+    theory: details.theory as number | string | undefined,
+    missing: Array.isArray(details.missing) ? (details.missing as string[]).map((k) => t(`item.${k}`)).join(', ') : undefined
   };
   const text = t(key, params);
   return text === key ? t('web.error', { code }) : text;

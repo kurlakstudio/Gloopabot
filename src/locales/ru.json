@@ -8438,6 +8438,19 @@
     "realm_round": "Раунд {{round}}",
     "realm_fight_refresh_hint": "Экран боя обновляется сам по событиям; ход — 30 секунд.",
     "trade_market": "🏪 Рынок",
-    "trade_exchange": "🤝 Обмен"
+    "trade_exchange": "🤝 Обмен",
+    "nav_more": "Ещё",
+    "fight_afk": "🧠 Бой ведёт тактика АФК ({{tactic}}): раунд в игровую минуту. Нажми ход — и бой твой.",
+    "tutorial_title": "🪄 Путь новичка · шаг {{n}} из {{total}}",
+    "inspiration_buy_in_bot": "⭐ Купить в Telegram",
+    "more_digest_locked": "📜 Сводка откроется в конце пути новичка.",
+    "more_notify_locked": "⚙️ Настройки уведомлений откроются в конце пути новичка.",
+    "more_a11y": "♿ Режим для незрячих",
+    "more_feed": "🔔 Уведомления",
+    "more_feed_empty": "Пока ничего — уведомления о слаймах появятся здесь и в Telegram.",
+    "more_feed_skipped": "не отправлено: выключено или тихие часы",
+    "more_feed_pending": "отправляется…",
+    "more_feed_more": "Показать ещё",
+    "map_a11y": "Окрестность текстом"
   }
 }

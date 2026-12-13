@@ -19,7 +19,11 @@ const { GATHERABLES } = require('../constants/gathering');
 const { REST } = require('../constants/buildings');
 const { OVERLOAD } = require('../constants/recipes');
 const { RUINS } = require('../constants/ruins');
+const { MONSTERS, COMBAT } = require('../constants/monsters');
 const { resolveSlime, unlockedFor, slimeCore, stoppable } = require('./common');
+
+/** Ходы боя — те же, что кнопки бота (fight-view.js). */
+const FIGHT_ACTIONS = Object.freeze(['melee', 'ranged', 'block', 'flee']);
 
 /** Действующее убежище слайма (GDD §3.5.1): постройка, где оно, стоит ли слайм на его клетке. */
 async function shelterOf(db, slime, now) {
@@ -67,20 +71,40 @@ async function resourcesOf(db, cell, now) {
 async function bossesOf(db, cell) {
   if (!cell.territory_id) return [];
   return (await reserves.listAliveBosses(db, cell.territory_id)).map((b) => ({
-    id: b.id, bossKey: b.boss_key, resource: b.resource, hp: b.hp, hpMax: b.max_hp, ruins: b.resource === RUINS.resource
+    id: Number(b.id), bossKey: b.boss_key, resource: b.resource, hp: b.hp, hpMax: b.max_hp, ruins: b.resource === RUINS.resource
   }));
 }
 
 /**
- * Действия экрана «Дела». Занят (дело, путь, бой) — только «Стоп» (как в боте: кнопок других дел
- * нет). Свободен — сбор каждого ресурса клетки и сон (где заснёт — по убежищу). Путь новичка
- * (sim/tutorial.js): сбор и сон открыты с рождения.
+ * Текущий бой с монстром (GDD §3.6.1; занятие fight): раунд, здоровье монстра, последний раунд,
+ * до какого момента ждёт хода (вручную — COMBAT.manualTurnSeconds, иначе за слайма «Блок»).
+ * Исход боя в модели не живёт — его отдаёт действие fight_turn и уведомление в ленте.
  */
-function workActions(slime, { resources, shelter }) {
+function fightOf(slime) {
+  const a = slime.activity;
+  if (a?.type !== 'fight') return null;
+  return {
+    monster: a.monster, round: a.round, monsterHp: Math.max(0, a.monster_hp), monsterMax: a.monster_max || MONSTERS[a.monster]?.hp || a.monster_hp,
+    boss: a.raid_boss_id ? Number(a.raid_boss_id) : null, afk: Boolean(a.afk), tactic: a.tactic || null,
+    last: a.last ? { me: a.last.slimeAction, it: a.last.monsterAction, dealt: a.last.damageToMonster, taken: a.last.damageToSlime } : null,
+    turnUntil: a.turn_until || null, turnSeconds: COMBAT.manualTurnSeconds
+  };
+}
+
+/**
+ * Действия экрана «Дела». Занят (дело, путь) — только «Стоп» (как в боте: кнопок других дел нет);
+ * в бою — четыре хода (безопасность слайма: путь новичка их не скрывает). Свободен — сбор каждого
+ * ресурса клетки, охота (есть звери; с конца пути), бой с боссом или стражем руин территории
+ * (с конца пути) и сон (где заснёт — по убежищу). Сбор и сон открыты с рождения.
+ */
+function workActions(slime, { resources, shelter, monsters = [], bosses = [] }, unlocked = () => true) {
   const actions = [];
+  if (slime.activity?.type === 'fight') return FIGHT_ACTIONS.map((action) => ({ name: 'fight_turn', action }));
   if (stoppable(slime)) actions.push({ name: 'stop' });
   if (slime.activity || slime.state === 'dead') return actions;
   for (const r of resources) actions.push({ name: 'gather', resource: r.resource, minutes: r.minutes, inSeason: r.inSeason, depleted: r.depleted });
+  if (monsters.length && unlocked('hunt')) actions.push({ name: 'hunt', monsters });
+  for (const b of bosses) actions.push({ name: 'raid', bossId: b.id, bossKey: b.bossKey, ruins: b.ruins });
   actions.push({ name: 'sleep', shelter: Boolean(shelter?.here), kind: shelter?.kind || null, hasShelter: Boolean(shelter) });
   return actions;
 }
@@ -98,13 +122,15 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
   const jobView = jobOf(job);
   if (jobView) jobView.here = Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r);
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? new Date(slime.sick_until).toISOString() : null;
+  const shownBosses = unlocked('bosses') ? bosses : [];
   return {
     now: now.toISOString(),
     slime: slimeCore(slime, now),
     cell: { q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id, starterZone: Boolean(cell.is_starter_zone), town: Boolean(cell.is_town) },
     resources,
     monsters,
-    bosses: unlocked('bosses') ? bosses : [],
+    bosses: shownBosses,
+    fight: fightOf(slime),
     shelter,
     rest: restOf(slime, now),
     sickUntil: sick,
@@ -112,7 +138,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
     overload: load.over ? { weight: Math.round(load.weight * 10) / 10, max: load.max, multiplier: OVERLOAD.stepMultiplier } : null,
     fleeSeconds: pvpSim.fleeProtectionLeft(slime.fled_until, now) || 0,
     job: jobView,
-    actions: workActions(slime, { resources, shelter })
+    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses }, unlocked)
   };
 }
 
@@ -123,4 +149,4 @@ async function workView(db, { user, house }, slimeId, { now = new Date() } = {})
   return workModel(db, slime, { now, unlocked: unlockedFor(user) });
 }
 
-module.exports = { workView, workModel, workActions, shelterOf, restOf, gearOf, resourcesOf };
+module.exports = { workView, workModel, workActions, fightOf, shelterOf, restOf, gearOf, resourcesOf, FIGHT_ACTIONS };
