@@ -122,20 +122,25 @@ async function dropItem(db, slime, itemId, quantity) {
   return { typeKey: item.type_key, quantity: q };
 }
 
-/** Взять со склада в сумку. */
+/**
+ * Взять со склада в сумку. Не влезает всё — берётся сколько влезет (пожелание игрока 2026-12-13);
+ * не влезает ни одной — no_room. @returns {{ typeKey, quantity, quality, asked }} asked — сколько просили
+ */
 async function takeFromStorage(db, slime, itemId, quantity, storageId = null) {
   const st = await storageHere(db, slime, storageId);
   if (!st) throw new HouseError('no_storage');
   const { rows } = await db.query('SELECT * FROM items WHERE id = $1 AND container_type = $2 AND container_id = $3 FOR UPDATE', [itemId, STORAGE, st.id]);
   const item = rows[0];
   if (!item) throw new HouseError('no_item');
-  const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
-  if (gathering.inventoryFits(await items.listInventory(db, slime.id), item.type_key, q, await items.inventoryLimits(db, slime.id))) throw new HouseError('no_room');
+  const asked = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
+  const room = gathering.inventoryRoom(await items.listInventory(db, slime.id), item.type_key, await items.inventoryLimits(db, slime.id));
+  const q = Math.min(asked, room);
+  if (q < 1) throw new HouseError('no_room');
   // Часть стопки отделяется «в пути» и сразу ложится в сумку (сливаясь с такой же стопкой).
   const movedId = await trades.moveItem(db, item, q, 'transit', st.id);
   const moved = (await db.query('SELECT * FROM items WHERE id = $1', [movedId])).rows[0];
   await trades.deliver(db, { ...moved, quantity: Number(moved.quantity) }, { slimeId: slime.id, houseId: slime.house_id });
-  return { typeKey: item.type_key, quantity: q, quality: item.quality };
+  return { typeKey: item.type_key, quantity: q, quality: item.quality, asked };
 }
 
 async function addToContainer(db, containerType, containerId, typeKey, quantity, quality = 3) {

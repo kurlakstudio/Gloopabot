@@ -198,8 +198,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         for (const it of (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource)) {
           if (need <= 0) break;
           const q = Math.min(need, it.quantity);
-          await houseService.takeFromStorage(db, s, it.id, q);
-          need -= q;
+          const got = await houseService.takeFromStorage(db, s, it.id, q);
+          need -= got.quantity;
+          if (got.quantity < q) break; // сумка полна — больше не унести
         }
       } else if (a.type === 'sell') {
         const it = (await items.listInventory(db, s.id)).find((i) => i.type_key === a.resource);

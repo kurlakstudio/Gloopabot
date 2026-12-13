@@ -51,7 +51,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   async function attempt(ctx, fn, okKey, okParams) {
     try {
       const res = await fn();
-      await ctx.answerCallbackQuery(okKey ? ctx.t(okKey, okParams ? okParams(res) : {}) : undefined);
+      const key = typeof okKey === 'function' ? okKey(res) : okKey;
+      await ctx.answerCallbackQuery(key ? ctx.t(key, okParams ? okParams(res) : {}) : undefined);
       return true;
     } catch (err) {
       if (!(err instanceof houseService.HouseError || err instanceof ActivityError)) throw err;
@@ -340,7 +341,10 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const fn = ctx.match[1] === 'p' ? houseService.putToStorage : houseService.takeFromStorage;
     const qty = ctx.match[3] === 'all' ? Infinity : 1;
     const storageId = ctx.match[4] ? Number(ctx.match[4]) : null;
-    if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty, storageId)))) return showStorage(ctx, slime, storageId);
+    // Взяли меньше, чем просили (сумка полна), — во всплывашке сколько вышло.
+    const partial = (res) => (res?.asked > res?.quantity ? 'house.take_partial' : null);
+    const params = (res) => ({ item: stackName(ctx, { type_key: res.typeKey, quality: res.quality }), n: res.quantity, asked: res.asked });
+    if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty, storageId)), partial, params)) return showStorage(ctx, slime, storageId);
     return undefined;
   }));
 
@@ -383,7 +387,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       return ctx.reply(ctx.t(`house.error_${err.code}`), { reply_markup: back });
     }
     const item = stackName(ctx, { type_key: res.typeKey, quality: res.quality });
-    return ctx.reply(ctx.t(w.op === 'take' ? 'house.qty_taken' : 'house.qty_put', { item, n: res.quantity }), { reply_markup: back });
+    const key = w.op === 'put' ? 'house.qty_put' : res.asked > res.quantity ? 'house.take_partial' : 'house.qty_taken';
+    return ctx.reply(ctx.t(key, { item, n: res.quantity, asked: res.asked }), { reply_markup: back });
   });
 
   // ── Ферма ───────────────────────────────────────────────────────────────────
