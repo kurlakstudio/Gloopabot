@@ -595,8 +595,17 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(done).toContain('🎵 Серенада спета: Мишень');
     expect(await questing()).toBeGreaterThan(afterDeliver);
     expect(done).toContain(`: ${Math.floor((await items.getSkill(database, me.id, 'questing')).practice)}.`);
-    const { rows: msgs } = await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'autoplay.serenade'");
+    const { rows: msgs } = await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'autoplay.serenade_variant'");
     expect(msgs.map((m) => Number(m.chat_id))).toEqual([-me.userId]);
+    // me — мишень поёт выбранному: серенада приходит админу (увидеть варианты текста, пожелание 2026-12-13).
+    const practiceBefore = await questing();
+    expect(await cmd('admin_serenade', 'me')).toContain('🎵 Мишень спел серенаду вашему выбранному слайму');
+    const { rows: mine } = await database.query(
+      "SELECT payload FROM outbox WHERE payload->>'key' = 'autoplay.serenade_variant' AND chat_id = $1", [me.userId]
+    );
+    expect(mine).toHaveLength(1);
+    expect(mine[0].payload.params.singer).toContain('Мишень');
+    expect(await questing()).toBe(practiceBefore);
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 });

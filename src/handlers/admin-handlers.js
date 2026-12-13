@@ -489,8 +489,10 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
 
   // /admin_serenade — выбранный слайм сразу поёт серенаду чужому слайму на своей клетке (например,
   // мишени /admin_pvp_target), как «Менестрель»: проверить практику «Поручений» (GDD §5.2).
+  // /admin_serenade me — наоборот: чужой слайм клетки поёт выбранному, сообщение-серенада приходит админу.
   bot.command('admin_serenade', adminOnly(async (ctx) => {
-    if (String(ctx.match || '').trim() || !afk) {
+    const args = adminAutoplay.parseSerenadeArgs(ctx.match);
+    if (!args || !afk) {
       await ctx.reply(ctx.t('admin.serenade_usage'));
       return;
     }
@@ -499,13 +501,13 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       await ctx.reply(ctx.t('admin.no_slime'));
       return;
     }
-    const r = await adminAutoplay.serenade(database, afk, user.selected_slime_id, new Date());
-    logAdminAction(ctx, 'serenade', { slimeId: user.selected_slime_id, ...r });
+    const r = await adminAutoplay.serenade(database, afk, user.selected_slime_id, new Date(), args);
+    logAdminAction(ctx, 'serenade', { slimeId: user.selected_slime_id, reverse: args.reverse, ...r });
     if (!r.ok) {
       await ctx.reply(ctx.t(r.reason === 'no_audience' ? 'admin.serenade_no_audience' : 'admin.no_slime'));
       return;
     }
-    await ctx.reply(ctx.t('admin.serenade_done', { to: escapeHtml(r.to), n: r.practice }));
+    await ctx.reply(ctx.t(args.reverse ? 'admin.serenade_done_me' : 'admin.serenade_done', { to: escapeHtml(r.to), n: r.practice }));
   }));
 
   // /admin_temperament <характер> — выбранному слайму характер самоиграйки (GDD §3.5.7): проверить

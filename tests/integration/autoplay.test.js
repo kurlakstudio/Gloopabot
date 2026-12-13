@@ -248,7 +248,7 @@ describeDb('самоиграйка: характеры второй волны (
     expect(await afk.autoplayThink(m, clock.now())).toBe('autoplay:sing');
     const got = await outboxOf(other.userId);
     expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ key: 'autoplay.serenade' });
+    expect(got[0]).toMatchObject({ key: 'autoplay.serenade_variant', joke: { key: 'autoplay_serenade' } });
     expect(got[0].buttons || []).toHaveLength(0);
     // Серенада чужому — практика «Поручений» певцу (GDD §5.2), без освоения (самоиграйка).
     const questing = async () => items.getSkill(database, m.id, 'questing');
