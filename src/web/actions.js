@@ -31,6 +31,19 @@ const { SLIME_EMOJI } = require('../constants/slimes');
 const { SLIME_NAME } = require('../constants/sim');
 const { LAND, TAVERN, BUILDINGS } = require('../constants/buildings');
 const { FOODS } = require('../constants/items');
+const marketService = require('../services/marketService');
+const auctionService = require('../services/auctionService');
+const questService = require('../services/questService');
+const realmService = require('../services/realmService');
+const warService = require('../services/warService');
+const partyService = require('../services/partyService');
+const realmRepo = require('../repositories/realm');
+const worldFeed = require('../services/worldFeedService');
+const { TradeError } = require('../services/tradeService');
+const { PvpError } = require('../services/pvpService');
+const { MARKET, QUESTS } = require('../constants/buildings');
+const { AUCTION, TAX } = require('../constants/realm');
+const PARTY_MAX = require('../constants/war').PARTY.maxSize;
 
 /**
  * Ошибка действия: code — код сервиса, details — параметры текста, status — HTTP, key — ключ локали
@@ -56,11 +69,19 @@ const FEATURE_OF = Object.freeze({
   house_rename: 'slimes', slime_emoji: 'slimes', slime_new: 'slimes',
   site_new: 'land', site_deliver: 'land', site_cancel: 'land', build: 'land', land_access: 'land', land_pk: 'land',
   storage_take: 'storage', storage_put: 'storage', storage_put_all: 'storage',
-  job_open: 'shift', job_terms: 'shift', job_order: 'shift', job_close: 'shift', job_apply: 'shift', job_decide: 'shift', job_hire_own: 'shift', job_fire: 'shift', job_quit: 'shift', shift: 'shift'
+  job_open: 'shift', job_terms: 'shift', job_order: 'shift', job_close: 'shift', job_apply: 'shift', job_decide: 'shift', job_hire_own: 'shift', job_fire: 'shift', job_quit: 'shift', shift: 'shift',
+  market_buy: 'market', market_collect: 'market', market_take: 'market', market_list: 'market', market_commission: 'market',
+  auction_bid: 'auction', auction_cancel: 'auction', auction_list: 'auction',
+  trade_open: 'trade', trade_open_remote: 'trade', trade_put: 'trade', trade_put_inspiration: 'trade', trade_take_back: 'trade', trade_confirm: 'trade', trade_cancel: 'trade',
+  quest_take: 'quest_board', quest_hand_in: 'quests', quest_cancel: 'quest_board', quest_pickup: 'quest_board', quest_post: 'quest_board', quest_fee: 'quest_board',
+  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm',
+  war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
+  party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
+  pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp'
 });
 
 /** Ручные действия: выключают АФК и самоиграйку (те же, что MANUAL_ACTIONS бота: s:mv, s:goto, a:g, a:sleep, a:c, a:rp). */
-const MANUAL = new Set(['gather', 'sleep', 'craft', 'repair', 'step', 'move', 'goto', 'build']);
+const MANUAL = new Set(['gather', 'sleep', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack']);
 
 const ALL_SLOTS = new Set([...SLOTS.combat, ...SLOTS.civil]);
 
@@ -83,7 +104,7 @@ function int(v, name) {
 
 const DIRS = new Set(['nw', 'ne', 'w', 'e', 'sw', 'se']);
 
-function createActions({ database, activity, movement, afk, inspiration = null }) {
+function createActions({ database, activity, movement, afk, inspiration = null, trade = null, pvp = null }) {
   const handlers = {
     sleep: (slime) => activity.startSleep(slime.id),
     // «Стоп» из любого раздела: путь останавливает movementService, занятие — activityService.
@@ -324,6 +345,149 @@ function createActions({ database, activity, movement, afk, inspiration = null }
     shift: (slime) => activity.startShift(slime.id)
   });
 
+  // 💰 Торг (GDD §6.1, §6.5, §7.1.1): рынок, аукцион, обмен, квесты — как mk:* / au:* / t:* / qb:* у бота.
+  const lotId = (body) => id(body.lotId, 'lotId');
+  const tradeId = (body) => id(body.tradeId, 'tradeId');
+  const need = (svc, code) => { if (!svc) throw new ActionError(code, {}, 503); return svc; };
+  Object.assign(handlers, {
+    market_buy: (slime, body) => database.transaction((db) => marketService.buy(db, slime, lotId(body), body.quantity == null ? Infinity : id(body.quantity, 'quantity'), new Date())),
+    market_collect: (slime) => database.transaction(async (db) => { await marketService.collect(db, slime); return { collected: true }; }),
+    market_take: (slime, body) => database.transaction(async (db) => { await marketService.takeBack(db, slime, lotId(body), new Date()); return { taken: true }; }),
+    market_list: (slime, body) => {
+      const coin = str(body.coin, 'coin');
+      const price = int(body.price, 'price');
+      if (!MARKET.coins.includes(coin) || !MARKET.prices.includes(price)) throw new ActionError('bad_request', { param: 'price' }, 400);
+      return database.transaction((db) => marketService.listLot(db, slime, { itemId: id(body.itemId, 'itemId'), quantity: id(body.quantity, 'quantity'), coin, price, now: new Date() }))
+        .then((r) => ({ fee: r.fee, coin }));
+    },
+    market_commission: async (slime, body) => {
+      const pct = int(body.pct, 'pct');
+      if (!MARKET.commissions.includes(pct)) throw new ActionError('bad_request', { param: 'pct' }, 400);
+      const here = await marketService.marketHere(database, slime);
+      await database.transaction((db) => marketService.setCommission(db, slime, here.building.id, pct));
+      return { pct };
+    },
+    auction_bid: (slime, body) => database.transaction((db) => auctionService.bid(db, slime.house_id, lotId(body), id(body.days, 'days'), new Date())),
+    auction_cancel: (slime, body) => database.transaction(async (db) => { await auctionService.cancel(db, slime.house_id, lotId(body), new Date()); return { cancelled: true }; }),
+    auction_list: (slime, body) => {
+      const kind = str(body.kind, 'kind');
+      const startDays = int(body.startDays, 'startDays');
+      const mul = int(body.buyoutMul ?? 0, 'buyoutMul');
+      const days = int(body.days, 'days');
+      if (!['territory', 'slime'].includes(kind) || !AUCTION.starts.includes(startDays) || !AUCTION.buyouts.includes(mul) || !AUCTION.days.includes(days)) throw new ActionError('bad_request', { param: 'auction' }, 400);
+      return database.transaction(async (db) => ({ id: Number((await auctionService.list(db, slime.house_id, {
+        kind, territoryId: kind === 'territory' ? id(body.id, 'id') : null, slimeId: kind === 'slime' ? id(body.id, 'id') : null,
+        startDays, buyoutDays: mul ? startDays * mul : null, days, now: new Date()
+      })).id) }));
+    },
+    trade_open: async (slime, body) => ({ id: Number((await need(trade, 'no_trade').open(slime.id, id(body.targetId, 'targetId'))).id) }),
+    trade_open_remote: async (slime, body) => {
+      const target = await need(trade, 'no_trade').findSlimeByName(String(body.name ?? ''));
+      if (!target) throw new ActionError('not_found', { name: String(body.name ?? '').slice(0, 40) }, 409, 'trade.remote_not_found');
+      return { id: Number((await trade.open(slime.id, Number(target.id), { remote: true })).id) };
+    },
+    trade_put: async (slime, body, me) => { await need(trade, 'no_trade').put(me.user.user_id, tradeId(body), id(body.itemId, 'itemId'), body.quantity == null ? Infinity : id(body.quantity, 'quantity')); return { put: true }; },
+    trade_put_inspiration: async (slime, body, me) => { await need(trade, 'no_trade').putInspiration(me.user.user_id, tradeId(body), str(body.typeKey, 'typeKey')); return { put: true }; },
+    trade_take_back: async (slime, body, me) => { await need(trade, 'no_trade').takeBack(me.user.user_id, tradeId(body), id(body.itemId, 'itemId')); return { taken: true }; },
+    trade_confirm: async (slime, body, me) => ({ done: (await need(trade, 'no_trade').confirm(me.user.user_id, tradeId(body))).done }),
+    trade_cancel: async (slime, body, me) => { await need(trade, 'no_trade').cancel(me.user.user_id, tradeId(body)); return { cancelled: true }; },
+    quest_take: (slime, body) => database.transaction(async (db) => ({ id: Number((await questService.take(db, slime, id(body.id, 'id'), new Date())).id) })),
+    quest_hand_in: (slime, body) => database.transaction((db) => questService.handIn(db, slime, id(body.id, 'id'), new Date())),
+    quest_cancel: (slime, body) => database.transaction(async (db) => { await questService.cancel(db, slime, id(body.id, 'id')); return { cancelled: true }; }),
+    quest_pickup: (slime) => database.transaction(async (db) => { await questService.pickup(db, slime); return { picked: true }; }),
+    quest_fee: async (slime, body) => {
+      const coin = str(body.coin, 'coin');
+      const amount = int(body.amount, 'amount');
+      if (!MARKET.coins.includes(coin) || !QUESTS.fees.includes(amount)) throw new ActionError('bad_request', { param: 'fee' }, 400);
+      const here = await questService.boardHere(database, slime);
+      await database.transaction((db) => questService.setFee(db, slime, here.building.id, { coin, amount }));
+      return { coin, amount };
+    },
+    quest_post: (slime, body) => {
+      const template = str(body.template, 'template');
+      if (!QUESTS.templates.includes(template)) throw new ActionError('bad_request', { param: 'template' }, 400);
+      const params = template === 'bounty' ? { target: id(body.target, 'target'), n: 1 }
+        : template === 'escort' ? { territory: id(body.target, 'target'), n: 1 }
+          : template === 'hunt' ? { monster: str(body.target, 'target'), n: id(body.n, 'n') }
+            : { item: str(body.target, 'target'), n: id(body.n, 'n'), ...(template === 'craft' ? { quality: id(body.quality, 'quality') } : {}) };
+      return database.transaction(async (db) => {
+        const r = await questService.post(db, slime, {
+          template, params, rewardCoin: str(body.coin, 'coin'), rewardAmount: id(body.amount, 'amount'),
+          days: id(body.days, 'days'), repeats: body.repeats == null ? 1 : id(body.repeats, 'repeats'), now: new Date()
+        });
+        return { id: Number(r.quest.id), fee: r.fee };
+      });
+    }
+  });
+
+  // 🏳 Страна (GDD §3.8.3–3.8.5, §3.12.4, §6.3): вассалитет, союз, название, налог; война; отряд; ПК.
+  Object.assign(handlers, {
+    realm_propose: (slime, body) => {
+      const kind = str(body.kind, 'kind');
+      if (!['oath', 'invite', 'alliance'].includes(kind)) throw new ActionError('bad_request', { param: 'kind' }, 400);
+      return database.transaction(async (db) => {
+        const target = await realmRepo.houseByLabel(db, String(body.house ?? ''));
+        return { id: Number((await realmService.propose(db, slime.house_id, target, kind)).id) };
+      });
+    },
+    realm_respond: (slime, body) => database.transaction(async (db) => { await realmService.respond(db, slime.house_id, id(body.id, 'id'), Boolean(body.accept)); return { accepted: Boolean(body.accept) }; }),
+    realm_leave: (slime) => database.transaction(async (db) => { await realmService.leave(db, slime.house_id); return { left: true }; }),
+    realm_release: (slime, body) => database.transaction(async (db) => { await realmService.release(db, slime.house_id, id(body.houseId, 'houseId')); return { released: true }; }),
+    realm_tax: (slime, body) => {
+      const rate = int(body.rate, 'rate');
+      if (!TAX.rates.includes(rate)) throw new ActionError('bad_request', { param: 'rate' }, 400);
+      return database.transaction(async (db) => { await realmService.setTax(db, slime.house_id, id(body.houseId, 'houseId'), rate); return { rate }; });
+    },
+    realm_name: async (slime, body) => {
+      const name = normalizeSlimeName(body.name);
+      const rules = { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength };
+      if (!name) throw new ActionError('country_invalid', rules, 409, 'realm.country_invalid');
+      const h = await realmRepo.getHouse(database, slime.house_id);
+      if (h.liege_house_id) throw new ActionError('country_only_ruler', {}, 409, 'realm.country_only_ruler');
+      if (!(await realmRepo.hasRealm(database, slime.house_id))) throw new ActionError('no_realm', {}, 409, 'realm.error_no_realm');
+      if (!(await realmRepo.setRealmName(database, slime.house_id, name))) throw new ActionError('country_taken', { name }, 409, 'realm.country_taken');
+      await worldFeed.onRealmNamed(database, slime.house_id, name);
+      return { name };
+    },
+    war_declare: async (slime, body) => {
+      if (!(await realmRepo.hasRealm(database, slime.house_id))) throw new ActionError('no_realm', {}, 409, 'realm.error_no_realm');
+      return database.transaction(async (db) => ({ id: Number((await warService.declare(db, slime.house_id, { casus: str(body.casus, 'casus'), defenderId: id(body.defenderId, 'defenderId'), territoryId: id(body.territoryId, 'territoryId') }, new Date())).id) }));
+    },
+    war_call: (slime, body) => database.transaction(async (db) => { await warService.respondCall(db, slime.house_id, id(body.id, 'id'), Boolean(body.join)); return { joined: Boolean(body.join) }; }),
+    war_peace: (slime, body) => database.transaction(async (db) => ({ made: Boolean(await warService.proposePeace(db, slime.house_id, id(body.warId, 'warId'), new Date())) })),
+    siege: (slime) => activity.startSiege(slime.id),
+    party_invite: (slime, body) => database.transaction(async (db) => {
+      const { rows: [target] } = await db.query('SELECT id FROM slimes WHERE lower(name) = lower($1)', [String(body.name ?? '').trim()]);
+      if (!target) throw new partyService.PartyError('not_found');
+      await partyService.invite(db, slime, Number(target.id));
+      return { invited: true };
+    }),
+    party_respond: (slime, body) => database.transaction(async (db) => { await partyService.respond(db, slime.house_id, id(body.id, 'id'), Boolean(body.accept)); return { accepted: Boolean(body.accept) }; }),
+    party_guard: (slime) => database.transaction(async (db) => ({ guard: await partyService.toggleGuard(db, slime) })),
+    party_leave: (slime) => database.transaction(async (db) => { await partyService.leave(db, slime); return { left: true }; }),
+    // Напасть отрядом: каждый свободный участник на клетке — на своего противника (как p:pa у бота).
+    party_attack: async (slime) => {
+      const m = await partyService.membershipOf(database, slime.id);
+      if (!m) throw new partyService.PartyError('no_party');
+      const members = (await partyService.membersOf(database, m.party_id)).filter((x) => x.q === slime.q && x.r === slime.r && x.state !== 'dead' && (!x.activity || x.activity.type === 'move'));
+      const houses = new Set(members.map((x) => Number(x.house_id)));
+      const enemies = (await players.listSlimesAtCell(database, slime.q, slime.r, slime.id)).filter((s) => !houses.has(Number(s.house_id)) && !['fight', 'pvp'].includes(s.activity?.type));
+      let started = 0;
+      for (let i = 0; i < Math.min(members.length, enemies.length); i++) {
+        try { await need(pvp, 'no_pvp').attack(members[i].slime_id, enemies[i].id); started++; } catch (err) { if (!err.code) throw err; }
+      }
+      return { started };
+    },
+    pvp_attack: async (slime, body) => ({ fight: (await need(pvp, 'no_pvp').attack(slime.id, id(body.targetId, 'targetId'))).view }),
+    pvp_turn: async (slime, body) => {
+      const action = str(body.action, 'action');
+      if (!['melee', 'ranged', 'block', 'flee'].includes(action)) throw new ActionError('bad_request', { param: 'action' }, 400);
+      const r = await need(pvp, 'no_pvp').choose(slime.id, action);
+      return { waiting: r.waiting, fight: r.view };
+    },
+    banditry: (slime, body) => activity.startBanditry(slime.id, id(body.buildingId, 'buildingId'))
+  });
+
   /** Ручное действие: АФК — выкл. (с записью, как в боте), простой — заново, самоиграйка — выкл. */
   async function takeover(slime) {
     if (slime.afk) await afk.setAfk(slime.id, false);
@@ -361,6 +525,14 @@ function createActions({ database, activity, movement, afk, inspiration = null }
       if (err instanceof houseService.HouseError) throw new ActionError(err.code, err.details, 409, `house.error_${err.code}`);
       if (err instanceof jobService.JobError) throw new ActionError(err.code, err.details, 409, `job.error_${err.code}`);
       if (err instanceof InspirationError) throw new ActionError(err.code, {}, 409, `inspiration.error_${err.code}`);
+      if (err instanceof marketService.MarketError) throw new ActionError(err.code, err.details, 409, `market.error_${err.code}`);
+      if (err instanceof auctionService.AuctionError) throw new ActionError(err.code, err.details, 409, `auction.error_${err.code}`);
+      if (err instanceof TradeError) throw new ActionError(err.code, {}, 409, `trade.error_${err.code}`);
+      if (err instanceof questService.QuestError) throw new ActionError(err.code, err.details, 409, `quest.error_${err.code}`);
+      if (err instanceof realmService.RealmError) throw new ActionError(err.code, {}, 409, `realm.error_${err.code}`);
+      if (err instanceof warService.WarError) throw new ActionError(err.code, err.details, 409, `war.error_${err.code}`);
+      if (err instanceof partyService.PartyError) throw new ActionError(err.code, { max: PARTY_MAX }, 409, `party.error_${err.code}`);
+      if (err instanceof PvpError) throw new ActionError(err.code, err.params || {}, 409, `pvp.error_${err.code}`);
       throw err;
     }
   }

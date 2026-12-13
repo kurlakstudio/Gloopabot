@@ -94,7 +94,8 @@ registerNotifyHandlers(bot, { database, digest });
 registerGuideHandlers(bot);
 const inspiration = createInspirationService({ database, clock: systemClock });
 registerInspirationHandlers(bot, { database, inspiration, ...screen });
-registerTradeHandlers(bot, { database, trade: createTradeService({ database, clock: systemClock }), ...screen });
+const trade = createTradeService({ database, clock: systemClock });
+registerTradeHandlers(bot, { database, trade, ...screen });
 registerLandHandlers(bot, { database, activity, ...screen });
 registerBuildingHandlers(bot, { database, activity, ...screen });
 registerJobHandlers(bot, { database, activity, ...screen });
@@ -119,7 +120,7 @@ bot.catch((err) => {
 async function main() {
   await database.init();
   // Действия и карты сайта — те же сервисы и кеши, что у бота.
-  startWebServer({ services: { activity, movement, afk, inspiration }, maps: { photo: mapPhoto, biome: biomePhoto, renderer: require('./src/services/mapRenderer') } });
+  startWebServer({ services: { activity, movement, afk, inspiration, trade, pvp }, maps: { photo: mapPhoto, biome: biomePhoto, renderer: require('./src/services/mapRenderer') } });
   const runner = run(bot);
   console.log('[BOOT] Бот запущен');
   // Описание бота — из локалей; ошибка Telegram не мешает работе (GDD §9.0).

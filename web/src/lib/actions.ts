@@ -75,9 +75,51 @@ export function actionLabel(t: T, a: Action): string {
     case 'job_fire': return t('job.btn_fire');
     case 'job_quit': return t('job.btn_quit');
     case 'shift': return t('job.btn_shift');
+    case 'market_buy': return t('market.btn_buy', { item: stackName(t, a.typeKey, a.quality), n: a.quantity ?? a.max, total: a.price * (a.quantity ?? a.max) });
+    case 'market_collect': return t('market.btn_collect');
+    case 'market_take': return t(a.expired ? 'market.btn_take_expired' : 'market.btn_take', { item: stackName(t, a.typeKey, a.quality) });
+    case 'market_list': return t('market.btn_sell');
+    case 'market_commission': return t('market.btn_commission', { n: a.pct });
+    case 'auction_bid': return a.days != null && a.days === a.buyoutDays ? t('auction.btn_buyout', { days: a.days }) : t('auction.btn_bid', { days: a.days ?? a.minBid });
+    case 'auction_cancel': return t('auction.btn_cancel');
+    case 'auction_list': return t('auction.btn_sell');
+    case 'trade_open': return t('trade.btn_with', { name: a.targetName });
+    case 'trade_open_remote': return t('trade.btn_remote');
+    case 'trade_put': return `${stackName(t, a.typeKey, a.quality)} ×${a.quantity ?? a.max}`;
+    case 'trade_put_inspiration': return t('trade.insp_item', { item: t(`item.${a.typeKey}`), n: a.quantity });
+    case 'trade_take_back': return t('trade.btn_remove', { item: stackName(t, a.typeKey, a.quality) });
+    case 'trade_confirm': return t('trade.btn_confirm');
+    case 'trade_cancel': return t('trade.btn_cancel');
+    case 'quest_take': return t('quest.btn_take', { id: a.id });
+    case 'quest_hand_in': return t('quest.btn_hand_in', { id: a.id });
+    case 'quest_cancel': return t('quest.btn_cancel', { id: a.id });
+    case 'quest_pickup': return t('quest.btn_pickup');
+    case 'quest_post': return t('quest.btn_new');
+    case 'quest_fee': return t('quest.btn_fee', { n: a.amount });
+    case 'realm_propose': return t(a.kind === 'oath' ? 'realm.btn_oath' : a.kind === 'invite' ? 'realm.btn_invite' : 'realm.btn_alliance');
+    case 'realm_respond': return t(a.accept === false ? 'realm.btn_decline' : 'realm.btn_accept');
+    case 'realm_leave': return t('realm.btn_leave');
+    case 'realm_release': return t('realm.btn_release', { house: a.houseName ?? t('common.house_nameless') });
+    case 'realm_tax': return t('realm.btn_tax', { house: a.houseName ?? t('common.house_nameless'), rate: a.rate });
+    case 'realm_name': return t('realm.btn_country_name');
+    case 'war_declare': return t('war.btn_declare');
+    case 'war_call': return t(a.join === false ? 'war.btn_refuse' : 'war.btn_join');
+    case 'war_peace': return t('war.btn_peace', { id: a.warId });
+    case 'siege': return t('war.btn_siege');
+    case 'party_invite': return t('party.btn_invite');
+    case 'party_respond': return t(a.accept === false ? 'realm.btn_decline' : 'realm.btn_accept');
+    case 'party_guard': return t(a.guard ? 'party.btn_guard_off' : 'party.btn_guard_on');
+    case 'party_leave': return t('party.btn_leave');
+    case 'party_attack': return t('party.btn_attack');
+    case 'pvp_attack': return `${a.outlaw ? '☠️ ' : ''}⚔️ ${a.targetName}`;
+    case 'pvp_turn': return `${PVP_EMOJI[a.action]} ${t(`fight.act_${a.action}`)}`;
+    case 'banditry': return `${t('banditry.btn')}: ${t(`building.${a.kind}`)}`;
     default: return (a as { name: string }).name;
   }
 }
+
+/** Значки ходов боя — как у кнопок бота (pvp-view). */
+export const PVP_EMOJI: Record<string, string> = { melee: '💥', ranged: '💦', block: '🛡', flee: '🏃' };
 
 /** Стрелки шага — как у кнопок бота. */
 export const ARROWS: Record<string, string> = { nw: '↖️', ne: '↗️', w: '⬅️', e: '➡️', sw: '↙️', se: '↘️' };
@@ -136,6 +178,34 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'job_close': case 'job_apply': case 'job_fire': body.jobId = a.jobId; break;
     case 'job_decide': body.applicationId = a.applicationId; body.accept = a.accept !== false; break;
     case 'job_hire_own': body.jobId = a.jobId; body.workerId = a.workerId; break;
+    case 'market_buy': body.lotId = a.lotId; body.quantity = a.quantity ?? null; break;
+    case 'market_take': case 'auction_cancel': body.lotId = a.lotId; break;
+    case 'market_list': body.itemId = a.itemId; body.quantity = a.quantity; body.coin = a.coin; body.price = a.price; break;
+    case 'market_commission': body.pct = a.pct; break;
+    case 'auction_bid': body.lotId = a.lotId; body.days = a.days ?? a.minBid; break;
+    case 'auction_list': body.kind = a.kind; body.id = a.id; body.startDays = a.startDays; body.buyoutMul = a.buyoutMul ?? 0; body.days = a.days; break;
+    case 'trade_open': body.targetId = a.targetId; break;
+    case 'trade_open_remote': body.name = a.targetName ?? ''; break;
+    case 'trade_put': body.tradeId = a.tradeId; body.itemId = a.itemId; body.quantity = a.quantity ?? null; break;
+    case 'trade_put_inspiration': body.tradeId = a.tradeId; body.typeKey = a.typeKey; break;
+    case 'trade_take_back': body.tradeId = a.tradeId; body.itemId = a.itemId; break;
+    case 'trade_confirm': case 'trade_cancel': body.tradeId = a.tradeId; break;
+    case 'quest_take': case 'quest_hand_in': case 'quest_cancel': body.id = a.id; break;
+    case 'quest_post': body.template = a.template; body.target = a.target; body.n = a.n; body.quality = a.quality; body.coin = a.coin; body.amount = a.amount; body.days = a.days; body.repeats = a.repeats; break;
+    case 'quest_fee': body.coin = a.coin; body.amount = a.amount; break;
+    case 'realm_propose': body.kind = a.kind; body.house = a.house ?? ''; break;
+    case 'realm_respond': body.id = a.id; body.accept = a.accept !== false; break;
+    case 'realm_release': body.houseId = a.houseId; break;
+    case 'realm_tax': body.houseId = a.houseId; body.rate = a.rate; break;
+    case 'realm_name': body.name = a.newName ?? ''; break;
+    case 'war_declare': body.casus = a.casus; body.defenderId = a.defenderId; body.territoryId = a.territoryId; break;
+    case 'war_call': body.id = a.id; body.join = a.join !== false; break;
+    case 'war_peace': body.warId = a.warId; break;
+    case 'party_invite': body.name = a.targetName ?? ''; break;
+    case 'party_respond': body.id = a.id; body.accept = a.accept !== false; break;
+    case 'pvp_attack': body.targetId = a.targetId; break;
+    case 'pvp_turn': body.action = a.action; break;
+    case 'banditry': body.buildingId = a.buildingId; break;
     default: break;
   }
   return body;
@@ -165,6 +235,17 @@ export function actionKey(a: Action): string {
     case 'job_terms': case 'job_order': case 'job_close': case 'job_apply': case 'job_fire': return `${a.name}:${a.jobId}`;
     case 'job_decide': return `job_decide:${a.applicationId}:${a.accept !== false}`;
     case 'job_hire_own': return `job_hire_own:${a.workerId}`;
+    case 'market_buy': case 'market_take': case 'auction_bid': case 'auction_cancel': return `${a.name}:${a.lotId}`;
+    case 'trade_open': case 'pvp_attack': return `${a.name}:${a.targetId}`;
+    case 'trade_put': case 'trade_take_back': return `${a.name}:${a.itemId}`;
+    case 'trade_put_inspiration': return `trade_put_inspiration:${a.typeKey}`;
+    case 'realm_propose': return `realm_propose:${a.kind}`;
+    case 'realm_respond': case 'party_respond': return `${a.name}:${a.id}:${a.accept !== false}`;
+    case 'realm_release': case 'realm_tax': return `${a.name}:${a.houseId}`;
+    case 'war_call': return `war_call:${a.id}:${a.join !== false}`;
+    case 'war_peace': return `war_peace:${a.warId}`;
+    case 'pvp_turn': return `pvp_turn:${a.action}`;
+    case 'banditry': return `banditry:${a.buildingId}`;
     default: return 'id' in a ? `${a.name}:${a.id}` : a.name;
   }
 }
@@ -179,7 +260,9 @@ export function actionErrorText(t: T, code: string, details: Record<string, unkn
     const missing = Array.isArray(details.missing) ? (details.missing as string[]).map((s) => t(`skill.${s}`)).join(', ') : undefined;
     return t(details.key, {
       max: details.max as number | undefined, min: details.min as number | undefined, missing, amount: details.amount as number | undefined,
-      name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined
+      name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined,
+      days: details.days as number | undefined, done: details.done as number | undefined, n: details.n as number | undefined,
+      fee: details.fee as number | undefined, feeCoin: details.feeCoin ? t(`item.${String(details.feeCoin)}`) : undefined, seconds: details.seconds as number | undefined
     });
   }
   if (code === 'bad_step') return t('afk.error_bad_step');

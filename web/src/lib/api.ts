@@ -111,7 +111,26 @@ export type Action =
   | { name: 'job_decide'; applicationId: number; slimeName: string; accept?: boolean }
   | { name: 'job_hire_own'; jobId: number; workerId: number; workerName: string }
   | { name: 'job_fire'; jobId: number; workerName: string | null }
-  | { name: 'job_quit' } | { name: 'shift'; post: string };
+  | { name: 'job_quit' } | { name: 'shift'; post: string }
+  // 💰 Торг (этап 6)
+  | { name: 'market_buy'; lotId: number; typeKey: string; quality: number | null; price: number; coin: string; max: number; quantity?: number | null }
+  | { name: 'market_collect' } | { name: 'market_take'; lotId: number; typeKey: string; quality: number | null; expired: boolean }
+  | { name: 'market_list'; itemId?: number; quantity?: number; coin?: string; price?: number } | { name: 'market_commission'; pct: number }
+  | { name: 'auction_bid'; lotId: number; minBid: number; buyoutDays: number | null; days?: number } | { name: 'auction_cancel'; lotId: number }
+  | { name: 'auction_list'; kind?: 'territory' | 'slime'; id?: number; startDays?: number; buyoutMul?: number; days?: number }
+  | { name: 'trade_open'; targetId: number; targetName: string } | { name: 'trade_open_remote'; targetName?: string }
+  | { name: 'trade_put'; tradeId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
+  | { name: 'trade_put_inspiration'; tradeId: number; typeKey: string; quantity: number } | { name: 'trade_take_back'; tradeId: number; itemId: number; typeKey: string; quality: number | null }
+  | { name: 'trade_confirm'; tradeId: number } | { name: 'trade_cancel'; tradeId: number }
+  | { name: 'quest_take'; id: number } | { name: 'quest_hand_in'; id: number } | { name: 'quest_cancel'; id: number } | { name: 'quest_pickup' }
+  | { name: 'quest_post'; template?: string; target?: string | number; n?: number; quality?: number; coin?: string; amount?: number; days?: number; repeats?: number }
+  | { name: 'quest_fee'; coin: string; amount: number }
+  // 🏳 Страна (этап 6)
+  | { name: 'realm_propose'; kind: 'oath' | 'invite' | 'alliance'; house?: string } | { name: 'realm_respond'; id: number; kind: string; accept?: boolean }
+  | { name: 'realm_leave' } | { name: 'realm_release'; houseId: number; houseName: string | null } | { name: 'realm_tax'; houseId: number; houseName: string | null; rate: number } | { name: 'realm_name'; newName?: string }
+  | { name: 'war_declare'; casus?: string; defenderId?: number; territoryId?: number } | { name: 'war_call'; id: number; join?: boolean } | { name: 'war_peace'; warId: number } | { name: 'siege' }
+  | { name: 'party_invite'; targetName?: string } | { name: 'party_respond'; id: number; accept?: boolean } | { name: 'party_guard'; guard: boolean } | { name: 'party_leave'; leader: boolean } | { name: 'party_attack' }
+  | { name: 'pvp_attack'; targetId: number; targetName: string; outlaw: boolean } | { name: 'pvp_turn'; action: 'melee' | 'ranged' | 'block' | 'flee' } | { name: 'banditry'; buildingId: number; kind: string };
 
 /** Шаг сценария АФК (behavior.scenarios[].steps, GDD §3.5.3). */
 export type AfkStep =
@@ -330,5 +349,60 @@ export interface BuildingView {
     myApplication: boolean;
   } | null;
   features: string[];
+  actions: Action[];
+}
+
+// ── 💰 Торг (этап 6) ────────────────────────────────────────────────────────────
+export interface TradeStack { id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; durability: number | null }
+export interface MarketLot { id: number; typeKey: string; quality: number | null; quantity: number; price: number; coin: string; expiresAt: string | null; own?: boolean; expired?: boolean }
+export interface MarketView {
+  denied: boolean; id?: number; own?: boolean; commission?: number; lots: MarketLot[]; mine: MarketLot[]; limit: number;
+  account: { coin: string; amount: number }[]; sell: { inventory: TradeStack[]; settlementSize: number };
+  rules: { lotDays: number; listingFeePct: number; coins: string[]; prices: number[]; commissions: number[]; quantities: number[] }; fees: Record<number, number>;
+}
+export interface AuctionLot { id: number; kind: 'territory' | 'slime'; name: Named | null; slimeName: string | null; startDays: number; bestDays: number | null; buyoutDays: number | null; endsAt: string | null; own: boolean; hasBids: boolean; minBid: number; myBest: boolean }
+export interface AuctionView {
+  lots: AuctionLot[]; stock: Record<string, number>;
+  sellable: { territories: { id: number; name: Named }[]; slimes: { id: number; name: string; emoji: string | null }[] };
+  rules: { feePct: number; days: number[]; starts: number[]; buyouts: number[]; steps: number[] };
+}
+export interface TradeCurrent { id: number; remote: boolean; status: string; me: { id: number; name: string }; other: { id: number; name: string }; mine: TradeStack[]; theirs: TradeStack[]; myOk: boolean; theirOk: boolean }
+export interface TradeBlock { current: TradeCurrent | null; nearby: { id: number; name: string; houseName: string | null }[]; inventory: TradeStack[]; inspiration: { typeKey: string; quantity: number }[] }
+export interface QuestItem { id: number; template: string; params: Record<string, unknown>; title: Named; status: string; boardId: number; reward: { coin: string; amount: number }; repeatLeft: number; deadline: string | null; giverHouseId: number; progress?: { done: number; n: number } | null }
+export interface QuestWizard {
+  templates: string[]; targets: Record<string, string[]>; bountyTargets: { id: number; name: string }[]; escortTerritories: { id: number; name: Named }[];
+  counts: number[]; qualities: number[]; coins: string[]; rewards: number[]; days: number[]; repeats: number[]; fees: number[]; perTaker: number;
+}
+export interface QuestBoard { denied: boolean; id?: number; own?: boolean; fee?: { coin: string; amount: number }; open: QuestItem[]; posted: QuestItem[]; box: { typeKey: string; quantity: number }[]; wizard?: QuestWizard }
+export interface TradeView {
+  now: string; locked: Tutorial | null; slime: SlimeCore; free?: boolean;
+  market?: MarketView | null; auction?: AuctionView | null; trade?: TradeBlock | null; quests?: { mine: QuestItem[]; board: QuestBoard | null; perTaker: number } | null;
+  actions: Action[];
+}
+
+// ── 🏳 Страна (этап 6) ───────────────────────────────────────────────────────────
+export interface HouseRef { id: number; name: string | null }
+export interface RealmBlock {
+  hasRealm: boolean; knight: boolean; hasTitle: boolean; country: string | null; ruler: boolean;
+  liege: (HouseRef & { rate: number }) | null; top: HouseRef | null;
+  pending: { id: number; kind: 'oath' | 'invite' | 'alliance'; from: HouseRef | null }[]; nameRules: { min: number; max: number };
+  titles: { kind: string; name: Named }[]; vassals: (HouseRef & { knight: boolean; rate: number })[]; allies: (HouseRef | null)[]; taxRates: number[];
+}
+export interface ScienceBlock { known: { key: string; by: HouseRef | null; at: string | null }[]; available: { key: string; branch: string; tier: number; have: number; need: number }[]; all: { key: string; branch: string; tier: number }[] }
+export interface WarBlock {
+  wars: { id: number; side: string; role: string; casus: string; enemy: HouseRef | null; target: { id: number; name: Named } | null; day: number; nextCost: number; knockedOutAt: string | null }[];
+  calls: { id: number; warId: number; kind: string; side: string }[];
+  casus: { casus: string; against: HouseRef | null; territories: { id: number; name: Named }[] }[];
+  siegeHere: boolean; rules: { holdDays: number; knockedOutHours: number; coin: string; baseCost: number; firstDayCost: number };
+}
+export interface PartyBlock { current: { id: number; leaderId: number; leader: boolean; guard: boolean; members: { id: number; name: string; houseId: number; guard: boolean; here: boolean; state: string }[] } | null; pending: { id: number; slimeName: string; leaderName: string }[]; max: number }
+export interface PvpFight {
+  fightId: number; side: 'a' | 'b'; round: number; outcome: string | null; me: string; them: string; themHouse: string | null;
+  myHp: number; myMax: number; theirHp: number; theirMax: number; last: { aAction: string; bAction: string; toA: number; toB: number } | null; crime: boolean; myAction: string | null; secondsLeft?: number | null;
+}
+export interface PvpBlock { starterZone: boolean; pkForbidden: boolean; outlaw: boolean; targets: { id: number; name: string; houseName: string | null; outlaw: boolean; busy: boolean }[]; lootable: { id: number; kind: string; status: string }[]; fight: PvpFight | null; turnSeconds: number }
+export interface RealmView {
+  now: string; locked: Tutorial | null; slime: SlimeCore; free?: boolean; house?: HouseRef | null;
+  realm?: RealmBlock | null; science?: ScienceBlock | null; war?: WarBlock | null; party?: PartyBlock | null; pvp?: PvpBlock | null;
   actions: Action[];
 }

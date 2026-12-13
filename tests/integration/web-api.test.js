@@ -603,4 +603,152 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
     });
   });
+
+  describe('торг и страна', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    let marketId;
+    let boardId;
+    let boardCell;
+    let homeCell;
+    let other; // слайм другого рода на той же клетке
+
+    beforeAll(async () => {
+      await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, fatigue = 0 WHERE id = $1", [slime.id]);
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+      await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key IN ('coin_copper', 'wood')", [slime.id]);
+      await items.addToInventory(database, slime.id, { typeKey: 'coin_copper', quantity: 20, quality: 3 });
+      await items.addToInventory(database, slime.id, { typeKey: 'wood', quantity: 6, quality: 3 });
+      const s = await players.getSlime(database, slime.id);
+      const cell = await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [s.q, s.r]);
+      // Одна главная постройка на клетку: рынок — на клетке слайма, доска — на соседней (к ней слайм сходит).
+      const ins = async (kind, q, r) => Number((await database.query(
+        "INSERT INTO buildings (territory_id, q, r, kind, house_id, status, completed_at) VALUES ($1, $2, $3, $4, $5, 'active', now()) RETURNING id",
+        [cell.rows[0].territory_id, q, r, kind, house.id]
+      )).rows[0].id);
+      marketId = await ins('market', s.q, s.r);
+      boardCell = (await database.query('SELECT q, r FROM cells WHERE territory_id = $1 AND (q, r) <> ($2, $3) AND terrain NOT IN (\'water\', \'mountain\') ORDER BY abs(q - $2) + abs(r - $3) LIMIT 1', [cell.rows[0].territory_id, s.q, s.r])).rows[0];
+      boardId = await ins('quest_board', boardCell.q, boardCell.r);
+      homeCell = { q: s.q, r: s.r };
+      const second = await ensurePlayer(database, { userId: USER + 7, firstName: 'Сосед', language: 'ru' });
+      other = second.slime;
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [other.id, s.q, s.r]);
+    });
+
+    afterAll(async () => {
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, homeCell.q, homeCell.r]);
+      await database.query('DELETE FROM market_lots WHERE market_id = $1', [marketId]);
+      await database.query('DELETE FROM quests WHERE board_id = $1', [boardId]);
+      await database.query('DELETE FROM buildings WHERE id = ANY($1::bigint[])', [[marketId, boardId]]);
+    });
+
+    test('/api/trade: рынок на клетке (пусто, выставить), аукцион (запас, нечего продать), обмен (сосед рядом), доска (мастер); действия', async () => {
+      const res = await get('/api/trade');
+      expect(res.status).toBe(200);
+      const m = res.body;
+      expect(m.market).toMatchObject({ id: marketId, own: true, commission: 5, lots: [], mine: [], account: [], limit: 10, rules: { coins: ['coin_copper'], prices: [1, 2, 3, 5, 10, 20] } });
+      expect(m.market.sell.inventory.some((i) => i.typeKey === 'wood')).toBe(true);
+      expect(m.auction).toMatchObject({ lots: [], sellable: { territories: [], slimes: [] }, rules: { days: [1, 3, 7], steps: [1, 7, 30] } });
+      expect(m.trade).toMatchObject({ current: null, nearby: expect.arrayContaining([expect.objectContaining({ id: other.id, name: other.name })]) });
+      expect(m.quests).toEqual({ mine: [], board: null, perTaker: 3 }); // доски на этой клетке нет
+      const names = m.actions.map((a) => a.name);
+      expect(names).toEqual(expect.arrayContaining(['market_list', 'market_commission', 'trade_open', 'trade_open_remote']));
+      expect(names).not.toContain('auction_list');
+      expect(names).not.toContain('quest_post');
+    });
+
+    test('рынок: выставить (сбор), свои лоты, забрать, комиссия владельца; чужая цена — 400; аукцион: последний слайм — last_slime', async () => {
+      const wood = (await get('/api/trade')).body.market.sell.inventory.find((i) => i.typeKey === 'wood');
+      expect((await post('market_list', { itemId: wood.id, quantity: 2, coin: 'coin_copper', price: 7 })).status).toBe(400);
+      expect((await post('market_list', { itemId: wood.id, quantity: 2, coin: 'coin_copper', price: 5 })).body.result).toEqual({ fee: 1, coin: 'coin_copper' });
+      let m = (await get('/api/trade')).body;
+      expect(m.market.mine).toEqual([expect.objectContaining({ typeKey: 'wood', quantity: 2, price: 5, expired: false })]);
+      expect(m.market.lots).toEqual([]); // свой лот покупателю не показывается
+      expect(m.actions.find((a) => a.name === 'market_take')).toMatchObject({ lotId: m.market.mine[0].id });
+      expect((await post('market_take', { lotId: m.market.mine[0].id })).body.result).toEqual({ taken: true });
+      expect((await items.countByType(database, slime.id)).wood).toBe(6);
+      expect((await post('market_commission', { pct: 10 })).body.result).toEqual({ pct: 10 });
+      expect((await get('/api/trade')).body.market.commission).toBe(10);
+      expect((await post('market_buy', { lotId: 999999 })).body).toEqual({ error: 'lot_closed', key: 'market.error_lot_closed' });
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER + 7]);
+      expect((await post('auction_list', { kind: 'slime', id: slime.id, startDays: 7, buyoutMul: 0, days: 3 })).body).toEqual({ error: 'last_slime', key: 'auction.error_last_slime' });
+      expect((await post('auction_bid', { lotId: 999999, days: 7 })).body.key).toBe('auction.error_closed');
+    });
+
+    test('обмен: предложить соседу, положить и забрать вещь, подтвердить (ждём), отменить; имя на расстоянии не найдено — ключом', async () => {
+      expect((await post('trade_open_remote', { name: 'Нет такого слайма' })).body).toMatchObject({ error: 'not_found', key: 'trade.remote_not_found', name: 'Нет такого слайма' });
+      const opened = await post('trade_open', { targetId: other.id });
+      expect(opened.body.ok).toBe(true);
+      const tradeId = opened.body.result.id;
+      let m = (await get('/api/trade')).body;
+      expect(m.trade.current).toMatchObject({ id: tradeId, remote: false, status: 'open', me: { id: slime.id }, other: { id: other.id }, mine: [], theirs: [], myOk: false, theirOk: false });
+      expect(m.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['trade_put', 'trade_confirm', 'trade_cancel']));
+      expect(m.actions.map((a) => a.name)).not.toContain('trade_open');
+      const put = m.actions.find((a) => a.name === 'trade_put' && a.typeKey === 'wood');
+      expect((await post('trade_put', { tradeId, itemId: put.itemId, quantity: 1 })).body.result).toEqual({ put: true });
+      m = (await get('/api/trade')).body;
+      expect(m.trade.current.mine).toEqual([expect.objectContaining({ typeKey: 'wood', quantity: 1 })]);
+      expect((await post('trade_take_back', { tradeId, itemId: m.trade.current.mine[0].id })).body.result).toEqual({ taken: true });
+      expect((await post('trade_confirm', { tradeId })).body.result).toEqual({ done: false });
+      expect((await get('/api/trade')).body.trade.current.myOk).toBe(true);
+      expect((await post('trade_cancel', { tradeId })).body.result).toEqual({ cancelled: true });
+      expect((await get('/api/trade')).body.trade.current).toBeNull();
+      expect((await items.countByType(database, slime.id)).wood).toBe(6);
+    });
+
+    test('квесты: у доски — мастер; повесить (эскроу из сумки), моё объявление, снять — монеты в ящик, забрать из ящика; сбор доски из списка', async () => {
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, boardCell.q, boardCell.r]);
+      const first = (await get('/api/trade')).body;
+      expect(first.quests.board).toMatchObject({ id: boardId, own: true, fee: { coin: 'coin_copper', amount: 2 }, open: [], posted: [], box: [] });
+      expect(first.quests.board.wizard.targets.gather).toContain('berries');
+      expect(first.market).toBeNull();
+      expect(first.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['quest_post', 'quest_fee']));
+      const before = (await items.countByType(database, slime.id)).coin_copper;
+      const posted = await post('quest_post', { template: 'gather', target: 'berries', n: 5, coin: 'coin_copper', amount: 2, days: 1, repeats: 1 });
+      expect(posted.body.result).toMatchObject({ fee: 0 });
+      const qid = posted.body.result.id;
+      expect((await items.countByType(database, slime.id)).coin_copper).toBe(before - 2);
+      let m = (await get('/api/trade')).body;
+      expect(m.quests.board.posted).toEqual([expect.objectContaining({ id: qid, template: 'gather', status: 'open', reward: { coin: 'coin_copper', amount: 2 }, title: expect.objectContaining({ ru: expect.stringMatching(/Ягоды.*×5/) }) })]);
+      expect(m.actions.find((a) => a.name === 'quest_cancel')).toEqual({ name: 'quest_cancel', id: qid });
+      expect((await post('quest_post', { template: 'gather', target: 'nope', n: 5, coin: 'coin_copper', amount: 2, days: 1 })).body.key).toBe('quest.error_bad_params');
+      expect((await post('quest_cancel', { id: qid })).body.result).toEqual({ cancelled: true });
+      m = (await get('/api/trade')).body;
+      expect(m.quests.board.box).toEqual([{ typeKey: 'coin_copper', quantity: 2 }]);
+      expect((await post('quest_pickup')).body.result).toEqual({ picked: true });
+      expect((await items.countByType(database, slime.id)).coin_copper).toBe(before);
+      expect((await post('quest_fee', { coin: 'coin_copper', amount: 7 })).status).toBe(400);
+      expect((await post('quest_fee', { coin: 'coin_copper', amount: 5 })).body.result).toEqual({ coin: 'coin_copper', amount: 5 });
+      expect((await get('/api/trade')).body.quests.board.fee.amount).toBe(5);
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, homeCell.q, homeCell.r]);
+    });
+
+    test('/api/realm: без земли — нет страны, присяга; ошибки ключами; отряд: позвать соседа; ПК в стартовой зоне закрыт', async () => {
+      let m = (await get('/api/realm')).body;
+      expect(m.realm).toMatchObject({ hasRealm: false, knight: false, country: null, ruler: true, pending: [], titles: [], vassals: [] });
+      expect(m.science).toBeNull();
+      expect(m.war).toMatchObject({ wars: [], calls: [], casus: [], siegeHere: false, rules: { holdDays: 3, coin: 'coin_copper' } });
+      expect(m.party).toMatchObject({ current: null, pending: [], max: 5 });
+      expect(m.pvp).toMatchObject({ starterZone: true, pkForbidden: false, outlaw: false, fight: null, targets: expect.arrayContaining([expect.objectContaining({ id: other.id, name: other.name, outlaw: false })]) });
+      const names = m.actions.map((a) => a.name);
+      expect(names).toEqual(expect.arrayContaining(['realm_propose', 'party_invite']));
+      expect(names).not.toContain('pvp_attack'); // стартовая зона
+      expect(names).not.toContain('war_declare');
+      expect((await post('realm_propose', { kind: 'oath', house: 'Нет такого рода' })).body).toEqual({ error: 'not_found', key: 'realm.error_not_found' });
+      expect((await post('realm_name', { name: 'Великая' })).body).toEqual({ error: 'no_realm', key: 'realm.error_no_realm' });
+      expect((await post('realm_tax', { houseId: 1, rate: 33 })).status).toBe(400);
+      expect((await post('war_declare', { casus: 'title', defenderId: 1, territoryId: 1 })).body.key).toBe('realm.error_no_realm');
+      expect((await post('party_invite', { name: 'Нет такого' })).body).toEqual({ error: 'not_found', key: 'party.error_not_found', max: 5 });
+      expect((await post('party_invite', { name: other.name })).body.result).toEqual({ invited: true });
+      m = (await get('/api/realm')).body;
+      expect(m.party.current).toMatchObject({ leader: true, guard: false, members: [{ id: slime.id, name: slime.name }] });
+      expect(m.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['party_guard', 'party_leave']));
+      expect((await post('party_guard')).body.result).toEqual({ guard: true });
+      expect((await post('party_leave')).body.result).toEqual({ left: true });
+      expect((await get('/api/realm')).body.party.current).toBeNull();
+      expect((await post('pvp_attack', { targetId: other.id })).body).toMatchObject({ error: 'starter_zone', key: 'pvp.error_starter_zone' });
+      expect((await post('pvp_turn', { action: 'melee' })).body).toMatchObject({ error: 'not_fighting', key: 'pvp.error_not_fighting' });
+      expect((await post('siege')).body.error).toBe('no_war');
+    });
+  });
 });

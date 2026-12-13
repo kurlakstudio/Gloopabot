@@ -19,7 +19,9 @@ const TABS: { to: string; key: string; icon: string }[] = [
   { to: '/work', key: 'web.nav_work', icon: '🔨' },
   { to: '/items', key: 'web.nav_items', icon: '🎒' },
   { to: '/afk', key: 'web.nav_afk', icon: '🧠' },
-  { to: '/house', key: 'web.nav_house', icon: '👪' }
+  { to: '/house', key: 'web.nav_house', icon: '👪' },
+  { to: '/trade', key: 'web.nav_trade', icon: '💰' },
+  { to: '/realm', key: 'web.nav_realm', icon: '🏳' }
 ];
 
 /**

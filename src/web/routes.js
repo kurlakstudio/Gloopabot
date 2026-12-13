@@ -13,6 +13,8 @@ const { mapView, imageSignature } = require('../views/mapView');
 const { biomeView, guestBiomeView } = require('../views/biomeView');
 const { afkView } = require('../views/afkView');
 const { houseView, buildingView } = require('../views/houseView');
+const { tradeView } = require('../views/tradeView');
+const { realmView } = require('../views/realmView');
 const { ActionError } = require('./actions');
 const compression = require('compression');
 
@@ -71,7 +73,7 @@ async function loginAs(database, { id, firstName, username, acceptLanguage }) {
   });
 }
 
-function createApiRouter({ database, houseEvents, actions, maps = null, inspiration = null, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
+function createApiRouter({ database, houseEvents, actions, maps = null, inspiration = null, trade = null, pvp = null, heartbeatMs = SSE_HEARTBEAT_MS, botUsername = botUsernameResolver() }) {
   const api = express.Router();
   api.use(express.json({ limit: '64kb' }));
   api.use(session.sessionMiddleware);
@@ -160,6 +162,21 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     const me = await loadMe(database, req.userId);
     if (!me) return res.status(401).json({ error: 'unauthorized' });
     const data = await buildingView(database, me, req.query.slime ?? me.slime?.id, Number(req.params.bid));
+    if (!data) return res.status(404).json({ error: 'not_found' });
+    return res.json(data);
+  }));
+  // 💰 Торг и 🏳 Страна (этап 6).
+  api.get('/trade/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const data = await tradeView(database, me, req.params.id ?? me.slime?.id, { trade });
+    if (!data) return res.status(404).json({ error: 'not_found' });
+    return res.json(data);
+  }));
+  api.get('/realm/:id?', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const data = await realmView(database, me, req.params.id ?? me.slime?.id, { pvp });
     if (!data) return res.status(404).json({ error: 'not_found' });
     return res.json(data);
   }));
