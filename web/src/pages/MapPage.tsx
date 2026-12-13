@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type BiomeView, type Dir, type GotoTarget, type MapView, type Named } from '../lib/api';
 import { useLocale } from '../lib/locale';
@@ -6,7 +6,7 @@ import { ARROWS, actionLabel, msText, placeName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
-import { MapCanvas } from '../components/MapCanvas';
+import { MapCanvas, canLive } from '../components/MapCanvas';
 import { clockOffset } from '../lib/motion';
 import { Html } from '../components/Html';
 
@@ -30,7 +30,10 @@ function targetLabel(t: (k: string, p?: Record<string, string | number | undefin
 export function MapPage() {
   const { t, lang } = useLocale();
   const { slimeId } = useSelectedSlime();
-  const view = useQuery({ queryKey: ['map', slimeId, lang], queryFn: () => api<MapView>(`${screenPath('map', slimeId)}?lang=${lang}`) });
+  // Живая карта (WebGL/canvas есть) — широкая сцена под камеру; иначе — сцена бота картинкой.
+  const wide = useMemo(canLive, []);
+  const viewParam = wide ? '&view=wide' : '';
+  const view = useQuery({ queryKey: ['map', slimeId, lang], queryFn: () => api<MapView>(`${screenPath('map', slimeId)}?lang=${lang}${viewParam}`) });
   const [showBiome, setShowBiome] = useState(false);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const action = useAction(slimeId);
@@ -60,7 +63,7 @@ export function MapPage() {
   const gotoActions = m.actions.filter((a): a is Extract<Action, { name: 'goto' }> => a.name === 'goto');
   const targetOf = (key: string) => m.targets!.find((g) => g.key === key)!;
   const wp = m.waypoints!;
-  const imageBase = m.scene ? `/api/map/image/${m.slime.id}?lang=${lang}` : null;
+  const imageBase = m.scene ? `/api/map/image/${m.slime.id}?lang=${lang}${viewParam}` : null;
 
   const ownerLine = () => {
     if (cell.starterZone) return t('land.starter');

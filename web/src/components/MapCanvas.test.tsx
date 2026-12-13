@@ -60,3 +60,42 @@ describe('MapCanvas (живой режим)', () => {
     ctx.mockRestore();
   });
 });
+
+describe('MapCanvas (камера, широкая сцена)', () => {
+  test('гексы смотрят окном камеры вокруг своего слайма; плашка сезона, рамка и кнопки — поверх', () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome');
+    const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never);
+    const wide: MapScene = {
+      ...scene, width: 1760, height: 1300, view: 'wide', chrome: false,
+      tiles: [tile(0, 0, 880, 660), tile(1, 0, 1053, 660)],
+      objects: [{ ...scene.objects[0], x: 880, y: 660 }],
+      weather: { season: 'spring', kind: 'rain', seed: 1, centerY: 660, top: 60, lines: ['Весна, день 7', 'Дождь до 14:24'], images: { cloud: '/c.png', fog: '/f.png' } }
+    };
+    const { container, getByText, getByLabelText } = render(
+      <MapCanvas scene={wide} imageBase="/api/map/image/7?lang=ru&view=wide" center={{ q: 0, r: 0 }} route={[]} onPick={null} lang="ru" />
+    );
+    // Окно 900×860 при масштабе 1, слайм — в 450, 500 окна (ниже середины, как у бота).
+    expect(container.querySelector('svg.map-overlay')?.getAttribute('viewBox')).toBe('430.00 160.00 900.00 860.00');
+    expect(container.querySelector('.map-stack')).toHaveClass('map-camera');
+    expect(container.querySelector('.map-frame')).toBeInTheDocument();
+    expect(getByText('Весна, день 7')).toBeInTheDocument();
+    expect(getByText('Дождь до 14:24')).toBeInTheDocument();
+    for (const key of ['web.map_zoom_in', 'web.map_zoom_out', 'web.map_follow']) expect(getByLabelText(key)).toBeInTheDocument();
+    expect(getByLabelText('web.map_follow')).toHaveAttribute('aria-pressed', 'true');
+    // Заставка — картинка целиком, кадрированная окном: ширина сцены / ширина окна.
+    const ph = container.querySelector('img.map-placeholder') as HTMLImageElement;
+    expect(ph.getAttribute('src')).toBe('/api/map/image/7?lang=ru&view=wide&v=sig1');
+    expect(ph.style.width).toBe(`${(1760 / 900) * 100}%`);
+    ua.mockRestore();
+    ctx.mockRestore();
+  });
+
+  test('сцена бота (chrome) — без своей плашки и рамки: они на картинке', () => {
+    const { container } = render(
+      <MapCanvas scene={{ ...scene, chrome: true, view: 'bot' }} imageBase="/api/map/image/7?lang=ru" center={{ q: 0, r: 0 }} route={[]} onPick={null} lang="ru" />
+    );
+    expect(container.querySelector('.map-frame')).toBeNull();
+    expect(container.querySelector('.map-badge')).toBeNull();
+    expect(container.querySelector('.map-controls')).toBeNull();   // jsdom — без живого слоя, без камеры
+  });
+});

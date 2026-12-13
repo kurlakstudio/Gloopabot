@@ -271,6 +271,8 @@ export interface MapTile {
 export interface MapContextTile { q: number; r: number; xy: XY; x: number; y: number; terrain: string; distance: number; passable: boolean; flooded?: boolean }
 export interface MapScene {
   signature: string; width: number; height: number; hex: { size: number; squash: number };
+  /** Вид сцены: bot — как картинка бота; wide — широкая под камеру (без плашки и рамки на картинке). */
+  view?: 'bot' | 'wide'; chrome?: boolean;
   tiles: MapTile[]; context: MapContextTile[];
   labels: { territoryId: number; text: string; x: number; y: number }[];
   realmLabels: { text: string; own: boolean; color: string; x: number; y: number }[];
@@ -283,6 +285,8 @@ export interface MapScene {
 }
 export interface MapWeather {
   season: string; kind: string; seed: number; centerY: number; top: number;
+  /** Строки плашки сезона и погоды (в широком виде её рисует сайт). */
+  lines?: string[];
   images: { cloud: string; fog: string };
 }
 export interface MapObject {

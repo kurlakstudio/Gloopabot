@@ -73,9 +73,10 @@ function clearAssetCache() {
   outlineCache.clear();
 }
 
-// Сезон и погода текущего кадра (рисуем синхронно — один кадр за раз).
+// Сезон, погода и размер листа текущего кадра (рисуем синхронно — один кадр за раз).
 let SEASON = null;
 let WEATHER = null;
+let FRAME = { w: MAP_RENDER.width, h: MAP_RENDER.height };
 
 // key@season → перекрашенный холст (зелень по сезону); считается один раз на процесс.
 const seasonalCache = new Map();
@@ -381,7 +382,7 @@ function drawTile(ctx, t) {
   drawTransitions(ctx, t, pts);
   drawSurfaceLayers(ctx, t);
   // Один градиент на всю картинку — иначе у каждой клетки свой перепад яркости и виден шов.
-  const light = ctx.createLinearGradient(0, 0, MAP_RENDER.width, MAP_RENDER.height);
+  const light = ctx.createLinearGradient(0, 0, FRAME.w, FRAME.h);
   light.addColorStop(0, 'rgba(255, 250, 230, 0.16)');
   light.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
   ctx.fillStyle = light;
@@ -1036,6 +1037,7 @@ function renderMapScene(scene, { layer = 'all' } = {}) {
   const ctx = cv.getContext('2d');
   SEASON = scene.climate?.season || null;
   WEATHER = scene.climate?.weather || null;
+  FRAME = { w: scene.width, h: scene.height };
   framePatterns.clear();
   if (layer !== 'top') drawGround(ctx, scene);
   if (layer === 'all') {
@@ -1053,8 +1055,11 @@ function renderMapScene(scene, { layer = 'all' } = {}) {
   for (const t of scene.tiles) drawCoords(ctx, t);
   for (const l of scene.labels) drawLabel(ctx, l);
   for (const l of scene.realmLabels || []) drawRealmLabel(ctx, l);
-  atmosphere.drawClimateBadge(ctx, scene, { font: FONT_FAMILY, ink: INK });
-  drawFrame(ctx, scene);
+  // Широкий вид сайта (chrome: false) — без плашки и рамки: их сайт рисует поверх камеры.
+  if (scene.chrome !== false) {
+    atmosphere.drawClimateBadge(ctx, scene, { font: FONT_FAMILY, ink: INK });
+    drawFrame(ctx, scene);
+  }
   return layer === 'top' ? cv.toBuffer('image/png') : cv.toBuffer('image/jpeg', { quality: MAP_RENDER.jpegQuality });
 }
 

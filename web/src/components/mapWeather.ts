@@ -14,7 +14,7 @@ type Pixi = typeof import('pixi.js');
 export interface WeatherLayer {
   /** Вода: класть над землёй, под тенями и объектами. */
   water: Container;
-  /** Небо: над объектами, под слоем верха (подписи, рамка). */
+  /** Небо: в координатах окна камеры, поверх карты (под плашкой и кнопками сайта). */
   sky: Container;
   update(dtMs: number, now: number): void;
   destroy(): void;
@@ -187,9 +187,14 @@ interface Life { s: Sprite; age: number; life: number; peak: number }
  * Собрать погоду и воду сцены (не прикрепляя к сцене Pixi — это делает MapStage одним кадром).
  * reduced — без движения: всё стоит, без молний.
  */
-export async function createWeather(PIXI: Pixi, scene: MapScene, reduced: boolean): Promise<WeatherLayer> {
-  const W = scene.width;
-  const H = scene.height;
+export async function createWeather(PIXI: Pixi, scene: MapScene, view: { w: number; h: number }, reduced: boolean): Promise<WeatherLayer> {
+  // Вода — в координатах сцены (едет и масштабируется с камерой), небо — в координатах окна камеры:
+  // дождь, туман, лучи и иней не приближаются вместе с картой.
+  const SW = scene.width;
+  const SH = scene.height;
+  const W = view.w;
+  const H = view.h;
+  const skyCenterY = Math.round(H / 2 + 70);   // свой слайм в окне — ниже середины (camera.SELF_OFFSET_Y)
   const w = scene.weather ?? null;
   const plan: WeatherPlan = weatherPlan(w?.kind ?? 'clear', w?.season ?? 'summer');
   const rand = seeded(w?.seed ?? 1);
@@ -213,7 +218,7 @@ export async function createWeather(PIXI: Pixi, scene: MapScene, reduced: boolea
     const waves = waveTexture(PIXI);
     const layers: { t: TilingSprite; dir: number; k: number }[] = [];
     for (const [scale, dir, k, alpha] of [[1, 1, 1, 1], [1.35, -1, 0.7, 0.7]] as const) {
-      const t = new PIXI.TilingSprite({ texture: waves, width: W, height: H });
+      const t = new PIXI.TilingSprite({ texture: waves, width: SW, height: SH });
       t.tileScale.set(scale, scale * squash);
       t.blendMode = 'add';
       t.tint = 0xcfe8ff;
@@ -315,7 +320,7 @@ export async function createWeather(PIXI: Pixi, scene: MapScene, reduced: boolea
   }
 
   if (plan.fog && fogTex) {
-    const veil = new PIXI.Sprite(veilTexture(PIXI, W, H, w!.centerY));
+    const veil = new PIXI.Sprite(veilTexture(PIXI, W, H, skyCenterY));
     veil.width = W;
     veil.height = H;
     veil.alpha = plan.fog.veil / 0.78;
@@ -327,7 +332,7 @@ export async function createWeather(PIXI: Pixi, scene: MapScene, reduced: boolea
       s.width = bw;
       s.height = bw * (0.8 + rand() * 0.5);
       s.alpha = 0.4 + rand() * 0.35;
-      s.y = w!.centerY - 380 + i * 75 + (rand() - 0.5) * 40;
+      s.y = skyCenterY - 380 + i * 75 + (rand() - 0.5) * 40;
       sky.addChild(s);
       banks.push({ s, speed: (6 + rand() * 10) * (i % 2 ? 1 : -1), base: rand() * (W + bw), span: W + bw });
     }

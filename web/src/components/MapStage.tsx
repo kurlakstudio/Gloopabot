@@ -6,6 +6,7 @@ import {
   type Pt, type QR, type StepTiming
 } from '../lib/motion';
 import { createWeather, preloadWeather, type WeatherLayer } from './mapWeather';
+import { clampCamera, followTarget, rectOf, stepRig, VIEW, type Camera, type CameraRig } from '../lib/camera';
 
 // Живая карта (docs/tech/web-client.md §3.5) целиком на PixiJS (WebGL, без него — canvas): слой земли,
 // тени, объекты, слой верха (серверные картинки ?layer=ground|top) и пунктир пути — в одной сцене,
@@ -83,6 +84,10 @@ interface Props {
   /** Остаток пути после текущего шага — центры клеток сцены. */
   route: Pt[];
   reduced: boolean;
+  /** Камера (общая с MapCanvas): окно VIEW на сцену. */
+  rig: CameraRig;
+  /** Камера сдвинулась — подогнать SVG-гексы и подсказку (без перерисовки React). */
+  onCamera: (cam: Camera) => void;
   /** Первая сцена нарисована — можно убрать заставку. */
   onReady: () => void;
   /** Pixi не поднялся (нет WebGL и canvas, ошибка) — показать картинку целиком. */
@@ -95,6 +100,7 @@ interface Idle {
 }
 interface Live {
   app: Application;
+  world: Container;
   ground: Sprite; water: Container; shadows: Container; objects: Container; overlay: Container; sky: Container; top: Sprite;
   weather: WeatherLayer | null;
   route: Graphics;
@@ -107,11 +113,11 @@ interface Live {
   dust: Dust[];
 }
 
-export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onReady, onFail }: Props) {
+export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, rig, onCamera, onReady, onFail }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<Live | null>(null);
-  const props = useRef({ scene, imageBase, step, offsetMs, route, reduced });
-  props.current = { scene, imageBase, step, offsetMs, route, reduced };
+  const props = useRef({ scene, imageBase, step, offsetMs, route, reduced, rig, onCamera });
+  props.current = { scene, imageBase, step, offsetMs, route, reduced, rig, onCamera };
   const built = useRef<MapScene | null>(null);
   const failRef = useRef(onFail);
   failRef.current = onFail;
@@ -126,16 +132,18 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
       try {
         const PIXI = await loadPixi();
         app = new PIXI.Application();
+        // Холст — окно камеры (VIEW), сцена внутри world двигается и масштабируется камерой.
         await app.init({
-          width: scene.width, height: scene.height, backgroundAlpha: 0, antialias: true,
+          width: VIEW.w, height: VIEW.h, backgroundAlpha: 0, antialias: true,
           resolution: Math.min(window.devicePixelRatio || 1, 2), autoDensity: false, preference: ['webgl', 'canvas']
         });
         if (cancelled) { app.destroy(true, { children: true }); return; }
         const canvas = app.canvas;
         canvas.className = 'map-layer map-live';
         host.current?.appendChild(canvas);
-        // Порядок: земля → вода (рябь) → тени → объекты → пыль → небо (погода) → верх (полоски,
-        // подписи, рамка) → путь.
+        // Мир (камера): земля → вода (рябь) → тени → объекты → пыль → верх (полоски, подписи) → путь;
+        // поверх мира, в координатах окна, — небо (погода).
+        const world = new PIXI.Container();
         const ground = new PIXI.Sprite(PIXI.Texture.EMPTY);
         const water = new PIXI.Container();
         const shadows = new PIXI.Container();
@@ -145,9 +153,10 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
         const sky = new PIXI.Container();
         const top = new PIXI.Sprite(PIXI.Texture.EMPTY);
         const routeG = new PIXI.Graphics();
-        app.stage.addChild(ground, water, shadows, objects, overlay, sky, top, routeG);
+        world.addChild(ground, water, shadows, objects, overlay, top, routeG);
+        app.stage.addChild(world, sky);
         const l: Live = {
-          app, ground, water, shadows, objects, overlay, sky, top, weather: null, route: routeG, layers: [],
+          app, world, ground, water, shadows, objects, overlay, sky, top, weather: null, route: routeG, layers: [],
           self: null, idle: [], ys: [], cur: null, lastHop: -1, dust: []
         };
         live.current = l;
@@ -192,7 +201,7 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
     const groundUrl = layerUrl(base, sc, 'ground');
     const topUrl = layerUrl(base, sc, 'top');
     const [groundTex, topTex, weather] = await Promise.all([
-      loadInto(layerTextures, groundUrl), loadInto(layerTextures, topUrl), createWeather(PIXI, sc, props.current.reduced),
+      loadInto(layerTextures, groundUrl), loadInto(layerTextures, topUrl), createWeather(PIXI, sc, VIEW, props.current.reduced),
       ...sc.objects.flatMap((o) => [o.sprite, o.shadow]).map(async (u) => { tex.set(u, await loadTexture(u)); })
     ]);
     if (live.current !== l || built.current !== sc) { weather.destroy(); return; }
@@ -257,8 +266,17 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
       const shift = sceneShift(prev.tiles, sc.tiles, centerOf(sc));
       const moved = shift ? { x: keepCur.x - shift.x, y: keepCur.y - shift.y } : keepCur;
       if (Math.hypot(moved.x - selfCenter.x, moved.y - selfCenter.y) < 250) cur = moved;
+      // Камера — туда же: та же точка мира остаётся в том же месте окна, карта не прыгает.
+      if (shift && cur) {
+        const r = props.current.rig;
+        r.cam = { ...r.cam, x: r.cam.x - shift.x, y: r.cam.y - shift.y };
+        if (r.target) r.target = { ...r.target, x: r.target.x - shift.x, y: r.target.y - shift.y };
+      }
     }
     l.cur = cur;
+    // Другой слайм или прыжок через карту: камера сразу к своему слайму, без проезда через лист.
+    const r = props.current.rig;
+    if (!cur && selfCenter && r.follow) r.cam = clampCamera(followTarget({ x: selfCenter.x, y: selfCenter.y }, r.zoom), { w: sc.width, h: sc.height });
   }
 
   /** Кадр: дыхание, шаг своего слайма, пунктир пути, пыль. */
@@ -318,6 +336,12 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, onR
       self.ring.zIndex = self.sprite.zIndex - 0.01;
       self.ring.alpha = rd ? 1 : 0.7 + 0.3 * Math.sin(now / 320);
     }
+    // Камера: за слаймом или к цели кнопки, в пределах сцены; мир — под окно камеры.
+    const cam = stepRig(props.current.rig, l.cur, { w: sc.width, h: sc.height }, dt, rd);
+    const view = rectOf(cam);
+    l.world.scale.set(cam.zoom);
+    l.world.position.set(-view.x * cam.zoom, -view.y * cam.zoom);
+    props.current.onCamera(cam);
     // Пунктир пути: от слайма через оставшиеся клетки, бежит вперёд.
     l.route.clear();
     if (rt.length && l.cur) {

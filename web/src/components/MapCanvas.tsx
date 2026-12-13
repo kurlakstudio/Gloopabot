@@ -1,15 +1,19 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MapScene, MapTile, MapContextTile, MapMotion } from '../lib/api';
 import { hexPointsAttr } from '../lib/hexmap';
 import { useLocale } from '../lib/locale';
-import { sceneShift, stepTiming, type Pt } from '../lib/motion';
+import { stepTiming, type Pt } from '../lib/motion';
+import {
+  clampCamera, fitZoom, MAX_ZOOM, newRig, panBy, rectOf, sceneToView, VIEW, viewBoxOf, ZOOM_STEP, zoomAt,
+  type Camera, type CameraRig
+} from '../lib/camera';
 import { MapStage, layerUrl as buildLayerUrl, preloadScene } from './MapStage';
 
 type AnyTile = MapTile | MapContextTile;
 
 interface Props {
   scene: MapScene;
-  /** Адрес картинки сцены без слоя и подписи: /api/map/image/<id>?lang=… */
+  /** Адрес картинки сцены без слоя и подписи: /api/map/image/<id>?lang=…[&view=wide] */
   imageBase: string;
   center: { q: number; r: number };
   route: { q: number; r: number }[];
@@ -26,8 +30,8 @@ function isInner(t: AnyTile): t is MapTile {
   return 'icons' in t;
 }
 
-/** Живой слой: нужен WebGL или canvas 2D и браузер, а не тестовый jsdom. */
-function canLive(): boolean {
+/** Живой слой: нужен WebGL или canvas 2D и браузер, а не тестовый jsdom. MapPage по нему просит широкую сцену. */
+export function canLive(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (/jsdom/i.test(navigator.userAgent)) return false;
   const c = document.createElement('canvas');
@@ -48,33 +52,47 @@ function loadImage(src: string): Promise<void> {
   return img.decode().catch(() => undefined);
 }
 
-const PAN_MS = 700;
+/** Сдвиг пальца/мыши, после которого это уже перетаскивание, а не клик по клетке. */
+const DRAG_PX = 6;
+/** Колесо: во сколько раз на единицу deltaY. */
+const WHEEL_K = 0.0015;
 
 interface Shown { scene: MapScene; center: { q: number; r: number } }
 
+const selfOf = (sc: MapScene): Pt | null => {
+  const o = sc.objects.find((x) => x.self);
+  return o ? { x: o.x, y: o.y } : null;
+};
+
 /**
- * Карта окрестности. Живая (docs/tech/web-client.md §3.5): слой земли JPEG (?layer=ground) → объекты
- * на PixiJS (MapStage: дыхание, прыжки по пути, пунктир) → слой верха PNG (?layer=top: полоски,
- * погода, подписи, рамка) → SVG с гексами для наведения и клика. Сменилась клетка — новая сцена
- * въезжает со сдвигом, старая уезжает под ней. Без WebGL/canvas — картинка целиком, как в боте.
+ * Карта окрестности. Живая (docs/tech/web-client.md §3.5): широкая сцена (радиус 4) на PixiJS —
+ * MapStage рисует землю, воду, объекты, слой подписей и погоду; камера (окно VIEW, как лист бота)
+ * ведёт за своим слаймом, карту можно таскать, приближать колесом, щипком и кнопками, «🎯» —
+ * вернуться к слайму. SVG-гексы для наведения и клика смотрят тем же окном (viewBox). Плашка
+ * сезона и рамка листа — поверх камеры. Без WebGL/canvas — картинка целиком, как в боте.
  */
 export function MapCanvas({ scene, imageBase, center, route, motion = null, offsetMs = 0, onPick, lang }: Props) {
   const { t } = useLocale();
   const [live, setLive] = useState<boolean>(canLive);
   const reduced = useMemo(prefersReduced, []);
   const [shown, setShown] = useState<Shown>({ scene, center });
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
-  const [ghost, setGhost] = useState<{ scene: MapScene; shift: Pt } | null>(null);
   const stackRef = useRef<HTMLDivElement>(null);
-  const ghostRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<AnyTile | null>(null);
+  const hoverRef = useRef<AnyTile | null>(null);
+  hoverRef.current = hover;
   // Pixi нарисовал первую сцену: до того — заставка, картинка целиком.
   const [stageReady, setStageReady] = useState(false);
+  const rigRef = useRef<CameraRig | null>(null);
+  if (!rigRef.current) rigRef.current = newRig(selfOf(scene), { w: scene.width, h: scene.height });
+  const rig = rigRef.current;
+  const [follow, setFollow] = useState(true);
 
   const layerUrl = (sc: MapScene, layer: 'ground' | 'top' | null) => buildLayerUrl(imageBase, sc, layer);
 
-  // Новая сцена: дождаться слоёв и спрайтов, потом показать (без мигания пустой земли).
+  // Новая сцена: дождаться слоёв и спрайтов, потом показать (без мигания пустой земли); камеру
+  // MapStage сдвигает сам — та же точка мира остаётся на месте окна.
   useEffect(() => {
     if (scene.signature === shown.scene.signature) {
       if (scene !== shown.scene) setShown({ scene, center });
@@ -84,9 +102,6 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
     const ready = live ? preloadScene(scene, imageBase) : loadImage(layerUrl(scene, null));
     ready.then(() => {
       if (cancelled) return;
-      const prev = shownRef.current.scene;
-      const shift = live && !reduced ? sceneShift(prev.tiles, scene.tiles, center) : null;
-      setGhost(shift ? { scene: prev, shift } : null);
       setShown({ scene, center });
       setHover(null);
     });
@@ -94,21 +109,96 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, live]);
 
-  // Проезд: новая сцена от старого места к своему, старая — под ней в ту же сторону.
-  useLayoutEffect(() => {
-    if (!ghost) return;
-    const { width: W, height: H } = shown.scene;
-    const pct = (p: Pt, k: number) => `translate(${(p.x / W) * 100 * k}%, ${(p.y / H) * 100 * k}%)`;
-    const opts: KeyframeAnimationOptions = { duration: PAN_MS, easing: 'cubic-bezier(.3,.7,.2,1)' };
-    const anims = [
-      stackRef.current?.animate?.([{ transform: pct(ghost.shift, 1) }, { transform: 'translate(0, 0)' }], opts),
-      ghostRef.current?.animate?.([{ transform: 'translate(0, 0)' }, { transform: pct(ghost.shift, -1) }], opts)
-    ];
-    const done = window.setTimeout(() => setGhost(null), PAN_MS);
-    return () => { window.clearTimeout(done); anims.forEach((a) => a?.cancel()); };
-  }, [ghost, shown.scene]);
-
   const sc = shown.scene;
+  const size2 = { w: sc.width, h: sc.height };
+
+  /** Камера сдвинулась (кадр Pixi): окно SVG и подсказка — следом, без перерисовки React. */
+  const onCamera = useCallback((cam: Camera) => {
+    svgRef.current?.setAttribute('viewBox', viewBoxOf(cam));
+    const h = hoverRef.current;
+    if (h && tipRef.current) {
+      const v = sceneToView(cam, h);
+      tipRef.current.style.left = `${(v.x / VIEW.w) * 100}%`;
+      tipRef.current.style.top = `${(v.y / VIEW.h) * 100}%`;
+    }
+  }, []);
+
+  // ── Ввод: перетаскивание, щипок, колесо, кнопки ──────────────────────────
+  const pointers = useRef(new Map<number, Pt>());
+  const gesture = useRef({ travel: 0, pinch: 0, suppressClick: false });
+  const toView = (e: { clientX: number; clientY: number }): Pt => {
+    const r = stackRef.current!.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * VIEW.w, y: ((e.clientY - r.top) / r.height) * VIEW.h };
+  };
+  const stopFollowing = () => {
+    if (rig.follow) { rig.follow = false; setFollow(false); }
+    rig.target = null;
+  };
+  const zoomBy = (factor: number, anchor: Pt | null) => {
+    const min = fitZoom(size2);
+    if (rig.follow) rig.zoom = Math.min(MAX_ZOOM, Math.max(min, rig.zoom * factor));
+    else {
+      const base = rig.target ?? rig.cam;
+      const next = clampCamera(zoomAt(base, factor, anchor ?? { x: VIEW.w / 2, y: VIEW.h / 2 }), size2);
+      if (anchor) { rig.cam = next; rig.target = null; } else rig.target = next;
+    }
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!live) return;
+    pointers.current.set(e.pointerId, toView(e));
+    if (pointers.current.size === 1) gesture.current.travel = 0;
+    gesture.current.pinch = 0;
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    const p = toView(e);
+    pointers.current.set(e.pointerId, p);
+    const g = gesture.current;
+    if (pointers.current.size === 1) {
+      const dx = p.x - prev.x;
+      const dy = p.y - prev.y;
+      g.travel += Math.hypot(dx, dy);
+      if (g.travel < DRAG_PX) return;
+      if (!stackRef.current?.hasPointerCapture(e.pointerId)) stackRef.current?.setPointerCapture(e.pointerId);
+      stopFollowing();
+      rig.cam = clampCamera(panBy(rig.cam, dx, dy), size2);
+    } else if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (g.pinch > 0) zoomBy(dist / g.pinch, rig.follow ? null : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      g.pinch = dist;
+      g.travel = DRAG_PX;
+    }
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    gesture.current.pinch = 0;
+    if (gesture.current.travel >= DRAG_PX) {
+      // Отпустили после перетаскивания — это не клик по клетке.
+      gesture.current.suppressClick = true;
+      window.setTimeout(() => { gesture.current.suppressClick = false; }, 0);
+    }
+  };
+
+  // Колесо — масштаб (не прокрутка страницы, пока курсор над картой); следуя — вокруг слайма.
+  useEffect(() => {
+    const el = stackRef.current;
+    if (!el || !live) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy(Math.exp(-e.deltaY * WHEEL_K), rig.follow ? null : toView(e));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, sc]);
+
+  // «🎯» — снова за слаймом, с тем масштабом, что сейчас на экране.
+  const recenter = () => { rig.zoom = (rig.target ?? rig.cam).zoom; rig.follow = true; rig.target = null; setFollow(true); };
+
+  // ── Геометрия для гексов и подсказки ─────────────────────────────────────
   const { size, squash } = sc.hex;
   const all: AnyTile[] = useMemo(() => [...sc.context, ...sc.tiles], [sc]);
   const labelOf = useMemo(() => new Map(sc.labels.map((l) => [l.territoryId, l.text])), [sc]);
@@ -135,31 +225,36 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
   };
 
   const clickable = (x: AnyTile) => Boolean(onPick) && x.passable && !(x.q === shown.center.q && x.r === shown.center.r);
+  // В живом режиме окно — камера (VIEW), иначе — вся картинка.
+  const cam = rig.cam;
+  const viewBox = live ? viewBoxOf(cam) : `0 0 ${sc.width} ${sc.height}`;
+  const tipAt = hover ? (live ? sceneToView(cam, hover) : { x: (hover.x / sc.width) * VIEW.w, y: (hover.y / sc.height) * VIEW.h }) : null;
+  const rect = rectOf(cam);
+  const chromeless = live && !sc.chrome;
   return (
     <div className={`map-wrap${live ? ' map-animated' : ''}`} lang={lang}>
-      {ghost && (
-        <div ref={ghostRef} className="map-ghost" aria-hidden="true">
-          <img src={layerUrl(ghost.scene, 'ground')} alt="" className="map-img" draggable={false} />
-          <img src={layerUrl(ghost.scene, 'top')} alt="" className="map-layer" draggable={false} />
-        </div>
-      )}
-      <div ref={stackRef} className="map-stack" style={live ? { aspectRatio: `${sc.width} / ${sc.height}` } : undefined}>
+      <div ref={stackRef} className={`map-stack${live ? ' map-camera' : ''}`}
+        style={{ aspectRatio: live ? `${VIEW.w} / ${VIEW.h}` : `${sc.width} / ${sc.height}` }}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         {live ? (
           <>
-            {/* Вся сцена — в Pixi (земля, объекты, верх): подмена за один кадр, без мигания <img>. */}
-            {!stageReady && <img src={layerUrl(sc, null)} alt="" className="map-layer" draggable={false} />}
+            {/* Заставка до первой сцены Pixi: картинка целиком, кадрированная окном камеры. */}
+            {!stageReady && (
+              <img src={layerUrl(sc, null)} alt="" className="map-placeholder" draggable={false}
+                style={{ width: `${(sc.width / rect.w) * 100}%`, left: `${(-rect.x / rect.w) * 100}%`, top: `${(-rect.y / rect.h) * 100}%` }} />
+            )}
             <MapStage scene={sc} imageBase={imageBase} step={step} offsetMs={offsetMs} route={livePts} reduced={reduced}
-              onReady={() => setStageReady(true)} onFail={() => setLive(false)} />
+              rig={rig} onCamera={onCamera} onReady={() => setStageReady(true)} onFail={() => setLive(false)} />
           </>
         ) : (
           <img src={layerUrl(sc, null)} alt="" className="map-img" draggable={false} />
         )}
-        <svg className="map-overlay" viewBox={`0 0 ${sc.width} ${sc.height}`} preserveAspectRatio="xMidYMid meet">
+        <svg ref={svgRef} className="map-overlay" viewBox={viewBox} preserveAspectRatio="xMidYMid meet">
           {all.map((x) => (
             <polygon key={`${x.q},${x.r}`} points={hexPointsAttr(x.x, x.y, size, squash)} data-cell={`${x.q},${x.r}`}
               className={`hex ${clickable(x) ? 'go' : ''} ${hover === x ? 'hover' : ''}`}
               onMouseEnter={() => setHover(x)} onMouseLeave={() => setHover((h) => (h === x ? null : h))}
-              onClick={() => { if (clickable(x) && onPick) onPick(x); }} />
+              onClick={() => { if (!gesture.current.suppressClick && clickable(x) && onPick) onPick(x); }} />
           ))}
           {!live && routePts.length > 0 && self && (
             <polyline className="route" points={[self, ...routePts].map((p) => `${p.x},${p.y}`).join(' ')} />
@@ -167,8 +262,23 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
           {self && <polygon className="hex self" points={hexPointsAttr(self.x, self.y, size, squash)} />}
         </svg>
       </div>
-      {hover && (
-        <div className="map-tip" style={{ left: `${(hover.x / sc.width) * 100}%`, top: `${(hover.y / sc.height) * 100}%` }}>
+      {chromeless && (
+        <>
+          <div className="map-frame" aria-hidden="true" />
+          {sc.weather?.lines?.length ? (
+            <div className="map-badge">{sc.weather.lines.map((line, i) => <div key={i} className={i ? 'muted' : ''}>{line}</div>)}</div>
+          ) : null}
+        </>
+      )}
+      {live && (
+        <div className="map-controls">
+          <button type="button" className="btn small" title={t('web.map_zoom_in')} aria-label={t('web.map_zoom_in')} onClick={() => zoomBy(ZOOM_STEP, null)}>+</button>
+          <button type="button" className="btn small" title={t('web.map_zoom_out')} aria-label={t('web.map_zoom_out')} onClick={() => zoomBy(1 / ZOOM_STEP, null)}>−</button>
+          <button type="button" className={`btn small${follow ? ' on' : ''}`} title={t('web.map_follow')} aria-label={t('web.map_follow')} aria-pressed={follow} onClick={recenter}>🎯</button>
+        </div>
+      )}
+      {hover && tipAt && (
+        <div ref={tipRef} className="map-tip" style={{ left: `${(tipAt.x / VIEW.w) * 100}%`, top: `${(tipAt.y / VIEW.h) * 100}%` }}>
           {info(hover).map((line, i) => <div key={i}>{line}</div>)}
           {clickable(hover) && <div className="muted">{t('web.map_click_go')}</div>}
         </div>

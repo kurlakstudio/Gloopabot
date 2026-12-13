@@ -334,6 +334,16 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(cloud.headers['content-type']).toBe('image/png');
       expect(cloud.headers['cache-control']).toBe('public, max-age=31536000, immutable');
       expect((await request(app).get('/api/map/assets/weather/nope.png')).status).toBe(404);
+      // Широкий вид под камеру: радиус 4, без плашки и рамки; картинка того же вида — своя подпись.
+      const wide = (await get('/api/map?lang=ru&view=wide')).body;
+      expect(wide.scene).toMatchObject({ view: 'wide', chrome: false, width: 1760, height: 1300 });
+      expect(wide.scene.tiles.length).toBeGreaterThan(m.scene.tiles.length);
+      expect(wide.scene.signature).not.toBe(m.scene.signature);
+      expect(wide.scene.weather.lines.length).toBe(2);
+      const wideGround = await get(`/api/map/image?lang=ru&view=wide&layer=ground&v=${wide.scene.signature}`);
+      expect(wideGround.status).toBe(200);
+      expect(wideGround.headers.etag).toBe(`"${wide.scene.signature}-ground"`);
+      expect((await get('/api/map?lang=ru&view=huge')).body.scene.view).toBe('bot');
       expect((await request(app).get('/api/map/assets/..%2F..%2Fconstants%2Fmap-render.js')).status).not.toBe(200);
     });
 

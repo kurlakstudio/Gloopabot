@@ -14,7 +14,7 @@ const mapScene = require('./mapScene');
 const { territoryRulers } = require('./biomeMap');
 const { translate } = require('../locales');
 const defaultRenderer = require('./mapRenderer');
-const { MAP_RENDER } = require('../constants/map-render');
+const { MAP_RENDER, MAP_VIEWS } = require('../constants/map-render');
 
 const ASSETS_VERSION_TTL_MS = 60 * 1000;
 
@@ -45,11 +45,12 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
   }
 
   /** Данные окрестности и сцена для слайма. */
-  async function sceneFor(db, slime, lang) {
+  /** Сцена окрестности слайма; view — MAP_VIEWS.bot (картинка бота) или MAP_VIEWS.wide (живая карта сайта). */
+  async function sceneFor(db, slime, lang, view = MAP_VIEWS.bot) {
     const { q, r } = slime;
-    const radius = MAP_RENDER.radius;
+    const radius = view.radius;
     // Клетки — с запасом до края кадра (фон-карта); постройки, слаймы и запасы — только острова.
-    const cells = await neighbourhood.listCellsAround(db, q, r, MAP_RENDER.contextRadius);
+    const cells = await neighbourhood.listCellsAround(db, q, r, view.contextRadius);
     const buildings = await neighbourhood.listBuildingsAround(db, q, r, radius);
     const slimes = await neighbourhood.listSlimesAround(db, q, r, radius);
     const inner = cells.filter((c) => hex.distance({ q, r }, c) <= radius);
@@ -73,7 +74,7 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     const me = slimes.find((s) => s.id === slime.id);
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,
-      cells, buildings, slimes: slimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now()
+      cells, buildings, slimes: slimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now(), view
     });
   }
 

@@ -25,6 +25,17 @@ const MAP_RENDER = Object.freeze({
   captionLimit: 1024               // лимит подписи к фото в Telegram
 });
 
+// Вид сцены окрестности: bot — картинка бота (радиус 2, лист с плашкой сезона и рамкой); wide — живая
+// карта сайта под камеру (docs/tech/web-client.md §3.5): радиус 4 — есть куда отодвинуться и
+// посмотреть вокруг; плашку и рамку сайт рисует сам поверх камеры (chrome: false).
+const MAP_VIEWS = Object.freeze({
+  bot: Object.freeze({
+    key: 'bot', radius: MAP_RENDER.radius, contextRadius: MAP_RENDER.contextRadius, width: MAP_RENDER.width,
+    height: MAP_RENDER.height, originY: MAP_RENDER.originY, climateTop: MAP_RENDER.climateTop, chrome: true
+  }),
+  wide: Object.freeze({ key: 'wide', radius: 4, contextRadius: 8, width: 1760, height: 1300, originY: 660, climateTop: 60, chrome: false })
+});
+
 // Высота плитки над общим уровнем, px.
 // Холм и предгорье — не поднятая плита, а купол на общем уровне (MOUND): край клетки не отрывается
 // от соседей, а холм читается как холм.
@@ -161,5 +172,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, REALM_BORDER, REALM_LABEL
+  MAP_VIEWS, MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, REALM_BORDER, REALM_LABEL
 };

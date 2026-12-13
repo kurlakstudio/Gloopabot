@@ -1,7 +1,8 @@
 // Живая карта сайта (docs/tech/web-client.md §3.5): слои картинки, спрайты объектов, тон кадра,
 // объекты и шаг пути в read-модели. Полная картинка бота при этом не меняется.
 
-const { buildMapScene } = require('../../src/services/mapScene');
+const { buildMapScene, sceneSignature } = require('../../src/services/mapScene');
+const { MAP_VIEWS } = require('../../src/constants/map-render');
 const { spriteQuery, parseSpriteQuery } = require('../../src/services/mapSprites');
 const { frameTint } = require('../../src/services/mapAtmosphere');
 const { objectsOf, motionOf, geometryOf, weatherOf } = require('../../src/views/mapView');
@@ -12,18 +13,18 @@ const testCanvas = hasCanvas ? test : test.skip;
 
 const NOW = new Date('2026-06-10T12:00:00Z');
 
-function scene(climate) {
+function scene(climate, view) {
   const terrains = ['meadow', 'grove', 'hill', 'field', 'river', 'marsh', 'mountain', 'sea', 'foothill', 'coast'];
   const cells = [];
-  for (let q = -6; q <= 6; q++) {
-    for (let r = -6; r <= 6; r++) {
+  for (let q = -10; q <= 10; q++) {
+    for (let r = -10; r <= 10; r++) {
       const terrain = terrains[Math.abs(q * 7 + r * 3) % terrains.length];
       const tid = ['river', 'mountain', 'sea'].includes(terrain) ? null : (q < 0 ? 1 : 2);
       cells.push({ q, r, terrain, territory_id: tid, territory_ru: tid === 1 ? 'Ивовый лог' : 'Сырой брод', region_key: 'center' });
     }
   }
   const s = buildMapScene({
-    center: { q: 0, r: 0 }, self: { id: 1, house_id: 1 }, cells, lang: 'ru', now: NOW,
+    center: { q: 0, r: 0 }, self: { id: 1, house_id: 1 }, cells, lang: 'ru', now: NOW, ...(view ? { view } : {}),
     buildings: [{ q: 1, r: 0, kind: 'town_hall', status: 'active', state: { level: 3 } }],
     slimes: [1, 2].map((i) => ({ id: 10 + i, q: 0, r: 1, house_id: i })),
     territories: {
@@ -108,6 +109,42 @@ describe('mapRenderer: слои для сайта', () => {
     // Нет картинки — запасная фигура, не пустота.
     const fallback = await read(renderer.renderObjectSprite({ type: 'monster', asset: 'monsters/nobody_here', size: 60 }));
     expect(fallback.alpha(fallback.w / 2, fallback.h / 2 - 20)).toBeGreaterThan(0);
+  });
+});
+
+describe('широкий вид сцены (камера сайта)', () => {
+  test('радиус 4 — 61 клетка, лист шире, без плашки и рамки; бот — 19 клеток, как был; подписи сцен разные', () => {
+    const wide = scene(null, MAP_VIEWS.wide);
+    const bot = scene();
+    expect(wide.tiles).toHaveLength(61);
+    expect(bot.tiles).toHaveLength(19);
+    expect(wide).toMatchObject({ width: 1760, height: 1300, view: 'wide', chrome: false, climateCenterY: 660 });
+    expect(bot).toMatchObject({ width: 900, height: 860, view: 'bot', chrome: true });
+    const self = wide.rows.flatMap((r) => r.objects).find((o) => o.self);
+    expect(Math.round(self.x)).toBe(880);
+    expect(sceneSignature(wide)).not.toBe(sceneSignature(bot));
+    // Фон закрывает лист: клетки фона есть и у левого, и у правого края.
+    expect(Math.min(...wide.context.map((c) => c.x))).toBeLessThan(100);
+    expect(Math.max(...wide.context.map((c) => c.x))).toBeGreaterThan(1660);
+    const g = geometryOf(wide, 'ru');
+    expect(g).toMatchObject({ view: 'wide', chrome: false, width: 1760 });
+    expect(g.weather.lines).toEqual(wide.climate.lines);
+    expect(geometryOf(bot, 'ru')).toMatchObject({ view: 'bot', chrome: true });
+  });
+
+  testCanvas('слой top широкого вида — без плашки и рамки (их рисует сайт); у бота — с ними', async () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const { loadImage, createCanvas } = require('canvas');
+    const alphaAt = async (buf, x, y) => {
+      const img = await loadImage(buf);
+      const cv = createCanvas(img.width, img.height);
+      cv.getContext('2d').drawImage(img, 0, 0);
+      return cv.getContext('2d').getImageData(x, y, 1, 1).data[3];
+    };
+    const wide = scene(null, MAP_VIEWS.wide);
+    expect(await alphaAt(renderer.renderMapScene(wide, { layer: 'top' }), 8, 400)).toBe(0);           // рамки нет
+    expect(await alphaAt(renderer.renderMapScene(wide, { layer: 'top' }), 880, wide.climateTop)).toBe(0);   // плашки нет
+    expect(await alphaAt(renderer.renderMapScene(scene(), { layer: 'top' }), 8, 400)).toBeGreaterThan(0);
   });
 });
 

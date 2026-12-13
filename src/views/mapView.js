@@ -21,7 +21,7 @@ const items = require('../repositories/items');
 const land = require('../repositories/land');
 const waypoints = require('../services/waypointService');
 const { starterExit } = require('../services/starterExitService');
-const { MAP_RENDER } = require('../constants/map-render');
+const { MAP_RENDER, MAP_VIEWS } = require('../constants/map-render');
 const { spriteQuery } = require('../services/mapSprites');
 const { frameTint } = require('../services/mapAtmosphere');
 const { describeNeighbourhood } = require('../handlers/map-describe');
@@ -107,6 +107,8 @@ function weatherOf(scene, assets) {
     season: c.season, kind: c.weather,
     seed: ((Math.floor((c.weatherFrom || 0) / 1000) ^ Math.imul(scene.center.q + 7, 2654435761) ^ scene.center.r) >>> 0),
     centerY: Math.round(scene.climateCenterY ?? scene.height / 2), top: Math.round(scene.climateTop ?? 120),
+    // Строки плашки сезона и погоды: в широком виде (без плашки на картинке) её рисует сайт.
+    lines: c.lines || [],
     images: { cloud: `/api/map/assets/weather/cloud.png${v}`, fog: `/api/map/assets/weather/fog.png${v}` }
   };
 }
@@ -130,6 +132,7 @@ function geometryOf(scene, lang, { assets = null } = {}) {
   return {
     signature: imageSignature(scene, lang),
     width: scene.width, height: scene.height, hex: { size: MAP_RENDER.hexSize, squash: MAP_RENDER.squash },
+    view: scene.view || 'bot', chrome: scene.chrome !== false,
     tiles,
     context: scene.context.map((c) => ({ q: c.q, r: c.r, xy: coords.display(c.q, c.r), x: Math.round(c.x), y: Math.round(c.y), terrain: c.terrain, distance: c.distance, passable: isPassable(c.terrain), flooded: Boolean(c.flooded) })),
     labels: scene.labels.map((l) => ({ territoryId: l.territoryId, text: l.text, x: Math.round(l.x), y: Math.round(l.y) })),
@@ -212,14 +215,16 @@ function mapActions(slime, { arrows, targets, marks }, unlocked) {
 
 /**
  * Модель «Карты» для слайма. mapPhoto — сервис сцены (createMapPhotoService: sceneFor); lang — язык
- * подписей сцены (названия территорий и стран — данные мира, не локаль).
+ * подписей сцены (названия территорий и стран — данные мира, не локаль); view — 'wide' для живой
+ * карты сайта (радиус 4 под камеру, MAP_VIEWS), иначе — сцена бота.
  */
-async function mapModel(db, slime, { now = new Date(), unlocked = () => true, lang = 'ru', mapPhoto, user = null, accessible = false } = {}) {
+async function mapModel(db, slime, { now = new Date(), unlocked = () => true, lang = 'ru', mapPhoto, user = null, accessible = false, view = null } = {}) {
+  const sceneView = MAP_VIEWS[view] || MAP_VIEWS.bot;
   if (!unlocked('menu.map')) return { now: now.toISOString(), locked: tutorialOf(user) || { step: 'eat', n: 3, total: 8 }, slime: slimeCore(slime, now) };
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const { factor: slow, load } = await items.stepFactorOf(db, slime.id); // перегруз — дольше, обувь — быстрее (GDD §3.13)
   const [scene, nearby, arrows, here, targets, marks] = await Promise.all([
-    mapPhoto ? mapPhoto.sceneFor(db, slime, lang) : null,
+    mapPhoto ? mapPhoto.sceneFor(db, slime, lang, sceneView) : null,
     players.listSlimesAtCell(db, slime.q, slime.r, slime.id),
     arrowsOf(db, slime, now, slow),
     land.buildingsAt(db, slime.q, slime.r),
@@ -256,10 +261,10 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
 }
 
 /** Экран «Карта» для игрока: слайм рода по slimeId (чужой или нет — свой). Рода без слаймов — null. */
-async function mapView(db, { user, house }, slimeId, { now = new Date(), lang = 'ru', mapPhoto } = {}) {
+async function mapView(db, { user, house }, slimeId, { now = new Date(), lang = 'ru', mapPhoto, view = null } = {}) {
   const { slime } = await resolveSlime(db, { user, house }, slimeId);
   if (!slime) return null;
-  return mapModel(db, slime, { now, unlocked: unlockedFor(user), lang, mapPhoto, user, accessible: Boolean(user?.accessible) });
+  return mapModel(db, slime, { now, unlocked: unlockedFor(user), lang, mapPhoto, user, accessible: Boolean(user?.accessible), view });
 }
 
 /** Подпись сцены для адреса картинки (та же, что scene.signature в модели): язык и сцена. */

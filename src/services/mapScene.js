@@ -1,6 +1,7 @@
 'use strict';
 
-// Сцена картинки «окрестность слайма» (GDD §15.5): клетка слайма и всё в радиусе MAP_RENDER.radius.
+// Сцена картинки «окрестность слайма» (GDD §15.5): клетка слайма и всё в радиусе вида (MAP_VIEWS:
+// бот — 2, живая карта сайта — 4).
 // Чистая сборка — без БД и canvas: на входе данные из репозиториев, на выходе экранные координаты,
 // порядок отрисовки и ключи ассетов (docs/art/map-assets.md). Рисует её mapRenderer.
 
@@ -16,7 +17,7 @@ const { translate } = require('../locales');
 const { realmColor } = require('./biomeMap');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND,
-  TOWN_HALL_SCALE, REALM_BORDER, REALM_LABEL
+  TOWN_HALL_SCALE, REALM_BORDER, REALM_LABEL, MAP_VIEWS
 } = require('../constants/map-render');
 
 const SQRT3 = Math.sqrt(3);
@@ -46,13 +47,13 @@ function cellsInRadius(center, radius) {
 }
 
 /** Экранный центр верха плитки. */
-function screenOf(center, q, r, terrain) {
+function screenOf(center, q, r, terrain, view = MAP_VIEWS.bot) {
   const s = MAP_RENDER.hexSize;
   const dq = q - center.q;
   const dr = r - center.r;
   return {
-    x: MAP_RENDER.width / 2 + s * SQRT3 * (dq + dr / 2),
-    y: MAP_RENDER.originY + s * 1.5 * dr * MAP_RENDER.squash - (TERRAIN_ELEVATION[terrain] || 0)
+    x: view.width / 2 + s * SQRT3 * (dq + dr / 2),
+    y: view.originY + s * 1.5 * dr * MAP_RENDER.squash - (TERRAIN_ELEVATION[terrain] || 0)
   };
 }
 
@@ -109,17 +110,18 @@ function slotPoint(tile, slot) {
  *   границы стран и подписи за островом
  * @param {string} input.lang
  * @param {Date} input.now
+ * @param {object} [input.view] MAP_VIEWS.bot (по умолчанию) или MAP_VIEWS.wide — радиус и лист
  */
 function buildMapScene(input) {
-  const { center, self, lang = 'ru', now = new Date() } = input;
+  const { center, self, lang = 'ru', now = new Date(), view = MAP_VIEWS.bot } = input;
   const fx = worldSim.effectsAt(now);
   const flooded = new Set(fx.flooded || []);
   const byKey = new Map((input.cells || []).map((c) => [hex.key(c.q, c.r), c]));
   const tiles = [];
-  for (const pos of cellsInRadius(center, MAP_RENDER.radius)) {
+  for (const pos of cellsInRadius(center, view.radius)) {
     const cell = byKey.get(hex.key(pos.q, pos.r));
     if (!cell) continue;   // за краем мира — пусто
-    const p = screenOf(center, cell.q, cell.r, cell.terrain);
+    const p = screenOf(center, cell.q, cell.r, cell.terrain, view);
     tiles.push({
       q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null,
       x: p.x, y: p.y, elevation: TERRAIN_ELEVATION[cell.terrain] || 0,
@@ -196,13 +198,13 @@ function buildMapScene(input) {
   // Фон-карта: клетки за радиусом острова, плоские (без высоты), только видимые в кадре.
   const context = [];
   const margin = MAP_RENDER.hexSize;
-  for (const pos of cellsInRadius(center, MAP_RENDER.contextRadius)) {
+  for (const pos of cellsInRadius(center, view.contextRadius)) {
     const d = hex.distance(center, pos);
-    if (d <= MAP_RENDER.radius) continue;
+    if (d <= view.radius) continue;
     const cell = byKey.get(hex.key(pos.q, pos.r));
     if (!cell) continue;
-    const p = screenOf(center, cell.q, cell.r, null);
-    if (p.x < -margin || p.x > MAP_RENDER.width + margin || p.y < -margin || p.y > MAP_RENDER.height + margin) continue;
+    const p = screenOf(center, cell.q, cell.r, null, view);
+    if (p.x < -margin || p.x > view.width + margin || p.y < -margin || p.y > view.height + margin) continue;
     context.push({
       q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null, x: p.x, y: p.y, distance: d,
       flooded: flooded.has(cell.terrain)
@@ -409,11 +411,11 @@ function buildMapScene(input) {
     }
   }
   for (const l of labels) {
-    l.x = Math.max(l.w / 2 + 4, Math.min(MAP_RENDER.width - l.w / 2 - 4, l.x));
-    l.y = Math.max(l.h / 2 + 4, Math.min(MAP_RENDER.height - l.h / 2 - 4, l.y));
+    l.x = Math.max(l.w / 2 + 4, Math.min(view.width - l.w / 2 - 4, l.x));
+    l.y = Math.max(l.h / 2 + 4, Math.min(view.height - l.h / 2 - 4, l.y));
   }
 
-  const realmLabels = placeRealmLabels(tiles, realms, labels, selfTile);
+  const realmLabels = placeRealmLabels(tiles, realms, labels, selfTile, view);
 
   // На холме объекты стоят на склоне купола: поднимаем по профилю купола (в центре — на вершине).
   for (const t of tiles) {
@@ -441,10 +443,10 @@ function buildMapScene(input) {
 
   for (const t of tiles) { delete t._cell; delete t._free; }
   return {
-    width: MAP_RENDER.width, height: MAP_RENDER.height, center: { ...center }, tiles, rows, labels, realmLabels, context,
+    width: view.width, height: view.height, view: view.key, chrome: view.chrome, center: { ...center }, tiles, rows, labels, realmLabels, context,
     climate: climateOf(now, lang),
-    climateTop: MAP_RENDER.climateTop,          // y плашки сезона и погоды
-    climateCenterY: MAP_RENDER.originY          // середина острова — туман гуще к краям от неё
+    climateTop: view.climateTop,                // y плашки сезона и погоды
+    climateCenterY: view.originY                // середина острова — туман гуще к краям от неё
   };
 }
 
@@ -454,7 +456,7 @@ function buildMapScene(input) {
  * подписях территорий, плашке сезона и друг на друге. Места нет — без подписи.
  * @returns {{text, own, color, line, x, y, w, h}[]}
  */
-function placeRealmLabels(tiles, realms, territoryLabels, selfTile) {
+function placeRealmLabels(tiles, realms, territoryLabels, selfTile, view = MAP_VIEWS.bot) {
   const S = MAP_RENDER.hexSize;
   const SQ = MAP_RENDER.squash;
   const L = REALM_LABEL;
@@ -467,12 +469,12 @@ function placeRealmLabels(tiles, realms, territoryLabels, selfTile) {
   const c0 = selfTile || tiles[0];
   if (!c0) return [];
   const boxes = territoryLabels.map((l) => ({ x: l.x, y: l.y, w: l.w, h: l.h }));
-  boxes.push({ x: MAP_RENDER.width / 2, y: MAP_RENDER.climateTop, w: 320, h: 90 });   // плашка сезона и погоды
+  if (view.chrome) boxes.push({ x: view.width / 2, y: view.climateTop, w: 320, h: 90 });   // плашка сезона и погоды
   const hits = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 4 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 4;
   const onIsland = (r) => tiles.some((t) => Math.abs(r.x - t.x) < r.w / 2 + S * 0.9
     && r.y + r.h / 2 > t.y - S * SQ - 4 && r.y - r.h / 2 < t.y + S * SQ + L.sideDepth);
-  const inFrame = (r) => r.x - r.w / 2 >= L.margin && r.x + r.w / 2 <= MAP_RENDER.width - L.margin
-    && r.y - r.h / 2 >= L.margin && r.y + r.h / 2 <= MAP_RENDER.height - L.margin;
+  const inFrame = (r) => r.x - r.w / 2 >= L.margin && r.x + r.w / 2 <= view.width - L.margin
+    && r.y - r.h / 2 >= L.margin && r.y + r.h / 2 <= view.height - L.margin;
   const out = [];
   // Своя страна — первой (лучшее место), остальные — по id правителя.
   const list = [...groups.values()].filter((g) => g.name)
@@ -490,7 +492,7 @@ function placeRealmLabels(tiles, realms, territoryLabels, selfTile) {
     let placed = null;
     for (const da of L.angles) {
       const a = base + (da * Math.PI) / 180;
-      for (let k = S; k < MAP_RENDER.width; k += 6) {
+      for (let k = S; k < view.width; k += 6) {
         const r = { ...box, x: c0.x + Math.cos(a) * k, y: c0.y + Math.sin(a) * k * SQ };
         if (onIsland(r)) continue;
         if (inFrame(r) && !boxes.some((b) => hits(r, b))) placed = r;
@@ -575,6 +577,7 @@ function sceneSignature(scene) {
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     rl: (scene.realmLabels || []).map((l) => [l.text, l.own ? 1 : 0, l.color, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),
+    v: scene.view || 'bot',
     w: scene.climate ? [scene.climate.season, scene.climate.weather, scene.climate.weatherFrom, scene.climate.lines] : null,
     f: scene.tiles.filter((t) => t.flooded).map((t) => [t.q, t.r])
   });

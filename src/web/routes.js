@@ -20,7 +20,7 @@ const { guideView } = require('../views/guideView');
 const { feedView } = require('../views/feedView');
 const { ActionError } = require('./actions');
 const { parseSpriteQuery } = require('../services/mapSprites');
-const { MAP_RENDER } = require('../constants/map-render');
+const { MAP_RENDER, MAP_VIEWS } = require('../constants/map-render');
 
 const SPRITE_CACHE_LIMIT = 400;
 const compression = require('compression');
@@ -267,7 +267,8 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     const { slime } = await resolveSlime(database, me, req.params.id ?? me.slime?.id);
     if (!slime || !maps?.photo || !maps.renderer?.isAvailable()) return res.status(404).json({ error: 'no_image' });
     const lang = langOf(req, me);
-    const scene = await maps.photo.sceneFor(database, slime, lang);
+    const view = viewOf(req);
+    const scene = view ? await maps.photo.sceneFor(database, slime, lang, MAP_VIEWS[view]) : await maps.photo.sceneFor(database, slime, lang);
     const buffer = layer === 'all' ? maps.renderer.renderMapScene(scene) : maps.renderer.renderMapScene(scene, { layer });
     if (!buffer) return res.status(404).json({ error: 'no_image' });
     // ?v= — подпись сцены (scene.signature); ETag различает слои одной сцены.
@@ -277,7 +278,7 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
   api.get('/map/:id?', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);
     if (!me) return res.status(401).json({ error: 'unauthorized' });
-    const view = await mapView(database, me, req.params.id ?? me.slime?.id, { lang: langOf(req, me), mapPhoto: maps?.photo });
+    const view = await mapView(database, me, req.params.id ?? me.slime?.id, { lang: langOf(req, me), mapPhoto: maps?.photo, view: viewOf(req) });
     if (!view) return res.status(404).json({ error: 'not_found' });
     return res.json(view);
   }));
@@ -323,6 +324,11 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
 }
 
 /** JPEG карты: ETag по подписи; с ?v=<подпись> — кеш на год, иначе no-cache (304 при совпадении ETag). */
+/** Вид сцены карты из ?view=: 'wide' — живая карта сайта под камеру; иначе — сцена бота (null). */
+function viewOf(req) {
+  return req.query.view === 'wide' ? 'wide' : null;
+}
+
 function sendImage(req, res, buffer, signature, { etag: tag = signature, type = 'image/jpeg' } = {}) {
   const etag = `"${tag}"`;
   res.set('ETag', etag);

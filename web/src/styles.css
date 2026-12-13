@@ -124,8 +124,22 @@ body {
 /* Живая карта (docs/tech/web-client.md §3.5): земля → объекты (Pixi) → верх → гексы; проезд между сценами. */
 .map-wrap.map-animated { overflow: hidden; border-radius: 8px; box-shadow: var(--shadow); }
 .map-wrap.map-animated .map-img { border-radius: 0; box-shadow: none; }
-.map-stack { position: relative; z-index: 1; will-change: transform; }
-.map-ghost { position: absolute; inset: 0; z-index: 0; will-change: transform; }
+.map-stack { position: relative; z-index: 1; overflow: hidden; }
+/* Этап 3: камера — таскать, приближать; плашка сезона, рамка листа и кнопки — поверх камеры. */
+.map-camera { touch-action: none; cursor: grab; }
+.map-camera:active { cursor: grabbing; }
+.map-placeholder { position: absolute; max-width: none; height: auto; pointer-events: none; }
+.map-frame { position: absolute; inset: 8px; z-index: 2; pointer-events: none; border: 3px solid rgba(60, 42, 24, 0.85); border-radius: 2px; }
+.map-frame::after { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(60, 42, 24, 0.85); }
+.map-badge {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  background: rgba(247, 239, 216, 0.94); border: 1.5px solid rgba(60, 42, 24, 0.85); border-radius: 10px;
+  padding: 4px 14px; text-align: center; font-size: 13px; line-height: 1.35; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+.map-badge > div:first-child { font-weight: bold; font-size: 14px; }
+.map-controls { position: absolute; right: 16px; bottom: 16px; z-index: 3; display: flex; flex-direction: column; gap: 6px; }
+.map-controls .btn { min-width: 38px; font-size: 20px; font-weight: bold; line-height: 1; padding: 6px 8px; color: var(--ink); background: rgba(247, 239, 216, 0.94); }
+.map-controls .btn.on { box-shadow: inset 0 0 0 2px var(--self); }
 .map-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .map-live { display: block; }
 .map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
