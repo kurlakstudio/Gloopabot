@@ -3,6 +3,7 @@
 // Запасы ресурсов территорий и рейд-боссы (GDD §3.6.1; техдизайн слоя 6, §2).
 
 const worldSim = require('../sim/world');
+const { EXTRACTION_OF } = require('../constants/buildings');
 
 /** Число клеток каждого ландшафта на территории. */
 async function terrainCounts(db, territoryId) {
@@ -13,12 +14,25 @@ async function terrainCounts(db, territoryId) {
   return Object.fromEntries(rows.map((r) => [r.terrain, r.n]));
 }
 
+/** Стоит ли на территории действующая добывающая постройка ресурса (запас ×2, GDD §3.9.4). */
+async function boosted(db, territoryId, resource) {
+  const kind = EXTRACTION_OF[resource];
+  if (!kind) return false;
+  const { rows } = await db.query(
+    "SELECT 1 FROM buildings WHERE territory_id = $1 AND kind = $2 AND status = 'active' LIMIT 1", [territoryId, kind]
+  );
+  return rows.length > 0;
+}
+
 /**
  * Запас ресурса с блокировкой; строка создаётся при первом обращении (запас = максимум).
+ * Максимум сверяется с добывающей постройкой: появилась — запас вырос, пропала — обрезан.
  * @returns {{amount, max}|null} null — ресурса на территории нет вовсе
  */
 async function lockReserve(db, territoryId, resource) {
-  const max = worldSim.reserveMax(resource, await terrainCounts(db, territoryId));
+  const counts = await terrainCounts(db, territoryId);
+  const boost = await boosted(db, territoryId, resource);
+  const max = worldSim.reserveMax(resource, counts, boost);
   if (!max) return null;
   await db.query(
     `INSERT INTO territory_reserves (territory_id, resource, amount, max) VALUES ($1, $2, $3, $3)
@@ -29,7 +43,13 @@ async function lockReserve(db, territoryId, resource) {
     'SELECT amount, max FROM territory_reserves WHERE territory_id = $1 AND resource = $2 FOR UPDATE',
     [territoryId, resource]
   );
-  return rows[0];
+  const r = rows[0];
+  // Пересчёт — только при смене «с постройкой / без»: максимум, заданный иначе, не трогаем.
+  const other = worldSim.reserveMax(resource, counts, !boost);
+  if (Number(r.max) === max || Number(r.max) !== other) return r;
+  const amount = worldSim.resyncReserve(Number(r.amount), Number(r.max), max);
+  await db.query('UPDATE territory_reserves SET amount = $3, max = $4 WHERE territory_id = $1 AND resource = $2', [territoryId, resource, amount, max]);
+  return { ...r, amount, max };
 }
 
 /** Запасы территории без блокировки: [{resource, amount, max}] (только тронутые добычей). */
@@ -95,5 +115,5 @@ async function listDamage(db, bossId) {
 }
 
 module.exports = {
-  terrainCounts, lockReserve, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
+  terrainCounts, boosted, lockReserve, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
 };

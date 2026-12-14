@@ -254,6 +254,22 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `town_hall_town` | Ратуша (городок) | a two-storey stone-and-timber town hall with a clock tower |
 | `town_hall_city` | Ратуша (город) | a grand stone city hall with columns, a tall clock tower and flags |
 | `town_hall_capital` | Ратуша (столица) | a majestic palace-like capitol with a golden dome and banners |
+| `forestry` | Лесничество | a small log forester's lodge at the edge of a grove with a chopping block, a stack of split logs and an axe |
+| `quarry` | Каменоломня | a small open stone quarry cut into a hillside with a wooden crane, a cart and stacks of cut stone blocks |
+| `copper_mine` | Медный рудник | a timber-framed mine entrance in a rocky hill with a lantern, mine cart on rails and chunks of green-orange copper ore |
+| `clay_pit` | Глиняный карьер | a shallow reddish clay pit with wooden steps, a shovel, buckets and a few drying clay bricks |
+| `reed_bed` | Тростниковая заводь | a little wooden boardwalk over a reedy pond with bundles of cut reeds drying on a rack |
+| `fishing_hut` | Рыбацкая хижина | a small wooden fishing hut on stilts by the water with nets hanging to dry, a rod and a basket of fish |
+| `mushroom_glade` | Грибная поляна | a cosy glade with mossy stumps, a little fence, a tiny shed and clusters of brown and red mushrooms |
+| `berry_patch` | Ягодник | a fenced patch of berry bushes heavy with red and blue berries, a small shelter and full woven baskets |
+| `herb_garden` | Травяной сад | neat raised herb beds with labels, a small potting shed and bundles of herbs drying under its eaves |
+| `flax_plot` | Льняная делянка | a small plot of blue-flowered flax in rows with a wattle fence and sheaves of flax drying on a frame |
+| `stubble` | Жнивьё | a small field of golden wild grain partly harvested, sheaves stacked in a stook, a scarecrow and a sickle |
+| `hunting_lodge` | Охотничий домик | a small timber hunting lodge with wooden antlers over the door, a lookout ladder and a drying rack with hides |
+
+Добывающие постройки (GDD §3.9.4) и их стройки сгенерированы 2026-12-14 в ChatGPT по этим промптам; в начало
+промпта добавлено «Generate an image with a real transparent background (PNG alpha, not a drawn checkerboard)» —
+без этого ChatGPT иногда отдаёт чёрный или нарисованный шахматный фон. Ответ 1254×1254 → LANCZOS до 512×512.
 
 Размер ратуши — из её `state.level` (1–4, `settlementService.levelOf`): картинка своя на каждый
 размер, и сама ратуша крупнее — `OBJECT_SIZE.building × TOWN_HALL_SCALE` (1 / 1,12 / 1,24 / 1,36).
@@ -273,7 +289,7 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 
 `ruined` и `cancelled` не рисуются.
 
-### Стройки — `buildings/site/<key>.png` (14)
+### Стройки — `buildings/site/<key>.png` (26)
 
 У каждой постройки свой недострой: узнаваемый каркас здания, леса и кучи материалов из его
 стоимости. Улучшения ратуши (`town_hall_town/city/capital`) строятся на клетке готовой ратуши —
@@ -296,6 +312,18 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 | `library` | a small stone library under construction: half-built stone walls with empty arched window frames, a dome frame of bare wooden ribs, scaffolding, piles of logs, stone blocks and rolls of linen cloth |
 | `town_hall` | a modest timber village hall under construction: timber frame with an unfinished bell turret without the bell, scaffolding, piles of logs, stone blocks and a small open chest of copper coins |
 | `hut` | a small grass hut under construction: a dome frame of bent sticks with only a few bundles of dry grass tied on, loose piles of cut grass and green herbs nearby, an empty woven basket |
+| `forestry` | a small log forester's lodge at the edge of a grove under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `quarry` | a small open stone quarry cut into a hillside under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `copper_mine` | a timber-framed mine entrance in a rocky hill under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `clay_pit` | a shallow reddish clay pit under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `reed_bed` | a little wooden boardwalk over a reedy pond under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `fishing_hut` | a small wooden fishing hut on stilts by the water under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `mushroom_glade` | a cosy glade under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `berry_patch` | a fenced patch of berry bushes heavy under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `herb_garden` | neat raised herb beds under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `flax_plot` | a small plot of blue-flowered flax in rows under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `stubble` | a small field of golden wild grain partly harvested, sheaves stacked in a stook, a scarecrow and a sickle under construction: bare timber frame, scaffolding, piles of logs and stones |
+| `hunting_lodge` | a small timber hunting lodge under construction: bare timber frame, scaffolding, piles of logs and stones |
 
 ## 8. Слаймы — `slimes/<key>.png`
 

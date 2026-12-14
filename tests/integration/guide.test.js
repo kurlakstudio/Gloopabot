@@ -49,11 +49,21 @@ describe('справочник', () => {
     await bot.sendCallback(ctx, 'g:s:buildings');
     const b = ctx.out.edits.at(-1).text;
     for (const [kind, def] of Object.entries(BUILDINGS)) {
-      if (def.upgradeOf) continue;
+      if (def.upgradeOf || def.extract) continue;
       expect(b).toContain(translate('ru', `building.${kind}`));
       if (!def.disabled) expect(b).toContain(translate('ru', `building.desc_${kind}`));
     }
     expect(b).toContain('Пока не строятся: Дом рода, Монетный двор');
+    // Добывающие постройки (GDD §3.9.4) — свой раздел: каждая с ресурсом и работником; запас и качество — из констант.
+    await bot.sendCallback(ctx, 'g:s:extraction');
+    const x = ctx.out.edits.at(-1).text;
+    for (const [kind, def] of Object.entries(BUILDINGS)) {
+      if (!def.extract) continue;
+      expect(x).toContain(`<b>${translate('ru', `building.${kind}`)}</b> — ${translate('ru', `item.${def.extract.item}`)}`);
+      expect(b).not.toContain(translate('ru', `building.desc_${kind}`));
+    }
+    expect(x).toContain(`×${require('../../src/constants/world').RESERVE_BOOST}`);
+    expect(x).toContain('90 % 🟢 / 9 % 🔵 / 1 % 🔴');
     await bot.sendCallback(ctx, 'g:s:economy');
     expect(ctx.out.edits.at(-1).text).toContain('Чеканки пока нет');
     // Страна: титулы, вассалы, налог — числа из констант.

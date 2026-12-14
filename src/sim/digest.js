@@ -198,11 +198,12 @@ function workersLine(t, entries) {
   for (const e of entries) {
     if (e.type !== 'job.worked') continue;
     const p = e.params || {};
-    const w = by.get(e.slime_id) || { name: p.name, post: p.post, minutes: 0, paid: {}, debt: 0, crafted: {}, collapsed: 0 };
+    const w = by.get(e.slime_id) || { name: p.name, post: p.post, minutes: 0, paid: {}, debt: 0, crafted: {}, extracted: {}, collapsed: 0 };
     w.minutes += Number(p.minutes) || 0;
     if (p.paid) w.paid[p.coin] = (w.paid[p.coin] || 0) + Number(p.paid);
     w.debt = Number(p.debt) || 0; // долг — на конец последней смены
     for (const [k, n] of Object.entries(p.crafted || {})) w.crafted[k] = (w.crafted[k] || 0) + n;
+    for (const [k, n] of Object.entries(p.extracted || {})) w.extracted[k] = (w.extracted[k] || 0) + n;
     if (p.collapsed) w.collapsed++;
     by.set(e.slime_id, w);
   }
@@ -211,6 +212,7 @@ function workersLine(t, entries) {
   const parts = [...by.values()].map((w) => {
     const bits = [t('digest.worker', { post: t(`job.post_${w.post}`), name: escapeHtml(w.name || ''), hours: Math.round(w.minutes / 6) / 10 })];
     if (Object.keys(w.crafted).length) bits.push(t('digest.worker_crafted', { list: list(w.crafted) }));
+    if (Object.keys(w.extracted).length) bits.push(t('digest.worker_extracted', { list: list(w.extracted) }));
     if (Object.keys(w.paid).length) bits.push(t('digest.worker_paid', { list: list(w.paid) }));
     if (w.debt) bits.push(t('digest.worker_debt', { n: w.debt }));
     if (w.collapsed) bits.push(t('digest.worker_collapsed'));

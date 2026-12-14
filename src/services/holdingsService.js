@@ -12,7 +12,8 @@ const buildingSim = require('../sim/building');
 const holdingsSim = require('../sim/holdings');
 const hex = require('../sim/hex');
 
-const STORAGE_KINDS = Object.freeze(['storage', 'manor', 'hut']);
+// Постройки со складом — из BUILDINGS (склад рода, усадьба, шалаш, добывающие, GDD §3.9.4).
+const { STORAGE_KINDS } = houseService;
 
 /**
  * @param {object} from клетка выбранного слайма { q, r } — от неё шаги до построек

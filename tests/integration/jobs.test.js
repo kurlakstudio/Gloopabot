@@ -394,6 +394,174 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(await jobService.storagesCount(database, b.house_id, b.territory_id, 'wild_grain')).toBe(0);
     });
   });
+  describe('добывающие постройки и смотритель усадьбы (GDD §3.9.4, §3.14.3)', () => {
+    const landService = require('../../src/services/landService');
+    const reserves = require('../../src/repositories/reserves');
+    const worldSim = require('../../src/sim/world');
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { STEWARD } = require('../../src/constants/jobs');
+    let clock;
+    let activity;
+    let scheduler;
+    let roundSeq; // броски одного круга: [успех, качество] — у каждого круга свой rng
+    let hills;    // клетки холмов на разных ничьих территориях (не стартовая зона)
+    function setup(at) {
+      clock = createFakeClock(at);
+      activity = createActivityService({ database, clock, rngFor: () => { const seq = [...roundSeq]; return { next: () => (seq.length ? seq.shift() : 0.5) }; } });
+      scheduler = createScheduler({
+        database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
+        handlers: { ...BACKGROUND_NOOP, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent, 'slime.think': async () => 'done' }
+      });
+    }
+    beforeAll(async () => {
+      const { rows } = await database.query(`SELECT DISTINCT ON (c.territory_id) c.q, c.r, c.territory_id FROM cells c
+        JOIN territories t ON t.id = c.territory_id
+        WHERE NOT t.is_starter_zone AND t.owner_house_id IS NULL AND c.terrain = 'hill' ORDER BY c.territory_id, c.q, c.r LIMIT 6`);
+      hills = rows;
+    });
+    beforeEach(() => { roundSeq = [0.99]; setup(new Date()); });
+    const runFor = async (minutes) => {
+      for (let m = 0; m < minutes; m += 60) {
+        clock.advance(Math.min(60, minutes - m) * 60000);
+        while (await scheduler.runOnce()) { /* события */ }
+      }
+    };
+    /** Чужой работник (по заявке) в постройке kind на клетке cell. */
+    async function ownWorker(kind, cell, practice = {}) {
+      const owner = await newSlime(cell);
+      const b = await building(owner, kind, cell);
+      const job = await tx((db) => jobService.openVacancy(db, owner, b.id));
+      const w = await newSlime(cell);
+      for (const [k, v] of Object.entries(practice)) await skill(w, k, v);
+      const app = await tx((db) => jobService.apply(db, w, job.id, clock.now()));
+      await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
+      await database.query('DELETE FROM outbox');
+      return { owner, b, job, w };
+    }
+    const storageOf = async (b) => (await database.query(
+      "SELECT type_key, quality, quantity FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY quality", [b.id]
+    )).rows.map((r) => ({ type: r.type_key, quality: r.quality, n: Number(r.quantity) }));
+
+    test('каменотёс: 4 круга — 4 камня 🔴 на склад каменоломни, запас ×2 и −4; одно сообщение', async () => {
+      const cell = hills[0];
+      const counts = await reserves.terrainCounts(database, cell.territory_id);
+      const base = worldSim.reserveMax('stone', counts);
+      expect((await reserves.lockReserve(database, cell.territory_id, 'stone')).max).toBe(base); // до постройки
+      roundSeq = [0.1, 0.995]; // удача; 0,995 — хорошее (последний 1 %)
+      const { b, w } = await ownWorker('quarry', cell, { mining: 10 });
+      expect(jobService.postOf(b)).toMatchObject({ post: 'stonecutter', skill: 'mining', extract: true });
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      expect(await storageOf(b)).toEqual([{ type: 'stone', quality: 4, n: 4 }]);
+      const r = await reserves.lockReserve(database, cell.territory_id, 'stone');
+      expect(r).toMatchObject({ max: base * 2, amount: base * 2 - 4 });
+      const msgs = await outbox(w.userId);
+      expect(msgs).toHaveLength(1); // спам-тест: за смену — одно сообщение
+      const line = msgs[0].lines.find((l) => l.key === 'job.line_extracted');
+      expect(line).toMatchObject({ params: { q: '🔴4' }, lists: { list: [{ typeKey: 'stone', quantity: 4 }] } });
+      const { renderMessage } = require('../../src/worker/sender');
+      expect(renderMessage(msgs[0], 'ru')).toContain('⛏ добыто на склад постройки: 🪨 Камень ×4 (🔴4)');
+      // Практика навыка добычи растёт у работника.
+      expect(Number((await items.getSkill(database, w.id, 'mining')).practice)).toBeGreaterThan(10);
+      // Хозяину в сводку: «добыто».
+      const { rows: [entry] } = await database.query("SELECT params FROM journal_entries WHERE type = 'job.worked' AND slime_id = $1", [w.id]);
+      expect(entry.params.extracted).toEqual({ stone: 4 });
+    });
+
+    test('промах — «кругов без добычи», запас не тронут; истощён — только сторожит (без рейда)', async () => {
+      const cell = hills[1];
+      roundSeq = [0.999]; // мимо
+      const { b, w } = await ownWorker('copper_mine', cell, { mining: 0 });
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      let [msg] = await outbox(w.userId);
+      expect(Object.fromEntries(msg.lines.map((l) => [l.key, l.params]))['job.line_missed']).toEqual({ n: 4 });
+      expect(await storageOf(b)).toEqual([]);
+      const r = await reserves.lockReserve(database, cell.territory_id, 'copper_ore');
+      expect(r.amount).toBe(r.max);
+      // Запас истощён — сторожит, сообщение со строкой «истощён».
+      await reserves.setReserve(database, cell.territory_id, 'copper_ore', 0, { depletedAt: clock.now() });
+      await database.query('DELETE FROM outbox');
+      roundSeq = [0.1, 0.1];
+      await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, fatigue = 0 WHERE id = $1', [w.id]);
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      [msg] = await outbox(w.userId);
+      const keys = msg.lines.map((l) => l.key);
+      expect(keys).toEqual(expect.arrayContaining(['job.line_depleted', 'job.line_guarded']));
+      expect(keys).not.toContain('job.line_extracted');
+    });
+
+    test('стройка: только на своей земле и своей местности; меню — по местности; готова — запас сразу ×2', async () => {
+      const cell = hills[2];
+      const owner = await newSlime(cell);
+      await expect(tx((db) => landService.startSite(db, owner, 'quarry'))).rejects.toMatchObject({ code: 'not_owner' });
+      await land.setOwner(database, cell.territory_id, owner.house_id, new Date());
+      await expect(tx((db) => landService.startSite(db, owner, 'fishing_hut'))).rejects.toMatchObject({ code: 'wrong_terrain' });
+      const { kindsFor } = require('../../src/views/houseView');
+      const kinds = kindsFor({ quarters: null, terrain: 'hill' }).map((k) => k.kind);
+      expect(kinds).toEqual(expect.arrayContaining(['quarry', 'copper_mine', 'hunting_lodge', 'smithy']));
+      expect(kinds).not.toContain('fishing_hut');
+      // Половина запаса выбрана — после постройки остаток растёт на прежний максимум.
+      const base = (await reserves.lockReserve(database, cell.territory_id, 'stone')).max;
+      await reserves.setReserve(database, cell.territory_id, 'stone', base / 2);
+      const site = await tx((db) => landService.startSite(db, owner, 'quarry'));
+      expect(BUILDINGS.quarry.builder).toBe(0);
+      await tx((db) => landService.completeBuilding(db, site, new Date()));
+      const { rows: [r] } = await database.query("SELECT amount, max FROM territory_reserves WHERE territory_id = $1 AND resource = 'stone'", [cell.territory_id]);
+      expect(r).toEqual({ amount: base / 2 + base, max: base * 2 });
+      // На клетке уже постройка — второй (кроме шалаша) нельзя.
+      await expect(tx((db) => landService.startSite(db, owner, 'copper_mine'))).rejects.toMatchObject({ code: 'cell_taken' });
+      // Постройки не стало — максимум прежний, остаток обрезан.
+      await land.setStatus(database, site.id, 'abandoned', { at: new Date() });
+      expect(await reserves.lockReserve(database, cell.territory_id, 'stone')).toMatchObject({ max: base, amount: base });
+    });
+
+    test('склад добывающей постройки: только свой ресурс; главный склад клетки — не он; его можно разграбить', async () => {
+      const cell = hills[3];
+      const owner = await newSlime(cell);
+      const b = await building(owner, 'quarry', cell);
+      await items.addToInventory(database, owner.id, { typeKey: 'stone', quantity: 5 });
+      await items.addToInventory(database, owner.id, { typeKey: 'wood', quantity: 2 });
+      const inv = await items.listInventory(database, owner.id);
+      const wood = inv.find((i) => i.type_key === 'wood');
+      const stone = inv.find((i) => i.type_key === 'stone');
+      expect(await houseService.storageHere(database, owner)).toBeNull(); // для «положить всё» АФК — не он
+      expect((await houseService.storagesHere(database, owner)).map((x) => x.kind)).toEqual(['quarry']);
+      await expect(tx((db) => houseService.putToStorage(db, owner, wood.id, 2, b.id))).rejects.toMatchObject({ code: 'only_kind' });
+      await tx((db) => houseService.putToStorage(db, owner, stone.id, 5, b.id));
+      expect(await storageOf(b)).toEqual([{ type: 'stone', quality: 3, n: 5 }]);
+      expect(houseService.STORAGE_KINDS).toEqual(expect.arrayContaining(['storage', 'manor', 'hut', 'quarry', 'hunting_lodge']));
+      const thief = await newSlime(cell);
+      await activity.startBanditry(thief.id, b.id); // работника на смене нет — грабь
+      expect((await players.getSlime(database, thief.id)).activity).toMatchObject({ type: 'banditry', buildingId: Number(b.id) });
+    });
+
+    test('смотритель усадьбы: «Управление», сторожит и находит медную монету на склад усадьбы', async () => {
+      const cell = hills[4];
+      expect(jobService.postOf({ kind: 'manor' })).toMatchObject({ post: 'warden', skill: 'management' });
+      expect(jobService.postOf({ kind: 'tavern' })).toMatchObject({ post: 'keeper', skill: 'guarding' });
+      expect(jobService.postOf({ kind: 'town_hall' })).toMatchObject({ post: 'mayor' });
+      roundSeq = [STEWARD.base / 2]; // монета в каждом круге
+      const { b, w } = await ownWorker('manor', cell);
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      expect(await storageOf(b)).toEqual([{ type: 'coin_copper', quality: 3, n: 4 }]);
+      const [msg] = await outbox(w.userId);
+      const lines = Object.fromEntries(msg.lines.map((l) => [l.key, l.params]));
+      expect(lines['job.line_coins']).toEqual({ n: 4 });
+      expect(lines['job.line_guarded']).toEqual({ hours: 4 });
+      expect(Number((await items.getSkill(database, w.id, 'management')).practice)).toBeGreaterThan(0);
+      // Без удачи — монет нет, практика всё равно растёт (вполовину).
+      roundSeq = [0.99];
+      await database.query('DELETE FROM outbox');
+      await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, fatigue = 0 WHERE id = $1', [w.id]);
+      await activity.startShift(w.id);
+      await runFor(JOBS.shiftMinutes);
+      expect(await storageOf(b)).toEqual([{ type: 'coin_copper', quality: 3, n: 4 }]);
+      expect((await outbox(w.userId))[0].lines.map((l) => l.key)).not.toContain('job.line_coins');
+    });
+  });
   describe('работа в АФК и самоиграйке (GDD §3.14.6–§3.14.7)', () => {
     let clock;
     let activity;

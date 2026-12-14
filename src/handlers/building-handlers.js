@@ -110,7 +110,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       }
     }
     // Склад рода, шалаша, усадьбы: на месте — взять/положить; издалека — посмотреть (GDD §8.7).
-    if (['storage', 'hut', 'manor'].includes(b.kind) && mine && active) {
+    if (houseService.STORAGE_KINDS.includes(b.kind) && mine && active) {
       const st = await houseService.storageHere(database, slime, b.id);
       if (st) {
         kb.text(ctx.t(houseService.storageButtonKey(b)), `h:st:${b.id}`).row();
@@ -118,7 +118,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         kb.text(ctx.t('holdings.btn_view_storage'), `ho:s:${b.id}`).row();
       }
     }
-    if (['storage', 'hut', 'manor'].includes(b.kind) && !mine && here && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
+    if (houseService.STORAGE_KINDS.includes(b.kind) && !mine && here && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
     if (def.townHall) {
@@ -274,7 +274,10 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
     const content = await houseService.listStorage(database, st.id);
     const types = new Set(content.map((i) => i.type_key)).size;
-    const lines = [ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : st.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
+    const only = houseService.storageOnly(st);
+    const lines = [only
+      ? ctx.t('house.extract_storage_title', { kind: ctx.t(`building.${st.kind}`), item: ctx.t(`item.${only}`) })
+      : ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : st.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
     const kb = new InlineKeyboard();
     if (!content.length) lines.push(ctx.t('house.storage_empty'));
     for (const it of content) {
@@ -301,7 +304,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     await ctx.answerCallbackQuery();
     const st = await houseService.storageHere(database, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
     if (!st) return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
-    const inv = await items.listInventory(database, slime.id);
+    const only = houseService.storageOnly(st); // склад добывающей постройки — только свой ресурс
+    const inv = (await items.listInventory(database, slime.id)).filter((it) => !only || it.type_key === only);
     const kb = new InlineKeyboard();
     // Всё разом: со всей едой или оставив еду в сумке (ест слайм из сумки).
     if (inv.length) kb.text(ctx.t('house.btn_put_all'), `h:pa:all:${st.id}`).text(ctx.t('house.btn_put_all_but_food'), `h:pa:nofood:${st.id}`).row();
@@ -327,7 +331,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
           moved++;
         } catch (err) {
           if (!(err instanceof houseService.HouseError)) throw err;
-          if (err.code === 'full') { full = true; continue; } // новому виду места нет — остальное кладём
+          if (err.code === 'full' || err.code === 'only_kind') { full = true; continue; } // места нет / не свой ресурс — остальное кладём
           throw err;
         }
       }

@@ -38,13 +38,15 @@ const skills = require('../sim/skills');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
+const { GAME } = require('../constants/world');
 const { RECIPES } = require('../constants/recipes');
-const { QUALITY_CAP } = require('../constants/items');
+const { QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
 const { FOOD_POISON, FATIGUE, OVERWORK, FOOD } = require('../constants/needs');
 const behaviorSim = require('../sim/behavior');
 const jobService = require('./jobService');
 const inspirationSim = require('../sim/inspiration');
-const { JOBS } = require('../constants/jobs');
+const { JOBS, STEWARD } = require('../constants/jobs');
+const extractionSim = require('../sim/extraction');
 const { isAuto } = require('../sim/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
@@ -311,7 +313,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   /** Контейнер добычи разбоя: склад рода, шалаша или усадьбы — или снесённое на стройку. */
   function banditryContainer(b) {
-    if (['storage', 'hut', 'manor'].includes(b.kind) && ['active', 'neglected'].includes(b.status)) return 'storage';
+    if (houseService.STORAGE_KINDS.includes(b.kind) && ['active', 'neglected'].includes(b.status)) return 'storage';
     if (b.status === 'site') return 'site';
     return null;
   }
@@ -421,6 +423,14 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const b = await land.getBuilding(db, job.building_id);
     const post = jobService.postOf(b);
     const guard = (extra = {}) => ({ skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, ...extra } });
+    if (post?.extract) return extractRound(db, slime, b, post, k, rng);
+    // Смотритель усадьбы (GDD §3.14.3): сторожит и с шансом находит медную монету.
+    if (job.post === 'warden' && b.kind === 'manor') {
+      const skill = await items.getSkill(db, slime.id, 'management');
+      const found = rng.next() < extractionSim.stewardCoinChance(skill.practice) * k;
+      if (found) await depositHere(db, b, STEWARD.coin, 1, 3); // монеты без природного качества — как из лута
+      return { skill: 'management', success: found, done: { guarded: JOBS.roundMinutes, ...(found ? { coins: 1 } : {}) } };
+    }
     if (post?.craft) {
       const recipe = RECIPES[job.order_recipe];
       if (!recipe || Number(job.order_left) <= 0) return guard({ noOrder: 1 });
@@ -472,7 +482,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await db.query("UPDATE buildings SET state = jsonb_set(COALESCE(state, '{}'::jsonb), '{field}', $2::jsonb) WHERE id = $1", [b.id, JSON.stringify(next)]);
       return { skill: 'farming', success: true, done };
     }
-    if (job.post === 'warden') {
+    if (job.post === 'mayor') {
       const state = b.state || {};
       const role = Object.entries(SETTLEMENT.roles)
         .sort(([, x], [, y]) => (Number(state[y.metric]) || 0) - (Number(state[x.metric]) || 0))[0][0];
@@ -491,11 +501,52 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes } };
   }
 
+  /**
+   * Положить на склад самой постройки (добытое, монета смотрителя); не влезло — склад рода /
+   * запас рода (houseService.income).
+   */
+  async function depositHere(db, b, typeKey, quantity, quality) {
+    const content = await houseService.listStorage(db, b.id);
+    const fits = content.some((i) => i.type_key === typeKey)
+      || new Set(content.map((i) => i.type_key)).size < (await houseService.storageSlots(db, b));
+    if (fits) return houseService.addToContainer(db, 'storage', b.id, typeKey, quantity, quality);
+    return houseService.income(db, b.house_id, b.territory_id, typeKey, quantity, quality);
+  }
+
+  /**
+   * Круг работника добывающей постройки (GDD §3.9.4): одна попытка, шанс как у ручной добычи;
+   * удача — единица на грейд выше природного, из запаса территории на склад постройки.
+   * Не сезон или запас истощён — сторожит.
+   */
+  async function extractRound(db, slime, b, post, k, rng) {
+    const { resource, item } = BUILDINGS[b.kind].extract;
+    const guard = (extra) => ({ skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, ...extra } });
+    const now = clock.now();
+    if (resource !== GAME.resource && !worldSim.effectsAt(now).inSeason(resource)) return guard({ outOfSeason: 1 });
+    const cell = await world.getCellInfo(db, b.q, b.r);
+    const reserve = cell?.territory_id ? await reserves.lockReserve(db, cell.territory_id, resource) : null;
+    if (reserve && reserve.amount <= 0) return guard({ depleted: 1 });
+    const skill = await items.getSkill(db, slime.id, post.skill);
+    const roll = extractionSim.rollExtraction(rng, skill.practice, k, worldSim.scarcity(reserve).fail);
+    if (!roll.success) return { skill: post.skill, success: false, done: { missed: 1 } };
+    await worldService.takeFromReserve(db, cell, resource, 1, now);
+    await depositHere(db, b, item, 1, roll.quality);
+    return { skill: post.skill, success: true, done: { extracted: { [item]: 1 }, extractedQ: { [roll.quality]: 1 } } };
+  }
+
   /** Итог смены — одним сообщением (GDD §3.14.7): что сделано, оклад или долг, норма суток. */
   async function shiftSummary(db, slime, act, { key, job }) {
     const lines = [];
     const d = act.done || {};
-    if (d.filth || d.disease || d.crime) lines.push({ key: 'job.line_warden', params: { filth: d.filth || 0, disease: d.disease || 0, crime: d.crime || 0 } });
+    if (d.extracted) {
+      const q = Object.entries(d.extractedQ || {}).sort(([a], [b]) => a - b).map(([quality, n]) => `${QUALITY_ICON[quality]}${n}`).join(' ');
+      lines.push({ key: 'job.line_extracted', params: { q }, lists: { list: Object.entries(d.extracted).map(([typeKey, quantity]) => ({ typeKey, quantity })) } });
+    }
+    if (d.missed) lines.push({ key: 'job.line_missed', params: { n: d.missed } });
+    if (d.outOfSeason) lines.push({ key: 'job.line_out_of_season' });
+    if (d.depleted) lines.push({ key: 'job.line_depleted' });
+    if (d.coins) lines.push({ key: 'job.line_coins', params: { n: d.coins }, keys: { coin: `item.${STEWARD.coin}` } });
+    if (d.filth || d.disease || d.crime) lines.push({ key: 'job.line_mayor', params: { filth: d.filth || 0, disease: d.disease || 0, crime: d.crime || 0 } });
     if (d.science) lines.push({ key: 'job.line_science', params: { points: d.science } });
     if (d.crafted) lines.push({ key: 'job.line_crafted', lists: { list: Object.entries(d.crafted).map(([typeKey, quantity]) => ({ typeKey, quantity })) } });
     if (d.sown) lines.push({ key: 'job.line_sown', params: { n: d.sown } });
@@ -525,7 +576,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         houseId: job.house_id, slimeId: slime.id, type: 'job.worked',
         params: {
           name: slime.name, post: act.post, minutes: act.worked, paid: act.paid || 0, debt: act.debt || 0,
-          coin: job.salary_coin || 'coin_copper', crafted: act.done?.crafted || {}, collapsed: key === 'job.shift_collapsed'
+          coin: job.salary_coin || 'coin_copper', crafted: act.done?.crafted || {}, collapsed: key === 'job.shift_collapsed',
+          // Добыто работником добывающей постройки и монеты смотрителя (GDD §3.9.4, §3.14.3).
+          extracted: { ...(act.done?.extracted || {}), ...(act.done?.coins ? { [STEWARD.coin]: act.done.coins } : {}) }
         }
       });
     }

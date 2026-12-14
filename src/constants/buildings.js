@@ -32,6 +32,7 @@ const BUILDINGS = Object.freeze({
   // Шалаш (GDD §3.9.4): на ничьей или своей земле, на землю не претендует (claimless); тайник и ночлег.
   hut:        { cost: { herbs: 30 }, builder: 0, durability: 100, claimless: true, ownerOnly: true,
                 storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1 } },
+  ...extractionBuildings(),
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true },
   // Улучшения ратуши — стройки на её клетке (не закладываются из меню построек).
@@ -39,6 +40,33 @@ const BUILDINGS = Object.freeze({
   town_hall_city:    { cost: { wood: 120, stone: 200, coin_copper: 100 }, builder: 80, upgradeOf: 'town_hall', level: 3 },
   town_hall_capital: { cost: { wood: 200, stone: 300, coin_copper: 200 }, builder: 100, upgradeOf: 'town_hall', level: 4 }
 });
+
+/**
+ * Добывающие постройки (GDD §3.9.4; решение владельца 2026-12-14): на ресурс — своя постройка,
+ * только на своей земле и своей местности (terrains — из GATHERABLES / GAME), в лимите построек.
+ * extract.resource — ресурс (запас территории ×2), extract.item — что добывает работник;
+ * склад — «готовая продукция»: один вид, только extract.item.
+ */
+function extractionBuildings() {
+  const kinds = {
+    forestry: 'wood', quarry: 'stone', copper_mine: 'copper_ore', clay_pit: 'clay', reed_bed: 'reed',
+    fishing_hut: 'fish', mushroom_glade: 'mushrooms', berry_patch: 'berries', herb_garden: 'herbs',
+    flax_plot: 'flax', stubble: 'wild_grain', hunting_lodge: 'game'
+  };
+  const base = { cost: { wood: 30, stone: 20 }, builder: 0, upkeep: { wood: 3 }, durability: 200, ownerOnly: true };
+  const special = { copper_mine: { cost: { stone: 40, wood: 30 }, upkeep: { wood: 5 } } };
+  const out = {};
+  for (const [kind, resource] of Object.entries(kinds)) {
+    const item = resource === 'game' ? 'meat' : resource;
+    out[kind] = { ...base, ...(special[kind] || {}), storage: { slots: 1, only: item }, extract: { resource, item } };
+  }
+  return out;
+}
+
+/** Добывающая постройка ресурса resource (или null). */
+const EXTRACTION_OF = Object.freeze(Object.fromEntries(
+  Object.entries(BUILDINGS).filter(([, d]) => d.extract).map(([kind, d]) => [d.extract.resource, kind])
+));
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).
 const QUESTS = Object.freeze({
@@ -92,4 +120,4 @@ const LAND = Object.freeze({
 // helpNotifyHours — хозяину чужой стройки: «тебе помогли» не чаще раза в N ч на пару стройка + помощник (GDD §3.9.2).
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20, helpNotifyHours: 6 });
 
-module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET, QUESTS };
+module.exports = { BUILDINGS, EXTRACTION_OF, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET, QUESTS };

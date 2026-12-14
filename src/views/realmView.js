@@ -11,6 +11,7 @@ const land = require('../repositories/land');
 const world = require('../repositories/world');
 const realmService = require('../services/realmService');
 const knowledgeService = require('../services/knowledgeService');
+const houseService = require('../services/houseService');
 const war = require('../services/warService');
 const party = require('../services/partyService');
 const { TAX } = require('../constants/realm');
@@ -130,7 +131,7 @@ async function pvpOf(db, slime, { pvp, now }) {
   const marked = new Set(outlaws.map((o) => Number(o.slime_id)));
   const nearby = (await players.listSlimesAtCell(db, slime.q, slime.r, slime.id)).filter((s) => Number(s.house_id) !== Number(slime.house_id));
   const lootable = cell?.is_starter_zone ? [] : (await land.buildingsAt(db, slime.q, slime.r))
-    .filter((b) => Number(b.house_id) !== Number(slime.house_id) && (b.status === 'site' || (['storage', 'hut', 'manor'].includes(b.kind) && ['active', 'neglected'].includes(b.status))));
+    .filter((b) => Number(b.house_id) !== Number(slime.house_id) && (b.status === 'site' || (houseService.STORAGE_KINDS.includes(b.kind) && ['active', 'neglected'].includes(b.status))));
   const fight = pvp && slime.activity?.type === 'pvp' ? await pvp.view(slime.id) : null;
   return {
     starterZone: Boolean(cell?.is_starter_zone), pkForbidden: Boolean(t?.pk_forbidden), outlaw: marked.has(Number(slime.id)),

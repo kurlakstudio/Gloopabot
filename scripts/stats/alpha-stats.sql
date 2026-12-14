@@ -53,7 +53,7 @@ WITH
         CROSS JOIN unnest(ARRAY['name','gather','eat','master','scenario','inspiration','afk','digest']) WITH ORDINALITY AS t(s, ord)
        WHERE NOT coalesce((tutorial->>'legacy')::boolean, false) GROUP BY s, ord ORDER BY ord) x
     UNION ALL SELECT 46, 'Путь новичка', 'пропустили / получили подсказку самоиграйки',
-      count(*) FILTER (WHERE tutorial ? 'skipped' AND NOT coalesce((tutorial->>'legacy')::boolean, false)) || ' / ' || count(*) FILTER (WHERE tutorial->'hints' ? 'autoplay') FROM u
+      count(*) FILTER (WHERE tutorial->>'skipped' IS NOT NULL AND NOT coalesce((tutorial->>'legacy')::boolean, false)) || ' / ' || count(*) FILTER (WHERE tutorial->'hints' ? 'autoplay') FROM u
 
     -- Журнал (что игроки реально делают)
     UNION ALL SELECT 50, 'Журнал', 'записей всего', count(*)::text FROM journal_entries
