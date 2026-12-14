@@ -47,6 +47,11 @@ scripts/test-site.sh
 
 Собирает фронт, запускает бот и воркер с `NODE_ENV=production` и туннель под `caffeinate`.
 Ctrl+C гасит всё. Локальный `npm run dev` в это время запускать нельзя (тот же `BOT_TOKEN`).
+Службы launchd `com.kurlak.gloopabot.bot` / `.worker` (`~/Library/LaunchAgents`, `KeepAlive`)
+перед запуском надо выгрузить — иначе `kill` бесполезен, они поднимаются снова в dev-режиме.
+
+Туннель на этом маке уже создан: `gloopabot-test`, CNAME `test.afkslime.com` в Cloudflare,
+конфиг `~/.cloudflared/config.yml`.
 
 ## Почему production
 
