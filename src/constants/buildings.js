@@ -101,7 +101,9 @@ const REST = Object.freeze({ bonus: 0.2, hours: 4 });
 const TAVERN = Object.freeze({ defaultCoin: 'coin_copper', defaultPrice: 2, prices: [1, 2, 5, 10], nightHours: 24 });
 
 // Содержание раз в неделю (понедельник 00:00 МСК); запустение — прочность −25 % в неделю.
-const UPKEEP = Object.freeze({ neglectLoss: 0.25 });
+// Ремонт (GDD §3.9.5, утверждено 2026-12-14): repairShare ресурсов стройки × доля потерянной
+// прочности (вверх); ресурсы сдают слаймы из сумки на клетке постройки.
+const UPKEEP = Object.freeze({ neglectLoss: 0.25, repairShare: 0.5 });
 
 // Снос постройки (GDD §3.9.7, утверждено 2026-12-14): роду — доля ресурсов стройки (вниз);
 // усадьба держит землю, ратуша — поселение: их не сносят.

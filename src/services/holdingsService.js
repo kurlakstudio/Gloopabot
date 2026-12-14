@@ -32,7 +32,7 @@ async function overview(db, houseId, from, now = new Date()) {
   }));
   const storages = [];
   for (const b of list) {
-    if (!STORAGE_KINDS.includes(b.kind) || b.status !== 'active') continue;
+    if (!STORAGE_KINDS.includes(b.kind) || !['active', 'neglected'].includes(b.status)) continue;
     const content = await houseService.listStorage(db, b.id);
     storages.push({ building: b, types: new Set(content.map((i) => i.type_key)).size, max: await houseService.storageSlots(db, b) });
   }
@@ -43,7 +43,7 @@ async function overview(db, houseId, from, now = new Date()) {
 /** Склад рода (шалаша, усадьбы) по id — только свой и действующий; иначе null. */
 async function storageOf(db, houseId, buildingId) {
   const b = await land.getBuilding(db, buildingId);
-  if (!b || Number(b.house_id) !== Number(houseId) || !STORAGE_KINDS.includes(b.kind) || b.status !== 'active') return null;
+  if (!b || Number(b.house_id) !== Number(houseId) || !STORAGE_KINDS.includes(b.kind) || !['active', 'neglected'].includes(b.status)) return null;
   return { building: b, content: await houseService.listStorage(db, b.id), max: await houseService.storageSlots(db, b) };
 }
 

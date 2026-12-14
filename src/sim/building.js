@@ -3,7 +3,7 @@
 // Стройка (GDD §3.9.2; техдизайн слоя 7, §4). Чистые правила: сколько ещё нужно, сколько
 // вложит строитель за действие, готова ли постройка.
 
-const { BUILDINGS, CONSTRUCTION } = require('../constants/buildings');
+const { BUILDINGS, CONSTRUCTION, UPKEEP } = require('../constants/buildings');
 
 /** Сколько ещё нужно снести: cost − вложено − лежит на стройке. stock: { type: n } */
 function remainingNeed(kind, used, stock) {
@@ -62,4 +62,48 @@ function hutPrompt(huts, cell, max) {
   return { ask: sites.length > 0 || atLimit, sites, atLimit, here, canNew: !atLimit && !here };
 }
 
-module.exports = { remainingNeed, progress, unitsPerStep, buildStep, hutPrompt };
+/**
+ * Цена ремонта (GDD §3.9.5): UPKEEP.repairShare ресурсов стройки × доля потерянной прочности,
+ * с округлением вверх. Прочность полная — {}.
+ */
+function repairCost(kind, durability) {
+  const def = BUILDINGS[kind];
+  const max = def.durability;
+  const dur = durability === null || durability === undefined ? max : Number(durability);
+  const lost = Math.max(0, Math.min(max, max - dur));
+  if (!lost) return {};
+  const out = {};
+  for (const [type, n] of Object.entries(def.cost)) {
+    const q = Math.ceil((n * UPKEEP.repairShare * lost) / max - 1e-9);
+    if (q > 0) out[type] = q;
+  }
+  return out;
+}
+
+/**
+ * Что сейчас собирают слаймы на постройке (GDD §3.9.5): в запустении — недельное содержание
+ * ('upkeep'), иначе при неполной прочности — ремонт ('repair'). stock — уже сдано { type: n }.
+ * @returns {{ phase: 'upkeep'|'repair', total: object, need: object }|null} need — сколько ещё
+ */
+function restoreNeed(b, stock = {}) {
+  const def = BUILDINGS[b.kind];
+  if (!def || b.upgrade_of || !['active', 'neglected'].includes(b.status)) return null;
+  let phase = null;
+  let total = {};
+  if (b.status === 'neglected' && def.upkeep) {
+    phase = 'upkeep';
+    total = def.upkeep;
+  } else {
+    total = repairCost(b.kind, b.durability);
+    if (Object.keys(total).length) phase = 'repair';
+  }
+  if (!phase) return null;
+  const need = {};
+  for (const [type, n] of Object.entries(total)) {
+    const left = n - (stock[type] || 0);
+    if (left > 0) need[type] = left;
+  }
+  return { phase, total, need };
+}
+
+module.exports = { remainingNeed, progress, unitsPerStep, buildStep, hutPrompt, repairCost, restoreNeed };

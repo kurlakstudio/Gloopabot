@@ -17,6 +17,7 @@ const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
 const adminManorHut = require('../services/adminManorHutService');
 const adminShelter = require('../services/adminShelterService');
+const adminNeglect = require('../services/adminNeglectService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
@@ -80,6 +81,14 @@ function parseShelterArgs(arg) {
   const a = String(arg || '').trim().toLowerCase();
   if (!a) return 'on';
   return a === 'off' ? 'off' : null;
+}
+
+/**
+ * Аргумент /admin_neglect: пусто — усадьба в запустение, «off» — снова работает.
+ * @returns {'on'|'off'|null}
+ */
+function parseNeglectArgs(arg) {
+  return parseShelterArgs(arg);
 }
 
 function adminOnly(handler) {
@@ -367,6 +376,29 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t(r.already ? 'admin.shelter_already' : 'admin.shelter_done', {
       ...coords.params(r.cell), territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
     }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_neglect [off] — усадьба рода выбранного слайма в запустении, прочность −25 % / off —
+  // работает, прочность полная: проверить «Сдать на содержание» и «Сдать на ремонт» (GDD §3.9.5).
+  bot.command('admin_neglect', adminOnly(async (ctx) => {
+    const mode = parseNeglectArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.neglect_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminNeglect.setNeglect(db, user.selected_slime_id, mode));
+    logAdminAction(ctx, mode === 'off' ? 'neglect_off' : 'neglect', { slimeId: user.selected_slime_id, ok: r.ok, reason: r.reason, buildingId: r.building?.id, already: r.already });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : 'admin.neglect_no_manor'));
+      return;
+    }
+    const key = `admin.neglect_${mode === 'off' ? 'off' : 'on'}${r.already ? '_already' : ''}`;
+    await ctx.reply(ctx.t(key, { ...coords.params(r.building), durability: r.durability, max: r.max }));
   }));
 
   // /admin_die — выбранный живой слайм гибнет как от зверя (обычный штраф гибели), воскрешение —
@@ -731,4 +763,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly };

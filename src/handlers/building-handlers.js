@@ -6,6 +6,7 @@
 //   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
 //   h:st — склад рода; h:pt — что положить; h:p:<itemId>:<1|all> — положить;
 //   h:tk:<itemId>:<1|all> — взять; h:tn / h:pn:<itemId>:<storageId> — взять / положить число текстом; h:pa:<all|nofood> — положить всё (или всё, кроме еды); h:f:<id>:<sow|water|harvest> — ферма;
+//   h:rs:<id> — сдать из сумки на содержание / ремонт (GDD §3.9.5);
 //   st:w:<id>:<role> — городское дело; st:up:<id> — улучшить ратушу;
 //   lib:t:<id> — что изучать; lib:s:<id>:<knowledge> — выбрать; lib:r:<id> — исследовать.
 
@@ -88,11 +89,19 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         : ctx.t('house.upkeep_none')
     ];
     if (b.status === 'neglected') lines.push(ctx.t('house.neglected'));
+    // Содержание и ремонт (GDD §3.9.5): слаймы сдают нужное из сумки на клетке постройки.
+    const given = await land.restoreStock(database, b.id);
+    const restore = buildingSim.restoreNeed(b, given);
+    if (restore) {
+      const list = Object.entries(restore.total).map(([k, n]) => ctx.t('restore.item', { item: ctx.t(`item.${k}`), have: Math.min(n, given[k] || 0), n })).join(', ');
+      lines.push(ctx.t(`restore.line_${restore.phase}`, { list }));
+    }
     if (b.kind === 'hut' && b.completed_at) {
       lines.push(ctx.t('house.hut_left', { left: leftText(ctx.t, new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000), now) }));
     }
     const kb = new InlineKeyboard();
     const active = b.status === 'active';
+    if (restore) kb.text(ctx.t(`restore.btn_${restore.phase}`), `h:rs:${b.id}`).row();
 
     if (def.shelter) {
       lines.push(ctx.t('house.occupants', { n: await houseService.occupants(database, b.id, now), max: def.shelter.capacity }));
@@ -111,7 +120,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       }
     }
     // Склад рода, шалаша, усадьбы: на месте — взять/положить; издалека — посмотреть (GDD §8.7).
-    if (houseService.STORAGE_KINDS.includes(b.kind) && mine && active) {
+    if (houseService.STORAGE_KINDS.includes(b.kind) && mine && ['active', 'neglected'].includes(b.status)) {
       const st = await houseService.storageHere(database, slime, b.id);
       if (st) {
         kb.text(ctx.t(houseService.storageButtonKey(b)), `h:st:${b.id}`).row();
@@ -188,6 +197,31 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     kb.text(ctx.t('common.back'), await backTarget(database, slime, b));
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  const needText = (ctx, need) => Object.entries(need).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+
+  // Сдать на содержание / ремонт (GDD §3.9.5): из сумки выбранного слайма, стоя на клетке постройки.
+  bot.callbackQuery(/^h:rs:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    let r;
+    try {
+      r = await database.transaction((db) => landService.restore(db, slime, id));
+    } catch (err) {
+      if (!(err instanceof landService.LandError)) throw err;
+      const d = err.details || {};
+      return ctx.answerCallbackQuery({
+        text: ctx.t(`restore.error_${err.code}`, { need: d.need ? needText(ctx, d.need) : '' }),
+        show_alert: true
+      });
+    }
+    const moved = needText(ctx, r.moved);
+    let text;
+    if (!r.done) text = ctx.t(`restore.given_${r.phase}`, { moved, need: needText(ctx, r.need) });
+    else if (r.phase === 'upkeep') text = ctx.t(r.next ? 'restore.done_upkeep_next' : 'restore.done_upkeep', { moved });
+    else text = ctx.t('restore.done_repair', { moved });
+    await ctx.answerCallbackQuery({ text, show_alert: true });
+    return showBuilding(ctx, await currentSlime(database, ctx.from.id), id);
+  }));
 
   const refundText = (ctx, refund) => Object.entries(refund).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') || '—';
 

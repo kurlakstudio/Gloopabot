@@ -77,6 +77,9 @@ async function demolish(db, owner, buildingId, now = new Date()) {
   const content = await houseService.listStorage(db, b.id);
   for (const it of content) await houseService.income(db, b.house_id, b.territory_id, it.type_key, Number(it.quantity), it.quality);
   await db.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [b.id]);
+  // Сданное на содержание и ремонт (GDD §3.9.5) — тоже роду.
+  for (const [type, n] of Object.entries(await land.restoreStock(db, b.id))) await houseService.income(db, b.house_id, b.territory_id, type, n);
+  await land.clearRestoreStock(db, b.id);
   // Возврат части ресурсов стройки.
   const refund = refundOf(b.kind);
   for (const [type, n] of Object.entries(refund)) await houseService.income(db, b.house_id, b.territory_id, type, n);

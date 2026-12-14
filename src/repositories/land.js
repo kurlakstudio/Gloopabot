@@ -2,8 +2,10 @@
 
 // Земля и постройки (GDD §3.8.1, §3.9; техдизайн слоя 7). Снесённое на стройку — items в
 // контейнере 'site' (id постройки); кто что снёс — site_contributions (для возврата).
+// Сданное на содержание и ремонт (GDD §3.9.5) — items в контейнере 'restore' (id постройки).
 
 const SITE = 'site';
+const RESTORE = 'restore';
 
 async function getTerritory(db, territoryId, { forUpdate = false } = {}) {
   const { rows } = await db.query(`SELECT * FROM territories WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [territoryId]);
@@ -130,32 +132,32 @@ async function setStatus(db, id, status, { completedAt, durability, at } = {}) {
 }
 
 /** Снесённое на стройку: { type: n }. */
-async function siteStock(db, buildingId) {
+async function siteStock(db, buildingId, container = SITE) {
   const { rows } = await db.query(
     'SELECT type_key, SUM(quantity)::int AS n FROM items WHERE container_type = $1 AND container_id = $2 GROUP BY type_key',
-    [SITE, buildingId]
+    [container, buildingId]
   );
   return Object.fromEntries(rows.map((r) => [r.type_key, r.n]));
 }
 
-async function addSiteStock(db, buildingId, typeKey, quantity) {
+async function addSiteStock(db, buildingId, typeKey, quantity, container = SITE) {
   const { rows } = await db.query(
     'UPDATE items SET quantity = quantity + $3 WHERE id = (SELECT id FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $4 LIMIT 1 FOR UPDATE) RETURNING id',
-    [SITE, buildingId, quantity, typeKey]
+    [container, buildingId, quantity, typeKey]
   );
   if (!rows[0]) {
     await db.query('INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)',
-      [typeKey, quantity, SITE, buildingId]);
+      [typeKey, quantity, container, buildingId]);
   }
 }
 
 /** Взять со стройки take = { type: n } (вложено в постройку — исчезает). */
-async function takeSiteStock(db, buildingId, take) {
+async function takeSiteStock(db, buildingId, take, container = SITE) {
   for (const [typeKey, n] of Object.entries(take)) {
     let left = n;
     const { rows } = await db.query(
       'SELECT id, quantity FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 ORDER BY id FOR UPDATE',
-      [SITE, buildingId, typeKey]
+      [container, buildingId, typeKey]
     );
     for (const r of rows) {
       if (left <= 0) break;
@@ -168,9 +170,15 @@ async function takeSiteStock(db, buildingId, take) {
   }
 }
 
-async function clearSiteStock(db, buildingId) {
-  await db.query('DELETE FROM items WHERE container_type = $1 AND container_id = $2', [SITE, buildingId]);
+async function clearSiteStock(db, buildingId, container = SITE) {
+  await db.query('DELETE FROM items WHERE container_type = $1 AND container_id = $2', [container, buildingId]);
 }
+
+/** Сдано на содержание и ремонт постройки (GDD §3.9.5): { type: n }. */
+const restoreStock = (db, buildingId) => siteStock(db, buildingId, RESTORE);
+const addRestoreStock = (db, buildingId, typeKey, quantity) => addSiteStock(db, buildingId, typeKey, quantity, RESTORE);
+const takeRestoreStock = (db, buildingId, take) => takeSiteStock(db, buildingId, take, RESTORE);
+const clearRestoreStock = (db, buildingId) => clearSiteStock(db, buildingId, RESTORE);
 
 async function addContribution(db, buildingId, slimeId, typeKey, quantity) {
   await db.query(
@@ -219,5 +227,5 @@ async function claimHelpNotice(db, { buildingId, helperSlimeId, kind, now, since
 module.exports = {
   claimHelpNotice,
   getTerritory, ownerInfo, setOwner, setAccess, listOwnedTerritories, createBuilding, getBuilding, buildingAt,
-  listBuildings, listHouseBuildings, listHouseHuts, listHoldings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, addContribution, listContributions, buildingsAt, cellOccupied
+  listBuildings, listHouseBuildings, listHouseHuts, listHoldings, setUsed, setStatus, siteStock, addSiteStock, takeSiteStock, clearSiteStock, restoreStock, addRestoreStock, takeRestoreStock, clearRestoreStock, RESTORE, addContribution, listContributions, buildingsAt, cellOccupied
 };

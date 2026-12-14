@@ -43,7 +43,7 @@ class HouseError extends Error {
  */
 async function storagesHere(db, slime) {
   const { rows: huts } = await db.query(
-    `SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind IN ('hut', 'manor') AND house_id = $3 AND status = 'active' AND upgrade_of IS NULL
+    `SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind IN ('hut', 'manor') AND house_id = $3 AND status IN ('active', 'neglected') AND upgrade_of IS NULL
       ORDER BY kind = 'hut' DESC, id`,
     [slime.q, slime.r, slime.house_id]
   );
@@ -52,14 +52,14 @@ async function storagesHere(db, slime) {
   const territoryId = cell.rows[0]?.territory_id;
   if (territoryId) {
     const { rows } = await db.query(
-      "SELECT * FROM buildings WHERE territory_id = $1 AND kind = 'storage' AND house_id = $2 AND status = 'active' ORDER BY id LIMIT 1",
+      "SELECT * FROM buildings WHERE territory_id = $1 AND kind = 'storage' AND house_id = $2 AND status IN ('active', 'neglected') ORDER BY status = 'active' DESC, id LIMIT 1",
       [territoryId, slime.house_id]
     );
     if (rows[0]) list.push(rows[0]);
   }
   // Склад добывающей постройки на этой клетке — последним: он только для своего ресурса (GDD §3.9.4).
   const { rows: extract } = await db.query(
-    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = ANY($3::text[]) AND house_id = $4 AND status = 'active' ORDER BY id",
+    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = ANY($3::text[]) AND house_id = $4 AND status IN ('active', 'neglected') ORDER BY id",
     [slime.q, slime.r, EXTRACTION_KINDS, slime.house_id]
   );
   return [...list, ...extract];
@@ -242,13 +242,23 @@ async function income(db, houseId, territoryId, typeKey, quantity, quality = 3) 
   );
 }
 
-/** Списать need = {type: n} со складов рода (сначала со склада территории). @returns {boolean} */
-async function takeFromStorages(db, houseId, territoryId, need) {
-  const { rows: stores } = await db.query(
-    `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'
-      ORDER BY (territory_id = $2) DESC, id`,
-    [houseId, territoryId]
-  );
+/**
+ * Списать need = {type: n} со складов рода (сначала со склада территории). allKinds — со всех
+ * складов рода, и в запустении тоже: склад рода, затем усадьба, шалаши, добывающие (содержание,
+ * GDD §3.9.5). @returns {boolean}
+ */
+async function takeFromStorages(db, houseId, territoryId, need, { allKinds = false } = {}) {
+  const { rows: stores } = allKinds
+    ? await db.query(
+      `SELECT id FROM buildings WHERE house_id = $1 AND kind = ANY($3::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
+        ORDER BY kind = 'storage' DESC, kind = 'manor' DESC, kind = 'hut' DESC, (territory_id = $2) DESC, id`,
+      [houseId, territoryId, STORAGE_KINDS]
+    )
+    : await db.query(
+      `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'
+        ORDER BY (territory_id = $2) DESC, id`,
+      [houseId, territoryId]
+    );
   const ids = stores.map((s) => s.id);
   if (!ids.length) return false;
   const { rows: have } = await db.query(
@@ -405,7 +415,7 @@ async function collectUpkeep(db, now) {
   for (const b of rows) {
     const def = BUILDINGS[b.kind];
     if (!def?.upkeep || fallenHalls.has(Number(b.quarter_of))) continue;
-    if (await takeFromStorages(db, b.house_id, b.territory_id, def.upkeep)) {
+    if (await takeFromStorages(db, b.house_id, b.territory_id, def.upkeep, { allKinds: true })) {
       if (b.status === 'neglected') await land.setStatus(db, b.id, 'active');
       out.paid++;
       continue;
@@ -421,6 +431,7 @@ async function collectUpkeep(db, now) {
       continue;
     }
     await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
+    await land.clearRestoreStock(db, b.id); // сданное на содержание и ремонт рухнуло вместе с ней
     // Ратуша рухнула — кварталы города рушатся вместе с ней (GDD §3.9.6).
     if (b.kind === 'town_hall') fallenHalls.add(Number(b.id));
     if (b.kind === 'town_hall') await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE quarter_of = $1 AND status NOT IN ('ruined', 'cancelled')", [b.id]);

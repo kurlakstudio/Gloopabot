@@ -24,7 +24,7 @@ const DAY = 24 * 60 * 60 * 1000;
 class LandError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // starter_zone | owned | not_owner | wrong_terrain | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | dead
+    this.code = code; // starter_zone | owned | not_owner | wrong_terrain | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | nothing_to_restore | dead
     this.details = details;
   }
 }
@@ -145,6 +145,43 @@ async function deliver(db, slime, buildingId, only = null) {
   await require('./buildHelpService').notifyHelp(db, b, slime, 'delivered', { moved, now });
   await require('./buildHelpService').practiceHelp(db, b, slime, now); // «Поручения» за помощь (GDD §5.2)
   return moved;
+}
+
+/**
+ * Сдать из сумки на содержание или ремонт постройки (GDD §3.9.5), стоя на её клетке; помогать
+ * может любой род, как на стройке. Сначала набирается недельное содержание — собрано, запустение
+ * снято; потом ремонт — собрано, прочность полная. Сдаётся только то, что нужно сейчас.
+ * @returns {{ phase: 'upkeep'|'repair', moved: object, done: boolean, need: object, next: object|null }}
+ *   need — сколько ещё нужно этой фазе; next — что собирать дальше (после снятого запустения — ремонт)
+ */
+async function restore(db, slime, buildingId) {
+  if (slime.state === 'dead') throw new LandError('dead');
+  const b = await land.getBuilding(db, buildingId, { forUpdate: true });
+  const r = b && buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
+  if (!r) throw new LandError('nothing_to_restore');
+  if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
+  const have = await items.countByType(db, slime.id);
+  const moved = {};
+  for (const [type, n] of Object.entries(r.need)) {
+    const q = Math.min(n, have[type] || 0);
+    if (q <= 0) continue;
+    await items.takeFromInventory(db, slime.id, type, q);
+    await land.addRestoreStock(db, b.id, type, q);
+    moved[type] = q;
+  }
+  if (!Object.keys(moved).length) throw new LandError('nothing_needed', { phase: r.phase, need: r.need });
+  const after = buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
+  const done = !Object.keys(after.need).length;
+  let next = null;
+  if (done) {
+    await land.takeRestoreStock(db, b.id, after.total);
+    const def = BUILDINGS[b.kind];
+    const fresh = r.phase === 'upkeep' ? { ...b, status: 'active' } : { ...b, durability: def.durability };
+    if (r.phase === 'upkeep') await land.setStatus(db, b.id, 'active');
+    else await land.setStatus(db, b.id, b.status, { durability: def.durability });
+    next = buildingSim.restoreNeed(fresh, await land.restoreStock(db, b.id));
+  }
+  return { phase: r.phase, moved, done, need: after.need, next };
 }
 
 /** Отменить стройку: снесённое — вкладчикам в сумки, стройплощадка исчезает. */
@@ -356,6 +393,6 @@ async function handleLandCheckEvent(db, event, now) {
 }
 
 module.exports = {
-  LandError, startSite, siteCheck, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
+  LandError, startSite, siteCheck, deliver, restore, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
   scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT, buildingsHere, quarterKind, quartersOf, setPkForbidden
 };
