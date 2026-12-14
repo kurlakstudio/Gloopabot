@@ -223,7 +223,10 @@ export function GamePage({ me }: { me: Me }) {
                 <button type="button" className={`hud-slime ${x.id === s?.id ? 'on' : ''} ${trouble ? 'trouble' : ''}`}
                   onClick={() => (x.id === s?.id ? setOpen(open === 'slime' ? null : 'slime') : pickSlime(x))}
                   title={x.name}>
-                  <span className="hud-slime-face">{x.emoji ?? '🟢'}</span>
+                  <span className="hud-slime-face">
+                    {x.temperament ? <UiIcon group="portrait" name={x.temperament} emoji={x.emoji ?? '🟢'} size={34} /> : (x.emoji ?? '🟢')}
+                    {x.temperament && x.emoji && <span className="hud-slime-badge">{x.emoji}</span>}
+                  </span>
                   <span className="hud-slime-name">{x.name}</span>
                   <span className="hud-hp"><span style={{ width: `${x.hpMax ? Math.round((x.hp / x.hpMax) * 100) : 0}%` }} /></span>
                   <span className="hud-slime-act">{x.afk ? '🧠' : ''}{x.activityType ? ACTIVITY_ICON[x.activityType] ?? '•' : ''}</span>

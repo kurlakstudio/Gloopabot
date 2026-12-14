@@ -16,6 +16,7 @@ const { createCanvas, loadImage } = require('canvas');
 
 const ALPHA_MIN = 24;     // ниже — прозрачный пиксель
 const PAD = 0.08;         // поле вокруг значка — доля стороны
+const SPECK_SHARE = 0.004; // пятно меньше этой доли от крупнейшего — крапинка, стирается
 
 async function slice(file, outDir, grid, keys, size = 256) {
   const [cols, rows] = grid.split('x').map(Number);
@@ -66,6 +67,32 @@ async function slice(file, outDir, grid, keys, size = 256) {
         const n = [p - 1, p + 1, p - W, p + W].filter((q) => q >= 0 && q < W * H && Math.abs((q % W) - x) <= 1);
         if (n.some((q) => px[q * 4 + 3] === 0) && bg(o)) px[o + 3] = 110;
       }
+    }
+    // Крапинки вокруг значка (артефакты генерации): связные пятна меньше SPECK_SHARE от самого
+    // крупного — стираются; значок с отдельными частями (ноты, «z», капли) их сохраняет.
+    {
+      const label = new Int32Array(W * H).fill(-1);
+      const sizes = [];
+      for (let p0 = 0; p0 < W * H; p0++) {
+        if (label[p0] !== -1 || px[p0 * 4 + 3] < ALPHA_MIN) continue;
+        const id = sizes.length;
+        let n = 0;
+        const st = [p0];
+        label[p0] = id;
+        while (st.length) {
+          const p = st.pop();
+          n++;
+          const x = p % W;
+          for (const q of [p - 1, p + 1, p - W, p + W]) {
+            if (q < 0 || q >= W * H || Math.abs((q % W) - x) > 1 || label[q] !== -1 || px[q * 4 + 3] < ALPHA_MIN) continue;
+            label[q] = id;
+            st.push(q);
+          }
+        }
+        sizes.push(n);
+      }
+      const biggest = Math.max(0, ...sizes);
+      for (let p = 0; p < W * H; p++) if (label[p] >= 0 && sizes[label[p]] < biggest * SPECK_SHARE) px[p * 4 + 3] = 0;
     }
     let minX = W; let minY = H; let maxX = -1; let maxY = -1;
     for (let y = 0; y < H; y++) {

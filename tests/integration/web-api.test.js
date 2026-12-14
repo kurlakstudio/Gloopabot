@@ -92,6 +92,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
     expect(res.status).toBe(200);
     expect(res.body.slime).toMatchObject({ id: slime.id, name: slime.name, activity: null, status: { hpMax: expect.any(Number), foodMax: require('../../src/constants/needs').FOOD.slots } });
     expect(res.body.slimes).toHaveLength(1);
+    expect(res.body.slimes[0]).toMatchObject({ id: slime.id, temperament: res.body.slime.temperament }); // портрет в полосе слаймов (этап E)
     const view = await slimeView(database, { user: { selected_slime_id: slime.id }, house }, 999999);
     expect(view.slime.id).toBe(slime.id);
     const loc = await request(app).get('/api/locale/ru');

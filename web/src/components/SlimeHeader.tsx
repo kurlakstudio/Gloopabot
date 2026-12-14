@@ -2,6 +2,7 @@ import type { SlimeCore, Tutorial } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { StatBar } from './StatBar';
 import { ActivityLine } from './ActivityLine';
+import { UiIcon } from './UiIcon';
 
 function label(s: { name: string; emoji: string | null }) {
   return s.emoji ? `${s.emoji} ${s.name}` : s.name;
@@ -12,7 +13,7 @@ export function SlimeHeader({ slime: s, tutorial }: { slime: SlimeCore; tutorial
   const { t } = useLocale();
   return (
     <div className="slime-head">
-      <h2 className="slime-name"><img src="/slime.png" alt="" />{label(s)}{s.state === 'dead' && ' 💀'}</h2>
+      <h2 className="slime-name">{s.temperament ? <UiIcon group="portrait" name={s.temperament} emoji="🟢" size={44} /> : <img src="/slime.png" alt="" />}{label(s)}{s.state === 'dead' && ' 💀'}</h2>
       <div className="stats">
         <StatBar kind="hp" label={t('web.hp')} value={s.status.hp} max={s.status.hpMax} />
         <StatBar kind="stamina" label={t('web.stamina')} value={s.status.stamina} max={s.status.staminaMax} />

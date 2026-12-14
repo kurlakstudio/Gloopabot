@@ -65,7 +65,7 @@ export interface SlimeCore {
   afk: boolean; autoplay: boolean; temperament: string | null; status: Status; activity: Activity | null;
 }
 
-export interface SlimeBrief { id: number; name: string; emoji: string | null; state: string; afk: boolean; activityType: string | null; hp: number; hpMax: number }
+export interface SlimeBrief { id: number; name: string; emoji: string | null; temperament?: string | null; state: string; afk: boolean; activityType: string | null; hp: number; hpMax: number }
 
 /** Действия read-моделей: имя и параметры для вызова и подписи (см. src/views/*). */
 export type Action =

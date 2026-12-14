@@ -7,7 +7,7 @@ const { statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, 
 
 function brief(slime, now) {
   const s = statusOf(slime, now);
-  return { id: slime.id, name: slime.name, emoji: slime.emoji || null, state: slime.state, afk: Boolean(slime.afk), activityType: slime.activity?.type || null, hp: s.hp, hpMax: s.hpMax };
+  return { id: slime.id, name: slime.name, emoji: slime.emoji || null, temperament: slime.temperament || null, state: slime.state, afk: Boolean(slime.afk), activityType: slime.activity?.type || null, hp: s.hp, hpMax: s.hpMax };
 }
 
 /**

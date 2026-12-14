@@ -293,3 +293,14 @@ button.hud-chip:hover { background: rgba(255, 244, 220, 0.28); }
 .ui-icon { display: inline-block; vertical-align: middle; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }
 .ui-emoji { display: inline-block; vertical-align: middle; line-height: 1; }
 .hud-chip .ui-icon, .hud-chip .ui-emoji { margin-right: 2px; }
+
+/* Этап E: материалы — дерево под полосы, пергамент под окна (web/public/ui/frame, docs/art/ui-assets.md) */
+.game-bar { background: linear-gradient(180deg, rgba(48, 28, 14, 0.62), rgba(30, 17, 8, 0.72)), url('/ui/frame/wood.jpg') repeat center / 256px; }
+.game-card { background: linear-gradient(rgba(255, 250, 238, 0.62), rgba(255, 250, 238, 0.62)), url('/ui/frame/parchment.jpg') repeat center / 384px;
+  border-color: #7a4f2a; }
+.game-window-head { background: linear-gradient(180deg, rgba(48, 28, 14, 0.55), rgba(30, 17, 8, 0.65)), url('/ui/frame/wood.jpg') repeat center / 256px;
+  color: #fff4dc; border-radius: 10px 10px 0 0; border-bottom: 2px solid #7a4f2a; }
+.game-window-head .btn { background: rgba(255, 244, 220, 0.15); border-color: rgba(255, 244, 220, 0.4); }
+.hud-slime-face { position: relative; display: inline-flex; }
+.hud-slime-badge { position: absolute; right: -4px; bottom: -4px; font-size: 13px; line-height: 1; }
+.slime-name .ui-icon { margin-right: 6px; }
