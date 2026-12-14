@@ -14,6 +14,7 @@ export function slimeLabel(s: { name: string; emoji: string | null }) {
 
 /** Разделы сайта — нижнее меню бота: 🟢 🗺 🔨 🎒 🧠, 👪 Род, 💰 Торг, 🏳 Страна и ⚙️ Ещё (уведомления, лента, справочник). */
 const TABS: { to: string; key: string; icon: string }[] = [
+  { to: '/world', key: 'web.nav_world', icon: '🌍' },
   { to: '/', key: 'web.nav_slime', icon: '🟢' },
   { to: '/map', key: 'web.nav_map', icon: '🗺' },
   { to: '/work', key: 'web.nav_work', icon: '🔨' },

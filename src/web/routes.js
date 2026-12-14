@@ -18,6 +18,8 @@ const { realmView } = require('../views/realmView');
 const { profileView } = require('../views/profileView');
 const { guideView } = require('../views/guideView');
 const { feedView } = require('../views/feedView');
+const { worldChunk } = require('../views/worldView');
+const { spriteHandler } = require('./sprites');
 const { ActionError } = require('./actions');
 const compression = require('compression');
 
@@ -84,8 +86,15 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
 
   const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
+  // Обход каталога ассетов — не на каждый запрос: версия держится минуту.
+  let spritesVer = { at: 0, v: null };
+  const assetsVersion = () => {
+    if (Date.now() - spritesVer.at > 60000) spritesVer = { at: Date.now(), v: require('../services/mapRenderer').assetsVersion() };
+    return spritesVer.v;
+  };
+
   api.get('/config', wrap(async (req, res) => {
-    res.json({ botUsername: await botUsername(), devLogin: Boolean(devLoginId()), localeVersion: LOCALE_VERSION });
+    res.json({ botUsername: await botUsername(), devLogin: Boolean(devLoginId()), localeVersion: LOCALE_VERSION, spritesVersion: assetsVersion() });
   }));
 
   api.post('/auth/telegram', wrap(async (req, res) => {
@@ -131,6 +140,9 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     if (!drawn) return res.status(404).json({ error: 'no_image' });
     return sendImage(req, res, drawn.buffer, drawn.signature);
   }));
+
+  // Спрайты карты (общие ассеты, без входа): уменьшенные PNG из src/images/map; версия — для кэша.
+  api.get('/sprite/*.png', spriteHandler(assetsVersion));
 
   api.use(session.requireUser);
 
@@ -191,6 +203,15 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     res.set('Cache-Control', 'private, max-age=3600');
     res.json({ lang, sections: guideView(lang) });
   });
+  // Карта мира v2 (docs/tech/web-client-v2.md §6): кусок вокруг (q, r) с туманом войны (GDD §15.6).
+  api.get('/world/chunk', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const q = Number(req.query.q ?? me.slime?.q);
+    const r = Number(req.query.r ?? me.slime?.r);
+    if (!Number.isInteger(q) || !Number.isInteger(r)) return res.status(400).json({ error: 'bad_request' });
+    return res.json(await worldChunk(database, me, { q, r, radius: req.query.radius, slimeId: req.query.slime ?? null }));
+  }));
   api.get('/feed', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);
     if (!me) return res.status(401).json({ error: 'unauthorized' });

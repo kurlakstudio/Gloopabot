@@ -1,0 +1,240 @@
+// Отрисовка карты мира v2 на Canvas 2D (docs/tech/web-client-v2.md §6): те же ассеты и размеры, что у
+// серверного рендера бота (docs/art/map-assets.md). Плитки ландшафта рисуются один раз в буфер на вид
+// местности (верх — текстура сверху, сжатая; боковые грани — цвет), туман — затемнённый вариант той же
+// плитки без объектов (GDD §15.6). Нет картинки — цветная заливка или кружок.
+
+import type { WorldChunk, WorldCell } from './api';
+import { S, SQ, SIDE, SQRT3, hexCorners, key, NEIGHBOURS, toWorld, worldToScreen, type Camera, type Viewport } from './worldGeom';
+
+// Зеркало src/constants/map-render.js (TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, OBJECT_SIZE).
+const TERRAIN_COLORS: Record<string, string> = {
+  field: '#f0cd66', meadow: '#8fd36e', coast: '#e8d8a8', riverbank: '#a9c98a', grove: '#52ad6c',
+  hill: '#c9b18a', foothill: '#b39c80', floodplain: '#9cc48a', marsh: '#87a976', river: '#4ea6e0',
+  mountain: '#9a958e', sea: '#2f7fc4'
+};
+const TERRAIN_SIDE: Record<string, string> = { foothill: 'rock', mountain: 'rock', river: 'water', sea: 'water' };
+const SIDE_COLORS: Record<string, string> = { earth: '#8a6a48', rock: '#7d7670', water: '#2d6fa8' };
+const SIZE = { building: 120, boss: 100, monster: 55, self: 60, slime: 44, other: 40, resource: 26 };
+/** Опора спрайта 512×512: низ-центр ≈ (256, 470) — доля высоты. */
+const ANCHOR_Y = 470 / 512;
+
+export type ImageGetter = (assetKey: string, size: number) => HTMLImageElement | null;
+
+const tileCache = new Map<string, HTMLCanvasElement>();
+
+/** Буфер плитки: верх гекса с текстурой и две видимые боковые грани; fog — затемнённая. */
+function tile(terrain: string, flooded: boolean, fog: boolean, img: ImageGetter): HTMLCanvasElement | null {
+  const tex = img(`terrain/${terrain}`, 256);
+  const id = `${terrain}|${flooded}|${fog}|${tex ? 1 : 0}`;
+  const cached = tileCache.get(id);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+  const w = Math.ceil(S * SQRT3) + 2;
+  const h = Math.ceil(2 * S * SQ + SIDE) + 2;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const cx = w / 2;
+  const cy = S * SQ + 1;
+  const pts = hexCorners(S + 0.8).map((p) => ({ x: p.x + cx, y: p.y + cy }));
+  // Боковые грани: рёбра 1–2–3–4 (правый-нижний, нижний, левый-нижний) вниз на SIDE.
+  const side = SIDE_COLORS[TERRAIN_SIDE[terrain] ?? 'earth'];
+  for (const [a, b, shade] of [[1, 2, 0.75], [2, 3, 0.6], [3, 4, 0.85]] as [number, number, number][]) {
+    ctx.beginPath();
+    ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y);
+    ctx.lineTo(pts[b].x, pts[b].y + SIDE); ctx.lineTo(pts[a].x, pts[a].y + SIDE);
+    ctx.closePath();
+    ctx.fillStyle = side; ctx.fill();
+    ctx.fillStyle = `rgba(0,0,0,${1 - shade})`; ctx.fill();
+  }
+  ctx.save();
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.clip();
+  ctx.fillStyle = TERRAIN_COLORS[terrain] ?? '#999';
+  ctx.fillRect(0, 0, w, h);
+  if (tex) {
+    // Текстура сверху, сжатая по вертикали, как у сервера.
+    ctx.drawImage(tex, cx - S, cy - S * SQ, 2 * S, 2 * S * SQ);
+  }
+  if (flooded) { ctx.fillStyle = 'rgba(78,166,224,0.35)'; ctx.fillRect(0, 0, w, h); }
+  // Свет сверху-слева и лёгкая сетка.
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, 'rgba(255,255,240,0.12)'); g.addColorStop(1, 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(40,30,20,0.18)'; ctx.lineWidth = 1.2; ctx.stroke();
+  if (fog) {
+    // Туман войны: ландшафт виден, но приглушён (GDD §15.6).
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = 'rgba(46,52,70,0.55)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  if (tex) tileCache.set(id, c);
+  return c;
+}
+
+function sprite(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, x: number, y: number, width: number, fallback: string, label?: string) {
+  if (img && img.naturalWidth) {
+    const h = width * (img.naturalHeight / img.naturalWidth);
+    ctx.drawImage(img, x - width / 2, y - h * ANCHOR_Y, width, h);
+    return;
+  }
+  ctx.beginPath();
+  ctx.arc(x, y - width * 0.35, width * 0.32, 0, Math.PI * 2);
+  ctx.fillStyle = fallback; ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+  if (label) { ctx.fillStyle = '#fff'; ctx.font = `${Math.round(width * 0.3)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(label, x, y - width * 0.25); }
+}
+
+function hpBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, share: number) {
+  ctx.fillStyle = 'rgba(20,15,10,0.7)'; ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, 7);
+  ctx.fillStyle = share > 0.5 ? '#6fcf5a' : share > 0.25 ? '#f0b43c' : '#e0574a';
+  ctx.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, share)), 5);
+}
+
+export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null }
+
+/** Нарисовать кадр. Порядок: плитки сзади вперёд, границы территорий, объекты по глубине, выделение. */
+export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: ImageGetter): void {
+  const { cam, vp, chunk } = st;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#1c2230';
+  ctx.fillRect(0, 0, vp.w, vp.h);
+  if (!chunk) return;
+  ctx.setTransform(cam.zoom, 0, 0, cam.zoom, vp.w / 2 - cam.x * cam.zoom, vp.h / 2 - cam.y * cam.zoom);
+  const cells = [...chunk.cells].sort((a, b) => a.r - b.r || a.q - b.q);
+  const byKey = new Map(cells.map((c) => [key(c.q, c.r), c]));
+  const halfW = vp.w / 2 / cam.zoom + S * 2;
+  const halfH = vp.h / 2 / cam.zoom + S * 2;
+  const onScreen = (x: number, y: number) => Math.abs(x - cam.x) < halfW && Math.abs(y - cam.y) < halfH;
+
+  for (const c of cells) {
+    const p = toWorld(c.q, c.r);
+    if (!onScreen(p.x, p.y)) continue;
+    const t = tile(c.terrain, c.flooded, !c.seen, img);
+    if (t) ctx.drawImage(t, p.x - t.width / 2, p.y - S * SQ - 1);
+  }
+
+  // Границы территорий: пунктир на ребре к клетке другой территории (видно и в тумане — политическая карта).
+  const corners = hexCorners(S);
+  ctx.setLineDash([9, 6]);
+  ctx.strokeStyle = 'rgba(184,67,47,0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const c of cells) {
+    const p = toWorld(c.q, c.r);
+    if (!onScreen(p.x, p.y)) continue;
+    for (const n of NEIGHBOURS) {
+      const o = byKey.get(key(c.q + n.dq, c.r + n.dr));
+      if (!o || o.territoryId === c.territoryId || (n.dq < 0 || (n.dq === 0 && n.dr < 0))) continue;
+      const [a, b] = n.edge;
+      ctx.moveTo(p.x + corners[a].x, p.y + corners[a].y);
+      ctx.lineTo(p.x + corners[b].x, p.y + corners[b].y);
+    }
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Значки ресурсов у переднего края видимых клеток.
+  for (const c of cells) {
+    if (!st.detail || !c.seen || !c.resources?.length) continue;
+    const p = toWorld(c.q, c.r);
+    if (!onScreen(p.x, p.y)) continue;
+    c.resources.slice(0, 3).forEach((res, i, arr) => {
+      const x = p.x + (i - (arr.length - 1) / 2) * 30;
+      const y = p.y + S * SQ * 0.62;
+      const im = img(`resources/${res.key}`, 64);
+      ctx.globalAlpha = res.level === 'out_of_season' || res.level === 'low' ? 0.45 : 1;
+      if (im && im.naturalWidth) ctx.drawImage(im, x - SIZE.resource / 2, y - SIZE.resource / 2, SIZE.resource, SIZE.resource);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // Объекты по глубине (y): постройки, боссы, монстры, слаймы.
+  type Obj = { y: number; draw: () => void };
+  const objs: Obj[] = [];
+  const perCell = new Map<string, number>();
+  const slot = (q: number, r: number) => { const k = key(q, r); const n = perCell.get(k) ?? 0; perCell.set(k, n + 1); return n; };
+  for (const b of chunk.buildings) {
+    const p = toWorld(b.q, b.r);
+    if (!onScreen(p.x, p.y)) continue;
+    const n = slot(b.q, b.r);
+    const x = p.x + (n ? (n % 2 ? 1 : -1) * S * 0.5 : 0);
+    const y = p.y + (n ? S * SQ * 0.15 : 0);
+    const w = n ? SIZE.building * 0.55 : SIZE.building;
+    objs.push({ y, draw: () => {
+      sprite(ctx, img(b.asset.asset, 256) ?? (b.asset.fallback ? img(b.asset.fallback, 256) : null), x, y, w, b.own ? '#e0574a' : '#9a7a5a');
+      if (b.asset.overlay) sprite(ctx, img(b.asset.overlay, 256), x, y, w, 'transparent');
+    } });
+  }
+  for (const boss of chunk.bosses) {
+    const p = toWorld(boss.q, boss.r);
+    if (!onScreen(p.x, p.y)) continue;
+    const x = p.x + S * 0.35;
+    const y = p.y - S * SQ * 0.2;
+    objs.push({ y, draw: () => {
+      sprite(ctx, img(`monsters/${boss.key}`, 256), x, y, SIZE.boss, '#7b3fa0');
+      hpBar(ctx, x, y - SIZE.boss * 1.0, 70, boss.hpMax ? boss.hp / boss.hpMax : 0);
+    } });
+  }
+  for (const c of cells) {
+    if (!st.detail || !c.seen || !c.monsters?.length) continue;
+    const p = toWorld(c.q, c.r);
+    if (!onScreen(p.x, p.y)) continue;
+    const m = c.monsters[(Math.abs(c.q * 7 + c.r * 13)) % c.monsters.length];
+    const x = p.x - S * 0.45;
+    const y = p.y + S * SQ * 0.25;
+    objs.push({ y, draw: () => sprite(ctx, img(`monsters/${m}`, 128), x, y, SIZE.monster, '#c8463a') });
+  }
+  const slimesAt = new Map<string, number>();
+  for (const s of chunk.slimes) {
+    const p = toWorld(s.q, s.r);
+    if (!onScreen(p.x, p.y)) continue;
+    const k = key(s.q, s.r);
+    const n = slimesAt.get(k) ?? 0;
+    slimesAt.set(k, n + 1);
+    if (n > 5) continue;
+    const selected = s.id === st.selectedId;
+    const x = p.x + ((n % 3) - 1) * S * 0.3 + (selected ? 0 : S * 0.1);
+    const y = p.y + S * SQ * (0.1 + Math.floor(n / 3) * 0.3);
+    const w = selected ? SIZE.self : s.own ? SIZE.slime : SIZE.other;
+    const asset = selected ? 'slimes/self' : s.own ? 'slimes/house' : 'slimes/other';
+    objs.push({ y: y + 0.1, draw: () => {
+      if (selected) {
+        ctx.beginPath(); ctx.ellipse(x, y, w * 0.55, w * 0.55 * SQ, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = '#2fc79a'; ctx.lineWidth = 3; ctx.stroke();
+      }
+      sprite(ctx, img(asset, 128), x, y, w, selected ? '#2fc79a' : s.own ? '#4f8fe0' : '#f08a3c');
+      if (s.outlaw) sprite(ctx, img('slimes/_outlaw', 64), x + w * 0.35, y - w * 0.6, w * 0.45, 'transparent');
+      if (s.state === 'dead') { ctx.font = `${Math.round(w * 0.4)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('💀', x, y - w * 0.8); }
+    } });
+  }
+  objs.sort((a, b) => a.y - b.y).forEach((o) => o.draw());
+
+  // Цель пути выбранного слайма, наведение и выбранная клетка.
+  const ring = (c: { q: number; r: number } | null, color: string, width: number) => {
+    if (!c) return;
+    const p = toWorld(c.q, c.r);
+    ctx.beginPath();
+    corners.forEach((v, i) => (i ? ctx.lineTo(p.x + v.x, p.y + v.y) : ctx.moveTo(p.x + v.x, p.y + v.y)));
+    ctx.closePath();
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+  };
+  if (st.target) { const p = toWorld(st.target.q, st.target.r); ctx.font = '34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🚩', p.x, p.y); }
+  ring(st.hover, 'rgba(255,255,255,0.65)', 3);
+  ring(st.picked, '#ffd34d', 4);
+}
+
+/** Клетка под экранной точкой — есть ли она в куске. */
+export function cellAt(chunk: WorldChunk | null, q: number, r: number): WorldCell | null {
+  return chunk?.cells.find((c) => c.q === q && c.r === r) ?? null;
+}
+
+export { worldToScreen };

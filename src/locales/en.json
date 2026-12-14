@@ -8456,6 +8456,13 @@
     "more_feed_skipped": "not sent: muted or quiet hours",
     "more_feed_pending": "sending…",
     "more_feed_more": "Show more",
-    "map_a11y": "Surroundings as text"
+    "map_a11y": "Surroundings as text",
+    "nav_world": "World",
+    "world_title": "World map",
+    "world_back": "← Sections",
+    "world_zoom": "zoom {{n}} %",
+    "world_fog": "🌫 Fog of war: none of your slimes looks here. Only the landscape is visible — details show within {{n}} of your slimes.",
+    "world_select": "Select",
+    "world_go": "🚶 {{name}}: go here"
   }
 }

@@ -1,0 +1,137 @@
+'use strict';
+
+// Кусок карты мира для сайта (docs/tech/web-client-v2.md §6; GDD §15.6 — туман войны).
+// Клетки в радиусе от центра: базовый ландшафт и территория — всегда; детали (чужие слаймы и
+// постройки, монстры, боссы, ресурсы с запасом) — только в поле зрения рода: радиус
+// MAP_RENDER.radius от каждого живого слайма рода. Свои постройки и слаймы видны всегда.
+// Скрытое туманом сервер не отдаёт.
+
+const hex = require('../sim/hex');
+const coords = require('../sim/coords');
+const worldSim = require('../sim/world');
+const combatSim = require('../sim/combat');
+const gathering = require('../sim/gathering');
+const neighbourhood = require('../repositories/neighbourhood');
+const players = require('../repositories/players');
+const { buildingAssets, bossCell } = require('../services/mapScene');
+const { RUINS } = require('../constants/ruins');
+const { MAP_RENDER } = require('../constants/map-render');
+const { slimeCore } = require('./common');
+
+/** Наибольший радиус куска: 469 клеток — карта на большом экране с запасом для панорамы. */
+const MAX_CHUNK_RADIUS = 12;
+/** Радиус поля зрения от слайма (GDD §15.6) — тот же, что окрестность экрана «Карта». */
+const VISION_RADIUS = MAP_RENDER.radius;
+
+/** Ключи клеток поля зрения: радиус VISION_RADIUS от каждого живого слайма рода. */
+function visionOf(slimes, radius = VISION_RADIUS) {
+  const seen = new Set();
+  for (const s of slimes) {
+    if (s.state === 'dead') continue;
+    for (let dq = -radius; dq <= radius; dq++) {
+      for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) seen.add(hex.key(s.q + dq, s.r + dr));
+    }
+  }
+  return seen;
+}
+
+/** Уровень запаса ресурса территории (как на картинке окрестности): plenty | medium | low | out_of_season | null. */
+function reserveLevel(res, info, fx) {
+  if (!info) return null;
+  if (!fx.inSeason(res)) return 'out_of_season';
+  const max = worldSim.reserveMax(res, info.counts || {});
+  if (!max) return null;
+  const known = (info.reserves || []).find((x) => x.resource === res) || { amount: max, max };
+  return worldSim.reserveLevel(known.amount, known.max);
+}
+
+/**
+ * Кусок карты для игрока: центр (q, r), радиус ≤ MAX_CHUNK_RADIUS.
+ * @returns {{ now, center, radius, vision, cells, territories, buildings, slimes, bosses, self }}
+ */
+async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, now = new Date() }) {
+  const rad = Math.max(1, Math.min(MAX_CHUNK_RADIUS, Number(radius) || MAX_CHUNK_RADIUS));
+  const center = { q: Number(q), r: Number(r) };
+  const mine = await players.listSlimesOfHouse(db, house.id);
+  const seen = visionOf(mine);
+  const fx = worldSim.effectsAt(now);
+  // Запас клетки — по поясу шире на радиус зрения: хватает для всех видимых клеток куска.
+  const [cells, buildings, slimes] = await Promise.all([
+    neighbourhood.listCellsAround(db, center.q, center.r, rad),
+    neighbourhood.listBuildingsAround(db, center.q, center.r, rad),
+    neighbourhood.listSlimesAround(db, center.q, center.r, rad)
+  ]);
+  const isSeen = (c) => seen.has(hex.key(c.q, c.r));
+  const seenCells = cells.filter(isSeen);
+  const info = await neighbourhood.territoriesInfo(db, seenCells.map((c) => c.territory_id));
+
+  const territories = {};
+  const outCells = cells.map((c) => {
+    if (c.territory_id != null && !territories[c.territory_id]) {
+      territories[c.territory_id] = { ru: c.territory_ru, en: c.territory_en, starter: Boolean(c.is_starter_zone) };
+    }
+    const flooded = fx.flooded.includes(c.terrain);
+    const cell = { q: c.q, r: c.r, xy: coords.display(c.q, c.r), terrain: c.terrain, flooded, territoryId: c.territory_id ?? null, seen: isSeen(c) };
+    if (!cell.seen) return cell;
+    const town = Boolean(c.is_town);
+    cell.town = town;
+    cell.resources = gathering.gatherablesAt(c.terrain, { town }).map((key) => ({ key, level: reserveLevel(key, info[c.territory_id], fx) }));
+    cell.monsters = combatSim.monstersAt({ terrain: c.terrain, isStarterZone: c.is_starter_zone, regionKey: c.region_key, town, now });
+    return cell;
+  });
+
+  const outBuildings = buildings
+    .filter((b) => !b.upgrade_of && (b.house_id === house.id || isSeen(b)))
+    .map((b) => ({
+      id: Number(b.id), q: b.q, r: b.r, kind: b.kind, status: b.status, own: b.house_id === house.id,
+      level: b.kind === 'town_hall' ? Number(b.state?.level) || 1 : null, asset: buildingAssets(b)
+    }))
+    .filter((b) => b.asset);
+
+  const mineIds = new Set(mine.map((s) => s.id));
+  const foreign = slimes.filter((s) => !mineIds.has(s.id) && isSeen(s));
+  const names = foreign.length
+    ? Object.fromEntries((await db.query(
+      `SELECT s.id, s.name, s.emoji, h.name AS house_name FROM slimes s JOIN houses h ON h.id = s.house_id WHERE s.id = ANY($1::bigint[])`,
+      [foreign.map((s) => s.id)]
+    )).rows.map((x) => [Number(x.id), x]))
+    : {};
+  const inChunk = (s) => hex.distance(center, s) <= rad;
+  const outSlimes = [
+    ...mine.filter(inChunk).map((s) => ({
+      id: s.id, q: s.q, r: s.r, name: s.name, emoji: s.emoji || null, own: true, selected: s.id === Number(slimeId ?? user.selected_slime_id),
+      houseName: house.name || null, outlaw: false, state: s.state, activityType: s.activity?.type || null, afk: Boolean(s.afk)
+    })),
+    ...foreign.map((s) => ({
+      id: Number(s.id), q: s.q, r: s.r, name: names[s.id]?.name ?? '?', emoji: names[s.id]?.emoji || null, own: false, selected: false,
+      houseName: names[s.id]?.house_name || null, outlaw: Boolean(s.outlaw), state: null, activityType: null, afk: false
+    }))
+  ];
+
+  // Боссы — на своей клетке территории (как на картинке окрестности), только в поле зрения.
+  const bosses = [];
+  for (const [tid, t] of Object.entries(info)) {
+    const tCells = cells.filter((c) => String(c.territory_id) === tid);
+    const ruins = outBuildings.filter((b) => b.status === 'abandoned' && String(cells.find((c) => c.q === b.q && c.r === b.r)?.territory_id) === tid);
+    for (const b of t.bosses || []) {
+      const at = bossCell(b, tCells, ruins);
+      if (!at || !isSeen(at)) continue;
+      bosses.push({ id: Number(b.id), q: at.q, r: at.r, key: b.boss_key, hp: b.hp, hpMax: b.max_hp, ruins: b.resource === RUINS.resource });
+    }
+  }
+
+  const self = mine.find((s) => s.id === Number(slimeId)) || mine.find((s) => s.id === user.selected_slime_id) || mine[0] || null;
+  return {
+    now: now.toISOString(),
+    center, radius: rad, visionRadius: VISION_RADIUS,
+    self: self ? slimeCore(self, now) : null,
+    season: worldSim.seasonAt(now).key,
+    cells: outCells,
+    territories,
+    buildings: outBuildings,
+    slimes: outSlimes,
+    bosses
+  };
+}
+
+module.exports = { worldChunk, visionOf, MAX_CHUNK_RADIUS, VISION_RADIUS };

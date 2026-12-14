@@ -982,4 +982,79 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await get('/api/guide?lang=xx')).body.lang).toBe('ru');
     });
   });
+
+  // ── Веб-клиент v2, этап A: карта мира кусками с туманом войны (GDD §15.6) ──
+  describe('карта мира v2', () => {
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    let far;
+    let near;
+    let farBuilding;
+
+    beforeAll(async () => {
+      const s = await players.getSlime(database, slime.id);
+      // Чужой слайм рядом (в поле зрения) и далеко (в тумане); чужая постройка в тумане.
+      near = (await ensurePlayer(database, { userId: USER + 21, firstName: 'Рядом', language: 'ru' })).slime;
+      far = (await ensurePlayer(database, { userId: USER + 22, firstName: 'Далеко', language: 'ru' })).slime;
+      const farCell = (await database.query('SELECT q, r, territory_id FROM cells WHERE (abs(q - $1) + abs(r - $2) + abs(q + r - $1 - $2)) / 2 = 6 AND terrain NOT IN (\'sea\', \'river\', \'mountain\') LIMIT 1', [s.q, s.r])).rows[0];
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [near.id, s.q, s.r]);
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [far.id, farCell.q, farCell.r]);
+      farBuilding = Number((await database.query(
+        "INSERT INTO buildings (territory_id, q, r, kind, house_id, status, completed_at) VALUES ($1, $2, $3, 'hut', $4, 'active', now()) RETURNING id",
+        [farCell.territory_id, farCell.q, farCell.r, far.house_id]
+      )).rows[0].id);
+    });
+
+    afterAll(async () => {
+      await database.query('DELETE FROM buildings WHERE id = $1', [farBuilding]);
+    });
+
+    test('кусок вокруг слайма: ландшафт везде, детали — только в радиусе 2 от своих; чужое в тумане не отдаётся', async () => {
+      const s = await players.getSlime(database, slime.id);
+      const res = await get(`/api/world/chunk?q=${s.q}&r=${s.r}&radius=8`);
+      expect(res.status).toBe(200);
+      const w = res.body;
+      expect(w).toMatchObject({ center: { q: s.q, r: s.r }, radius: 8, visionRadius: 2, self: { id: slime.id } });
+      expect(w.cells.length).toBeGreaterThan(100);
+      const seen = w.cells.filter((c) => c.seen);
+      expect(seen.length).toBeGreaterThanOrEqual(19 - 6); // край карты может срезать
+      for (const c of w.cells) {
+        expect(c.terrain).toBeTruthy();
+        if (!c.seen) {
+          expect(c.resources).toBeUndefined();
+          expect(c.monsters).toBeUndefined();
+        }
+      }
+      const ids = w.slimes.map((x) => x.id);
+      expect(ids).toContain(slime.id);
+      expect(ids).toContain(near.id);
+      expect(ids).not.toContain(far.id);
+      expect(w.buildings.map((b) => b.id)).not.toContain(farBuilding);
+      expect(w.slimes.find((x) => x.id === near.id)).toMatchObject({ own: false, name: near.name });
+      expect(Object.keys(w.territories).length).toBeGreaterThan(0);
+    });
+
+    test('свой слайм рядом с чужой постройкой — она видна; радиус ограничен; без входа — 401', async () => {
+      const b = (await database.query('SELECT q, r FROM buildings WHERE id = $1', [farBuilding])).rows[0];
+      const s = await players.getSlime(database, slime.id);
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, b.q, b.r]);
+      const w = (await get(`/api/world/chunk?q=${b.q}&r=${b.r}&radius=99`)).body;
+      expect(w.radius).toBe(12);
+      expect(w.buildings.find((x) => x.id === farBuilding)).toMatchObject({ kind: 'hut', own: false, asset: { asset: 'buildings/hut' } });
+      expect(w.slimes.map((x) => x.id)).toContain(far.id);
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, s.q, s.r]);
+      expect((await request(app).get('/api/world/chunk')).status).toBe(401);
+      expect((await get('/api/world/chunk?q=x&r=1')).status).toBe(400);
+    });
+
+    test('спрайты: уменьшенный PNG с кэшем по версии; чужой путь — 404; версия — в /api/config', async () => {
+      const { spritesVersion } = (await request(app).get('/api/config')).body;
+      expect(spritesVersion).toMatch(/^\d+:\d+$/);
+      const png = await request(app).get(`/api/sprite/buildings/manor.png?s=64&v=${encodeURIComponent(spritesVersion)}`);
+      expect(png.status).toBe(200);
+      expect(png.headers['content-type']).toBe('image/png');
+      expect(png.headers['cache-control']).toContain('immutable');
+      expect((await request(app).get('/api/sprite/buildings/nope.png')).status).toBe(404);
+      expect((await request(app).get('/api/sprite/..%2F..%2Fpackage.png')).status).toBe(404);
+    });
+  });
 });

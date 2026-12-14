@@ -178,3 +178,12 @@ details.scenario > summary { cursor: pointer; font-weight: 600; }
 .feed-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .steps li.on { font-weight: 600; }
 .a11y p { margin: 4px 0; }
+
+/* Карта мира v2 (этап A): холст на весь экран, полоски и окно клетки поверх */
+.world { position: fixed; inset: 0; overflow: hidden; background: #1c2230; }
+.world-canvas { display: block; touch-action: none; cursor: grab; }
+.world-canvas:active { cursor: grabbing; }
+.world-top { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.world-chip { background: rgba(255, 248, 230, 0.85); border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+.world-panel { position: absolute; right: 16px; bottom: 16px; width: min(360px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; }
+.world-loading { position: absolute; top: 50%; width: 100%; text-align: center; color: #fff; }

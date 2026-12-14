@@ -260,7 +260,8 @@ export interface ItemsView {
   actions: Action[];
 }
 
-export interface Config { botUsername: string | null; devLogin: boolean; localeVersion: string }
+export interface Config {
+  spritesVersion?: string; botUsername: string | null; devLogin: boolean; localeVersion: string }
 
 export interface MapTile {
   q: number; r: number; xy: XY; x: number; y: number; terrain: string; territoryId: number | null; distance: number;
@@ -459,4 +460,18 @@ export interface RealmView {
   now: string; locked: Tutorial | null; slime: SlimeCore; free?: boolean; house?: HouseRef | null;
   realm?: RealmBlock | null; science?: ScienceBlock | null; war?: WarBlock | null; party?: PartyBlock | null; pvp?: PvpBlock | null;
   actions: Action[];
+}
+
+/** Кусок карты мира v2 (/api/world/chunk): туман войны — детали только у клеток seen (GDD §15.6). */
+export interface WorldCell {
+  q: number; r: number; xy: XY; terrain: string; flooded: boolean; territoryId: number | null; seen: boolean;
+  town?: boolean; resources?: { key: string; level: string | null }[]; monsters?: string[];
+}
+export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null } }
+export interface WorldSlime { id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean }
+export interface WorldBoss { id: number; q: number; r: number; key: string; hp: number; hpMax: number; ruins: boolean }
+export interface WorldChunk {
+  now: string; center: { q: number; r: number }; radius: number; visionRadius: number; self: SlimeCore | null; season: string;
+  cells: WorldCell[]; territories: Record<string, { ru: string | null; en: string | null; starter: boolean }>;
+  buildings: WorldBuilding[]; slimes: WorldSlime[]; bosses: WorldBoss[];
 }

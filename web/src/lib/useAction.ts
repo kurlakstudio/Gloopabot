@@ -3,7 +3,7 @@ import { postAction, type Action, type ActionResult, type ApiError } from './api
 import { actionBody, actionKey } from './actions';
 
 /** Ключи read-моделей, которые действие может изменить — после него перечитываем все три. */
-export const SCREEN_KEYS = [['slime'], ['work'], ['items'], ['map'], ['biome'], ['afk'], ['house'], ['building'], ['me'], ['trade'], ['realm'], ['profile'], ['feed']];
+export const SCREEN_KEYS = [['slime'], ['work'], ['items'], ['map'], ['biome'], ['afk'], ['house'], ['building'], ['me'], ['trade'], ['realm'], ['profile'], ['feed'], ['world']];
 
 /**
  * Действие игрока с сайта: POST /api/action/<name>, после — инвалидация read-моделей React Query.

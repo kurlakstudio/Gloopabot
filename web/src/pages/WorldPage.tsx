@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api, type Config, type Named, type SlimeView, type WorldChunk } from '../lib/api';
+import { useLocale } from '../lib/locale';
+import { actionErrorText } from '../lib/actions';
+import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
+import { useAction } from '../lib/useAction';
+import { useHouseEvents } from '../lib/useHouseEvents';
+import { fromWorld, hexDistance, screenToWorld, toWorld, zoomAt, type Camera } from '../lib/worldGeom';
+import { cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
+
+/** Куски карты дозапрашиваются, когда камера ушла от центра куска дальше этого числа клеток. */
+const REFETCH_STEPS = 6;
+const CHUNK_RADIUS = 12;
+/** С этого зума видны звери и значки ресурсов; мельче — только ландшафт, постройки и слаймы. */
+const DETAIL_ZOOM = 0.55;
+
+/** Загрузчик спрайтов: картинка по ключу и размеру, перерисовка по загрузке (redraw). */
+function useSprites(version: string | undefined, redraw: () => void): ImageGetter {
+  const cache = useRef(new Map<string, HTMLImageElement | null>());
+  return useCallback((assetKey: string, size: number) => {
+    const id = `${assetKey}@${size}`;
+    if (cache.current.has(id)) return cache.current.get(id)!;
+    if (typeof Image === 'undefined') return null;
+    const im = new Image();
+    cache.current.set(id, im);
+    im.onload = redraw;
+    im.onerror = () => { cache.current.set(id, null); redraw(); };
+    im.src = `/api/sprite/${assetKey}.png?s=${size}${version ? `&v=${encodeURIComponent(version)}` : ''}`;
+    return im.complete && im.naturalWidth ? im : null;
+  }, [version, redraw]);
+}
+
+// 🌍 Мир (docs/tech/web-client-v2.md, этап A): карта на весь экран — панорама, зум, туман войны
+// (GDD §15.6), клик по клетке — что на ней и «Идти сюда» для выбранного слайма.
+export function WorldPage() {
+  const { t, lang } = useLocale();
+  const { slimeId, setSlimeId } = useSelectedSlime();
+  useHouseEvents(true);
+  const config = useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity });
+  const slimeView = useQuery({ queryKey: ['slime', slimeId], queryFn: () => api<SlimeView>(screenPath('slime', slimeId)) });
+  const self = slimeView.data?.slime ?? null;
+  const [center, setCenter] = useState<{ q: number; r: number } | null>(null);
+  useEffect(() => { if (!center && self) setCenter({ q: self.q, r: self.r }); }, [center, self]);
+  const chunk = useQuery({
+    queryKey: ['world', center?.q, center?.r, self?.id],
+    queryFn: () => api<WorldChunk>(`/world/chunk?q=${center!.q}&r=${center!.r}&radius=${CHUNK_RADIUS}${self ? `&slime=${self.id}` : ''}`),
+    enabled: Boolean(center), placeholderData: keepPreviousData
+  });
+  const action = useAction(slimeId);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [vp, setVp] = useState({ w: 800, h: 600 });
+  const [cam, setCam] = useState<Camera>({ x: 0, y: 0, zoom: 0.7 });
+  const camInit = useRef(false);
+  const [hover, setHover] = useState<{ q: number; r: number } | null>(null);
+  const [picked, setPicked] = useState<{ q: number; r: number } | null>(null);
+  const [tick, setTick] = useState(0);
+  const redraw = useCallback(() => setTick((n) => n + 1), []);
+  const img = useSprites(config.data?.spritesVersion, redraw);
+
+  // Камера — на выбранного слайма при первом куске.
+  useEffect(() => {
+    if (camInit.current || !self) return;
+    const p = toWorld(self.q, self.r);
+    setCam((c) => ({ ...c, x: p.x, y: p.y }));
+    camInit.current = true;
+  }, [self]);
+
+  // Размер холста — окно целиком.
+  useEffect(() => {
+    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Дозапрос куска, когда камера ушла далеко от его центра.
+  useEffect(() => {
+    if (!center) return;
+    const at = fromWorld(cam.x, cam.y);
+    if (hexDistance(at, center) > REFETCH_STEPS) setCenter(at);
+  }, [cam, center]);
+
+  const target = self?.activity?.type === 'move' && self.activity.target && typeof self.activity.target === 'object' ? self.activity.target as { q: number; r: number } : null;
+
+  // Кадр.
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(vp.w * dpr)) { cv.width = Math.round(vp.w * dpr); cv.height = Math.round(vp.h * dpr); }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    drawWorld(ctx, {
+      chunk: chunk.data ?? null, cam: { ...cam, zoom: cam.zoom * dpr }, detail: cam.zoom >= DETAIL_ZOOM, vp: { w: vp.w * dpr, h: vp.h * dpr },
+      hover, picked, selectedId: self?.id ?? null, target
+    }, img);
+  }, [chunk.data, cam, vp, hover, picked, self?.id, target, img, tick]);
+
+  // Мышь и пальцы: перетаскивание — панорама, колесо и щипок — зум, клик — клетка.
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const drag = useRef<{ moved: boolean; startX: number; startY: number; pinch: number | null }>({ moved: false, startX: 0, startY: 0, pinch: null });
+  const cellUnder = (sx: number, sy: number) => { const w = screenToWorld(cam, vp, sx, sy); return fromWorld(w.x, w.y); };
+  const onPointerDown = (e: React.PointerEvent) => {
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    drag.current = { moved: false, startX: e.clientX, startY: e.clientY, pinch: null };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) { setHover(cellUnder(e.clientX, e.clientY)); return; }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (drag.current.pinch) setCam((c) => zoomAt(c, vp, (a.x + b.x) / 2, (a.y + b.y) / 2, dist / drag.current.pinch!));
+      drag.current.pinch = dist;
+      drag.current.moved = true;
+      return;
+    }
+    if (Math.hypot(e.clientX - drag.current.startX, e.clientY - drag.current.startY) > 5) drag.current.moved = true;
+    if (drag.current.moved) setCam((c) => ({ ...c, x: c.x - (e.clientX - prev.x) / c.zoom, y: c.y - (e.clientY - prev.y) / c.zoom }));
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size === 0 && !drag.current.moved) setPicked(cellUnder(e.clientX, e.clientY));
+  };
+  const onWheel = (e: React.WheelEvent) => setCam((c) => zoomAt(c, vp, e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12));
+
+  const centerOnSelf = () => { if (self) { const p = toWorld(self.q, self.r); setCam((c) => ({ ...c, x: p.x, y: p.y })); } };
+
+  return (
+    <main className="world">
+      <canvas ref={canvasRef} className="world-canvas" style={{ width: vp.w, height: vp.h }} aria-label={t('web.world_title')}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        onPointerLeave={() => setHover(null)} onWheel={onWheel} />
+      <div className="world-top">
+        <Link to="/" className="btn small">{t('web.world_back')}</Link>
+        {self && <button type="button" className="btn small" onClick={centerOnSelf}>🎯 {self.emoji ? `${self.emoji} ` : ''}{self.name}</button>}
+        <span className="world-chip">{t('web.world_zoom', { n: Math.round(cam.zoom * 100) })}</span>
+        {chunk.isFetching && <span className="world-chip">{t('web.loading')}</span>}
+      </div>
+      {picked && chunk.data && (
+        <CellPanel chunk={chunk.data} at={picked} lang={lang} selfId={self?.id ?? null} onClose={() => setPicked(null)}
+          onSelect={(id) => setSlimeId(id)} onGo={() => action.act({ name: 'move', q: picked.q, r: picked.r })} busy={action.pendingKey != null}
+          error={action.error ? actionErrorText(t, action.error.code, action.error.details) : null} />
+      )}
+      {!chunk.data && <p className="world-loading">{t('web.loading')}</p>}
+    </main>
+  );
+}
+
+const pick = (lang: 'ru' | 'en', n: Named | { ru: string | null; en: string | null } | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
+
+/** Окно клетки: ландшафт и территория; в поле зрения — ресурсы, звери, боссы, постройки, слаймы. */
+function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, error }: {
+  chunk: WorldChunk; at: { q: number; r: number }; lang: 'ru' | 'en'; selfId: number | null;
+  onClose: () => void; onSelect: (id: number) => void; onGo: () => void; busy: boolean; error: string | null;
+}) {
+  const { t } = useLocale();
+  const cell = cellAt(chunk, at.q, at.r);
+  const here = useMemo(() => ({
+    buildings: chunk.buildings.filter((b) => b.q === at.q && b.r === at.r),
+    slimes: chunk.slimes.filter((s) => s.q === at.q && s.r === at.r),
+    bosses: chunk.bosses.filter((b) => b.q === at.q && b.r === at.r)
+  }), [chunk, at]);
+  if (!cell) return null;
+  const self = chunk.slimes.find((s) => s.id === selfId);
+  const isHere = self && self.q === at.q && self.r === at.r;
+  return (
+    <aside className="world-panel panel" aria-live="polite">
+      <div className="scenario-head">
+        <h4>{t(`terrain.${cell.terrain}`)} ({cell.xy.x}, {cell.xy.y})</h4>
+        <button type="button" className="btn small" onClick={onClose} aria-label={t('web.afk_cancel')}>✕</button>
+      </div>
+      <p className="muted">{cell.territoryId != null ? pick(lang, chunk.territories[cell.territoryId]) : '—'}{cell.territoryId != null && chunk.territories[cell.territoryId]?.starter ? ` · ${t('slime.starter_zone')}` : ''}</p>
+      {!cell.seen && <p className="hint">{t('web.world_fog', { n: chunk.visionRadius })}</p>}
+      {cell.seen && (
+        <>
+          {!!cell.resources?.length && <p>{t('web.resources')}: {cell.resources.map((r) => `${t(`item.${r.key}`)}${r.level ? ` (${t(`world.level_${r.level}`)})` : ''}`).join(', ')}</p>}
+          {!!cell.monsters?.length && <p>{t('web.monsters')}: {cell.monsters.map((m) => t(`monster.${m}`)).join(', ')}</p>}
+          {here.bosses.map((b) => <p key={b.id}>👹 {b.ruins ? t('monster.ruin_guardian') : t(`monster.${b.key}`)} ❤️ {b.hp}/{b.hpMax}</p>)}
+        </>
+      )}
+      {here.buildings.map((b) => (
+        <p key={b.id}>🏠 {t(`building.${b.kind}`)}{b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} · {b.own ? t('slimes.house_own') : t('a11y.theirs')}</p>
+      ))}
+      {here.slimes.map((s) => (
+        <p key={s.id}>
+          {s.own ? '🟢' : s.outlaw ? '☠️' : '🔵'} {s.emoji ? `${s.emoji} ` : ''}{s.name}{!s.own ? ` · ${s.houseName ?? t('common.house_nameless')}` : ''}
+          {s.own && s.id !== selfId && <> <button type="button" className="btn small" onClick={() => onSelect(s.id)}>{t('web.world_select')}</button></>}
+        </p>
+      ))}
+      {self && !isHere && <button type="button" className="btn action" disabled={busy} onClick={onGo}>{t('web.world_go', { name: self.name })}</button>}
+      {error && <p className="err" role="alert">{error}</p>}
+    </aside>
+  );
+}

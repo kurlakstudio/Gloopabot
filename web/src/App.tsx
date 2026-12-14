@@ -13,6 +13,7 @@ import { HousePage } from './pages/HousePage';
 import { TradePage } from './pages/TradePage';
 import { RealmPage } from './pages/RealmPage';
 import { MorePage } from './pages/MorePage';
+import { WorldPage } from './pages/WorldPage';
 import { Layout } from './components/Layout';
 
 const queryClient = new QueryClient({
@@ -36,20 +37,26 @@ function Shell() {
   // Разделы — как нижнее меню бота: 🟢 Слайм, 🗺 Карта, 🔨 Дела, 🎒 Вещи, 🧠 АФК.
   return (
     <SelectedSlimeProvider>
-      <Layout me={me.data}>
-        <Routes>
-          <Route path="/" element={<SlimePage />} />
-          <Route path="/map" element={<MapPage />} />
-          <Route path="/work" element={<WorkPage />} />
-          <Route path="/items" element={<ItemsPage />} />
-          <Route path="/afk" element={<AfkPage />} />
-          <Route path="/house" element={<HousePage />} />
-          <Route path="/trade" element={<TradePage />} />
-          <Route path="/realm" element={<RealmPage />} />
-          <Route path="/more" element={<MorePage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Layout>
+      <Routes>
+        {/* Карта мира v2 — на весь экран, без вкладок (docs/tech/web-client-v2.md, этап A). */}
+        <Route path="/world" element={<WorldPage />} />
+        <Route path="*" element={
+          <Layout me={me.data}>
+            <Routes>
+              <Route path="/" element={<SlimePage />} />
+              <Route path="/map" element={<MapPage />} />
+              <Route path="/work" element={<WorkPage />} />
+              <Route path="/items" element={<ItemsPage />} />
+              <Route path="/afk" element={<AfkPage />} />
+              <Route path="/house" element={<HousePage />} />
+              <Route path="/trade" element={<TradePage />} />
+              <Route path="/realm" element={<RealmPage />} />
+              <Route path="/more" element={<MorePage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Layout>
+        } />
+      </Routes>
     </SelectedSlimeProvider>
   );
 }
