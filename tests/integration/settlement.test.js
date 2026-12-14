@@ -28,6 +28,9 @@ const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
+// Наборы проверяют работу построек на переработке (GDD §3.9.4, 2026-12-14) — закладываем их здесь.
+const { enablePausedBuildings } = require('../utils/paused-buildings');
+enablePausedBuildings();
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const zeroRng = { next: () => 0 };
@@ -129,6 +132,11 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     await database.query('UPDATE houses SET liege_house_id = $2 WHERE id = $1', [O.houseId, liege.houseId]);
     await database.query("INSERT INTO titles (kind, unit_id, house_id) VALUES ('county', $1, $2)", [t.district_id, liege.houseId]);
     s = await reload(O.slime);
+    // Улучшения на переработке (GDD §3.9.4, 2026-12-14): закладка отказывает, кнопки нет.
+    BUILDINGS.town_hall_town.disabled = true;
+    try {
+      await expect(tx((db) => settlement.startUpgrade(db, s, hall.id))).rejects.toMatchObject({ code: 'paused' });
+    } finally { delete BUILDINGS.town_hall_town.disabled; }
     const site = await tx((db) => settlement.startUpgrade(db, s, hall.id));
     expect(site).toMatchObject({ kind: 'town_hall_town', upgrade_of: hall.id, q: hall.q, r: hall.r });
     expect(Number((await land.buildingAt(database, hall.q, hall.r)).id)).toBe(Number(hall.id)); // клетка — ратуши

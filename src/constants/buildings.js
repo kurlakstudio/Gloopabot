@@ -8,6 +8,8 @@
 // station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
 // ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
 // upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
+// Решение владельца 2026-12-14 (GDD §3.9.4): закладываются только усадьба, шалаш и добывающие —
+// остальные перерабатываются; построенные и начатые работают и достраиваются как раньше.
 const BUILDINGS = Object.freeze({
   // Усадьба (GDD §3.9, решение 2026-12-08): занимает землю; в ней же ночлег рода на 4 места
   // (свободные — в аренду чужим, цену задаёт владелец) и небольшой склад на её клетке.
@@ -15,30 +17,30 @@ const BUILDINGS = Object.freeze({
                 shelter: { capacity: 4, rent: true }, storage: { slots: 20 } },
   // Дом рода объединён с усадьбой: новые не закладываются, построенные работают как раньше.
   house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true, disabled: true },
-  storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true },
+  storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true, disabled: true },
   // Монетный двор пока выключен (disabled): чеканки нет, монеты — только медные из лута (GDD §4.1).
   mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 50, upkeep: { coin_copper: 10 }, durability: 400, station: 'mint', ownerOnly: true, disabled: true },
-  tavern:     { cost: { wood: 50, stone: 30, reed: 20 }, builder: 30, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4, rent: true } },
+  tavern:     { cost: { wood: 50, stone: 30, reed: 20 }, builder: 30, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4, rent: true }, disabled: true },
   smithy:     { cost: { stone: 40, wood: 20, copper_ore: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300,
-                workshop: { skill: 'smithing', speed: 0.75, quality: 1, repairDiscount: 0.25 } },
+                workshop: { skill: 'smithing', speed: 0.75, quality: 1, repairDiscount: 0.25 }, disabled: true },
   tannery:    { cost: { wood: 40, stone: 20, hide: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
-                workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 } },
-  weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving' },
+                workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 }, disabled: true },
+  weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving', disabled: true },
   farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
-                farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 } },
-  market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true },
-  quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true },
-  library:    { cost: { wood: 40, stone: 30, papyrus: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true },
+                farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 }, disabled: true },
+  market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true, disabled: true },
+  quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true, disabled: true },
+  library:    { cost: { wood: 40, stone: 30, papyrus: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true, disabled: true },
   // Шалаш (GDD §3.9.4): на ничьей или своей земле, на землю не претендует (claimless); тайник и ночлег.
   hut:        { cost: { herbs: 30 }, builder: 0, durability: 100, claimless: true, ownerOnly: true,
                 storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1 } },
   ...extractionBuildings(),
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
-  town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true },
+  town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true, disabled: true },
   // Улучшения ратуши — стройки на её клетке (не закладываются из меню построек).
-  town_hall_town:    { cost: { wood: 80, stone: 120, coin_copper: 50 }, builder: 60, upgradeOf: 'town_hall', level: 2 },
-  town_hall_city:    { cost: { wood: 120, stone: 200, coin_copper: 100 }, builder: 80, upgradeOf: 'town_hall', level: 3 },
-  town_hall_capital: { cost: { wood: 200, stone: 300, coin_copper: 200 }, builder: 100, upgradeOf: 'town_hall', level: 4 }
+  town_hall_town:    { cost: { wood: 80, stone: 120, coin_copper: 50 }, builder: 60, upgradeOf: 'town_hall', level: 2, disabled: true },
+  town_hall_city:    { cost: { wood: 120, stone: 200, coin_copper: 100 }, builder: 80, upgradeOf: 'town_hall', level: 3, disabled: true },
+  town_hall_capital: { cost: { wood: 200, stone: 300, coin_copper: 200 }, builder: 100, upgradeOf: 'town_hall', level: 4, disabled: true }
 });
 
 /**

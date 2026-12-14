@@ -28,6 +28,9 @@ const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
+// Наборы проверяют работу построек на переработке (GDD §3.9.4, 2026-12-14) — закладываем их здесь.
+const { enablePausedBuildings } = require('../utils/paused-buildings');
+enablePausedBuildings();
 const HOUR = 60 * 60 * 1000;
 const zeroRng = { next: () => 0 };
 const SPRING = '2026-12-08T09:00:00Z';

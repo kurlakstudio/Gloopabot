@@ -500,7 +500,8 @@ describeDb('работа и наём (PostgreSQL)', () => {
       await expect(tx((db) => landService.startSite(db, owner, 'fishing_hut'))).rejects.toMatchObject({ code: 'wrong_terrain' });
       const { kindsFor } = require('../../src/views/houseView');
       const kinds = kindsFor({ quarters: null, terrain: 'hill' }).map((k) => k.kind);
-      expect(kinds).toEqual(expect.arrayContaining(['quarry', 'copper_mine', 'hunting_lodge', 'smithy']));
+      expect(kinds).toEqual(expect.arrayContaining(['quarry', 'copper_mine', 'hunting_lodge']));
+      expect(kinds).not.toContain('smithy'); // мастерские на переработке (GDD §3.9.4, 2026-12-14)
       expect(kinds).not.toContain('fishing_hut');
       // Половина запаса выбрана — после постройки остаток растёт на прежний максимум.
       const base = (await reserves.lockReserve(database, cell.territory_id, 'stone')).max;

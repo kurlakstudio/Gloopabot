@@ -1235,7 +1235,10 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await database.query("UPDATE buildings SET status = 'cancelled' WHERE kind = 'hut' AND house_id = $1 AND status NOT IN ('ruined', 'cancelled')", [house.id]);
       const cat = (await get('/api/world/build')).body;
       expect(cat).toMatchObject({ locked: null, kind: null, cells: [] });
-      expect(cat.kinds.map((k) => k.kind)).toEqual(expect.arrayContaining(['manor', 'hut', 'storage']));
+      expect(cat.kinds.map((k) => k.kind)).toEqual(expect.arrayContaining(['manor', 'hut', 'quarry']));
+      // На переработке (GDD §3.9.4, 2026-12-14): нет в каталоге, выбор — «unknown».
+      expect(cat.kinds.map((k) => k.kind)).not.toContain('storage');
+      expect((await get('/api/world/build?kind=smithy')).body.reasons).toEqual({ unknown: 1 });
 
       const s = await players.getSlime(database, slime.id);
       const hut = (await get(`/api/world/build?kind=hut&q=${s.q}&r=${s.r}`)).body;

@@ -16,7 +16,7 @@ const METRICS = ['filth', 'disease', 'crime'];
 class SettlementError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // no_hall | not_owner | max_size | need_title | taken | upgrading | not_here
+    this.code = code; // no_hall | not_owner | max_size | paused | need_title | taken | upgrading | not_here
     this.details = details;
   }
 }
@@ -104,6 +104,8 @@ async function startUpgrade(db, slime, hallId) {
   if (hall.q !== slime.q || hall.r !== slime.r) throw new SettlementError('not_here');
   const next = levelOf(hall) + 1;
   if (!UPGRADE_KIND[next]) throw new SettlementError('max_size');
+  // Улучшения ратуши пока не закладываются (GDD §3.9.4, 2026-12-14); начатые достраиваются.
+  if (BUILDINGS[UPGRADE_KIND[next]]?.disabled) throw new SettlementError('paused');
   const { rows: busy } = await db.query("SELECT 1 FROM buildings WHERE upgrade_of = $1 AND status = 'site'", [hall.id]);
   if (busy.length) throw new SettlementError('upgrading');
   if ((await allowedLevel(db, hall)) < next) throw new SettlementError('need_title', { title: SIZE_TITLE[next] });

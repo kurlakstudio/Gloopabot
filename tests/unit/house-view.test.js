@@ -23,10 +23,12 @@ describe('houseActions', () => {
   });
 
   test('своя земля: усадьба нет, постройки по списку видов, доступ и запрет ПК; занятому слайму — не закладывать', () => {
-    const mine = { ...land, can: { hut: false, manor: false, building: true, access: true }, kinds: kindsFor({ quarters: null }), exit: null, owner: { pkForbidden: true } };
+    const mine = { ...land, can: { hut: false, manor: false, building: true, access: true }, kinds: kindsFor({ quarters: null, terrain: 'grove' }), exit: null, owner: { pkForbidden: true } };
     const a = houseActions(free, { house, land: mine }, all);
     const kinds = a.filter((x) => x.name === 'site_new').map((x) => x.kind);
-    expect(kinds).toEqual(expect.arrayContaining(['storage', 'tavern', 'smithy', 'farm', 'market', 'library', 'town_hall']));
+    // Пока закладываются только добывающие своей местности (GDD §3.9.4, 2026-12-14).
+    expect(kinds.sort()).toEqual(['forestry', 'mushroom_glade']);
+    for (const off of ['storage', 'tavern', 'smithy', 'farm', 'market', 'library', 'town_hall']) expect(kinds).not.toContain(off);
     expect(kinds).not.toContain('manor'); // усадьба — только на ничьей земле
     expect(kinds).not.toContain('hut');
     expect(kinds).not.toContain('mint'); // выключенные не закладываются
@@ -37,12 +39,8 @@ describe('houseActions', () => {
     expect(names(busy)).toContain('land_access');
   });
 
-  test('кварталы города: только виды для квартала и которых ещё нет', () => {
-    const kinds = kindsFor({ quarters: { used: 1, max: 3, buildings: [{ kind: 'smithy' }] } }).map((k) => k.kind);
-    expect(kinds).toContain('tavern');
-    expect(kinds).not.toContain('smithy');
-    expect(kinds).not.toContain('farm'); // ферма — не в квартале
-    expect(kinds).not.toContain('town_hall');
+  test('кварталы города: пока ничего не закладывается (виды для кварталов перерабатываются, 2026-12-14)', () => {
+    expect(kindsFor({ quarters: { used: 1, max: 3, buildings: [{ kind: 'smithy' }] }, terrain: 'grove' })).toEqual([]);
   });
 
   test('путь новичка: до конца пути — только «Идти к выходу» (с шага «eat»); на первом шаге — ничего', () => {

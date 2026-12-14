@@ -124,9 +124,9 @@ function buildingLines(t) {
     if (def.storage) facts.push(t('guide.b_storage', { n: def.storage.slots }));
     out.push(`• <b>${t(`building.${kind}`)}</b> — ${t(`building.desc_${kind}`)}\n   ${facts.join(' · ')}`);
   }
-  const ups = Object.entries(BUILDINGS).filter(([, d]) => d.upgradeOf)
+  const ups = Object.entries(BUILDINGS).filter(([, d]) => d.upgradeOf && !d.disabled)
     .map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
-  out.push(t('guide.b_upgrades', { list: ups.join('; ') }));
+  if (ups.length) out.push(t('guide.b_upgrades', { list: ups.join('; ') }));
   return out.join('\n');
 }
 

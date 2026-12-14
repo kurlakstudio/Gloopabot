@@ -188,9 +188,28 @@ describeDb('шалаш (PostgreSQL)', () => {
         AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) LIMIT 1`);
     const E = await newHouse(start);
     await expect(tx((db) => landService.startSite(db, E.slime, 'manor'))).rejects.toMatchObject({ code: 'starter_zone' });
-    await expect(tx((db) => landService.startSite(db, E.slime, 'storage'))).rejects.toMatchObject({ code: 'starter_zone' });
+    await expect(tx((db) => landService.startSite(db, E.slime, 'quarry'))).rejects.toMatchObject({ code: 'starter_zone' });
+    // Склад рода на переработке (GDD §3.9.4, 2026-12-14) — не закладывается нигде.
+    await expect(tx((db) => landService.startSite(db, E.slime, 'storage'))).rejects.toMatchObject({ code: 'unknown' });
     const h = await buildHut(E.slime);
     expect(h).toMatchObject({ kind: 'hut', status: 'active', house_id: E.houseId });
+  });
+
+  test('своя земля: в «Заложить» — только шалаш и добывающие; постройки на переработке — нет (GDD §3.9.4, 2026-12-14)', async () => {
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+    require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+    const cell = spots[4][1];
+    const F = await newHouse(cell);
+    await land.setOwner(database, cell.territory_id, F.houseId, new Date());
+    const ctx = createCtx(F.userId);
+    await bot.sendCallback(ctx, 'l:nk');
+    const kinds = buttons(ctx.out.edits.at(-1).extra).filter((b) => b.startsWith('l:new:')).map((b) => b.slice(6));
+    expect(kinds).toContain('hut');
+    expect(kinds.filter((k) => k !== 'hut' && !BUILDINGS[k].extract)).toEqual([]);
+    for (const off of ['storage', 'tavern', 'smithy', 'market', 'library', 'town_hall']) expect(kinds).not.toContain(off);
+    await expect(tx((db) => landService.startSite(db, F.slime, 'smithy'))).rejects.toMatchObject({ code: 'unknown' });
+    await land.setOwner(database, cell.territory_id, null, new Date());
   });
 
   test('экраны: на ничьей земле — «Поставить шалаш»; у шалаша — ночлег и склад', async () => {

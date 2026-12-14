@@ -149,7 +149,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       if (here && active) {
         kb.text(ctx.t('settlement.btn_sweeper'), `st:w:${b.id}:sweeper`).text(ctx.t('settlement.btn_healer'), `st:w:${b.id}:healer`)
           .text(ctx.t('settlement.btn_guard'), `st:w:${b.id}:guard`).row();
-        if (mine && UPGRADE_KIND[level + 1]) kb.text(ctx.t('settlement.btn_upgrade', { size: ctx.t(`settlement.size_${level + 1}`) }), `st:up:${b.id}`).row();
+        if (mine && UPGRADE_KIND[level + 1] && !BUILDINGS[UPGRADE_KIND[level + 1]]?.disabled) kb.text(ctx.t('settlement.btn_upgrade', { size: ctx.t(`settlement.size_${level + 1}`) }), `st:up:${b.id}`).row();
       }
     }
     if (def.library) {

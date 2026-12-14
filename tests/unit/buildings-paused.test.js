@@ -1,0 +1,36 @@
+'use strict';
+
+// Решение владельца 2026-12-14 (GDD §3.9.4): закладываются только усадьба, шалаш и добывающие;
+// остальные виды (и улучшения ратуши) перерабатываются — disabled.
+
+const { BUILDINGS } = require('../../src/constants/buildings');
+const { quarterKind } = require('../../src/services/landService');
+const { buildingLines, offLines } = require('../../src/views/guideView');
+
+const t = (key) => key;
+
+describe('постройки на переработке', () => {
+  test('закладываются только усадьба, шалаш и добывающие', () => {
+    const open = Object.entries(BUILDINGS).filter(([, d]) => !d.disabled).map(([k]) => k);
+    expect(open.filter((k) => !BUILDINGS[k].extract).sort()).toEqual(['hut', 'manor']);
+    expect(open.filter((k) => BUILDINGS[k].extract)).toHaveLength(12);
+  });
+
+  test('выключены склад, мастерские, рынок, доска, библиотека, ратуша и её улучшения', () => {
+    for (const k of ['storage', 'tavern', 'smithy', 'tannery', 'weaving', 'farm', 'market', 'quest_board', 'library',
+      'town_hall', 'town_hall_town', 'town_hall_city', 'town_hall_capital']) {
+      expect(BUILDINGS[k].disabled).toBe(true);
+      expect(quarterKind(k)).toBe(false);
+    }
+  });
+
+  test('справочник: выключенные — в «пока не строятся», без строки улучшений ратуши', () => {
+    expect(offLines(t)).toContain('building.smithy');
+    expect(offLines(t)).toContain('building.town_hall_town');
+    const lines = buildingLines(t);
+    expect(lines).toContain('building.manor');
+    expect(lines).toContain('building.hut');
+    expect(lines).not.toContain('building.smithy');
+    expect(lines).not.toContain('guide.b_upgrades');
+  });
+});
