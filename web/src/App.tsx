@@ -4,17 +4,13 @@ import { api, ApiError, type Me } from './lib/api';
 import { LocaleProvider, useLocale } from './lib/locale';
 import { SelectedSlimeProvider } from './lib/selectedSlime';
 import { GuestPage } from './pages/GuestPage';
-import { SlimePage } from './pages/SlimePage';
-import { WorkPage } from './pages/WorkPage';
-import { MapPage } from './pages/MapPage';
-import { ItemsPage } from './pages/ItemsPage';
-import { AfkPage } from './pages/AfkPage';
-import { HousePage } from './pages/HousePage';
-import { TradePage } from './pages/TradePage';
-import { RealmPage } from './pages/RealmPage';
-import { MorePage } from './pages/MorePage';
-import { WorldPage } from './pages/WorldPage';
-import { Layout } from './components/Layout';
+import { GamePage } from './pages/GamePage';
+
+/** Адреса вкладок этапов 2–7 → окно игры. */
+const LEGACY: [string, string | null][] = [
+  ['/world', null], ['/map', 'path'], ['/work', 'work'], ['/items', 'items'], ['/afk', 'afk'],
+  ['/house', 'house'], ['/trade', 'trade'], ['/realm', 'realm'], ['/more', 'more']
+];
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2, staleTime: 5000 } }
@@ -34,28 +30,14 @@ function Shell() {
   const { ready, t } = useLocale();
   if (me.isPending || !ready) return <main className="page"><p className="muted center">{t('web.loading')}</p></main>;
   if (!me.data) return <GuestPage />;
-  // Разделы — как нижнее меню бота: 🟢 Слайм, 🗺 Карта, 🔨 Дела, 🎒 Вещи, 🧠 АФК.
   return (
     <SelectedSlimeProvider>
       <Routes>
-        {/* Карта мира v2 — на весь экран, без вкладок (docs/tech/web-client-v2.md, этап A). */}
-        <Route path="/world" element={<WorldPage />} />
-        <Route path="*" element={
-          <Layout me={me.data}>
-            <Routes>
-              <Route path="/" element={<SlimePage />} />
-              <Route path="/map" element={<MapPage />} />
-              <Route path="/work" element={<WorkPage />} />
-              <Route path="/items" element={<ItemsPage />} />
-              <Route path="/afk" element={<AfkPage />} />
-              <Route path="/house" element={<HousePage />} />
-              <Route path="/trade" element={<TradePage />} />
-              <Route path="/realm" element={<RealmPage />} />
-              <Route path="/more" element={<MorePage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Layout>
-        } />
+        {/* Игра v2: карта мира на весь экран, окна поверх (docs/tech/web-client-v2.md, этап B). */}
+        <Route path="/" element={<GamePage me={me.data} />} />
+        {/* Старые адреса вкладок — в окна. */}
+        {LEGACY.map(([path, w]) => <Route key={path} path={path} element={<Navigate to={w ? `/?w=${w}` : '/'} replace />} />)}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </SelectedSlimeProvider>
   );

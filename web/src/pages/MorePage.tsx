@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LangSwitch } from '../components/LangSwitch';
 import { api, type Action, type FeedView, type GuideView, type ProfileView } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { actionErrorText, actionLabel } from '../lib/actions';
@@ -26,12 +27,15 @@ export function MorePage() {
   const { slimeId } = useSelectedSlime();
   const profile = useQuery({ queryKey: ['profile', slimeId], queryFn: () => api<ProfileView>(screenPath('profile', slimeId)) });
   const action = useAction(slimeId);
+  const qc = useQueryClient();
+  const logout = useMutation({ mutationFn: () => api('/auth/logout', { method: 'POST' }), onSuccess: () => qc.resetQueries({ queryKey: ['me'] }) });
   if (profile.isPending) return <p>{t('web.loading')}</p>;
   if (profile.isError) return <p className="err">{t('web.error', { code: (profile.error as Error).message })}</p>;
   const p = profile.data!;
   const digestText = action.last?.name === 'digest_now' && action.result ? ((action.result as { text: string | null }).text ?? '') : null;
   return (
     <>
+      <div className="more-account"><LangSwitch /><button type="button" className="btn small" onClick={() => logout.mutate()}>{t('web.logout')}</button></div>
       <h3>{t('notify.btn_digest')}</h3>
       <ActionButtons actions={p.actions} only={['digest_now']} onAct={action.act} pendingKey={action.pendingKey} emptyKey="web.more_digest_locked" />
       {digestText !== null && <div className="scenario">{digestText ? <Html text={digestText} /> : <p className="muted">{t('notify.nothing')}</p>}</div>}

@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, type HudView, type Me, type ProfileView, type SlimeBrief, type SlimeView } from '../lib/api';
+import { useLocale } from '../lib/locale';
+import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
+import { useHouseEvents } from '../lib/useHouseEvents';
+import { WorldMap } from '../components/WorldMap';
+import { SlimeHeader } from '../components/SlimeHeader';
+import { LangSwitch } from '../components/LangSwitch';
+import { SlimePage } from './SlimePage';
+import { WorkPage } from './WorkPage';
+import { ItemsPage } from './ItemsPage';
+import { AfkPage } from './AfkPage';
+import { HousePage } from './HousePage';
+import { TradePage } from './TradePage';
+import { RealmPage } from './RealmPage';
+import { MorePage } from './MorePage';
+import { MapPage } from './MapPage';
+
+/** Окна поверх карты (docs/tech/web-client-v2.md §4): ключ в адресе ?w=…, значок, подпись, содержимое. */
+export const WINDOWS = ['slime', 'work', 'items', 'afk', 'house', 'trade', 'realm', 'path', 'more'] as const;
+export type WindowKey = typeof WINDOWS[number];
+const WINDOW_ICON: Record<WindowKey, string> = { slime: '🟢', work: '🔨', items: '🎒', afk: '🧠', house: '👪', trade: '💰', realm: '🏳', path: '🧭', more: '⚙️' };
+export const WINDOW_LABEL: Record<WindowKey, string> = {
+  slime: 'web.nav_slime', work: 'web.nav_work', items: 'web.nav_items', afk: 'web.nav_afk', house: 'web.nav_house',
+  trade: 'web.nav_trade', realm: 'web.nav_realm', path: 'web.nav_path', more: 'web.nav_more'
+};
+/** Кнопки меню слева внизу — по порядку; 🟢 и 🧭 открываются из полосы слаймов и окна клетки. */
+export const MENU: WindowKey[] = ['work', 'items', 'afk', 'house', 'trade', 'realm', 'path', 'more'];
+/** Значок занятия слайма в полосе слаймов. */
+const ACTIVITY_ICON: Record<string, string> = {
+  gather: '⛏', craft: '🔨', sleep: '💤', move: '🚶', fight: '⚔️', hunt_search: '🔍', dead: '💀', build: '🏗', shift: '💼',
+  book: '📖', repair: '🔧', farm: '🌾', research: '📚', pvp: '⚔️', siege: '🏰', city: '🏙', banditry: '🗡'
+};
+
+const isWindow = (w: string | null): w is WindowKey => !!w && (WINDOWS as readonly string[]).includes(w);
+
+function content(w: WindowKey): ReactNode {
+  switch (w) {
+    case 'slime': return <SlimePage />;
+    case 'work': return <WorkPage />;
+    case 'items': return <ItemsPage />;
+    case 'afk': return <AfkPage />;
+    case 'house': return <HousePage />;
+    case 'trade': return <TradePage />;
+    case 'realm': return <RealmPage />;
+    case 'path': return <MapPage inWindow />;
+    case 'more': return <MorePage />;
+    default: return null;
+  }
+}
+
+// Игра (docs/tech/web-client-v2.md, этап B): карта мира на весь экран; сверху — род, монеты,
+// вдохновение, слаймы, сезон; слева — шаг пути новичка; снизу — меню окон и полоса слаймов рода;
+// окно — поверх карты справа (на телефоне — во весь экран), одно за раз, ключ в адресе.
+export function GamePage({ me }: { me: Me }) {
+  const { t } = useLocale();
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const w = params.get('w');
+  const open = isWindow(w) ? w : null;
+  const setOpen = (k: WindowKey | null) => setParams(k ? { w: k } : {}, { replace: false });
+  const { slimeId, setSlimeId } = useSelectedSlime();
+  useHouseEvents(true);
+  const hud = useQuery({ queryKey: ['hud'], queryFn: () => api<HudView>('/hud') });
+  const view = useQuery({ queryKey: ['slime', slimeId], queryFn: () => api<SlimeView>(screenPath('slime', slimeId)) });
+  const profile = useQuery({ queryKey: ['profile', slimeId], queryFn: () => api<ProfileView>(screenPath('profile', slimeId)) });
+  const logout = useMutation({ mutationFn: () => api('/auth/logout', { method: 'POST' }), onSuccess: () => qc.resetQueries({ queryKey: ['me'] }) });
+  const [focus, setFocus] = useState<{ q: number; r: number; seq: number } | null>(null);
+  const s = view.data?.slime ?? null;
+
+  // Ручной бой начался — окно «Дела» с ходами открывается само (бой ждёт хода 30 секунд); в АФК бой ведёт тактика.
+  const fightSeen = useRef<number | null>(null);
+  useEffect(() => {
+    if (s?.activity?.type === 'fight' && !s.afk && !s.autoplay && fightSeen.current !== s.id) { fightSeen.current = s.id; setOpen('work'); }
+    if (s && s.activity?.type !== 'fight' && fightSeen.current === s.id) fightSeen.current = null;
+  }, [s?.id, s?.activity?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickSlime = (x: SlimeBrief & { q?: number; r?: number }) => {
+    setSlimeId(x.id);
+    const full = x.id === s?.id ? s : null;
+    if (full) setFocus({ q: full.q, r: full.r, seq: Date.now() });
+  };
+  // Выбрали другого слайма — камера к нему, когда его модель пришла.
+  const lastFocused = useRef<number | null>(null);
+  useEffect(() => {
+    if (s && lastFocused.current !== s.id) {
+      if (lastFocused.current != null) setFocus({ q: s.q, r: s.r, seq: Date.now() });
+      lastFocused.current = s.id;
+    }
+  }, [s]);
+
+  const h = hud.data;
+  const tu = profile.data?.tutorial ?? null;
+  return (
+    <main className="game">
+      <WorldMap focus={focus} />
+
+      <header className="hud-top game-bar">
+        <div className="hud-house"><img src="/slime.png" alt="" /><b>{h?.house.name ?? me.house.name ?? t('web.nameless')}</b></div>
+        <div className="hud-res">
+          <span className="hud-chip" title={t('item.coin_copper')}>🪙 {h?.coins.coin_copper ?? 0}</span>
+          <button type="button" className="hud-chip" title={t('inspiration.btn_open')} onClick={() => setOpen('slime')}>
+            ✨ {h?.inspiration.testMode ? '∞' : `${h?.inspiration.items ?? 0}`}
+          </button>
+          <button type="button" className="hud-chip" title={t('web.slimes')} onClick={() => setOpen('house')}>🟢 {h?.slimes.n ?? 0}/{h?.slimes.max ?? 0}</button>
+          {h && <span className="hud-chip hud-climate">{t(`season.${h.climate.season}`)}, {t('web.game_day', { n: h.climate.day })} · {t(`weather.${h.climate.weather}`)}</span>}
+        </div>
+        <div className="hud-right">
+          <button type="button" className="btn small" title={t('web.more_feed')} onClick={() => setOpen('more')}>🔔</button>
+          <LangSwitch />
+          <button type="button" className="btn small logout" onClick={() => logout.mutate()}>{t('web.logout')}</button>
+        </div>
+      </header>
+
+      {tu && (
+        <aside className="hud-voice game-card">
+          <p className="tutorial">{t('tutorial.line', { n: tu.n, total: tu.total, step: t(`tutorial.hint_${tu.step}`) }).replace(/<[^>]+>/g, '')}</p>
+          <button type="button" className="btn small" onClick={() => setOpen('slime')}>{t('web.game_voice_more')}</button>
+        </aside>
+      )}
+
+      <footer className="hud-bottom game-bar">
+        <nav className="hud-menu" aria-label={t('web.sections')}>
+          {MENU.map((k) => (
+            <button key={k} type="button" className={`hud-btn ${open === k ? 'on' : ''}`} onClick={() => setOpen(open === k ? null : k)} aria-pressed={open === k}>
+              <span className="hud-icon">{WINDOW_ICON[k]}</span><span className="hud-label">{t(WINDOW_LABEL[k])}</span>
+            </button>
+          ))}
+        </nav>
+        <ul className="hud-slimes" aria-label={t('web.slimes')}>
+          {view.data?.slimes.map((x) => {
+            const trouble = x.state === 'dead' || x.activityType === 'fight';
+            return (
+              <li key={x.id}>
+                <button type="button" className={`hud-slime ${x.id === s?.id ? 'on' : ''} ${trouble ? 'trouble' : ''}`}
+                  onClick={() => (x.id === s?.id ? setOpen(open === 'slime' ? null : 'slime') : pickSlime(x))}
+                  title={x.name}>
+                  <span className="hud-slime-face">{x.emoji ?? '🟢'}</span>
+                  <span className="hud-slime-name">{x.name}</span>
+                  <span className="hud-hp"><span style={{ width: `${x.hpMax ? Math.round((x.hp / x.hpMax) * 100) : 0}%` }} /></span>
+                  <span className="hud-slime-act">{x.afk ? '🧠' : ''}{x.activityType ? ACTIVITY_ICON[x.activityType] ?? '•' : ''}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </footer>
+
+      {open && (
+        <section className="game-window game-card" role="dialog" aria-label={t(WINDOW_LABEL[open])}>
+          <div className="game-window-head">
+            <h2>{WINDOW_ICON[open]} {t(WINDOW_LABEL[open])}</h2>
+            <button type="button" className="btn small" onClick={() => setOpen(null)} aria-label={t('web.house_close')}>✕</button>
+          </div>
+          <div className="game-window-body">
+            {s && open !== 'more' && <SlimeHeader slime={s} tutorial={null} />}
+            {content(open)}
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}

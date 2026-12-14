@@ -476,3 +476,10 @@ export interface WorldChunk {
   cells: WorldCell[]; territories: Record<string, { ru: string | null; en: string | null; starter: boolean }>;
   buildings: WorldBuilding[]; slimes: WorldSlime[]; bosses: WorldBoss[];
 }
+
+/** Верхняя полоса игры (/api/hud): род, монеты рода, запас вдохновения, слаймы, сезон и погода. */
+export interface HudView {
+  now: string; house: { id: number; name: string | null }; coins: Record<string, number>;
+  inspiration: { items: number; days: number; testMode: boolean };
+  slimes: { n: number; max: number; trouble: number }; climate: { season: string; day: number; weather: string };
+}

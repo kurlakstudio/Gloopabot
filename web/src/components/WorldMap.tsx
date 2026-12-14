@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api, type Config, type Named, type SlimeView, type WorldChunk } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { actionErrorText } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
-import { useHouseEvents } from '../lib/useHouseEvents';
 import { fromWorld, hexDistance, screenToWorld, toWorld, zoomAt, type Camera } from '../lib/worldGeom';
 import { cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
 
@@ -32,12 +30,12 @@ function useSprites(version: string | undefined, redraw: () => void): ImageGette
   }, [version, redraw]);
 }
 
-// 🌍 Мир (docs/tech/web-client-v2.md, этап A): карта на весь экран — панорама, зум, туман войны
-// (GDD §15.6), клик по клетке — что на ней и «Идти сюда» для выбранного слайма.
-export function WorldPage() {
+// Карта мира (docs/tech/web-client-v2.md, этапы A–B): на весь экран — панорама, зум, туман войны
+// (GDD §15.6), клик по клетке — окно клетки и «Идти сюда» для выбранного слайма. focus — запрос
+// «камера к клетке» (полоса слаймов): seq меняется на каждый запрос.
+export function WorldMap({ focus }: { focus?: { q: number; r: number; seq: number } | null }) {
   const { t, lang } = useLocale();
   const { slimeId, setSlimeId } = useSelectedSlime();
-  useHouseEvents(true);
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity });
   const slimeView = useQuery({ queryKey: ['slime', slimeId], queryFn: () => api<SlimeView>(screenPath('slime', slimeId)) });
   const self = slimeView.data?.slime ?? null;
@@ -59,6 +57,13 @@ export function WorldPage() {
   const [tick, setTick] = useState(0);
   const redraw = useCallback(() => setTick((n) => n + 1), []);
   const img = useSprites(config.data?.spritesVersion, redraw);
+
+  // Камера — к клетке по запросу полосы слаймов.
+  useEffect(() => {
+    if (!focus) return;
+    const p = toWorld(focus.q, focus.r);
+    setCam((c) => ({ ...c, x: p.x, y: p.y }));
+  }, [focus?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Камера — на выбранного слайма при первом куске.
   useEffect(() => {
@@ -132,13 +137,14 @@ export function WorldPage() {
   const centerOnSelf = () => { if (self) { const p = toWorld(self.q, self.r); setCam((c) => ({ ...c, x: p.x, y: p.y })); } };
 
   return (
-    <main className="world">
+    <div className="world">
       <canvas ref={canvasRef} className="world-canvas" style={{ width: vp.w, height: vp.h }} aria-label={t('web.world_title')}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={() => setHover(null)} onWheel={onWheel} />
-      <div className="world-top">
-        <Link to="/" className="btn small">{t('web.world_back')}</Link>
-        {self && <button type="button" className="btn small" onClick={centerOnSelf}>🎯 {self.emoji ? `${self.emoji} ` : ''}{self.name}</button>}
+      <div className="world-tools">
+        {self && <button type="button" className="btn small" onClick={centerOnSelf} title={t('web.world_center')}>🎯</button>}
+        <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 1.25))} aria-label="+">＋</button>
+        <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 0.8))} aria-label="−">－</button>
         <span className="world-chip">{t('web.world_zoom', { n: Math.round(cam.zoom * 100) })}</span>
         {chunk.isFetching && <span className="world-chip">{t('web.loading')}</span>}
       </div>
@@ -148,7 +154,7 @@ export function WorldPage() {
           error={action.error ? actionErrorText(t, action.error.code, action.error.details) : null} />
       )}
       {!chunk.data && <p className="world-loading">{t('web.loading')}</p>}
-    </main>
+    </div>
   );
 }
 
@@ -170,7 +176,7 @@ function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, err
   const self = chunk.slimes.find((s) => s.id === selfId);
   const isHere = self && self.q === at.q && self.r === at.r;
   return (
-    <aside className="world-panel panel" aria-live="polite">
+    <aside className="world-panel game-card" aria-live="polite">
       <div className="scenario-head">
         <h4>{t(`terrain.${cell.terrain}`)} ({cell.xy.x}, {cell.xy.y})</h4>
         <button type="button" className="btn small" onClick={onClose} aria-label={t('web.afk_cancel')}>✕</button>

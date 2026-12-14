@@ -1105,4 +1105,25 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await database.query('DELETE FROM buildings WHERE id = $1', [manor]);
     });
   });
+
+  // ── Веб-клиент v2, этап B: верхняя полоса ──
+  describe('верхняя полоса', () => {
+    test('/api/hud: род, монеты из сумок, складов и запаса, вдохновение, слаймы n из предела, сезон; без входа — 401', async () => {
+      const { NEXT_SLIME } = require('../../src/constants/inspiration');
+      const inspirationRepo = require('../../src/repositories/inspiration');
+      const before = (await request(app).get('/api/hud').set('Cookie', cookie())).body;
+      expect(before).toMatchObject({ house: { id: house.id }, slimes: { max: NEXT_SLIME.maxSlimes }, inspiration: { testMode: true } });
+      expect(before.slimes.n).toBeGreaterThanOrEqual(1);
+      expect(before.climate).toEqual({ season: expect.any(String), day: expect.any(Number), weather: expect.any(String) });
+      const coins = before.coins.coin_copper || 0;
+      await items.addToInventory(database, slime.id, { typeKey: 'coin_copper', quantity: 4, quality: 3 });
+      await inspirationRepo.addStock(database, house.id, 'coin_copper', 3);
+      await inspirationRepo.addStock(database, house.id, 'inspiration_7d', 2);
+      const after = (await request(app).get('/api/hud').set('Cookie', cookie())).body;
+      expect(after.coins.coin_copper).toBe(coins + 7);
+      expect(after.inspiration.items).toBe(before.inspiration.items + 2);
+      expect(after.inspiration.days).toBe(before.inspiration.days + 14);
+      expect((await request(app).get('/api/hud')).status).toBe(401);
+    });
+  });
 });

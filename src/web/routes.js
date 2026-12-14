@@ -19,6 +19,7 @@ const { profileView } = require('../views/profileView');
 const { guideView } = require('../views/guideView');
 const { feedView } = require('../views/feedView');
 const { worldChunk } = require('../views/worldView');
+const { hudView } = require('../views/hudView');
 const { spriteHandler } = require('./sprites');
 const { ActionError } = require('./actions');
 const compression = require('compression');
@@ -203,6 +204,12 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     res.set('Cache-Control', 'private, max-age=3600');
     res.json({ lang, sections: guideView(lang) });
   });
+  // Верхняя полоса сайта v2: род, монеты, вдохновение, слаймы, сезон.
+  api.get('/hud', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    return res.json(await hudView(database, me));
+  }));
   // Карта мира v2 (docs/tech/web-client-v2.md §6): кусок вокруг (q, r) с туманом войны (GDD §15.6).
   api.get('/world/chunk', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);

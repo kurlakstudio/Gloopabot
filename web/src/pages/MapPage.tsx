@@ -24,7 +24,8 @@ function targetLabel(t: (k: string, p?: Record<string, string | number | undefin
 }
 
 // 🗺 Карта (этап 3): картинка окрестности с кликом по клетке, стрелки шага, «Идти к…», метки, биом.
-export function MapPage() {
+/** inWindow — окно «🧭 Путь» поверх карты мира: картинки окрестности нет (карта и так на экране). */
+export function MapPage({ inWindow = false }: { inWindow?: boolean } = {}) {
   const { t, lang } = useLocale();
   const { slimeId } = useSelectedSlime();
   const view = useQuery({ queryKey: ['map', slimeId, lang], queryFn: () => api<MapView>(`${screenPath('map', slimeId)}?lang=${lang}`) });
@@ -67,7 +68,7 @@ export function MapPage() {
         <section className="scenario a11y" aria-label={t('web.map_a11y')}>
           {m.description.map((line, i) => (line ? <Html key={i} text={line} /> : <br key={i} />))}
         </section>
-      ) : m.scene && imageUrl ? (
+      ) : inWindow ? null : m.scene && imageUrl ? (
         <MapCanvas scene={m.scene} imageUrl={imageUrl} center={{ q: cell.q, r: cell.r }} route={m.route ?? []} lang={lang}
           onPick={has('move') ? (tile) => action.act({ name: 'move', q: tile.q, r: tile.r }) : null} />
       ) : <p className="muted">{t('web.map_no_image')}</p>}

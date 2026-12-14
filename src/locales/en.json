@@ -8470,7 +8470,11 @@
     "world_fog": "🌫 Fog of war: none of your slimes looks here. Only the landscape is visible — details show within {{n}} of your slimes.",
     "world_select": "Select",
     "world_go": "🚶 {{name}}: go here",
-    "house_demolish_confirm": "Demolish the {{kind}}? This cannot be undone. Your house gets back: {{refund}}."
+    "house_demolish_confirm": "Demolish the {{kind}}? This cannot be undone. Your house gets back: {{refund}}.",
+    "nav_path": "Path",
+    "game_day": "day {{n}}",
+    "game_voice_more": "Details",
+    "world_center": "To the selected slime"
   },
   "demolish": {
     "error_not_found": "The building is already gone.",
