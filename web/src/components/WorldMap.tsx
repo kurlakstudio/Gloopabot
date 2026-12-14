@@ -9,6 +9,10 @@ import { useAction } from '../lib/useAction';
 import { fromWorld, hexDistance, screenToWorld, toWorld, zoomAt, type Camera } from '../lib/worldGeom';
 import { ATTENTION, cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
 import { UiIcon } from './UiIcon';
+import { Html } from './Html';
+import { MapCanvas, canLive } from './MapCanvas';
+import { clockOffset } from '../lib/motion';
+import type { MapView } from '../lib/api';
 
 /** Куски карты дозапрашиваются, когда камера ушла от центра куска дальше этого числа клеток. */
 const REFETCH_STEPS = 6;
@@ -41,11 +45,13 @@ function useSprites(version: string | undefined, redraw: () => void): ImageGette
 /** Клетка, выбранная в режиме стройки: где, можно ли и стоит ли там слайм. */
 export interface BuildPick { q: number; r: number; xy: { x: number; y: number } | null; ok: boolean; here: boolean; quarter: boolean; steps: number; reasons: Record<string, number> }
 
-export function WorldMap({ focus, onOpenBuilding, buildKind = null, onBuildPick, onBuildInfo }: {
+function WorldOverview({ focus, onOpenBuilding, buildKind = null, onBuildPick, onBuildInfo, onLive }: {
   focus?: { q: number; r: number; seq: number } | null; onOpenBuilding?: (id: number) => void;
   buildKind?: string | null; onBuildPick?: (pick: BuildPick) => void;
   /** Сколько клеток рядом подходит и почему остальные — нет (для панели стройки). */
   onBuildInfo?: (info: { kind: string; count: number; reasons: Record<string, number>; limits: Record<string, number> } | null) => void;
+  /** Вернуться к живой окрестности. */
+  onLive?: () => void;
 }) {
   const { t, lang } = useLocale();
   const { slimeId, setSlimeId } = useSelectedSlime();
@@ -190,6 +196,7 @@ export function WorldMap({ focus, onOpenBuilding, buildKind = null, onBuildPick,
         <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 0.8))} aria-label="−"><UiIcon group="menu2" name="zoom_out" emoji="－" size={22} /></button>
         <span className="world-chip">{t('web.world_zoom', { n: Math.round(cam.zoom * 100) })}</span>
         {chunk.isFetching && <span className="world-chip">{t('web.loading')}</span>}
+        {onLive && <button type="button" className="btn small" onClick={onLive}>{t('web.world_live')}</button>}
       </div>
       {!buildKind && picked && chunk.data && (
         <CellPanel chunk={chunk.data} at={picked} lang={lang} selfId={self?.id ?? null} onClose={() => setPicked(null)}
@@ -198,6 +205,140 @@ export function WorldMap({ focus, onOpenBuilding, buildKind = null, onBuildPick,
           error={action.error ? actionErrorText(t, action.error.code, action.error.details) : null} />
       )}
       {!chunk.data && <p className="world-loading">{t('web.loading')}</p>}
+    </div>
+  );
+}
+
+type WorldProps = {
+  focus?: { q: number; r: number; seq: number } | null; onOpenBuilding?: (id: number) => void;
+  buildKind?: string | null; onBuildPick?: (pick: BuildPick) => void;
+  onBuildInfo?: (info: { kind: string; count: number; reasons: Record<string, number>; limits: Record<string, number> } | null) => void;
+};
+
+/**
+ * Карта главного экрана (docs/tech/web-client-v2.md): по умолчанию — живая окрестность выбранного слайма
+ * тем же рендером, что у бота (слои земли и верха с сервера, объекты на PixiJS — дыхание, шаги, звери,
+ * погода, вода; docs/tech/web-client.md §3.5), на весь экран; «🌍 Обзор мира» — карта мира кусками.
+ */
+export function WorldMap(props: WorldProps) {
+  const [overview, setOverview] = useState(false);
+  const live = useMemo(canLive, []);
+  if (overview || !live) return <WorldOverview {...props} onLive={live ? () => setOverview(false) : undefined} />;
+  return <LiveWorld {...props} onOverview={() => setOverview(true)} />;
+}
+
+/** Задержка перечитывания окрестности после прихода на клетку (как MapPage). */
+const ARRIVAL_REFETCH_MS = 600;
+
+function LiveWorld({ onOpenBuilding, buildKind = null, onBuildPick, onBuildInfo, onOverview }: WorldProps & { onOverview: () => void }) {
+  const { t, lang } = useLocale();
+  const { slimeId, setSlimeId } = useSelectedSlime();
+  const slimeView = useQuery({ queryKey: ['slime', slimeId], queryFn: () => api<SlimeView>(screenPath('slime', slimeId)) });
+  const self = slimeView.data?.slime ?? null;
+  const map = useQuery({
+    queryKey: ['map', self?.id ?? slimeId, lang, 'wide'],
+    queryFn: () => api<MapView>(`${screenPath('map', self?.id ?? slimeId)}?lang=${lang}&view=wide`),
+    placeholderData: keepPreviousData
+  });
+  const m = map.data;
+  const cell = m?.cell ?? null;
+  // Данные клеток (окно клетки, значки внимания, туман) — тем же куском, что у обзора, вокруг слайма.
+  const chunk = useQuery({
+    queryKey: ['world', cell?.q, cell?.r, self?.id],
+    queryFn: () => api<WorldChunk>(`/world/chunk?q=${cell!.q}&r=${cell!.r}&radius=6${self ? `&slime=${self.id}` : ''}`),
+    enabled: Boolean(cell), placeholderData: keepPreviousData
+  });
+  const action = useAction(slimeId);
+
+  // Шаг кончается — перечитать окрестность чуть позже прихода (новая клетка — новая сцена).
+  const arrivesAt = m?.motion?.arrivesAt;
+  const offsetMs = m ? clockOffset(m.now, map.dataUpdatedAt) : 0;
+  const offsetRef = useRef(offsetMs);
+  offsetRef.current = offsetMs;
+  const refetch = map.refetch;
+  useEffect(() => {
+    if (!arrivesAt) return;
+    const delay = Date.parse(arrivesAt) - (Date.now() + offsetRef.current) + ARRIVAL_REFETCH_MS;
+    const id = window.setTimeout(() => { refetch(); }, Math.max(ARRIVAL_REFETCH_MS, delay));
+    return () => window.clearTimeout(id);
+  }, [arrivesAt, refetch]);
+
+  // Окно камеры — весь экран.
+  const host = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ w: 1200, h: 800 });
+  useEffect(() => {
+    const el = host.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.max(320, Math.round(e.contentRect.width));
+      const h = Math.max(320, Math.round(e.contentRect.height));
+      setView((v) => (v.w === w && v.h === h ? v : { w, h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const [picked, setPicked] = useState<{ q: number; r: number } | null>(null);
+  const [dropAt, setDropAt] = useState<{ q: number; r: number } | null>(null);
+  const preview = useQuery({
+    queryKey: ['path', self?.id, picked?.q, picked?.r],
+    queryFn: () => api<PathPreview>(`/world/path?slime=${self!.id}&q=${picked!.q}&r=${picked!.r}`),
+    enabled: Boolean(self && picked && !buildKind && (self.q !== picked.q || self.r !== picked.r)), staleTime: 30000
+  });
+  const previewPath = picked && preview.data && preview.data.to.q === picked.q && preview.data.to.r === picked.r ? preview.data.path : null;
+
+  // Режим стройки — клетки вокруг слайма, где выбранный вид можно заложить.
+  const build = useQuery({
+    queryKey: ['build', buildKind, cell?.q, cell?.r, self?.id],
+    queryFn: () => api<BuildView>(`/world/build?kind=${buildKind}&q=${cell!.q}&r=${cell!.r}${self ? `&slime=${self.id}` : ''}`),
+    enabled: Boolean(buildKind && cell), placeholderData: keepPreviousData
+  });
+  const buildCells = buildKind && build.data?.kind === buildKind ? build.data.cells : null;
+  useEffect(() => {
+    onBuildInfo?.(buildKind && build.data?.kind === buildKind ? { kind: buildKind, count: build.data.cells.length, reasons: build.data.reasons, limits: build.data.limits } : null);
+  }, [buildKind, build.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickBuild = (at: { q: number; r: number }) => {
+    const c = buildCells?.find((x) => x.q === at.q && x.r === at.r);
+    onBuildPick?.({ q: at.q, r: at.r, xy: c?.xy ?? cellAt(chunk.data ?? null, at.q, at.r)?.xy ?? null, ok: Boolean(c), here: Boolean(c?.here), quarter: Boolean(c?.quarter), steps: c?.steps ?? 0, reasons: build.data?.reasons ?? {} });
+  };
+
+  // Значки внимания по клеткам: свои постройки и свои слаймы (чужим — нет).
+  const marks = useMemo(() => {
+    const out: Record<string, string[]> = {};
+    const add = (q: number, r: number, codes: string[]) => { if (codes.length) { const k = `${q},${r}`; out[k] = [...new Set([...(out[k] ?? []), ...codes])]; } };
+    for (const b of chunk.data?.buildings ?? []) if (b.own) add(b.q, b.r, b.attention);
+    for (const s of chunk.data?.slimes ?? []) if (s.own) add(s.q, s.r, s.attention);
+    return out;
+  }, [chunk.data]);
+
+  if (map.isError) return <div className="world"><p className="world-loading">{t('web.error', { code: (map.error as Error).message })}</p></div>;
+  const imageBase = m?.scene && m.slime ? `/api/map/image/${m.slime.id}?lang=${lang}&view=wide` : null;
+  const has = (name: string) => Boolean(m?.actions.some((a) => a.name === name));
+  return (
+    <div className="world live-world" ref={host}>
+      {m?.description ? (
+        <section className="world-a11y game-card" aria-label={t('web.map_a11y')}>
+          {m.description.map((line, i) => (line ? <Html key={i} text={line} /> : <br key={i} />))}
+        </section>
+      ) : m?.scene && imageBase && cell ? (
+        <MapCanvas fill view={view} scene={m.scene} imageBase={imageBase} center={{ q: cell.q, r: cell.r }} route={m.route ?? []} lang={lang}
+          motion={m.motion ?? null} offsetMs={offsetMs}
+          onPick={has('move') ? (tile) => action.act({ name: 'move', q: tile.q, r: tile.r }) : null}
+          onCell={(tile) => (buildKind ? pickBuild(tile) : setPicked({ q: tile.q, r: tile.r }))}
+          picked={buildKind ? null : picked} marks={marks} highlight={buildCells} preview={buildKind ? null : previewPath?.path ?? null}
+          onDragCell={buildKind ? (tile) => setDropAt(tile ? { q: tile.q, r: tile.r } : null) : undefined}
+          onDropCell={buildKind ? (tile) => pickBuild(tile) : undefined} dropAt={dropAt} />
+      ) : <p className="world-loading">{t('web.loading')}</p>}
+      <div className="world-tools live">
+        <button type="button" className="btn small" onClick={onOverview}>{t('web.world_overview')}</button>
+        {map.isFetching && <span className="world-chip">{t('web.loading')}</span>}
+      </div>
+      {!buildKind && picked && chunk.data && (
+        <CellPanel chunk={chunk.data} at={picked} lang={lang} selfId={self?.id ?? null} onClose={() => setPicked(null)}
+          path={previewPath} noPath={Boolean(preview.data && !preview.data.path)} onOpenBuilding={onOpenBuilding}
+          onSelect={(id) => setSlimeId(id)} onGo={() => action.act({ name: 'move', q: picked.q, r: picked.r })} busy={action.pendingKey != null}
+          error={action.error ? actionErrorText(t, action.error.code, action.error.details) : null} />
+      )}
     </div>
   );
 }

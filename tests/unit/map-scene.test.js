@@ -582,3 +582,23 @@ describe('mapScene', () => {
     expect(sceneSignature(s)).not.toBe(sceneSignature(scene({ cells, realms: { ...realms, 2: { ...realms[2], name: 'Рой' } } })));
   });
 });
+
+describe('mapScene: туман войны (GDD §15.6)', () => {
+  test('клетка в тумане — только ландшафт: без зверей, боссов и значков запаса; метка fog; подпись сцены другая', () => {
+    const territories = { 1: { reserves: [], counts: { meadow: 49 }, bosses: [] } };
+    const open = scene({ territories });
+    const far = { q: 2, r: 0 };
+    expect(objectsAt(open, far.q, far.r).some((o) => o.type === 'monster')).toBe(true);
+    expect(tileAt(open, far.q, far.r).icons.length).toBeGreaterThan(0);
+    expect(tileAt(open, far.q, far.r).fog).toBeUndefined();
+
+    const fogged = scene({ territories, hidden: new Set([hex.key(far.q, far.r)]) });
+    const t = tileAt(fogged, far.q, far.r);
+    expect(t.fog).toBe(true);
+    expect(t.objects.filter((o) => o.type === 'monster' || o.type === 'boss')).toEqual([]);
+    expect(t.icons).toEqual([]);
+    expect(t.objects.some((o) => o.type === 'decor') || t.terrain === 'meadow').toBe(true); // ландшафт и декор — как были
+    expect(objectsAt(fogged, 1, 0).some((o) => o.type === 'monster')).toBe(true); // соседняя видимая — со зверями
+    expect(sceneSignature(fogged)).not.toBe(sceneSignature(open));
+  });
+});

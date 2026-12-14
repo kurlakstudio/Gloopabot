@@ -127,7 +127,8 @@ function geometryOf(scene, lang, { assets = null } = {}) {
     monsters: t.objects.filter((o) => o.type === 'monster').map((o) => o.asset.replace(/^monsters\//, '')),
     boss: t.objects.filter((o) => o.type === 'boss').map((o) => ({ key: o.asset.replace(/^monsters\//, ''), hp: o.hp, hpMax: o.maxHp }))[0] || null,
     icons: t.icons.map((i) => ({ resource: i.resource, level: i.level })),
-    realm: t.realm ? { rulerId: t.realm.rulerId, own: t.realm.own } : null
+    realm: t.realm ? { rulerId: t.realm.rulerId, own: t.realm.own } : null,
+    fog: Boolean(t.fog) // туман войны (GDD §15.6): клетка вне поля зрения рода
   }));
   return {
     signature: imageSignature(scene, lang),

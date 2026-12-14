@@ -99,3 +99,35 @@ describe('MapCanvas (камера, широкая сцена)', () => {
     expect(container.querySelector('.map-controls')).toBeNull();   // jsdom — без живого слоя, без камеры
   });
 });
+
+describe('MapCanvas: слои главного экрана (docs/tech/web-client-v2.md)', () => {
+  test('туман, подсветка стройки, путь до клика, выбранная клетка, значки внимания; клик — окно клетки, бросок карточки', () => {
+    const fogScene: MapScene = { ...scene, tiles: [tile(0, 0, 450, 400), tile(1, 0, 550, 400, { fog: true }), tile(0, 1, 500, 470)] };
+    const onCell = vi.fn();
+    const onPick = vi.fn();
+    const onDrop = vi.fn();
+    const onDrag = vi.fn();
+    const { container } = render(
+      <MapCanvas scene={fogScene} imageBase="/api/map/image/7?lang=ru" center={{ q: 0, r: 0 }} route={[]} onPick={onPick} lang="ru"
+        fill view={{ w: 1200, h: 800 }} onCell={onCell} picked={{ q: 0, r: 1 }} marks={{ '1,0': ['stalled', 'idle'], '9,9': ['fight'] }}
+        highlight={[{ q: 0, r: 0, here: true }, { q: 0, r: 1, here: false }]} preview={[{ q: 0, r: 1 }]}
+        onDragCell={onDrag} onDropCell={onDrop} dropAt={{ q: 0, r: 1 }} />
+    );
+    expect(container.querySelectorAll('polygon.hex.fog')).toHaveLength(1);
+    expect(container.querySelectorAll('polygon.hex.build')).toHaveLength(2);
+    expect(container.querySelectorAll('polygon.hex.build.here')).toHaveLength(1);
+    expect(container.querySelector('polyline.route.preview')?.getAttribute('points')).toBe('450,400 500,470');
+    expect(container.querySelector('polygon.hex.picked')).not.toBeNull();
+    expect(container.querySelector('polygon.hex.drop.ok')).not.toBeNull();
+    const marks = [...container.querySelectorAll('image.att-mark')].map((i) => i.getAttribute('href'));
+    expect(marks).toEqual(['/ui/att/stalled.png', '/ui/att/idle.png']); // клетки вне сцены — без значков
+    expect(container.querySelector('.map-frame')).toBeNull(); // на весь экран — без рамки листа
+    fireEvent.click(container.querySelector('polygon[data-cell="0,0"]')!);
+    expect(onCell).toHaveBeenCalledWith(expect.objectContaining({ q: 0, r: 0 })); // своя клетка — тоже окно клетки
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.dragOver(container.querySelector('polygon[data-cell="0,1"]')!);
+    expect(onDrag).toHaveBeenCalledWith(expect.objectContaining({ q: 0, r: 1 }));
+    fireEvent.drop(container.querySelector('polygon[data-cell="0,1"]')!);
+    expect(onDrop).toHaveBeenCalledWith(expect.objectContaining({ q: 0, r: 1 }));
+  });
+});

@@ -8709,7 +8709,9 @@
     "build_go_hint": "The slime has to stand on the cell: {{n}} steps away. When it arrives, a «Lay» button appears.",
     "build_pending": "🏗 {{kind}}: the slime is walking to cell ({{x}}, {{y}}) — lay it when it arrives.",
     "build_arrived": "🏗 The slime is there — you can lay: {{kind}}.",
-    "build_cells": "Suitable cells nearby: {{n}} — highlighted green."
+    "build_cells": "Suitable cells nearby: {{n}} — highlighted green.",
+    "world_overview": "🌍 World overview",
+    "world_live": "🔍 Surroundings"
   },
   "autoplay_serenade": [
     "🎵 {{singer}}{{from}} wandered over to your {{name}} and sang a serenade. Off-key. {{name}} cried — from feelings or from the sound.",
