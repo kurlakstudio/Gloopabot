@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type HudView, type Me, type ProfileView, type SlimeBrief, type SlimeView } from '../lib/api';
+import { api, type FeedView, type HudView, type Me, type ProfileView, type SlimeBrief, type SlimeView } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useHouseEvents } from '../lib/useHouseEvents';
 import { WorldMap } from '../components/WorldMap';
 import { SlimeHeader } from '../components/SlimeHeader';
 import { LangSwitch } from '../components/LangSwitch';
+import { Html } from '../components/Html';
 import { SlimePage } from './SlimePage';
 import { WorkPage } from './WorkPage';
 import { ItemsPage } from './ItemsPage';
@@ -17,12 +18,14 @@ import { TradePage } from './TradePage';
 import { RealmPage } from './RealmPage';
 import { MorePage } from './MorePage';
 import { MapPage } from './MapPage';
+import { BuildingCard } from './HousePage';
 
 /** Окна поверх карты (docs/tech/web-client-v2.md §4): ключ в адресе ?w=…, значок, подпись, содержимое. */
-export const WINDOWS = ['slime', 'work', 'items', 'afk', 'house', 'trade', 'realm', 'path', 'more'] as const;
+export const WINDOWS = ['slime', 'work', 'items', 'afk', 'house', 'trade', 'realm', 'path', 'more', 'building'] as const;
 export type WindowKey = typeof WINDOWS[number];
-const WINDOW_ICON: Record<WindowKey, string> = { slime: '🟢', work: '🔨', items: '🎒', afk: '🧠', house: '👪', trade: '💰', realm: '🏳', path: '🧭', more: '⚙️' };
+const WINDOW_ICON: Record<WindowKey, string> = { building: '🏠', slime: '🟢', work: '🔨', items: '🎒', afk: '🧠', house: '👪', trade: '💰', realm: '🏳', path: '🧭', more: '⚙️' };
 export const WINDOW_LABEL: Record<WindowKey, string> = {
+  building: 'web.nav_building',
   slime: 'web.nav_slime', work: 'web.nav_work', items: 'web.nav_items', afk: 'web.nav_afk', house: 'web.nav_house',
   trade: 'web.nav_trade', realm: 'web.nav_realm', path: 'web.nav_path', more: 'web.nav_more'
 };
@@ -36,8 +39,9 @@ const ACTIVITY_ICON: Record<string, string> = {
 
 const isWindow = (w: string | null): w is WindowKey => !!w && (WINDOWS as readonly string[]).includes(w);
 
-function content(w: WindowKey): ReactNode {
+function content(w: WindowKey, extra: { buildingId: number | null; slimeId: number | null; close: () => void }): ReactNode {
   switch (w) {
+    case 'building': return extra.buildingId ? <BuildingCard id={extra.buildingId} slimeId={extra.slimeId} onClose={extra.close} /> : null;
     case 'slime': return <SlimePage />;
     case 'work': return <WorkPage />;
     case 'items': return <ItemsPage />;
@@ -51,16 +55,51 @@ function content(w: WindowKey): ReactNode {
   }
 }
 
+/** Сколько секунд висит всплывающее уведомление. */
+const TOAST_SECONDS = 7;
+
+/**
+ * Всплывающие уведомления (этап C): новые сообщения ленты — те же, что бот шлёт в Telegram. Лента
+ * перечитывается по SSE вместе с остальными моделями; уже бывшие при открытии сайта не всплывают.
+ * Сводка всплывает первой строкой. Клик — окно «Ещё» с лентой.
+ */
+export function Toasts({ onOpen, lang }: { onOpen: () => void; lang: 'ru' | 'en' }) {
+  const feed = useQuery({ queryKey: ['feed', 'toast', lang], queryFn: () => api<FeedView>(`/feed?lang=${lang}&limit=5`) });
+  const seen = useRef<number | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  useEffect(() => {
+    const list = feed.data?.messages;
+    if (!list) return;
+    const max = list.reduce((m, x) => Math.max(m, x.id), 0);
+    if (seen.current === null) { seen.current = max; return; }
+    const fresh = list.filter((m) => m.id > seen.current! && m.text).reverse();
+    seen.current = Math.max(seen.current, max);
+    if (!fresh.length) return;
+    const items = fresh.map((m) => ({ id: m.id, text: m.kind === 'digest' ? m.text.split('\n')[0] : m.text.split('\n').slice(0, 3).join('\n') }));
+    setToasts((cur) => [...cur, ...items].slice(-4));
+    for (const it of items) setTimeout(() => setToasts((cur) => cur.filter((x) => x.id !== it.id)), TOAST_SECONDS * 1000);
+  }, [feed.data]);
+  if (!toasts.length) return null;
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((x) => (
+        <div key={x.id} className="toast game-card" onClick={onOpen}><Html text={x.text} /></div>
+      ))}
+    </div>
+  );
+}
+
 // Игра (docs/tech/web-client-v2.md, этап B): карта мира на весь экран; сверху — род, монеты,
 // вдохновение, слаймы, сезон; слева — шаг пути новичка; снизу — меню окон и полоса слаймов рода;
 // окно — поверх карты справа (на телефоне — во весь экран), одно за раз, ключ в адресе.
 export function GamePage({ me }: { me: Me }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const w = params.get('w');
   const open = isWindow(w) ? w : null;
-  const setOpen = (k: WindowKey | null) => setParams(k ? { w: k } : {}, { replace: false });
+  const setOpen = (k: WindowKey | null, more: Record<string, string> = {}) => setParams(k ? { w: k, ...more } : {}, { replace: false });
+  const buildingId = Number(params.get('b')) || null;
   const { slimeId, setSlimeId } = useSelectedSlime();
   useHouseEvents(true);
   const hud = useQuery({ queryKey: ['hud'], queryFn: () => api<HudView>('/hud') });
@@ -95,7 +134,8 @@ export function GamePage({ me }: { me: Me }) {
   const tu = profile.data?.tutorial ?? null;
   return (
     <main className="game">
-      <WorldMap focus={focus} />
+      <Toasts onOpen={() => setOpen('more')} lang={lang} />
+      <WorldMap focus={focus} onOpenBuilding={(id) => setOpen('building', { b: String(id) })} />
 
       <header className="hud-top game-bar">
         <div className="hud-house"><img src="/slime.png" alt="" /><b>{h?.house.name ?? me.house.name ?? t('web.nameless')}</b></div>
@@ -156,7 +196,7 @@ export function GamePage({ me }: { me: Me }) {
           </div>
           <div className="game-window-body">
             {s && open !== 'more' && <SlimeHeader slime={s} tutorial={null} />}
-            {content(open)}
+            {content(open, { buildingId, slimeId, close: () => setOpen(null) })}
           </div>
         </section>
       )}

@@ -8474,7 +8474,20 @@
     "nav_path": "Path",
     "game_day": "day {{n}}",
     "game_voice_more": "Details",
-    "world_center": "To the selected slime"
+    "world_center": "To the selected slime",
+    "nav_building": "Building",
+    "world_open": "Open",
+    "world_path": "🚶 Path: {{n}} steps, ≈ {{time}}",
+    "att_neglected": "neglected",
+    "att_stalled": "needs materials",
+    "att_applications": "applications",
+    "att_debt": "owes the worker",
+    "att_storage_full": "storage full",
+    "att_revenue": "market revenue",
+    "att_dead": "dead",
+    "att_fight": "fighting",
+    "att_exhausted": "exhausted",
+    "att_idle": "idle"
   },
   "demolish": {
     "error_not_found": "The building is already gone.",

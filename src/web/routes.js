@@ -18,7 +18,7 @@ const { realmView } = require('../views/realmView');
 const { profileView } = require('../views/profileView');
 const { guideView } = require('../views/guideView');
 const { feedView } = require('../views/feedView');
-const { worldChunk } = require('../views/worldView');
+const { worldChunk, pathPreview } = require('../views/worldView');
 const { hudView } = require('../views/hudView');
 const { spriteHandler } = require('./sprites');
 const { ActionError } = require('./actions');
@@ -218,6 +218,17 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     const r = Number(req.query.r ?? me.slime?.r);
     if (!Number.isInteger(q) || !Number.isInteger(r)) return res.status(400).json({ error: 'bad_request' });
     return res.json(await worldChunk(database, me, { q, r, radius: req.query.radius, slimeId: req.query.slime ?? null }));
+  }));
+  // Путь до клетки до «Идти» (клик по карте): шаги, время, клетки — для пунктира.
+  api.get('/world/path', wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const { resolveSlime } = require('../views/common');
+    const { slime } = await resolveSlime(database, me, req.query.slime ?? me.slime?.id);
+    const q = Number(req.query.q);
+    const r = Number(req.query.r);
+    if (!slime || !Number.isInteger(q) || !Number.isInteger(r)) return res.status(400).json({ error: 'bad_request' });
+    return res.json({ slimeId: slime.id, to: { q, r }, path: await pathPreview(database, slime, { q, r }) });
   }));
   api.get('/feed', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);

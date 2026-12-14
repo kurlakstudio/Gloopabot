@@ -468,8 +468,8 @@ export interface WorldCell {
   q: number; r: number; xy: XY; terrain: string; flooded: boolean; territoryId: number | null; seen: boolean;
   town?: boolean; resources?: { key: string; level: string | null }[]; monsters?: string[];
 }
-export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null } }
-export interface WorldSlime { id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean }
+export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null }; attention: string[] }
+export interface WorldSlime { id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean; attention: string[]; route: { q: number; r: number }[] }
 export interface WorldBoss { id: number; q: number; r: number; key: string; hp: number; hpMax: number; ruins: boolean }
 export interface WorldChunk {
   now: string; center: { q: number; r: number }; radius: number; visionRadius: number; self: SlimeCore | null; season: string;
@@ -483,3 +483,4 @@ export interface HudView {
   inspiration: { items: number; days: number; testMode: boolean };
   slimes: { n: number; max: number; trouble: number }; climate: { season: string; day: number; weather: string };
 }
+export interface PathPreview { slimeId: number; to: { q: number; r: number }; path: { steps: number; ms: number; path: { q: number; r: number }[] } | null }

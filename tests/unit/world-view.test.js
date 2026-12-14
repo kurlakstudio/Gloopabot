@@ -51,3 +51,16 @@ describe('снос (GDD §3.9.7)', () => {
     expect(demolishable({ kind: 'storage', status: 'active', upgrade_of: 3 })).toBe(false);
   });
 });
+
+describe('значки внимания над слаймом', () => {
+  const { slimeAttention } = require('../../src/views/worldView');
+  test('погиб, в бою, без сил, без дела; занят или в АФК — без значка', () => {
+    expect(slimeAttention({ state: 'dead', activity: { type: 'dead' }, fatigue: 0 })).toEqual(['dead']);
+    expect(slimeAttention({ state: 'alive', activity: { type: 'fight' }, fatigue: 0 })).toEqual(['fight']);
+    expect(slimeAttention({ state: 'alive', activity: { type: 'pvp' }, fatigue: 0 })).toEqual(['fight']);
+    expect(slimeAttention({ state: 'alive', activity: null, fatigue: 100 })).toEqual(['exhausted']);
+    expect(slimeAttention({ state: 'alive', activity: null, fatigue: 10, afk: false })).toEqual(['idle']);
+    expect(slimeAttention({ state: 'alive', activity: null, fatigue: 10, afk: true })).toEqual([]);
+    expect(slimeAttention({ state: 'alive', activity: { type: 'gather' }, fatigue: 10 })).toEqual([]);
+  });
+});

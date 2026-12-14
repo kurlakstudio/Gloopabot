@@ -8474,7 +8474,20 @@
     "nav_path": "Путь",
     "game_day": "день {{n}}",
     "game_voice_more": "Подробнее",
-    "world_center": "К выбранному слайму"
+    "world_center": "К выбранному слайму",
+    "nav_building": "Постройка",
+    "world_open": "Открыть",
+    "world_path": "🚶 Путь: шагов {{n}}, ≈ {{time}}",
+    "att_neglected": "запустение",
+    "att_stalled": "нужны материалы",
+    "att_applications": "есть заявки",
+    "att_debt": "долг работнику",
+    "att_storage_full": "склад полон",
+    "att_revenue": "выручка на рынке",
+    "att_dead": "погиб",
+    "att_fight": "в бою",
+    "att_exhausted": "без сил",
+    "att_idle": "без дела"
   },
   "demolish": {
     "error_not_found": "Постройки уже нет.",

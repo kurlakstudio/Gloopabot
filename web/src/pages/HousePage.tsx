@@ -276,7 +276,7 @@ function LandBlock({ m, land: l, action, openId, onOpen }: { m: HouseView; land:
 }
 
 // ── Карточка постройки ────────────────────────────────────────────────────────
-function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: number | null; onClose: () => void }) {
+export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: number | null; onClose: () => void }) {
   const { t, lang } = useLocale();
   const view = useQuery({ queryKey: ['building', id, slimeId], queryFn: () => api<BuildingView>(`/house/building/${id}${slimeId ? `?slime=${slimeId}` : ''}`) });
   const action = useAction(slimeId);

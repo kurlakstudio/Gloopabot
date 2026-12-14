@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { api, type Config, type Named, type SlimeView, type WorldChunk } from '../lib/api';
+import { api, type Config, type Named, type PathPreview, type SlimeView, type WorldChunk } from '../lib/api';
+import { countdown } from '../lib/time';
 import { useLocale } from '../lib/locale';
 import { actionErrorText } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { fromWorld, hexDistance, screenToWorld, toWorld, zoomAt, type Camera } from '../lib/worldGeom';
-import { cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
+import { ATTENTION, cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
 
 /** Куски карты дозапрашиваются, когда камера ушла от центра куска дальше этого числа клеток. */
 const REFETCH_STEPS = 6;
@@ -33,7 +34,7 @@ function useSprites(version: string | undefined, redraw: () => void): ImageGette
 // Карта мира (docs/tech/web-client-v2.md, этапы A–B): на весь экран — панорама, зум, туман войны
 // (GDD §15.6), клик по клетке — окно клетки и «Идти сюда» для выбранного слайма. focus — запрос
 // «камера к клетке» (полоса слаймов): seq меняется на каждый запрос.
-export function WorldMap({ focus }: { focus?: { q: number; r: number; seq: number } | null }) {
+export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: number; seq: number } | null; onOpenBuilding?: (id: number) => void }) {
   const { t, lang } = useLocale();
   const { slimeId, setSlimeId } = useSelectedSlime();
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity });
@@ -88,6 +89,14 @@ export function WorldMap({ focus }: { focus?: { q: number; r: number; seq: numbe
     if (hexDistance(at, center) > REFETCH_STEPS) setCenter(at);
   }, [cam, center]);
 
+  // Путь до выбранной клетки — до нажатия «Идти» (пунктир и время в окне клетки).
+  const preview = useQuery({
+    queryKey: ['path', self?.id, picked?.q, picked?.r],
+    queryFn: () => api<PathPreview>(`/world/path?slime=${self!.id}&q=${picked!.q}&r=${picked!.r}`),
+    enabled: Boolean(self && picked && (self.q !== picked.q || self.r !== picked.r)), staleTime: 30000
+  });
+  const previewPath = picked && preview.data && preview.data.to.q === picked.q && preview.data.to.r === picked.r ? preview.data.path : null;
+
   const target = self?.activity?.type === 'move' && self.activity.target && typeof self.activity.target === 'object' ? self.activity.target as { q: number; r: number } : null;
 
   // Кадр.
@@ -100,9 +109,9 @@ export function WorldMap({ focus }: { focus?: { q: number; r: number; seq: numbe
     if (!ctx) return;
     drawWorld(ctx, {
       chunk: chunk.data ?? null, cam: { ...cam, zoom: cam.zoom * dpr }, detail: cam.zoom >= DETAIL_ZOOM, vp: { w: vp.w * dpr, h: vp.h * dpr },
-      hover, picked, selectedId: self?.id ?? null, target
+      hover, picked, selectedId: self?.id ?? null, target, preview: previewPath?.path ?? null
     }, img);
-  }, [chunk.data, cam, vp, hover, picked, self?.id, target, img, tick]);
+  }, [chunk.data, cam, vp, hover, picked, self?.id, target, previewPath, img, tick]);
 
   // Мышь и пальцы: перетаскивание — панорама, колесо и щипок — зум, клик — клетка.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -150,6 +159,7 @@ export function WorldMap({ focus }: { focus?: { q: number; r: number; seq: numbe
       </div>
       {picked && chunk.data && (
         <CellPanel chunk={chunk.data} at={picked} lang={lang} selfId={self?.id ?? null} onClose={() => setPicked(null)}
+          path={previewPath} noPath={Boolean(preview.data && !preview.data.path)} onOpenBuilding={onOpenBuilding}
           onSelect={(id) => setSlimeId(id)} onGo={() => action.act({ name: 'move', q: picked.q, r: picked.r })} busy={action.pendingKey != null}
           error={action.error ? actionErrorText(t, action.error.code, action.error.details) : null} />
       )}
@@ -161,9 +171,10 @@ export function WorldMap({ focus }: { focus?: { q: number; r: number; seq: numbe
 const pick = (lang: 'ru' | 'en', n: Named | { ru: string | null; en: string | null } | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
 
 /** Окно клетки: ландшафт и территория; в поле зрения — ресурсы, звери, боссы, постройки, слаймы. */
-function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, error }: {
+function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, error, path, noPath, onOpenBuilding }: {
   chunk: WorldChunk; at: { q: number; r: number }; lang: 'ru' | 'en'; selfId: number | null;
   onClose: () => void; onSelect: (id: number) => void; onGo: () => void; busy: boolean; error: string | null;
+  path: PathPreview['path']; noPath: boolean; onOpenBuilding?: (id: number) => void;
 }) {
   const { t } = useLocale();
   const cell = cellAt(chunk, at.q, at.r);
@@ -191,15 +202,22 @@ function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, err
         </>
       )}
       {here.buildings.map((b) => (
-        <p key={b.id}>🏠 {t(`building.${b.kind}`)}{b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} · {b.own ? t('slimes.house_own') : t('a11y.theirs')}</p>
+        <div key={b.id} className="world-row">
+          <span>🏠 {t(`building.${b.kind}`)}{b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} · {b.own ? t('slimes.house_own') : t('a11y.theirs')}</span>
+          {onOpenBuilding && <button type="button" className="btn small" onClick={() => onOpenBuilding(b.id)}>{t('web.world_open')}</button>}
+          {b.attention.map((a) => <span key={a} className="world-att">{ATTENTION[a]?.icon} {t(`web.att_${a}`)}</span>)}
+        </div>
       ))}
       {here.slimes.map((s) => (
         <p key={s.id}>
           {s.own ? '🟢' : s.outlaw ? '☠️' : '🔵'} {s.emoji ? `${s.emoji} ` : ''}{s.name}{!s.own ? ` · ${s.houseName ?? t('common.house_nameless')}` : ''}
           {s.own && s.id !== selfId && <> <button type="button" className="btn small" onClick={() => onSelect(s.id)}>{t('web.world_select')}</button></>}
+          {s.attention.map((a) => <span key={a} className="world-att">{ATTENTION[a]?.icon} {t(`web.att_${a}`)}</span>)}
         </p>
       ))}
-      {self && !isHere && <button type="button" className="btn action" disabled={busy} onClick={onGo}>{t('web.world_go', { name: self.name })}</button>}
+      {self && !isHere && path && <p className="muted">{t('web.world_path', { n: path.steps, time: countdown(new Date(Date.now() + path.ms).toISOString()) })}</p>}
+      {self && !isHere && noPath && <p className="err">{t('move.error_no_path')}</p>}
+      {self && !isHere && !noPath && <button type="button" className="btn action" disabled={busy} onClick={onGo}>{t('web.world_go', { name: self.name })}</button>}
       {error && <p className="err" role="alert">{error}</p>}
     </aside>
   );

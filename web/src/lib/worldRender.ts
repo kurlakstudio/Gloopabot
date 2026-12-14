@@ -99,7 +99,47 @@ function hpBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, s
   ctx.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, share)), 5);
 }
 
-export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null }
+/** Значки «внимание» (docs/tech/web-client-v2.md §3): код → эмодзи и цвет кружка. */
+export const ATTENTION: Record<string, { icon: string; color: string }> = {
+  neglected: { icon: '🕸', color: '#b8432f' }, stalled: { icon: '📦', color: '#d08a2a' }, applications: { icon: '📝', color: '#3f7fd0' },
+  debt: { icon: '🪙', color: '#b8432f' }, storage_full: { icon: '🈵', color: '#d08a2a' }, revenue: { icon: '💰', color: '#3a9a5a' },
+  dead: { icon: '💀', color: '#5a4a5a' }, fight: { icon: '⚔️', color: '#e0574a' }, exhausted: { icon: '😵', color: '#d08a2a' }, idle: { icon: '💤', color: '#7a8aa0' }
+};
+
+function bubble(ctx: CanvasRenderingContext2D, x: number, y: number, codes: string[]) {
+  codes.slice(0, 2).forEach((code, i) => {
+    const a = ATTENTION[code];
+    if (!a) return;
+    const bx = x + (i - (Math.min(codes.length, 2) - 1) / 2) * 30;
+    ctx.beginPath(); ctx.arc(bx, y, 14, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff8e6'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = a.color; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx - 5, y + 12); ctx.lineTo(bx, y + 20); ctx.lineTo(bx + 5, y + 12); ctx.closePath();
+    ctx.fillStyle = a.color; ctx.fill();
+    ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(a.icon, bx, y + 1);
+    ctx.textBaseline = 'alphabetic';
+  });
+}
+
+/** Пунктир пути по центрам клеток: от слайма через клетки пути. */
+function route(ctx: CanvasRenderingContext2D, from: { q: number; r: number }, path: { q: number; r: number }[], color: string) {
+  if (!path.length) return;
+  ctx.save();
+  ctx.setLineDash([14, 10]); ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(20,15,10,0.45)';
+  const draw = () => {
+    ctx.beginPath();
+    const a = toWorld(from.q, from.r); ctx.moveTo(a.x, a.y);
+    for (const c of path) { const p = toWorld(c.q, c.r); ctx.lineTo(p.x, p.y); }
+    ctx.stroke();
+  };
+  ctx.lineWidth = 7; draw();
+  ctx.strokeStyle = color; ctx.lineWidth = 4; draw();
+  ctx.restore();
+}
+
+export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null; preview: { q: number; r: number }[] | null }
 
 /** Нарисовать кадр. Порядок: плитки сзади вперёд, границы территорий, объекты по глубине, выделение. */
 export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: ImageGetter): void {
@@ -157,6 +197,14 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     });
   }
 
+  // Пути своих слаймов в дороге — пунктир (выбранный ярче), путь-предпросмотр до клика «Идти».
+  for (const s of chunk.slimes) {
+    if (!s.own || !s.route?.length) continue;
+    route(ctx, s, s.route, s.id === st.selectedId ? '#2fc79a' : 'rgba(79,143,224,0.8)');
+  }
+  const me = chunk.slimes.find((s) => s.id === st.selectedId);
+  if (me && st.preview?.length) route(ctx, me, st.preview, '#ffd34d');
+
   // Объекты по глубине (y): постройки, боссы, монстры, слаймы.
   type Obj = { y: number; draw: () => void };
   const objs: Obj[] = [];
@@ -172,6 +220,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     objs.push({ y, draw: () => {
       sprite(ctx, img(b.asset.asset, 256) ?? (b.asset.fallback ? img(b.asset.fallback, 256) : null), x, y, w, b.own ? '#e0574a' : '#9a7a5a');
       if (b.asset.overlay) sprite(ctx, img(b.asset.overlay, 256), x, y, w, 'transparent');
+      if (b.attention?.length) bubble(ctx, x, y - w * 0.95, b.attention);
     } });
   }
   for (const boss of chunk.bosses) {
@@ -213,7 +262,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
       }
       sprite(ctx, img(asset, 128), x, y, w, selected ? '#2fc79a' : s.own ? '#4f8fe0' : '#f08a3c');
       if (s.outlaw) sprite(ctx, img('slimes/_outlaw', 64), x + w * 0.35, y - w * 0.6, w * 0.45, 'transparent');
-      if (s.state === 'dead') { ctx.font = `${Math.round(w * 0.4)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('💀', x, y - w * 0.8); }
+      if (s.attention?.length) bubble(ctx, x, y - w * 1.15, s.attention);
     } });
   }
   objs.sort((a, b) => a.y - b.y).forEach((o) => o.draw());

@@ -17,6 +17,13 @@ const { buildingAssets, bossCell } = require('../services/mapScene');
 const { RUINS } = require('../constants/ruins');
 const { MAP_RENDER } = require('../constants/map-render');
 const { slimeCore } = require('./common');
+const holdingsService = require('../services/holdingsService');
+const world = require('../repositories/world');
+const items = require('../repositories/items');
+const needs = require('../sim/needs');
+const { stepDurationMs } = require('../sim/movement');
+const { remainingRoute } = require('../services/biomeMap');
+const { findPath } = require('../sim/pathfind');
 
 /** Наибольший радиус куска: 469 клеток — карта на большом экране с запасом для панорамы. */
 const MAX_CHUNK_RADIUS = 12;
@@ -33,6 +40,37 @@ function visionOf(slimes, radius = VISION_RADIUS) {
     }
   }
   return seen;
+}
+
+/**
+ * Значки «внимание» над своими постройками (docs/tech/web-client-v2.md §3): запустение, стройка без
+ * материалов, заявки на должность, долг работнику, склад полон, выручка на рынке. { [id]: [код] }.
+ */
+async function buildingAttention(db, houseId, from, now) {
+  const o = await holdingsService.overview(db, houseId, from, now);
+  const out = {};
+  const add = (id, code) => { (out[Number(id)] ||= []).push(code); };
+  for (const t of o.territories) {
+    for (const b of t.buildings) {
+      if (b.status === 'neglected') add(b.id, 'neglected');
+      if (b.stalled) add(b.id, 'stalled');
+      if (b.job && !b.job.slime_id && Number(b.job.apps) > 0) add(b.id, 'applications');
+      if (b.job && Number(b.job.debt) > 0) add(b.id, 'debt');
+    }
+  }
+  for (const st of o.storages) if (st.max && st.types >= st.max) add(st.building.id, 'storage_full');
+  const { rows } = await db.query('SELECT market_id FROM market_accounts WHERE house_id = $1 AND amount > 0 GROUP BY market_id', [houseId]);
+  for (const r of rows) add(r.market_id, 'revenue');
+  return out;
+}
+
+/** Значки над своим слаймом: в беде (бой, гибель), без сил, без дела (не в АФК). */
+function slimeAttention(s) {
+  if (s.state === 'dead') return ['dead'];
+  if (s.activity?.type === 'fight' || s.activity?.type === 'pvp') return ['fight'];
+  if (needs.isExhausted(s.fatigue)) return ['exhausted'];
+  if (!s.activity && !s.afk) return ['idle'];
+  return [];
 }
 
 /** Уровень запаса ресурса территории (как на картинке окрестности): plenty | medium | low | out_of_season | null. */
@@ -80,11 +118,13 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
     return cell;
   });
 
+  const attention = await buildingAttention(db, house.id, center, now);
   const outBuildings = buildings
     .filter((b) => !b.upgrade_of && (b.house_id === house.id || isSeen(b)))
     .map((b) => ({
       id: Number(b.id), q: b.q, r: b.r, kind: b.kind, status: b.status, own: b.house_id === house.id,
-      level: b.kind === 'town_hall' ? Number(b.state?.level) || 1 : null, asset: buildingAssets(b)
+      level: b.kind === 'town_hall' ? Number(b.state?.level) || 1 : null, asset: buildingAssets(b),
+      attention: b.house_id === house.id ? attention[Number(b.id)] || [] : []
     }))
     .filter((b) => b.asset);
 
@@ -100,11 +140,13 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
   const outSlimes = [
     ...mine.filter(inChunk).map((s) => ({
       id: s.id, q: s.q, r: s.r, name: s.name, emoji: s.emoji || null, own: true, selected: s.id === Number(slimeId ?? user.selected_slime_id),
-      houseName: house.name || null, outlaw: false, state: s.state, activityType: s.activity?.type || null, afk: Boolean(s.afk)
+      houseName: house.name || null, outlaw: false, state: s.state, activityType: s.activity?.type || null, afk: Boolean(s.afk),
+      attention: slimeAttention(s), route: remainingRoute(s.activity)
     })),
     ...foreign.map((s) => ({
       id: Number(s.id), q: s.q, r: s.r, name: names[s.id]?.name ?? '?', emoji: names[s.id]?.emoji || null, own: false, selected: false,
-      houseName: names[s.id]?.house_name || null, outlaw: Boolean(s.outlaw), state: null, activityType: null, afk: false
+      houseName: names[s.id]?.house_name || null, outlaw: Boolean(s.outlaw), state: null, activityType: null, afk: false,
+      attention: [], route: []
     }))
   ];
 
@@ -134,4 +176,20 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
   };
 }
 
-module.exports = { worldChunk, visionOf, MAX_CHUNK_RADIUS, VISION_RADIUS };
+/**
+ * Путь слайма до клетки до того, как он пошёл (клик по карте): шаги, время по таймерам и клетки —
+ * тем же поиском, что движение (сезон, перегруз, обувь). null — пути нет.
+ */
+async function pathPreview(db, slime, to, now = new Date()) {
+  const fx = worldSim.effectsAt(now);
+  const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
+  const slow = (await items.stepFactorOf(db, slime.id)).factor;
+  const from = { q: slime.q, r: slime.r };
+  if (from.q === to.q && from.r === to.r) return { steps: 0, ms: 0, path: [] };
+  const route = findPath(from, to, terrainAt);
+  if (!route || !route.path.length) return null;
+  const ms = route.path.reduce((sum, c) => sum + stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier * slow), 0);
+  return { steps: route.path.length, ms, path: route.path.map((c) => ({ q: c.q, r: c.r })) };
+}
+
+module.exports = { worldChunk, visionOf, pathPreview, slimeAttention, buildingAttention, MAX_CHUNK_RADIUS, VISION_RADIUS };

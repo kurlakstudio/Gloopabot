@@ -1046,6 +1046,33 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await get('/api/world/chunk?q=x&r=1')).status).toBe(400);
     });
 
+    test('значки внимания: своя стройка без материалов, свободный слайм; путь до клетки — шаги и время, без пути — null', async () => {
+      const s = await players.getSlime(database, slime.id);
+      await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, fatigue = 0 WHERE id = $1', [slime.id]);
+      const cell = (await database.query('SELECT q, r, territory_id FROM cells WHERE q = $1 AND r = $2', [s.q, s.r])).rows[0];
+      const site = Number((await database.query(
+        "INSERT INTO buildings (territory_id, q, r, kind, house_id, status) VALUES ($1, $2, $3, 'hut', $4, 'site') RETURNING id",
+        [cell.territory_id, cell.q, cell.r, house.id]
+      )).rows[0].id);
+      const w = (await get(`/api/world/chunk?q=${s.q}&r=${s.r}&radius=3`)).body;
+      expect(w.buildings.find((b) => b.id === site)).toMatchObject({ status: 'site', attention: ['stalled'] });
+      expect(w.slimes.find((x) => x.id === slime.id)).toMatchObject({ attention: ['idle'], route: [] });
+      expect(w.slimes.find((x) => x.id === near.id)).toMatchObject({ attention: [] }); // чужой — без значков
+      await database.query('DELETE FROM buildings WHERE id = $1', [site]);
+
+      const to = (await database.query(`SELECT q, r FROM cells WHERE terrain IN ('field', 'meadow')
+        AND (abs(q - $1) + abs(r - $2) + abs(q + r - $1 - $2)) / 2 = 3 LIMIT 1`, [s.q, s.r])).rows[0];
+      const p = (await get(`/api/world/path?q=${to.q}&r=${to.r}`)).body;
+      expect(p).toMatchObject({ slimeId: slime.id, to });
+      expect(p.path.steps).toBeGreaterThanOrEqual(3);
+      expect(p.path.ms).toBeGreaterThan(0);
+      expect(p.path.path.at(-1)).toEqual(to);
+      const water = (await database.query("SELECT q, r FROM cells WHERE terrain = 'sea' LIMIT 1")).rows[0];
+      expect((await get(`/api/world/path?q=${water.q}&r=${water.r}`)).body.path).toBeNull();
+      expect((await get(`/api/world/path?q=${s.q}&r=${s.r}`)).body.path).toEqual({ steps: 0, ms: 0, path: [] });
+      expect((await get('/api/world/path?q=x&r=1')).status).toBe(400);
+    });
+
     test('спрайты: уменьшенный PNG с кэшем по версии; чужой путь — 404; версия — в /api/config', async () => {
       const { spritesVersion } = (await request(app).get('/api/config')).body;
       expect(spritesVersion).toMatch(/^\d+:\d+$/);
