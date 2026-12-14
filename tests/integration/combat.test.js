@@ -455,6 +455,46 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(Number(alive.hp)).toBeGreaterThan(0);
   });
 
+  test('воскрешение в клетке убежища (GDD §3.3, 2026-12-14): шалаш рода — там; аренда истекла — стартовая зона', async () => {
+    const land = require('../../src/repositories/land');
+    const slime = await slimeAt(meadow);
+    // Шалаш рода — вне стартовой зоны, на клетке grove.
+    const cell = (await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [grove.q, grove.r])).rows[0];
+    const hut = await land.createBuilding(database, { territoryId: cell.territory_id, q: grove.q, r: grove.r, kind: 'hut', houseId: slime.house_id });
+    await land.setStatus(database, hut.id, 'active', { completedAt: clock.now() });
+    await database.query('INSERT INTO shelters (slime_id, building_id, paid_until) VALUES ($1, $2, NULL)', [slime.id, hut.id]);
+
+    const dieAndRevive = async () => {
+      await database.transaction(async (db) => {
+        const s = await players.getSlime(db, slime.id, { forUpdate: true });
+        await combat.die(db, s, { now: clock.now(), monster: 'slug_beetle' });
+      });
+      clock.advance(HOUR);
+      await scheduler.runOnce();
+      const alive = await players.getSlime(database, slime.id);
+      expect(alive.state).toBe('alive');
+      const { rows } = await database.query(
+        "SELECT payload FROM outbox WHERE payload->>'slimeId' = $1 AND payload->>'key' LIKE 'fight.revived%' ORDER BY id DESC LIMIT 1", [String(slime.id)]
+      );
+      return { cell: { q: alive.q, r: alive.r }, payload: rows[0].payload };
+    };
+
+    const atHut = await dieAndRevive();
+    expect(atHut.cell).toEqual({ q: grove.q, r: grove.r });
+    expect(atHut.payload.key).toBe('fight.revived_shelter');
+    const { renderMessage } = require('../../src/worker/sender');
+    const coords = require('../../src/sim/coords');
+    const { x, y } = coords.params(grove);
+    expect(renderMessage(atHut.payload, 'ru')).toContain(`снова жив — в своём убежище (Шалаш), клетка (${x}, ${y})`);
+
+    // Убежище — оплаченная комната, срок вышел: убежища нет, воскрешение в стартовой зоне (как раньше).
+    await database.query('UPDATE shelters SET paid_until = $2 WHERE slime_id = $1', [slime.id, new Date(clock.now().getTime() - 1000)]);
+    const atStart = await dieAndRevive();
+    const spawn = await world.getRandomSpawnCell(database);
+    expect(atStart.cell).toEqual({ q: spawn.q, r: spawn.r });
+    expect(atStart.payload.key).toBe('fight.revived');
+  });
+
   test('на клетке без монстров охотиться нельзя', async () => {
     const slime = await slimeAt(grove);
     await expect(combat.startHunt(slime.id)).rejects.toMatchObject({ code: 'no_monsters' });

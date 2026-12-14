@@ -20,6 +20,7 @@ const equipment = require('../sim/equipment');
 const skills = require('../sim/skills');
 const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
+const coords = require('../sim/coords');
 const reserves = require('../repositories/reserves');
 const worldService = require('./worldService');
 const houseService = require('./houseService');
@@ -447,13 +448,13 @@ function createCombatService({ database, clock, rng = null }) {
     return lost && worn ? 'fight.dead_afk_both' : lost ? 'fight.dead_afk_lost' : worn ? 'fight.dead_afk_worn' : 'fight.dead_afk';
   }
 
-  async function die(db, slime, { now, monster, killer = null }) {
+  async function die(db, slime, { now, monster, killer = null, reviveAt: reviveAtOverride = null }) {
     await events.cancelEvent(db, slime.activity_event_id);
     const lost = await items.loseResourcesShare(db, slime.id, DEATH.lostResourcesShare,
       (k) => ITEM_TYPES[k]?.kind === 'resource');
     const maxByType = Object.fromEntries(Object.entries(GEAR).map(([k, g]) => [k, g.durability]));
     const worn = await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, maxByType);
-    const reviveAt = new Date(now.getTime() + minutesToMs(DEATH.reviveMinutes));
+    const reviveAt = reviveAtOverride || new Date(now.getTime() + minutesToMs(DEATH.reviveMinutes));
     const eventId = await events.scheduleEvent(db, { type: REVIVE_EVENT, dueAt: reviveAt, payload: { slimeId: slime.id } });
     await players.updateSlimeNeeds(db, slime.id, { hp: 0, hp_at: now, state: 'dead', revive_at: reviveAt });
     await players.updateSlimeState(db, slime.id, {
@@ -519,12 +520,16 @@ function createCombatService({ database, clock, rng = null }) {
     return 'done';
   }
 
-  /** Воскрешение (worker): случайная клетка стартовой зоны, половина здоровья. */
+  /**
+   * Воскрешение (worker), половина здоровья: в клетке действующего убежища слайма, без него —
+   * в случайной клетке стартовой зоны (GDD §3.3, решение владельца 2026-12-14).
+   */
   async function handleReviveEvent(db, event) {
     const now = clock.now();
     const slime = await players.getSlime(db, event.payload.slimeId, { forUpdate: true });
     if (!slime || String(slime.activity_event_id) !== String(event.id) || slime.state !== 'dead') return 'cancelled';
-    const spawn = await world.getRandomSpawnCell(db);
+    const shelter = await houseService.activeShelter(db, slime.id, now);
+    const spawn = shelter ? { q: Number(shelter.q), r: Number(shelter.r) } : await world.getRandomSpawnCell(db);
     const max = needs.maxStats(slime.food_slots, now);
     await players.updateSlimeNeeds(db, slime.id, {
       state: 'alive', revive_at: null, hp: max.hp * DEATH.reviveHpShare, hp_at: now
@@ -534,7 +539,13 @@ function createCombatService({ database, clock, rng = null }) {
     await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'revive' });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
-      payload: { key: 'fight.revived', slimeId: slime.id, params: { name: slime.name }, joke: { key: 'journal.revive', i: Math.floor(Math.random() * 1e6) } }
+      payload: {
+        key: shelter ? 'fight.revived_shelter' : 'fight.revived',
+        slimeId: slime.id,
+        params: { name: slime.name, ...(shelter ? coords.params(spawn) : {}) },
+        ...(shelter ? { keys: { kind: `building.${shelter.kind}` } } : {}),
+        joke: { key: 'journal.revive', i: Math.floor(Math.random() * 1e6) }
+      }
     });
     if (isAuto(slime)) await scheduleThink(db, slime.id, now);
     return 'done';

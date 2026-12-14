@@ -16,6 +16,7 @@ const adminBandit = require('../services/adminBanditService');
 const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
 const adminManorHut = require('../services/adminManorHutService');
+const adminShelter = require('../services/adminShelterService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
@@ -69,6 +70,16 @@ function parseHouseNameArgs(arg) {
   if (a.toLowerCase() === 'off') return { mode: 'off' };
   const name = normalizeSlimeName(a);
   return name ? { mode: 'set', name } : null;
+}
+
+/**
+ * Аргумент /admin_shelter: пусто — заселить в шалаш рода, «off» — снять убежище.
+ * @returns {'on'|'off'|null}
+ */
+function parseShelterArgs(arg) {
+  const a = String(arg || '').trim().toLowerCase();
+  if (!a) return 'on';
+  return a === 'off' ? 'off' : null;
 }
 
 function adminOnly(handler) {
@@ -323,6 +334,61 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t('admin.manor_hut_done', {
       ...coords.params(r.cell), territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
     }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_shelter [off] — выбранному слайму убежище в шалаше рода (усадьба и шалаш, как
+  // /admin_manor_hut, слайм заселён) / off — убежища нет. Проверить воскрешение в убежище (GDD §3.3).
+  bot.command('admin_shelter', adminOnly(async (ctx) => {
+    const mode = parseShelterArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.shelter_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    if (mode === 'off') {
+      const r = await database.transaction((db) => adminShelter.clearShelter(db, slimeId));
+      logAdminAction(ctx, 'shelter_off', { slimeId, removed: r.removed });
+      await ctx.reply(ctx.t(r.removed ? 'admin.shelter_off' : 'admin.shelter_off_already'));
+      return;
+    }
+    const r = await database.transaction((db) => adminShelter.settleShelter(db, slimeId, new Date()));
+    logAdminAction(ctx, 'shelter', { slimeId, ...r, territory: r.territory?.id });
+    if (!r.ok) {
+      const key = r.reason === 'no_slime' ? 'admin.no_slime'
+        : r.reason === 'capacity' ? 'admin.shelter_capacity' : `admin.manor_hut_${r.reason}`;
+      await ctx.reply(ctx.t(key));
+      return;
+    }
+    await ctx.reply(ctx.t(r.already ? 'admin.shelter_already' : 'admin.shelter_done', {
+      ...coords.params(r.cell), territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
+    }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_die — выбранный живой слайм гибнет как от зверя (обычный штраф гибели), воскрешение —
+  // через минуту: проверить, где он воскреснет (GDD §3.3). Аргументов нет.
+  bot.command('admin_die', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.die_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id || !combat) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    const r = await database.transaction((db) => adminShelter.killSlime(db, combat, slimeId, new Date()));
+    logAdminAction(ctx, 'die', { slimeId, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'dead' ? 'admin.hp_dead' : 'admin.no_slime'));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.die_done'));
   }));
 
   // /admin_item <предмет> [n] — у выбранного слайма в сумке ровно n предмета (по умолчанию 10):
@@ -665,4 +731,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, adminOnly };

@@ -1104,6 +1104,64 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_shelter [off] и /admin_die: убежище в шалаше рода, повтор — «уже»; гибель — воскрешение через минуту; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2078';
+    const { ensurePlayer } = require('../../src/services/playerService');
+    const me = await ensurePlayer(database, { userId: 2078, firstName: 'H', language: 'ru' });
+    const admin = createCtx(2078);
+    const shelterRow = async () => (await database.query(
+      'SELECT b.kind, b.q, b.r FROM shelters s JOIN buildings b ON b.id = s.building_id WHERE s.slime_id = $1', [me.slime.id]
+    )).rows[0];
+
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_shelter');
+    expect(admin.out.replies.pop().text).toMatch(/^🛖 Выбранный слайм заселён в шалаш рода — это его убежище: клетка \(-?\d+, -?\d+\) в «.+»\.$/);
+    const sh = await shelterRow();
+    expect(sh.kind).toBe('hut');
+    const at = await players.getSlime(database, me.slime.id);
+    expect({ q: at.q, r: at.r }).toEqual({ q: sh.q, r: sh.r });
+    await bot.sendCommand(admin, 'admin_shelter');
+    expect(admin.out.replies.pop().text).toMatch(/^🛖 Убежище выбранного слайма уже в шалаше рода/);
+    expect((await database.query('SELECT count(*)::int AS n FROM shelters WHERE slime_id = $1', [me.slime.id])).rows[0].n).toBe(1);
+    admin.match = 'x';
+    await bot.sendCommand(admin, 'admin_shelter');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_shelter');
+
+    // /admin_die: гибель, воскрешение через минуту; мёртвому — отказ.
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_die');
+    expect(admin.out.replies.pop().text).toBe('💀 Выбранный слайм погиб. Воскреснет через минуту — придёт сообщение, где именно.');
+    const dead = await players.getSlime(database, me.slime.id);
+    expect(dead.state).toBe('dead');
+    const left = new Date(dead.revive_at).getTime() - Date.now();
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThanOrEqual(60 * 1000);
+    const { rows: [ev] } = await database.query('SELECT type, status FROM scheduled_events WHERE id = $1', [dead.activity_event_id]);
+    expect(ev).toEqual({ type: 'slime.revive', status: 'pending' });
+    await bot.sendCommand(admin, 'admin_die');
+    expect(admin.out.replies.pop().text).toBe('Слайм погиб — дождись воскрешения.');
+    admin.match = '1';
+    await bot.sendCommand(admin, 'admin_die');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_die');
+
+    admin.match = 'off';
+    await bot.sendCommand(admin, 'admin_shelter');
+    expect(admin.out.replies.pop().text).toBe('🚫 Убежище выбранного слайма снято.');
+    expect(await shelterRow()).toBeUndefined();
+    await bot.sendCommand(admin, 'admin_shelter');
+    expect(admin.out.replies.pop().text).toBe('🚫 У выбранного слайма и так нет убежища.');
+
+    const stranger = createCtx(2001);
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_shelter');
+    await bot.sendCommand(stranger, 'admin_die');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await players.getSlime(database, sid)).state).not.toBe('dead');
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_slimes: в роду не меньше n слаймов (по умолчанию 2), выбранный тот же, повтор — «уже»; плохой аргумент — синтаксис; не админу — тишина', async () => {
     const prevAdmins = process.env.ADMIN_IDS;
     process.env.ADMIN_IDS = '2077';

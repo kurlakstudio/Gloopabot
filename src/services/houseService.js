@@ -282,6 +282,17 @@ async function shelterOf(db, slimeId) {
   return rows[0] || null;
 }
 
+/** Действует ли убежище: постройка стоит, аренда (если есть) оплачена. */
+function shelterActive(s, now) {
+  return Boolean(s) && s.status === 'active' && (!s.paid_until || new Date(s.paid_until) > now);
+}
+
+/** Действующее убежище слайма или null (воскрешение в его клетке, GDD §3.3). */
+async function activeShelter(db, slimeId, now) {
+  const s = await shelterOf(db, slimeId);
+  return shelterActive(s, now) ? s : null;
+}
+
 async function occupants(db, buildingId, now) {
   const { rows } = await db.query(
     'SELECT count(*)::int AS n FROM shelters WHERE building_id = $1 AND (paid_until IS NULL OR paid_until > $2)',
@@ -437,6 +448,6 @@ async function handleUpkeepEvent(db, event, now) {
 module.exports = {
   storageSlots, dropItem,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
-  shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
+  shelterOf, shelterActive, activeShelter, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };
