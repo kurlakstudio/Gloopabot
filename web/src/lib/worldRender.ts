@@ -25,7 +25,8 @@ const tileCache = new Map<string, HTMLCanvasElement>();
 /** Буфер плитки: верх гекса с текстурой и две видимые боковые грани; fog — затемнённая. */
 function tile(terrain: string, flooded: boolean, fog: boolean, img: ImageGetter): HTMLCanvasElement | null {
   const tex = img(`terrain/${terrain}`, 256);
-  const id = `${terrain}|${flooded}|${fog}|${tex ? 1 : 0}`;
+  const loaded = Boolean(tex && tex.complete && tex.naturalWidth);
+  const id = `${terrain}|${flooded}|${fog}|${loaded ? 1 : 0}`;
   const cached = tileCache.get(id);
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
@@ -55,7 +56,7 @@ function tile(terrain: string, flooded: boolean, fog: boolean, img: ImageGetter)
   ctx.clip();
   ctx.fillStyle = TERRAIN_COLORS[terrain] ?? '#999';
   ctx.fillRect(0, 0, w, h);
-  if (tex) {
+  if (loaded && tex) {
     // Текстура сверху, сжатая по вертикали, как у сервера.
     ctx.drawImage(tex, cx - S, cy - S * SQ, 2 * S, 2 * S * SQ);
   }
@@ -76,7 +77,7 @@ function tile(terrain: string, flooded: boolean, fog: boolean, img: ImageGetter)
     ctx.fillRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'source-over';
   }
-  if (tex) tileCache.set(id, c);
+  if (loaded) tileCache.set(id, c); // без текстуры не кэшируем: дорисуем, когда загрузится
   return c;
 }
 

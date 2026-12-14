@@ -20,7 +20,9 @@ function useSprites(version: string | undefined, redraw: () => void): ImageGette
   const cache = useRef(new Map<string, HTMLImageElement | null>());
   return useCallback((assetKey: string, size: number) => {
     const id = `${assetKey}@${size}`;
-    if (cache.current.has(id)) return cache.current.get(id)!;
+    // Отдаём картинку только загруженной: недогруженная рисуется пустой, а буфер плитки запомнил бы
+    // её навсегда (баг 2026-12-14: земля на карте мира была без текстур).
+    if (cache.current.has(id)) { const im = cache.current.get(id); return im && im.complete && im.naturalWidth ? im : null; }
     if (typeof Image === 'undefined') return null;
     const im = new Image();
     cache.current.set(id, im);
