@@ -107,11 +107,14 @@ export const ATTENTION: Record<string, { icon: string; color: string }> = {
   dead: { icon: '💀', color: '#5a4a5a' }, fight: { icon: '⚔️', color: '#e0574a' }, exhausted: { icon: '😵', color: '#d08a2a' }, idle: { icon: '💤', color: '#7a8aa0' }
 };
 
-function bubble(ctx: CanvasRenderingContext2D, x: number, y: number, codes: string[]) {
+function bubble(ctx: CanvasRenderingContext2D, x: number, y: number, codes: string[], img?: ImageGetter) {
   codes.slice(0, 2).forEach((code, i) => {
     const a = ATTENTION[code];
     if (!a) return;
     const bx = x + (i - (Math.min(codes.length, 2) - 1) / 2) * 30;
+    // Медальон из набора интерфейса (docs/art/ui-assets.md, группа att); нет картинки — кружок с эмодзи.
+    const medal = img?.(`ui:att/${code}`, 128);
+    if (medal) { ctx.drawImage(medal, bx - 17, y - 17, 34, 34); return; }
     ctx.beginPath(); ctx.arc(bx, y, 14, 0, Math.PI * 2);
     ctx.fillStyle = '#fff8e6'; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = a.color; ctx.stroke();
@@ -243,7 +246,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     objs.push({ y, draw: () => {
       sprite(ctx, img(b.asset.asset, 256) ?? (b.asset.fallback ? img(b.asset.fallback, 256) : null), x, y, w, b.own ? '#e0574a' : '#9a7a5a');
       if (b.asset.overlay) sprite(ctx, img(b.asset.overlay, 256), x, y, w, 'transparent');
-      if (b.attention?.length) bubble(ctx, x, y - w * 0.95, b.attention);
+      if (b.attention?.length) bubble(ctx, x, y - w * 0.95, b.attention, img);
     } });
   }
   for (const boss of chunk.bosses) {
@@ -285,7 +288,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
       }
       sprite(ctx, img(asset, 128), x, y, w, selected ? '#2fc79a' : s.own ? '#4f8fe0' : '#f08a3c');
       if (s.outlaw) sprite(ctx, img('slimes/_outlaw', 64), x + w * 0.35, y - w * 0.6, w * 0.45, 'transparent');
-      if (s.attention?.length) bubble(ctx, x, y - w * 1.15, s.attention);
+      if (s.attention?.length) bubble(ctx, x, y - w * 1.15, s.attention, img);
     } });
   }
   objs.sort((a, b) => a.y - b.y).forEach((o) => o.draw());

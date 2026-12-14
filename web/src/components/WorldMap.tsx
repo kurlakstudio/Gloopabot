@@ -8,6 +8,7 @@ import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { fromWorld, hexDistance, screenToWorld, toWorld, zoomAt, type Camera } from '../lib/worldGeom';
 import { ATTENTION, cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
+import { UiIcon } from './UiIcon';
 
 /** Куски карты дозапрашиваются, когда камера ушла от центра куска дальше этого числа клеток. */
 const REFETCH_STEPS = 6;
@@ -28,7 +29,8 @@ function useSprites(version: string | undefined, redraw: () => void): ImageGette
     cache.current.set(id, im);
     im.onload = redraw;
     im.onerror = () => { cache.current.set(id, null); redraw(); };
-    im.src = `/api/sprite/${assetKey}.png?s=${size}${version ? `&v=${encodeURIComponent(version)}` : ''}`;
+    // ui:<группа>/<ключ> — значок интерфейса из web/public/ui (docs/art/ui-assets.md), иначе спрайт карты.
+    im.src = assetKey.startsWith('ui:') ? `/ui/${assetKey.slice(3)}.png` : `/api/sprite/${assetKey}.png?s=${size}${version ? `&v=${encodeURIComponent(version)}` : ''}`;
     return im.complete && im.naturalWidth ? im : null;
   }, [version, redraw]);
 }
@@ -183,9 +185,9 @@ export function WorldMap({ focus, onOpenBuilding, buildKind = null, onBuildPick,
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={() => setHover(null)} onWheel={onWheel} onDragOver={onDragOver} onDrop={onDrop} onDragLeave={() => setDropAt(null)} />
       <div className="world-tools">
-        {self && <button type="button" className="btn small" onClick={centerOnSelf} title={t('web.world_center')}>🎯</button>}
-        <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 1.25))} aria-label="+">＋</button>
-        <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 0.8))} aria-label="−">－</button>
+        {self && <button type="button" className="btn small" onClick={centerOnSelf} title={t('web.world_center')} aria-label={t('web.world_center')}><UiIcon group="menu2" name="center" emoji="🎯" size={22} /></button>}
+        <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 1.25))} aria-label="+"><UiIcon group="menu2" name="zoom_in" emoji="＋" size={22} /></button>
+        <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 0.8))} aria-label="−"><UiIcon group="menu2" name="zoom_out" emoji="－" size={22} /></button>
         <span className="world-chip">{t('web.world_zoom', { n: Math.round(cam.zoom * 100) })}</span>
         {chunk.isFetching && <span className="world-chip">{t('web.loading')}</span>}
       </div>

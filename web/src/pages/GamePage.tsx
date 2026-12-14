@@ -12,6 +12,7 @@ import { actionErrorText } from '../lib/actions';
 import { SlimeHeader } from '../components/SlimeHeader';
 import { LangSwitch } from '../components/LangSwitch';
 import { Html } from '../components/Html';
+import { UiIcon } from '../components/UiIcon';
 import { SlimePage } from './SlimePage';
 import { WorkPage } from './WorkPage';
 import { ItemsPage } from './ItemsPage';
@@ -32,6 +33,12 @@ export const WINDOW_LABEL: Record<WindowKey, string> = {
   slime: 'web.nav_slime', work: 'web.nav_work', items: 'web.nav_items', afk: 'web.nav_afk', house: 'web.nav_house',
   trade: 'web.nav_trade', realm: 'web.nav_realm', path: 'web.nav_path', more: 'web.nav_more'
 };
+/** Значки окон из набора docs/art/ui-assets.md: группа и ключ картинки (нет картинки — эмодзи WINDOW_ICON). */
+const WINDOW_UI: Record<WindowKey, [string, string]> = {
+  building: ['menu', 'house'], slime: ['res', 'slimes'], work: ['menu', 'work'], items: ['menu', 'items'], afk: ['menu', 'afk'],
+  house: ['menu', 'house'], trade: ['menu', 'trade'], realm: ['menu', 'realm'], path: ['menu', 'path'], more: ['menu2', 'more']
+};
+
 /** Кнопки меню слева внизу — по порядку; 🟢 и 🧭 открываются из полосы слаймов и окна клетки. */
 export const MENU: WindowKey[] = ['work', 'items', 'afk', 'house', 'trade', 'realm', 'path', 'more'];
 /** Значок занятия слайма в полосе слаймов. */
@@ -176,15 +183,15 @@ export function GamePage({ me }: { me: Me }) {
       <header className="hud-top game-bar">
         <div className="hud-house"><img src="/slime.png" alt="" /><b>{h?.house.name ?? me.house.name ?? t('web.nameless')}</b></div>
         <div className="hud-res">
-          <span className="hud-chip" title={t('item.coin_copper')}>🪙 {h?.coins.coin_copper ?? 0}</span>
+          <span className="hud-chip" title={t('item.coin_copper')}><UiIcon group="res" name="coin" emoji="🪙" size={20} /> {h?.coins.coin_copper ?? 0}</span>
           <button type="button" className="hud-chip" title={t('inspiration.btn_open')} onClick={() => setOpen('slime')}>
-            ✨ {h?.inspiration.testMode ? '∞' : `${h?.inspiration.items ?? 0}`}
+            <UiIcon group="res" name="inspiration" emoji="✨" size={20} /> {h?.inspiration.testMode ? '∞' : `${h?.inspiration.items ?? 0}`}
           </button>
-          <button type="button" className="hud-chip" title={t('web.slimes')} onClick={() => setOpen('house')}>🟢 {h?.slimes.n ?? 0}/{h?.slimes.max ?? 0}</button>
+          <button type="button" className="hud-chip" title={t('web.slimes')} onClick={() => setOpen('house')}><UiIcon group="res" name="slimes" emoji="🟢" size={20} /> {h?.slimes.n ?? 0}/{h?.slimes.max ?? 0}</button>
           {h && <span className="hud-chip hud-climate">{t(`season.${h.climate.season}`)}, {t('web.game_day', { n: h.climate.day })} · {t(`weather.${h.climate.weather}`)}</span>}
         </div>
         <div className="hud-right">
-          <button type="button" className="btn small" title={t('web.more_feed')} onClick={() => setOpen('more')}>🔔</button>
+          <button type="button" className="btn small" title={t('web.more_feed')} onClick={() => setOpen('more')}><UiIcon group="menu2" name="bell" emoji="🔔" size={22} /></button>
           <LangSwitch />
           <button type="button" className="btn small logout" onClick={() => logout.mutate()}>{t('web.logout')}</button>
         </div>
@@ -200,11 +207,11 @@ export function GamePage({ me }: { me: Me }) {
       <footer className="hud-bottom game-bar">
         <nav className="hud-menu" aria-label={t('web.sections')}>
           <button type="button" className={`hud-btn ${building ? 'on' : ''}`} onClick={() => { setBuilding((b) => !b); setOpen(null); }} aria-pressed={building}>
-            <span className="hud-icon">🏗</span><span className="hud-label">{t('web.build_btn')}</span>
+            <span className="hud-icon"><UiIcon group="menu" name="build" emoji="🏗" size={34} /></span><span className="hud-label">{t('web.build_btn')}</span>
           </button>
           {MENU.map((k) => (
             <button key={k} type="button" className={`hud-btn ${open === k ? 'on' : ''}`} onClick={() => setOpen(open === k ? null : k)} aria-pressed={open === k}>
-              <span className="hud-icon">{WINDOW_ICON[k]}</span><span className="hud-label">{t(WINDOW_LABEL[k])}</span>
+              <span className="hud-icon"><UiIcon group={WINDOW_UI[k][0]} name={WINDOW_UI[k][1]} emoji={WINDOW_ICON[k]} size={34} /></span><span className="hud-label">{t(WINDOW_LABEL[k])}</span>
             </button>
           ))}
         </nav>
@@ -230,8 +237,8 @@ export function GamePage({ me }: { me: Me }) {
       {open && (
         <section className="game-window game-card" role="dialog" aria-label={t(WINDOW_LABEL[open])}>
           <div className="game-window-head">
-            <h2>{WINDOW_ICON[open]} {t(WINDOW_LABEL[open])}</h2>
-            <button type="button" className="btn small" onClick={() => setOpen(null)} aria-label={t('web.house_close')}>✕</button>
+            <h2><UiIcon group={WINDOW_UI[open][0]} name={WINDOW_UI[open][1]} emoji={WINDOW_ICON[open]} size={28} /> {t(WINDOW_LABEL[open])}</h2>
+            <button type="button" className="btn small" onClick={() => setOpen(null)} aria-label={t('web.house_close')}><UiIcon group="menu2" name="close" emoji="✕" size={20} /></button>
           </div>
           <div className="game-window-body">
             {s && open !== 'more' && <SlimeHeader slime={s} tutorial={null} />}

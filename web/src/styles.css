@@ -288,3 +288,8 @@ button.hud-chip:hover { background: rgba(255, 244, 220, 0.28); }
 .build-pending { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; padding: 10px 14px; z-index: 6; max-width: min(420px, calc(100vw - 24px)); }
 .build-pending p { margin: 0 0 6px; }
 @media (max-width: 760px) { .build-panel { bottom: 130px; top: 52px; } .build-pending { bottom: 140px; } }
+
+/* Этап E: значки интерфейса из web/public/ui */
+.ui-icon { display: inline-block; vertical-align: middle; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }
+.ui-emoji { display: inline-block; vertical-align: middle; line-height: 1; }
+.hud-chip .ui-icon, .hud-chip .ui-emoji { margin-right: 2px; }
