@@ -6,9 +6,10 @@ const hex = require('../sim/hex');
 const { TERRAINS } = require('../constants/terrain');
 
 const PASSABLE = Object.keys(TERRAINS).filter((k) => TERRAINS[k].passable);
-// Рождение — где есть что собирать (GDD §15.4, §9.4): первый шаг пути — сбор, карта открывается позже.
-const { GATHERABLES } = require('../constants/gathering');
-const WITH_GATHERABLES = PASSABLE.filter((k) => Object.values(GATHERABLES).some((g) => (g.terrains || []).includes(k)));
+// Рождение — где растёт еда (GDD §15.4, §9.2): первые шаги пути — собрать и съесть (сырьём или
+// приготовив), карта открывается после сбора. Поле со злаками — да, пойма (травы, тростник, глина) — нет.
+const { hasFoodAt } = require('../sim/gathering');
+const WITH_FOOD = PASSABLE.filter((k) => hasFoodAt(k));
 
 // Мир в слое 1 статичен: ландшафт кэшируется в памяти процесса (≈1 300 клеток).
 let terrainCache = null;
@@ -96,14 +97,14 @@ async function getSpawnCell(db) {
 
 /**
  * Клетка появления нового слайма и воскрешения (GDD §15.4, §3.6): случайная проходимая клетка
- * стартовой зоны — чтобы новички не стояли все на одной клетке.
+ * стартовой зоны, где растёт еда, — чтобы новички не стояли все на одной клетке.
  * @param {function} random () → [0, 1)
  */
 async function getRandomSpawnCell(db, random = Math.random) {
   const { rows } = await db.query(
     `SELECT c.q, c.r FROM cells c JOIN territories t ON t.id = c.territory_id
       WHERE t.is_starter_zone AND c.terrain = ANY($1) ORDER BY c.q, c.r`,
-    [WITH_GATHERABLES.length ? WITH_GATHERABLES : PASSABLE]
+    [WITH_FOOD.length ? WITH_FOOD : PASSABLE]
   );
   if (!rows.length) return getSpawnCell(db);
   return rows[Math.min(rows.length - 1, Math.floor(random() * rows.length))];

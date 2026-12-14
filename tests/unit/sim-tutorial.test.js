@@ -20,10 +20,13 @@ describe('sim/tutorial', () => {
     expect(r.tutorial.steps.name).toBeDefined();
     expect(r.next).toBe('eat');
     t = r.tutorial;
-    // Карта и навыки открываются после сбора, ремесло — только после еды.
+    // Карта, навыки и ремесло открываются после сбора: злаки, грибы и рыбу едят только
+    // приготовленными (баг 2026-12-14), выбросить — после еды.
     expect(sim.unlocked(t, 'menu.map')).toBe(true);
     expect(sim.unlocked(t, 'skills')).toBe(true);
-    expect(sim.unlocked(t, 'cook')).toBe(false);
+    expect(sim.unlocked(t, 'cook')).toBe(true);
+    expect(sim.unlocked(t, 'drop')).toBe(false);
+    expect(sim.unlocked({}, 'cook')).toBe(false);
     expect(sim.unlocked(t, 'menu.afk')).toBe(false);
     // Повтор шага — ничего.
     expect(sim.complete(t, 'gather', at('2026-12-12T11:00:00Z')).changed).toBe(false);

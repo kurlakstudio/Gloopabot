@@ -22,7 +22,8 @@ const UNLOCK = Object.freeze({
   // 🗺 Карта
   map_move: 'eat', forecast: DONE, biome: DONE, trade: DONE, market: DONE, quest_board: DONE, siege: DONE,
   // 🔨 Дела
-  cook: 'master', hunt: DONE, pvp: DONE, bosses: DONE, land: DONE, build_foreign: DONE, shift: DONE,
+  // Ремесло — вместе с шагом «Съешь»: злаки, грибы и рыбу едят только приготовленными (2026-12-14).
+  cook: 'eat', hunt: DONE, pvp: DONE, bosses: DONE, land: DONE, build_foreign: DONE, shift: DONE,
   // 🎒 Вещи
   drop: 'master', equip: DONE, repair: DONE, gear: DONE, storage: DONE,
   // 🧠 АФК

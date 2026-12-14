@@ -9,6 +9,7 @@ const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { ensurePlayer } = require('../../src/services/playerService');
 const world = require('../../src/repositories/world');
 const { TERRAINS } = require('../../src/constants/terrain');
+const { hasFoodAt } = require('../../src/sim/gathering');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -50,6 +51,16 @@ describeDb('спавн в стартовой зоне (PostgreSQL)', () => {
     // Крайние значения random не выходят за список.
     expect(zone.has(key(await real(() => 0)))).toBe(true);
     expect(zone.has(key(await real(() => 0.9999999)))).toBe(true);
+  });
+
+  test('рождение — только где растёт еда: луг, поле, роща, берег; не пойма и не холм (баг 2026-12-14)', async () => {
+    const zone = new Map(starter.map((c) => [key(c), c.terrain]));
+    const terrains = new Set();
+    for (let i = 0; i < 200; i++) terrains.add(zone.get(key(await real(() => i / 200))));
+    for (const t of terrains) expect(hasFoodAt(t)).toBe(true);
+    expect([...terrains].some((t) => ['floodplain', 'hill'].includes(t))).toBe(false);
+    // Зона не пустеет: клеток с едой в ней достаточно.
+    expect(starter.filter((c) => hasFoodAt(c.terrain)).length).toBeGreaterThan(5);
   });
 
   test('центр зоны для «Идти к…» остаётся прежним (регрессия getSpawnCell)', async () => {

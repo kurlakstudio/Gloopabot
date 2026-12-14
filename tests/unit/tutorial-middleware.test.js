@@ -56,8 +56,10 @@ describe('tutorialMiddleware', () => {
     await b.bot.handleUpdate(msg('🗺'));
     await b.bot.handleUpdate(cb('a:skills'));
     await b.bot.handleUpdate(cb('a:cook'));
+    await b.bot.handleUpdate(cb('a:dr:1'));
     expect(b.seen.texts).toEqual(['🗺']);
-    expect(b.seen.callbacks).toEqual(['a:skills']);
+    // Ремесло (готовка) — уже на шаге «Съешь», выбросить — ещё нет.
+    expect(b.seen.callbacks).toEqual(['a:skills', 'a:cook']);
     b = makeBot({ skipped: '2026-12-12T07:00:00Z', legacy: true });
     await b.bot.handleUpdate(cb('rl:o'));
     await b.bot.handleUpdate(msg('🧠 АФК'));

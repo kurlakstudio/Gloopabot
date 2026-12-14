@@ -136,7 +136,7 @@ describeDb('путь новичка (PostgreSQL)', () => {
     expect(renderMessage(msg, 'en')).toContain('Step 2 of 8');
   });
 
-  test('сбор вручную закрывает шаг 2: открываются Навыки и 🗺 Карта; еда — шаг 3: ремесло', async () => {
+  test('сбор вручную закрывает шаг 2: открываются Навыки, 🗺 Карта и ремесло; еда — шаг 3', async () => {
     const user = await players.getUser(database, USER);
     const slimeId = user.selected_slime_id;
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slimeId, meadow.q, meadow.r]);
@@ -150,6 +150,9 @@ describeDb('путь новичка (PostgreSQL)', () => {
     expect(buttons((await screen(USER)).extra)).toContain('a:skills');
     expect(buttons((await screen(USER, 'map')).extra)).toEqual(expect.arrayContaining(['s:mv:e', 's:goto']));
     expect(buttons((await screen(USER, 'map')).extra)).not.toContain('bm:o');
+    // Ремесло — уже на шаге «Съешь»: злаки, грибы и рыбу едят приготовленными (баг 2026-12-14).
+    expect(buttons((await screen(USER, 'work')).extra)).toContain('a:cook');
+    expect((await screen(USER)).text).toContain('Ремесло');
     // Журнал: воронка.
     const { rows } = await database.query("SELECT params->>'step' AS s FROM journal_entries WHERE type = 'tutorial.step' ORDER BY id");
     expect(rows.map((r) => r.s)).toEqual(['name', 'gather']);

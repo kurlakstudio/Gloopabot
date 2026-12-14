@@ -4,7 +4,7 @@
 
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { ITEM_TYPES, FOODS, NATURAL_QUALITY } = require('../constants/items');
-const { INVENTORY } = require('../constants/recipes');
+const { INVENTORY, RECIPES } = require('../constants/recipes');
 
 /** Ресурсы, которые можно добыть на ландшафте. */
 /** Что добывается на ландшафте; в городе (клетка ратуши, GDD §3.9.6) — ничего. */
@@ -108,6 +108,17 @@ function hasNaturalQuality(typeKey) {
   return ITEM_TYPES[typeKey]?.kind === 'resource' || Boolean(FOODS[typeKey]);
 }
 
+/**
+ * Есть ли на ландшафте еда (GDD §15.4, §9.2 шаг «Съешь»): добываемое съедобно сырьём (ягоды)
+ * или из добываемого здесь готовят еду без мастерской (злаки → лепёшка, грибы, рыба).
+ */
+function hasFoodAt(terrain) {
+  const here = new Set(gatherablesAt(terrain));
+  if ([...here].some((k) => FOODS[k] && !FOODS[k].junk)) return true;
+  return Object.values(RECIPES).some((r) => r.skill === 'cooking' && !r.station && FOODS[r.output]
+    && Object.keys(r.inputs).every((k) => here.has(k)));
+}
+
 module.exports = {
-  gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryRoom, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
+  hasFoodAt, gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryRoom, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
 };
