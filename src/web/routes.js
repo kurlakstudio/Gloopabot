@@ -23,6 +23,10 @@ const { hudView } = require('../views/hudView');
 const { buildView } = require('../views/buildView');
 const { spriteHandler } = require('./sprites');
 const { ActionError } = require('./actions');
+const { parseSpriteQuery } = require('../services/mapSprites');
+const { MAP_RENDER, MAP_VIEWS } = require('../constants/map-render');
+
+const SPRITE_CACHE_LIMIT = 400;
 const compression = require('compression');
 
 // API сайта (GDD §13.8). JSON без текста: ключи локалей переводит клиент.
@@ -146,6 +150,34 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
   // Спрайты карты (общие ассеты, без входа): уменьшенные PNG из src/images/map; версия — для кэша.
   api.get('/sprite/*.png', spriteHandler(assetsVersion));
 
+  // Картинки погоды для живой карты (тучи, туман — docs/art): статикой из папки ассетов карты, без
+  // входа; с ?v=<версия ассетов> — кеш на год.
+  api.use('/map/assets', express.static(MAP_RENDER.assetsDir, {
+    index: false, dotfiles: 'deny',
+    setHeaders: (res) => {
+      const version = maps?.photo?.assetsVersion ? maps.photo.assetsVersion() : null;
+      res.set('Cache-Control', version && res.req.query.v === version ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
+    }
+  }));
+  api.use('/map/assets', (req, res) => res.status(404).json({ error: 'not_found' }));
+  // Спрайт объекта сцены для живой карты (docs/tech/web-client.md §3.5): адрес целиком описывает,
+  // что рисовать (mapSprites), — без входа: это арт, не данные игрока. С ?v=<версия ассетов> — кеш на год.
+  const sprites = new Map();   // ключ запроса → PNG; LRU по порядку вставки
+  api.get('/map/sprite', wrap(async (req, res) => {
+    const parsed = parseSpriteQuery(req.query);
+    if (!parsed) return res.status(400).json({ error: 'bad_sprite' });
+    if (!maps?.renderer?.isAvailable() || !maps.renderer.renderObjectSprite) return res.status(404).json({ error: 'no_image' });
+    let buffer = sprites.get(parsed.key);
+    if (buffer) sprites.delete(parsed.key);
+    else buffer = maps.renderer.renderObjectSprite(parsed.spec, parsed.part);
+    if (!buffer) return res.status(404).json({ error: 'no_image' });
+    sprites.set(parsed.key, buffer);
+    while (sprites.size > SPRITE_CACHE_LIMIT) sprites.delete(sprites.keys().next().value);
+    const version = maps.photo?.assetsVersion ? maps.photo.assetsVersion() : null;
+    res.set('Cache-Control', version && req.query.v === version ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
+    res.type('image/png');
+    return res.send(buffer);
+  }));
   api.use(session.requireUser);
 
   api.get('/me', wrap(async (req, res) => {
@@ -274,22 +306,29 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     if (!view) return res.status(404).json({ error: 'not_found' });
     return res.json(view);
   }));
+  // Картинка окрестности: целиком (как в боте) или слой живой карты — ?layer=ground (земля, JPEG)
+  // или top (поверх объектов, PNG). Подпись — сцена, язык и слой.
   api.get('/map/image/:id?', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);
     if (!me) return res.status(401).json({ error: 'unauthorized' });
+    const layer = req.query.layer == null ? 'all' : String(req.query.layer);
+    if (!['all', 'ground', 'top'].includes(layer)) return res.status(400).json({ error: 'bad_layer' });
     const { resolveSlime } = require('../views/common');
     const { slime } = await resolveSlime(database, me, req.params.id ?? me.slime?.id);
     if (!slime || !maps?.photo || !maps.renderer?.isAvailable()) return res.status(404).json({ error: 'no_image' });
     const lang = langOf(req, me);
-    const scene = await maps.photo.sceneFor(database, slime, lang);
-    const buffer = maps.renderer.renderMapScene(scene);
+    const view = viewOf(req);
+    const scene = view ? await maps.photo.sceneFor(database, slime, lang, MAP_VIEWS[view]) : await maps.photo.sceneFor(database, slime, lang);
+    const buffer = layer === 'all' ? maps.renderer.renderMapScene(scene) : maps.renderer.renderMapScene(scene, { layer });
     if (!buffer) return res.status(404).json({ error: 'no_image' });
-    return sendImage(req, res, buffer, imageSignature(scene, lang));
+    // ?v= — подпись сцены (scene.signature); ETag различает слои одной сцены.
+    const signature = imageSignature(scene, lang);
+    return sendImage(req, res, buffer, signature, { etag: layer === 'all' ? signature : `${signature}-${layer}`, type: layer === 'top' ? 'image/png' : 'image/jpeg' });
   }));
   api.get('/map/:id?', wrap(async (req, res) => {
     const me = await loadMe(database, req.userId);
     if (!me) return res.status(401).json({ error: 'unauthorized' });
-    const view = await mapView(database, me, req.params.id ?? me.slime?.id, { lang: langOf(req, me), mapPhoto: maps?.photo });
+    const view = await mapView(database, me, req.params.id ?? me.slime?.id, { lang: langOf(req, me), mapPhoto: maps?.photo, view: viewOf(req) });
     if (!view) return res.status(404).json({ error: 'not_found' });
     return res.json(view);
   }));
@@ -335,12 +374,17 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
 }
 
 /** JPEG карты: ETag по подписи; с ?v=<подпись> — кеш на год, иначе no-cache (304 при совпадении ETag). */
-function sendImage(req, res, buffer, signature) {
-  const etag = `"${signature}"`;
+/** Вид сцены карты из ?view=: 'wide' — живая карта сайта под камеру; иначе — сцена бота (null). */
+function viewOf(req) {
+  return req.query.view === 'wide' ? 'wide' : null;
+}
+
+function sendImage(req, res, buffer, signature, { etag: tag = signature, type = 'image/jpeg' } = {}) {
+  const etag = `"${tag}"`;
   res.set('ETag', etag);
   res.set('Cache-Control', req.query.v === signature ? 'private, max-age=31536000, immutable' : 'private, no-cache');
   if (req.headers['if-none-match'] === etag) return res.status(304).end();
-  res.type('image/jpeg');
+  res.type(type);
   return res.send(buffer);
 }
 

@@ -4,7 +4,7 @@
 
 jest.mock('../../src/repositories/players', () => ({ getSlime: jest.fn(), setAutoplay: jest.fn() }));
 const players = require('../../src/repositories/players');
-const { startStumpFight, parseNewsKind, previewNews, NEWS_KINDS } = require('../../src/services/adminAutoplayService');
+const { startStumpFight, serenade, parseSerenadeArgs, parseNewsKind, previewNews, NEWS_KINDS } = require('../../src/services/adminAutoplayService');
 const { renderMessage } = require('../../src/worker/sender');
 
 describe('adminAutoplayService.startStumpFight', () => {
@@ -34,6 +34,49 @@ describe('adminAutoplayService.startStumpFight', () => {
       .toEqual({ ok: false, reason: 'busy' });
     expect(players.setAutoplay).not.toHaveBeenCalled();
     expect(combat.startDirectFight).not.toHaveBeenCalled();
+  });
+});
+
+describe('adminAutoplayService.serenade (/admin_serenade)', () => {
+  const now = new Date('2026-12-13T10:00:00Z');
+  const afk = { sing: jest.fn() };
+  beforeEach(() => jest.clearAllMocks());
+  const db = (to, practice) => ({ query: jest.fn(async (sql) => ({ rows: /slime_skills/.test(sql) ? (practice === undefined ? [] : [{ practice }]) : (to ? [to] : []) })) });
+
+  test('чужой слайм на клетке — серенада ему и практика «Поручений» (целая часть)', async () => {
+    const me = { id: 7, house_id: 1, q: 2, r: 3, state: 'alive' };
+    players.getSlime.mockResolvedValue(me);
+    const d = db({ id: '9', name: 'Мишень' }, 2.7);
+    expect(await serenade(d, afk, 7, now)).toEqual({ ok: true, to: 'Мишень', practice: 2 });
+    expect(afk.sing).toHaveBeenCalledWith(me, 9, now);
+    expect(d.query.mock.calls[0][1]).toEqual([1, 2, 3]); // чужой род, та же клетка
+  });
+
+  test('me: чужой слайм поёт выбранному — сообщение получит админ', async () => {
+    const me = { id: 7, house_id: 1, q: 2, r: 3, state: 'alive' };
+    const dummy = { id: 9, house_id: 4, q: 2, r: 3, state: 'alive' };
+    players.getSlime.mockImplementation(async (d, id) => (id === 7 ? me : dummy));
+    const d = db({ id: '9', name: 'Мишень' }, 1);
+    expect(await serenade(d, afk, 7, now, { reverse: true })).toEqual({ ok: true, to: 'Мишень', practice: 1 });
+    expect(afk.sing).toHaveBeenCalledWith(dummy, 7, now);
+    players.getSlime.mockReset();
+  });
+
+  test('аргументы: пусто — поёт выбранный, me — поют ему, иначе подсказка', () => {
+    expect(parseSerenadeArgs('')).toEqual({ reverse: false });
+    expect(parseSerenadeArgs(undefined)).toEqual({ reverse: false });
+    expect(parseSerenadeArgs(' ME ')).toEqual({ reverse: true });
+    expect(parseSerenadeArgs('x')).toBeNull();
+  });
+
+  test('отказы: нет слайма, погиб, на клетке никого чужого — без серенады', async () => {
+    players.getSlime.mockResolvedValue(null);
+    expect(await serenade(db(), afk, 7, now)).toEqual({ ok: false, reason: 'no_slime' });
+    players.getSlime.mockResolvedValue({ id: 7, state: 'dead' });
+    expect(await serenade(db(), afk, 7, now)).toEqual({ ok: false, reason: 'dead' });
+    players.getSlime.mockResolvedValue({ id: 7, house_id: 1, q: 0, r: 0, state: 'alive' });
+    expect(await serenade(db(null), afk, 7, now)).toEqual({ ok: false, reason: 'no_audience' });
+    expect(afk.sing).not.toHaveBeenCalled();
   });
 });
 

@@ -72,6 +72,10 @@ describeDb('слой 1: перемещение через планировщик
     const target = [hex.neighbor(slime.q, slime.r, 'e'), { q: slime.q + 3, r: slime.r }]
       .reverse().find((c) => terrainAt(c.q, c.r) && terrainAt(c.q, c.r) !== 'river');
     await movement.startMove(slime.id, target);
+    // Начало шага (step_at) — для анимации хода на сайте; next_at — приход в следующую клетку.
+    const started = (await players.getSlime(database, slime.id)).activity;
+    expect(started.step_at).toBe(clock.now().toISOString());
+    expect(Date.parse(started.next_at)).toBeGreaterThan(Date.parse(started.step_at));
 
     expect(await scheduler.runOnce()).toBe(0); // время ещё не пришло
     for (let i = 0; i < 10; i++) {

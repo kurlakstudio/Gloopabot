@@ -301,6 +301,7 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `l:dl:${site.id}`);
     let out = ctx.out.edits.at(-1);
     expect(out.text).toContain(`Сдать материалы роду «безфамильный»`);
+    expect(out.text).toContain('Тебе — практика «Поручений»');
     expect(out.text).toMatch(/<i>.+<\/i>/);
     expect(buttons(out.extra)).toEqual([`l:dlf:${site.id}`, `l:s:${site.id}`]);
     await bot.sendCallback(ctx, `l:dlf:${site.id}`);
@@ -311,10 +312,15 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `l:dla:${site.id}`);
     expect((await land.siteStock(database, site.id)).herbs).toBe(10);
     expect(ctx.out.answers.at(-1)).toBe('Сдано на чужую стройку (безфамильный род): 🌿 Травы ×10');
+    // Сдача на чужую стройку — практика «Поручений» (GDD §5.2), одно действие.
+    const questing = async (slimeId) => Number((await items.getSkill(database, slimeId, 'questing')).practice);
+    const q1 = await questing(helper.slime.id);
+    expect(q1).toBeGreaterThan(0);
 
     await bot.sendCallback(ctx, `l:b:${site.id}`);
     out = ctx.out.edits.at(-1);
     expect(out.text).toContain(`Помочь роду «безфамильный» строить?`);
+    expect(out.text).toContain('практика «Строительства» и «Поручений»');
     expect(buttons(out.extra)).toEqual([`l:bf:${site.id}`, `l:s:${site.id}`]);
     expect((await players.getSlime(database, helper.slime.id)).activity).toBeNull();
     await bot.sendCallback(ctx, `l:bf:${site.id}`);
@@ -333,6 +339,9 @@ describeDb('шалаш (PostgreSQL)', () => {
     await step();
     let msgs = await help();
     expect(msgs.map((m) => m.payload.key)).toEqual(['build.helped_delivered', 'build.helped']);
+    // Шаг стройки на чужой стройке — ещё «Поручения» и, как раньше, «Строительство».
+    expect(await questing(helper.slime.id)).toBeGreaterThan(q1);
+    expect(Number((await items.getSkill(database, helper.slime.id, 'construction')).practice)).toBeGreaterThan(0);
     expect(msgs.every((m) => Number(m.chat_id) === owner.userId)).toBe(true);
     const text = renderMessage(msgs[1].payload, 'ru');
     expect(text).toContain(`🤝 ${helper.slime.name} из рода «безфамильный» помог строить твой «Шалаш»`);
@@ -357,6 +366,11 @@ describeDb('шалаш (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [owner.slime.id]);
     await bot.sendCallback(ownCtx, `l:b:${site.id}`);
     expect((await players.getSlime(database, owner.slime.id)).activity.type).toBe('build');
+    // Своя стройка «Поручения» не качает (регрессия: «Строительство» растёт).
+    clock.advance(60 * 60 * 1000);
+    await scheduler.runOnce();
+    expect(await questing(owner.slime.id)).toBe(0);
+    expect(Number((await items.getSkill(database, owner.slime.id, 'construction')).practice)).toBeGreaterThan(0);
   });
 
   test('шалаш строится — «Поставить шалаш» на другой клетке сначала спрашивает: к стройке, отменить, всё равно новый (баг 2026-12-11)', async () => {

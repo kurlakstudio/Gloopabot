@@ -140,6 +140,19 @@ describe('добыча (техдизайн слоя 2, §4)', () => {
     expect(gathering.inventoryFits(twelve, 'wood', 1)).toBe('no_slots');
     expect(gathering.inventoryFits(twelve, 'herbs', 1)).toBeNull();
   });
+
+  test('inventoryRoom: сколько ещё влезет — по весу, новому виду нужна ячейка (пожелание игрока 2026-12-13)', () => {
+    expect(gathering.inventoryRoom([], 'stone')).toBe(10);                                   // 30 кг / 3
+    expect(gathering.inventoryRoom([{ type_key: 'stone', quantity: 9 }], 'stone')).toBe(1);
+    expect(gathering.inventoryRoom([{ type_key: 'stone', quantity: 10 }], 'stone')).toBe(0);
+    expect(gathering.inventoryRoom([{ type_key: 'clay', quantity: 1 }], 'stone')).toBe(9);    // 29 кг / 3
+    expect(gathering.inventoryRoom([{ type_key: 'berries', quantity: 3 }], 'herbs')).toBe(297); // 0,1 кг, без ошибки округления
+    expect(gathering.inventoryRoom([], 'stone', { baseSlots: 12, baseWeightKg: 33 })).toBe(11); // бонус носильщика
+    const twelve = ['berries', 'herbs', 'wild_grain', 'mushrooms', 'reed', 'fish', 'baked_mushrooms',
+      'fried_fish', 'berry_mix', 'stone', 'copper_ore', 'clay'].map((k) => ({ type_key: k, quantity: 1 }));
+    expect(gathering.inventoryRoom(twelve, 'wood')).toBe(0);
+    expect(gathering.inventoryRoom(twelve, 'clay')).toBeGreaterThan(0);
+  });
 });
 
 describe('теория: вехи открываются книгами (слой 8a)', () => {

@@ -850,6 +850,36 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_practice: практика навыка выбранного слайма ровно n (повтор — то же), освоение прежнее; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    await database.query("DELETE FROM slime_skills WHERE slime_id = $1 AND skill = 'carpentry'", [id]);
+    await items.saveSkill(database, id, 'carpentry', { practice: 3, manual_successes: 2, mastered_at: null }, new Date());
+    admin.match = 'carpentry 120';
+    await bot.sendCommand(admin, 'admin_practice');
+    expect(admin.out.replies.pop().text).toBe('🎓 Практика «Плотничество» у выбранного слайма: 120.');
+    let sk = await items.getSkill(database, id, 'carpentry');
+    expect(sk.practice).toBe(120);
+    expect(sk.manual_successes).toBe(2);
+    expect(sk.mastered_at).toBeNull();
+    await bot.sendCommand(admin, 'admin_practice');
+    expect((await items.getSkill(database, id, 'carpentry')).practice).toBe(120);
+    admin.match = 'carpentry';
+    await bot.sendCommand(admin, 'admin_practice');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_practice');
+
+    const stranger = createCtx(2001);
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    await database.query("DELETE FROM slime_skills WHERE slime_id = $1 AND skill = 'carpentry'", [sid]);
+    stranger.match = 'carpentry 500';
+    await bot.sendCommand(stranger, 'admin_practice');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await items.getSkill(database, sid, 'carpentry')).practice).toBe(0);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_master: навык выбранного слайма освоен (повтор — «уже»), практика прежняя; плохой аргумент — синтаксис; не админу — тишина', async () => {
     const prevAdmins = process.env.ADMIN_IDS;
     process.env.ADMIN_IDS = '2005';

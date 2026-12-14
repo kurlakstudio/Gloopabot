@@ -11,6 +11,8 @@ const events = require('../repositories/events');
 const coords = require('../sim/coords');
 const { escapeHtml } = require('../utils/html');
 const { CONSTRUCTION } = require('../constants/buildings');
+const { practice } = require('./practice');
+const { isAuto } = require('../sim/autoplay');
 
 const HOUR = 3600 * 1000;
 
@@ -45,4 +47,14 @@ async function notifyHelp(db, site, helper, kind, { pct = null, moved = {}, now 
   return true;
 }
 
-module.exports = { notifyHelp };
+/**
+ * Помощь чужой стройке растит «Поручения» (GDD §5.2): одно действие практики за сдачу или шаг.
+ * Своя стройка — не в счёт. Освоение — только вручную (не АФК и не самоиграйка).
+ * @returns {Promise<object|null>} навык после или null, если стройка своя
+ */
+async function practiceHelp(db, site, helper, now) {
+  if (!site || !helper || Number(site.house_id) === Number(helper.house_id)) return null;
+  return practice(db, helper, 'questing', { manual: !isAuto(helper), now });
+}
+
+module.exports = { notifyHelp, practiceHelp };

@@ -3,11 +3,12 @@
 // Работа и наём (GDD §3.14). Стартовые значения баланса.
 
 // Должность каждой постройки (§3.14.3): один вид работника и одно место. skill — навык
-// требования (null — без навыка: смотритель ратуши делает дело по худшему показателю);
+// требования (null — без навыка: мэр ратуши делает дело по худшему показателю);
 // minPractice — порог по умолчанию (владелец может только поднять); perk — нужный перк.
 // craft — ремесленник по заказу хозяина (рецепты навыка skill); farm — батрак.
 const JOB_POSTS = Object.freeze({
-  manor:       { post: 'keeper', skill: 'guarding', minPractice: 0 },
+  // Смотритель усадьбы (2026-12-14, раньше ключник): сторожит и находит медные монеты (STEWARD).
+  manor:       { post: 'warden', skill: 'management', minPractice: 0 },
   tavern:      { post: 'keeper', skill: 'guarding', minPractice: 0 },
   storage:     { post: 'storekeeper', skill: 'guarding', minPractice: 0 },
   smithy:      { post: 'smith', skill: 'smithing', minPractice: 25, craft: true },
@@ -17,8 +18,28 @@ const JOB_POSTS = Object.freeze({
   market:      { post: 'clerk', skill: 'trading', minPractice: 0 },
   quest_board: { post: 'scribe', skill: 'questing', minPractice: 0 },
   library:     { post: 'librarian', skill: 'scholarship', minPractice: 25, perk: 'literacy' },
-  town_hall:   { post: 'warden', skill: null, minPractice: 0 }
+  town_hall:   { post: 'mayor', skill: null, minPractice: 0 },
+  // Добывающие постройки (GDD §3.9.4): раз в час — шанс добыть единицу на склад постройки.
+  forestry:       { post: 'woodcutter', skill: 'woodcutting', minPractice: 0, extract: true },
+  quarry:         { post: 'stonecutter', skill: 'mining', minPractice: 0, extract: true },
+  copper_mine:    { post: 'miner', skill: 'mining', minPractice: 0, extract: true },
+  clay_pit:       { post: 'clay_digger', skill: 'foraging', minPractice: 0, extract: true },
+  reed_bed:       { post: 'reed_cutter', skill: 'foraging', minPractice: 0, extract: true },
+  fishing_hut:    { post: 'fisher', skill: 'fishing', minPractice: 0, extract: true },
+  mushroom_glade: { post: 'mushroomer', skill: 'foraging', minPractice: 0, extract: true },
+  berry_patch:    { post: 'berry_picker', skill: 'foraging', minPractice: 0, extract: true },
+  herb_garden:    { post: 'herbalist', skill: 'foraging', minPractice: 0, extract: true },
+  flax_plot:      { post: 'flax_grower', skill: 'foraging', minPractice: 0, extract: true },
+  stubble:        { post: 'reaper', skill: 'foraging', minPractice: 0, extract: true },
+  hunting_lodge:  { post: 'gamekeeper', skill: 'hunting', minPractice: 0, extract: true }
 });
+
+// Работник добывающей постройки (GDD §3.9.4): за круг — одна попытка; шанс как у ручной добычи
+// (GATHER_RULES), качество — на грейд выше природного.
+const EXTRACTION = Object.freeze({ perRound: 1, quality: Object.freeze([[2, 0.90], [3, 0.09], [4, 0.01]]) });
+
+// Смотритель усадьбы (GDD §3.14.3): за круг — шанс медной монеты, растёт от «Управления».
+const STEWARD = Object.freeze({ coin: 'coin_copper', base: 0.10, perPractice: 0.025 / 100, max: 0.35 });
 
 const JOBS = Object.freeze({
   practiceSteps: [0, 25, 50, 100, 250],   // пороги практики, которые выбирает владелец
@@ -34,4 +55,4 @@ const JOBS = Object.freeze({
   orderCounts: [5, 10, 20, 50]             // заказ ремесленнику: сколько сделать (по кругу; 0 — снять)
 });
 
-module.exports = { JOB_POSTS, JOBS };
+module.exports = { JOB_POSTS, JOBS, EXTRACTION, STEWARD };

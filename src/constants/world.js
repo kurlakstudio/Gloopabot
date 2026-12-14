@@ -63,6 +63,9 @@ const RESERVE_PER_CELL = Object.freeze({
   game: 8   // дичь: побед на охоте на клетку угодий (GDD §3.6.1)
 });
 
+// Добывающая постройка ресурса на территории — запас ×2 (GDD §3.9.4; не складывается).
+const RESERVE_BOOST = 2;
+
 // Дичь (монстры охоты) — запас территории по клеткам, где водятся монстры.
 const GAME = Object.freeze({
   resource: 'game',
@@ -97,5 +100,5 @@ const RAID = Object.freeze({
 module.exports = {
   SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
   WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS,
-  RESERVE_PER_CELL, RAID_BOSS_OF, RAID, GAME, SCARCITY
+  RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY
 };

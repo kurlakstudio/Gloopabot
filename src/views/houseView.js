@@ -9,6 +9,7 @@
 const coords = require('../sim/coords');
 const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
+const extractionSim = require('../sim/extraction');
 const holdingsSim = require('../sim/holdings');
 const inspirationSim = require('../sim/inspiration');
 const players = require('../repositories/players');
@@ -95,10 +96,11 @@ async function holdingsOf(db, slime, now) {
 // ── Земля клетки ──────────────────────────────────────────────────────────────
 
 /** Виды построек, которые можно заложить здесь: своя земля — все обычные; клетка ратуши — кварталы. */
-function kindsFor({ quarters }) {
+function kindsFor({ quarters, terrain = null }) {
   const out = [];
   for (const [kind, def] of Object.entries(BUILDINGS)) {
     if (def.claims || def.upgradeOf || def.disabled || def.claimless) continue;
+    if (!extractionSim.fitsTerrain(kind, terrain)) continue; // добывающая — только на своей местности (GDD §3.9.4)
     if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
     out.push({ kind, cost: def.cost, builder: def.builder });
   }
@@ -135,7 +137,7 @@ async function landOf(db, slime) {
     territoryId: Number(t.id), name: named(cell.territory_ru, cell.territory_en), starterZone: Boolean(cell.is_starter_zone), town: Boolean(cell.is_town),
     owner: info?.owner_house_id ? { houseId: Number(info.owner_house_id), name: info.house_name || null, own: mine, access: info.access, tollCoin: info.toll_coin, tollAmount: info.toll_amount, realm: info.realm_name || null, pkForbidden: Boolean(t.pk_forbidden) } : null,
     buildings, can,
-    kinds: can.building ? kindsFor({ quarters }) : [],
+    kinds: can.building ? kindsFor({ quarters, terrain: cell.terrain }) : [],
     quarters: quarters ? { used: quarters.used, max: quarters.max } : null,
     // Куда идти к выходу — как bearing у бота: сосед — направление, дальше — сектор.
     exit: exit ? { ...place(exit), steps: hex.distance(slime, exit), dir: hex.distance(slime, exit) === 1 ? hex.directionTo(slime, exit) : sectorOf(slime, exit) } : null,
@@ -157,7 +159,8 @@ async function storageOf(db, slime, b, mine) {
   const usable = b.status === 'active' && Boolean(await houseService.storageHere(db, slime, b.id));
   return {
     content, types: new Set(content.map((i) => i.typeKey)).size, max: await houseService.storageSlots(db, b), usable,
-    inventory: usable ? (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot).map(stackOf) : []
+    only: houseService.storageOnly(b), // склад добывающей постройки — только свой ресурс (GDD §3.9.4)
+    inventory: usable ? (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && (!houseService.storageOnly(b) || i.type_key === houseService.storageOnly(b))).map(stackOf) : []
   };
 }
 

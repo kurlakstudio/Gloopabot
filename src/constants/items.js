@@ -36,6 +36,7 @@ const ITEM_TYPES = Object.freeze({
   copper_pick: { kind: 'gear', weight: 3.0 },
   linen_shirt: { kind: 'gear', weight: 0.5 },
   linen_cloth: { kind: 'resource', weight: 0.5 },
+  papyrus:     { kind: 'resource', weight: 0.2 }, // из тростника; книги и библиотека (2026-12-13)
   // Книга вехи (слой 8a): каждая — отдельная строка, attrs { skill, milestone, author, copyist }.
   book:        { kind: 'book', weight: 0.5 },
   copper_axe:  { kind: 'gear', weight: 2.5 },

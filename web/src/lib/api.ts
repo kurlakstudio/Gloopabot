@@ -270,13 +270,33 @@ export interface MapTile {
   boss: { key: string; hp: number; hpMax: number } | null; icons: { resource: string; level: string }[];
   realm: { rulerId: number; own: boolean } | null;
 }
-export interface MapContextTile { q: number; r: number; xy: XY; x: number; y: number; terrain: string; distance: number; passable: boolean }
+export interface MapContextTile { q: number; r: number; xy: XY; x: number; y: number; terrain: string; distance: number; passable: boolean; flooded?: boolean }
 export interface MapScene {
   signature: string; width: number; height: number; hex: { size: number; squash: number };
+  /** Вид сцены: bot — как картинка бота; wide — широкая под камеру (без плашки и рамки на картинке). */
+  view?: 'bot' | 'wide'; chrome?: boolean;
   tiles: MapTile[]; context: MapContextTile[];
   labels: { territoryId: number; text: string; x: number; y: number }[];
   realmLabels: { text: string; own: boolean; color: string; x: number; y: number }[];
+  /** Объекты для живой карты — в порядке рисования: точка опоры (ноги), спрайты фигуры и тени. */
+  objects: MapObject[];
+  /** Цвет умножения объектов: сезон и непогода (#rrggbb, белый — без окраски). */
+  tint: string;
+  /** Погода для живой карты (сайт рисует её частицами; слой top — без неё). */
+  weather?: MapWeather | null;
 }
+export interface MapWeather {
+  season: string; kind: string; seed: number; centerY: number; top: number;
+  /** Строки плашки сезона и погоды (в широком виде её рисует сайт). */
+  lines?: string[];
+  images: { cloud: string; fog: string };
+}
+export interface MapObject {
+  type: 'slime' | 'building' | 'decor' | 'monster' | 'boss'; x: number; y: number; h: number; self: boolean;
+  sprite: string; shadow: string;
+}
+/** Текущий шаг слайма в пути: из какой клетки, в какую, начало и приход (время сервера). */
+export interface MapMotion { from: { q: number; r: number }; to: { q: number; r: number }; startsAt: string; arrivesAt: string }
 export interface GotoTarget {
   key: string; kind: GotoKind; q: number; r: number; xy: XY; steps: number; name?: string | null; terrain?: string | null;
   territory?: Named; buildingKind?: string; status?: string; starterZone?: boolean;
@@ -299,6 +319,7 @@ export interface MapView {
   arrows?: { dir: Dir; q: number; r: number; xy: XY; terrain: string | null; passable: boolean; flooded: boolean; stepMs: number | null }[];
   overload?: boolean;
   route?: { q: number; r: number }[];
+  motion?: MapMotion | null;
   scene?: MapScene | null;
   targets?: GotoTarget[];
   waypoints?: { list: Waypoint[]; max: number; mastered: boolean; editable: boolean; candidates: { q: number; r: number; xy: XY; terrain: string | null; territory: Named; here: boolean }[] };

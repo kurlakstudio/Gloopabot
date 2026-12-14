@@ -318,7 +318,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
             await houseService.putToStorage(db, slime, it.id, it.quantity, storageId);
             moved++;
           } catch (err) {
-            if (err instanceof houseService.HouseError && err.code === 'full') { full = true; continue; } // новому виду места нет — остальное кладём
+            if (err instanceof houseService.HouseError && ['full', 'only_kind'].includes(err.code)) { full = true; continue; } // места нет / не свой ресурс — остальное кладём
             throw err;
           }
         }

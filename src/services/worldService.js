@@ -60,6 +60,8 @@ async function takeFromReserve(db, cell, resource, quantity, now) {
  */
 async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number(boss.id)) >>> 0)) {
   await reserves.markDefeated(db, boss.id, now);
+  // Максимум — с учётом добывающей постройки, появившейся, пока запас был истощён (GDD §3.9.4).
+  await reserves.lockReserve(db, boss.territory_id, boss.resource);
   const { rows } = await db.query(
     `SELECT tr.max, t.name_ru, t.name_en FROM territory_reserves tr JOIN territories t ON t.id = tr.territory_id
       WHERE tr.territory_id = $1 AND tr.resource = $2`,

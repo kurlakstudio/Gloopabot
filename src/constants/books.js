@@ -4,8 +4,8 @@
 // Книга вехи с номером i (0 — первая) открывает рост практики за MILESTONES[i].
 
 const BOOKS = Object.freeze({
-  write: { minutes: 120, cost: { linen_cloth: 3 } },   // оригинал: автор сам дошёл до вехи
-  copy: { minutes: 60, cost: { linen_cloth: 1 } },     // переписка: дешевле, книга не тратится
+  write: { minutes: 120, cost: { papyrus: 3 } },       // оригинал: автор сам дошёл до вехи (папирус — с 2026-12-13)
+  copy: { minutes: 60, cost: { papyrus: 1 } },         // переписка: дешевле, книга не тратится
   readMinutesPerMilestone: 30                          // чтение: 30 мин × номер вехи; книга исчезает
 });
 

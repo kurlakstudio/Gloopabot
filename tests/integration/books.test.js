@@ -74,30 +74,44 @@ describeDb('слой 8a: книги и теория (PostgreSQL)', () => {
   const practiceOf = async (s, skill, practice) => items.saveSkill(database, s.id, skill, { practice, manual_successes: 0, mastered_at: null }, clock.now());
   const finish = async () => { clock.advance(10 * HOUR); await scheduler.runOnce(); };
 
+  test('папирус: 4 тростника → 1 папирус без мастерской; полотно для книги не годится', async () => {
+    const s = await slimeAt(cell);
+    await give(s, 'reed', 4);
+    await activity.startCraft(s.id, 'papyrus');
+    await finish();
+    const bag = await items.countByType(database, s.id);
+    expect(bag.papyrus).toBe(1);
+    expect(bag.reed || 0).toBe(0);
+    await practiceOf(s, 'foraging', MILESTONES[1]);
+    await database.transaction((db) => bookService.takeLiteracy(db, s.id));
+    await give(s, 'linen_cloth', 3);
+    await expect(activity.startWrite(s.id, 'foraging', 0)).rejects.toMatchObject({ code: 'no_inputs' });
+  });
+
   test('«Грамотность»: закрыта до первой вехи, потом берётся; без неё писать нельзя', async () => {
     author = await slimeAt(cell);
     expect(await bookService.literacyReady(database, author.id)).toBe(false);
     await practiceOf(author, 'foraging', MILESTONES[1]);
-    await give(author, 'linen_cloth', 10);
+    await give(author, 'papyrus', 10);
     await expect(activity.startWrite(author.id, 'foraging', 0)).rejects.toMatchObject({ code: 'need_literacy' });
     expect(await database.transaction((db) => bookService.takeLiteracy(db, author.id))).toBe(true);
   });
 
-  test('написать: только вехи, до которых дошёл сам; 3 полотна; на книге — автор', async () => {
+  test('написать: только вехи, до которых дошёл сам; 3 папируса; на книге — автор', async () => {
     await expect(activity.startWrite(author.id, 'foraging', 2)).rejects.toMatchObject({ code: 'book_too_high' });
     await activity.startWrite(author.id, 'foraging', 0);
-    expect((await items.countByType(database, author.id)).linen_cloth).toBe(7);
+    expect((await items.countByType(database, author.id)).papyrus).toBe(7);
     await finish();
     const [book] = await bookService.booksOf(database, author.id);
     expect(book.attrs).toEqual({ skill: 'foraging', milestone: 0, author: author.name, copyist: null });
     expect((await items.getSkill(database, author.id, 'scholarship')).practice).toBeGreaterThan(0);
   });
 
-  test('переписать: оригинал остаётся, копия — с переписчиком, дешевле (1 полотно)', async () => {
+  test('переписать: оригинал остаётся, копия — с переписчиком, дешевле (1 папирус)', async () => {
     const scribe = await slimeAt(cell);
     await practiceOf(scribe, 'mining', MILESTONES[0]);
     await database.transaction((db) => bookService.takeLiteracy(db, scribe.id));
-    await give(scribe, 'linen_cloth', 1);
+    await give(scribe, 'papyrus', 1);
     // Книга — от автора через обмен: атрибуты не теряются и книги не слипаются в стопку.
     const trade = createTradeService({ database, clock });
     const t = await trade.open(author.id, scribe.id);
@@ -112,7 +126,7 @@ describeDb('слой 8a: книги и теория (PostgreSQL)', () => {
     expect(books).toHaveLength(2);
     expect(books.map((b) => b.attrs.copyist).sort()).toEqual([null, scribe.name].sort());
     expect(books.every((b) => b.attrs.author === author.name)).toBe(true);
-    expect((await items.countByType(database, scribe.id)).linen_cloth || 0).toBe(0);
+    expect((await items.countByType(database, scribe.id)).papyrus || 0).toBe(0);
   });
 
   test('прочесть: только в убежище, по порядку вех; книга исчезает, теория растёт', async () => {
@@ -155,7 +169,7 @@ describeDb('слой 8a: книги и теория (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'bk:w');
     await bot.sendCallback(ctx, 'bk:ws:cooking');
     expect(buttons(ctx.out.edits[4].extra)).toContain('bk:wm:cooking:0');
-    await give(s, 'linen_cloth', 3);
+    await give(s, 'papyrus', 3);
     await bot.sendCallback(ctx, 'bk:wm:cooking:0');
     expect((await players.getSlime(database, s.id)).activity).toMatchObject({ type: 'book', op: 'write', skill: 'cooking' });
   });

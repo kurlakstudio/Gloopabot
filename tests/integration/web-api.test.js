@@ -299,6 +299,54 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await get('/api/map/image?lang=ru')).headers['cache-control']).toBe('private, no-cache');
     });
 
+    test('живая карта: слои ground (JPEG) и top (PNG) со своими ETag, объекты сцены и их спрайты', async () => {
+      const m = (await get('/api/map?lang=ru')).body;
+      expect(m.motion).toBeNull();
+      expect(m.scene.tint).toMatch(/^#[0-9a-f]{6}$/);
+      const self = m.scene.objects.filter((o) => o.self);
+      expect(self).toHaveLength(1);
+      expect(self[0]).toMatchObject({ type: 'slime', h: expect.any(Number), sprite: expect.stringMatching(/^\/api\/map\/sprite\?t=slime&a=slimes%2Fself/) });
+      expect(self[0].sprite).toMatch(/&v=/);
+      expect(self[0].shadow).toContain('p=shadow');
+      expect((await get('/api/map/image?lang=ru&layer=sky')).status).toBe(400);
+      expect((await get('/api/map/sprite?t=slime&a=../../etc&h=50')).status).toBe(400);
+      if (!hasCanvas) return;
+      const ground = await get(`/api/map/image?lang=ru&layer=ground&v=${m.scene.signature}`);
+      expect(ground.status).toBe(200);
+      expect(ground.headers['content-type']).toBe('image/jpeg');
+      expect(ground.headers.etag).toBe(`"${m.scene.signature}-ground"`);
+      expect(ground.headers['cache-control']).toContain('immutable');
+      const top = await get(`/api/map/image?lang=ru&layer=top&v=${m.scene.signature}`);
+      expect(top.headers['content-type']).toBe('image/png');
+      expect(top.headers.etag).toBe(`"${m.scene.signature}-top"`);
+      expect((await get('/api/map/image?lang=ru&layer=top').set('If-None-Match', top.headers.etag)).status).toBe(304);
+      // Спрайт — без входа (арт), с версией ассетов — кеш на год; повтор — из памяти, те же байты.
+      const sprite = await request(app).get(self[0].sprite);
+      expect(sprite.status).toBe(200);
+      expect(sprite.headers['content-type']).toBe('image/png');
+      expect(sprite.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect(Buffer.compare(sprite.body, (await request(app).get(self[0].sprite)).body)).toBe(0);
+      expect((await request(app).get(self[0].shadow)).status).toBe(200);
+      // Погода — частицами на сайте: вид, сезон, картинки туч и тумана статикой без входа.
+      expect(m.scene.weather).toMatchObject({ kind: m.climate.weather, season: m.climate.season, seed: expect.any(Number) });
+      const cloud = await request(app).get(m.scene.weather.images.cloud);
+      expect(cloud.status).toBe(200);
+      expect(cloud.headers['content-type']).toBe('image/png');
+      expect(cloud.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect((await request(app).get('/api/map/assets/weather/nope.png')).status).toBe(404);
+      // Широкий вид под камеру: радиус 4, без плашки и рамки; картинка того же вида — своя подпись.
+      const wide = (await get('/api/map?lang=ru&view=wide')).body;
+      expect(wide.scene).toMatchObject({ view: 'wide', chrome: false, width: 1760, height: 1300 });
+      expect(wide.scene.tiles.length).toBeGreaterThan(m.scene.tiles.length);
+      expect(wide.scene.signature).not.toBe(m.scene.signature);
+      expect(wide.scene.weather.lines.length).toBe(2);
+      const wideGround = await get(`/api/map/image?lang=ru&view=wide&layer=ground&v=${wide.scene.signature}`);
+      expect(wideGround.status).toBe(200);
+      expect(wideGround.headers.etag).toBe(`"${wide.scene.signature}-ground"`);
+      expect((await get('/api/map?lang=ru&view=huge')).body.scene.view).toBe('bot');
+      expect((await request(app).get('/api/map/assets/..%2F..%2Fconstants%2Fmap-render.js')).status).not.toBe(200);
+    });
+
     test('шаг стрелкой — путь; повтор — already_moving ключом move.error_*; в пути только «Стоп»; стоп', async () => {
       const m = (await get('/api/map')).body;
       const step = m.actions.find((a) => a.name === 'step');
@@ -312,6 +360,9 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       const moving = (await get('/api/map')).body;
       expect(moving.actions).toEqual([{ name: 'stop' }]);
       expect(moving.route).toEqual([{ q: step.q, r: step.r }]);
+      // Живая карта: шаг из своей клетки в соседнюю, начало (step_at) и приход (next_at).
+      expect(moving.motion).toEqual({ from: { q: slime.q, r: slime.r }, to: { q: step.q, r: step.r }, startsAt: s.activity.step_at, arrivesAt: s.activity.next_at });
+      expect(Date.parse(moving.motion.arrivesAt) - Date.parse(moving.motion.startsAt)).toBe(step.stepMs);
       expect((await post('stop')).body.result.stopped).toBe(true);
       expect((await post('step', { dir: 'up' })).status).toBe(400);
     });
@@ -870,7 +921,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
     test('книги: «Грамотность» по первой вехе, написать книгу — занятие, книга в сумке — прочесть/переписать, ошибки занятий', async () => {
       await items.saveSkill(database, slime.id, 'foraging', { practice: MILESTONES[0], manual_successes: 5, mastered_at: new Date() }, new Date());
       let p = (await get('/api/profile')).body;
-      expect(p.books).toMatchObject({ literate: false, literacyReady: true, books: [], writable: [{ skill: 'foraging', milestone: 0 }], milestones: MILESTONES, cost: { write: { linen_cloth: 3 }, copy: { linen_cloth: 1 } } });
+      expect(p.books).toMatchObject({ literate: false, literacyReady: true, books: [], writable: [{ skill: 'foraging', milestone: 0 }], milestones: MILESTONES, cost: { write: { papyrus: 3 }, copy: { papyrus: 1 } } });
       expect(p.actions.filter((a) => a.name.startsWith('book_'))).toEqual([{ name: 'book_literacy' }]);
       expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'need_literacy' });
       expect((await post('book_literacy')).body.result).toEqual({ literate: true });
@@ -879,10 +930,10 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(p.books.literate).toBe(true);
       expect(p.actions.find((a) => a.name === 'book_write')).toEqual({ name: 'book_write', skill: 'foraging', milestone: 0 });
 
-      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'no_inputs', missing: ['linen_cloth'] });
+      expect((await post('book_write', { skill: 'foraging', milestone: 0 })).body).toMatchObject({ error: 'no_inputs', missing: ['papyrus'] });
       expect((await post('book_write', { skill: 'foraging', milestone: 9 })).status).toBe(400);
       expect((await post('book_write', { skill: 'foraging', milestone: 3 })).body.error).toBe('book_too_high');
-      await items.addToInventory(database, slime.id, { typeKey: 'linen_cloth', quantity: 3, quality: 3 });
+      await items.addToInventory(database, slime.id, { typeKey: 'papyrus', quantity: 3, quality: 3 });
       expect((await post('book_write', { skill: 'foraging', milestone: 0 })).status).toBe(200);
       expect((await get('/api/slime')).body.slime.activity).toMatchObject({ type: 'book', textKey: 'slime.book_write' });
       expect((await get('/api/profile')).body.actions.map((a) => a.name)).not.toContain('book_write'); // занят

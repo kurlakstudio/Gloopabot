@@ -6,7 +6,7 @@
 const { createRng } = require('./rng');
 const {
   SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
-  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RAID_BOSS_OF, RAID, GAME, SCARCITY
+  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY
 } = require('../constants/world');
 const { GATHERABLES } = require('../constants/gathering');
 
@@ -121,11 +121,21 @@ function seasonalYield(quantity, multiplier, random) {
 // ── Запасы ────────────────────────────────────────────────────────────────────
 
 /** Максимальный запас ресурса на территории по числу клеток каждого ландшафта. */
-function reserveMax(resource, terrainCounts) {
+/** boosted — на территории стоит добывающая постройка ресурса: запас ×2 (GDD §3.9.4). */
+function reserveMax(resource, terrainCounts, boosted = false) {
   const g = resource === GAME.resource ? GAME : GATHERABLES[resource];
   if (!g) return 0;
   const cells = g.terrains.reduce((n, t) => n + (terrainCounts[t] || 0), 0);
-  return cells * (RESERVE_PER_CELL[resource] || 0);
+  return cells * (RESERVE_PER_CELL[resource] || 0) * (boosted ? RESERVE_BOOST : 1);
+}
+
+/**
+ * Запас после смены максимума (добывающая постройка появилась или пропала, GDD §3.9.4):
+ * вырос — остаток растёт на разницу (истощённый ждёт рейда); упал — остаток обрезается.
+ */
+function resyncReserve(amount, oldMax, newMax) {
+  if (newMax > oldMax) return amount > 0 ? amount + (newMax - oldMax) : 0;
+  return Math.min(amount, newMax);
 }
 
 /** Уровень запаса словами: plenty | medium | low | depleted. */
@@ -172,5 +182,5 @@ function localHm(date) {
 
 module.exports = {
   localHm, seasonAt, nextSeasonStart, weatherAt, weatherDay, forecast, effectsAt, seasonalTerrain, seasonalYield,
-  reserveMax, reserveLevel, scarcity, raidBossFor, raidRewards, DAY, HOUR
+  reserveMax, resyncReserve, RESERVE_BOOST, reserveLevel, scarcity, raidBossFor, raidRewards, DAY, HOUR
 };

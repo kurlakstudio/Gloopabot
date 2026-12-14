@@ -244,6 +244,17 @@ describe('работа в сводке (GDD §3.14.6–§3.14.7)', () => {
     expect(telegramHtmlError(text)).toBeNull();
   });
 
+  test('«💼 работники»: добыто работником добывающей постройки и монеты смотрителя (GDD §3.9.4, §3.14.3)', () => {
+    const { text } = digest.buildDigest(base([
+      { slime_id: 78, type: 'job.worked', params: { coin: 'coin_copper', post: 'stonecutter', name: 'Камушек', minutes: 240, paid: 0, debt: 0, crafted: {}, extracted: { stone: 3 } } },
+      { slime_id: 78, type: 'job.worked', params: { coin: 'coin_copper', post: 'stonecutter', name: 'Камушек', minutes: 240, paid: 0, debt: 0, crafted: {}, extracted: { stone: 2 } } },
+      { slime_id: 79, type: 'job.worked', params: { coin: 'coin_copper', post: 'warden', name: 'Смотрун', minutes: 240, paid: 0, debt: 0, crafted: {}, extracted: { coin_copper: 1 } } }
+    ], []));
+    expect(text).toContain(`Каменотёс Камушек — 8 ч; добыто: ${translate('ru', 'item.stone')} ×5`);
+    expect(text).toContain(`Смотритель Смотрун — 4 ч; добыто: ${translate('ru', 'item.coin_copper')} ×1`);
+    expect(telegramHtmlError(text)).toBeNull();
+  });
+
   test('самоиграйка на смене — шутка своего характера (в сводке и в итоге смены)', () => {
     for (const lang of ['ru', 'en']) {
       expect(translate(lang, 'journal.autoplay_work').length).toBeGreaterThanOrEqual(3);

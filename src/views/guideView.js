@@ -8,7 +8,7 @@ const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH } = require('../constants/buildings');
 const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
-const { SCARCITY, RAID } = require('../constants/world');
+const { SCARCITY, RAID, RESERVE_BOOST } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
 const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
@@ -17,11 +17,13 @@ const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp
 const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
-const { OVERLOAD } = require('../constants/recipes');
+const { OVERLOAD, RECIPES } = require('../constants/recipes');
+const { BOOKS } = require('../constants/books');
 const { GEAR } = require('../constants/equipment');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
-const { JOB_POSTS, JOBS } = require('../constants/jobs');
+const { JOB_POSTS, JOBS, EXTRACTION, STEWARD } = require('../constants/jobs');
+const extractionSim = require('../sim/extraction');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -69,7 +71,12 @@ const SECTIONS = Object.freeze({
     lostF: TM.tourist.lostFatigue, souvenir: pct(TM.tourist.souvenirChance), boom: pct(TM.inventor.boomChance), boomF: TM.inventor.boomFatigue,
     courage: TM.coward.courageMinutes, sing: TM.minstrel.singerHours, target: TM.minstrel.targetHours, seek: TM.minstrel.seekRadius
   }),
-  skills: () => ({ mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · ') }),
+  // Книги на папирусе (2026-12-13): цена письма и переписки, рецепт папируса — из констант.
+  skills: (t) => ({
+    mastery: MASTERY_SUCCESSES, milestones: MILESTONES.join(' · '),
+    write: listOf(t, BOOKS.write.cost), copy: listOf(t, BOOKS.copy.cost),
+    papyrusIn: listOf(t, RECIPES.papyrus.inputs), papyrusMin: RECIPES.papyrus.minutes
+  }),
   world: () => ({}),
   house: () => ({
     extra: LAND.extraBuildings, huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
@@ -78,9 +85,19 @@ const SECTIONS = Object.freeze({
   }),
   // Постройки: список собирается из BUILDINGS — цена, строитель, содержание, ночлег, склад (GDD §3.9).
   buildings: (t) => ({ list: buildingLines(t), off: offLines(t) }),
+  // Добывающие постройки (GDD §3.9.4): цена, запас, качество — из BUILDINGS и EXTRACTION.
+  extraction: (t) => {
+    const def = Object.values(BUILDINGS).find((d) => d.extract);
+    return {
+      list: extractionLines(t), boost: RESERVE_BOOST, cost: listOf(t, def.cost), min: def.builder, upkeep: listOf(t, def.upkeep),
+      mineCost: listOf(t, BUILDINGS.copper_mine.cost), mineUpkeep: listOf(t, BUILDINGS.copper_mine.upkeep),
+      xq: EXTRACTION.quality.map(([q, p]) => `${pct(p)} % ${QUALITY_ICON[q]}`).join(' / ')
+    };
+  },
   // Работа и наём (GDD §3.14): должности по постройкам — из JOB_POSTS.
   jobs: (t) => ({
-    posts: jobLines(t), apply: JOBS.applicationHours, quota: JOBS.quotaMinutes / 60, day: JOBS.dayHours,
+    posts: jobLines(t),
+    coin: pct(STEWARD.base), coinStep: String(STEWARD.perPractice * 100 * 100).replace('.', ','), coinMax: pct(STEWARD.max), apply: JOBS.applicationHours, quota: JOBS.quotaMinutes / 60, day: JOBS.dayHours,
     salaryMax: Math.max(...JOBS.salaryAmounts), shift: JOBS.shiftMinutes / 60, round: JOBS.roundMinutes,
     absences: JOBS.absenceLimit, overMax: OVERWORK.max, slow: pct(OVERWORK.slowdown), fail: pct(OVERWORK.failChance),
     sleepAt: AFK.sleepAtFatigue
@@ -100,7 +117,7 @@ const listOf = (t, obj) => Object.entries(obj).map(([k, n]) => `${t(`item.${k}`)
 function buildingLines(t) {
   const out = [];
   for (const [kind, def] of Object.entries(BUILDINGS)) {
-    if (def.disabled || def.upgradeOf) continue;
+    if (def.disabled || def.upgradeOf || def.extract) continue; // добывающие — свой раздел
     const facts = [t('guide.b_cost', { cost: listOf(t, def.cost), min: def.builder })];
     if (def.upkeep) facts.push(t('guide.b_upkeep', { list: listOf(t, def.upkeep) }));
     if (def.shelter) facts.push(t('guide.b_shelter', { n: def.shelter.capacity, rest: pct(def.shelter.restBonus ?? REST.bonus) }));
@@ -115,11 +132,19 @@ function buildingLines(t) {
 
 /** Должность каждой постройки: кто, что делает, порог навыка (числа — из JOB_POSTS). */
 function jobLines(t) {
-  return Object.entries(JOB_POSTS).map(([kind, p]) => {
+  return Object.entries(JOB_POSTS).filter(([, p]) => !p.extract).map(([kind, p]) => { // добывающие — в разделе «Добыча»
     const req = p.skill ? t('job.req_skill', { skill: t(`skill.${p.skill}`), min: p.minPractice }) : t('job.req_none');
     const perk = p.perk ? ` · ${t('job.req_perk', { perk: t(`job.perk_${p.perk}`) })}` : '';
     return `• <b>${t(`building.${kind}`)}</b> — ${t(`job.post_${p.post}`)} (${req}${perk}): ${t(`job.duty_${p.post}`)}`;
   }).join('\n');
+}
+
+/** Добывающие постройки (GDD §3.9.4): ресурс, работник с навыком, где ставится — из BUILDINGS и JOB_POSTS. */
+function extractionLines(t) {
+  return Object.entries(BUILDINGS).filter(([, d]) => d.extract).map(([kind, d]) => t('guide.x_line', {
+    kind: t(`building.${kind}`), item: t(`item.${d.extract.item}`), post: t(`job.post_${JOB_POSTS[kind].post}`),
+    skill: t(`skill.${JOB_POSTS[kind].skill}`), terrains: extractionSim.terrainsFor(kind).map((x) => t(`terrain.${x}`)).join(', ')
+  })).join('\n');
 }
 
 /** Постройки, которые пока не закладываются. */
@@ -137,4 +162,4 @@ function guideView(lang) {
   return Object.keys(SECTIONS).map((key) => ({ key, title: t(`guide.title_${key}`), text: t(`guide.text_${key}`, SECTIONS[key](t)) }));
 }
 
-module.exports = { SECTIONS, guideView, buildingLines, jobLines, offLines };
+module.exports = { SECTIONS, guideView, buildingLines, jobLines, extractionLines, offLines };

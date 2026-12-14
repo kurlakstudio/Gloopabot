@@ -264,28 +264,46 @@ function frostCorners(ctx, W, H, rand) {
  * Сезонный тон и погода поверх острова (под значками, подписями и плашкой).
  * @param {object} deps { loadAsset, seededRandom }
  */
-function drawAtmosphere(ctx, scene, { loadAsset, seededRandom }) {
+function drawAtmosphere(ctx, scene, deps) {
+  drawAtmosphereTint(ctx, scene);
+  drawAtmosphereEffects(ctx, scene, deps);
+}
+
+// Затемнение кадра непогодой (multiply): цвет и сила.
+const WEATHER_SHADE = {
+  rain: [150, 165, 190, 0.35],
+  storm: [110, 120, 150, 0.5]
+};
+
+/**
+ * Тон кадра: сезон и затемнение непогодой — заливки на весь кадр. Слой земли для сайта (layer
+ * 'ground') рисует только его, а объекты в браузере красятся frameTint — тем же умножением.
+ */
+function drawAtmosphereTint(ctx, scene) {
+  const c = scene.climate;
+  if (!c) return;
+  drawSeasonGrade(ctx, scene);
+  const shade = WEATHER_SHADE[c.weather];
+  if (!shade) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = `rgba(${shade[0]}, ${shade[1]}, ${shade[2]}, ${shade[3]})`;
+  ctx.fillRect(0, 0, scene.width, scene.height);
+  ctx.restore();
+}
+
+/** Погода поверх кадра без заливок тона: лучи, рябь, струи, тучи, молния, туман, марево, иней. */
+function drawAtmosphereEffects(ctx, scene, { loadAsset, seededRandom }) {
   const c = scene.climate;
   if (!c) return;
   const { width: W, height: H } = scene;
   const rand = seededRandom((Math.floor(c.weatherFrom / 1000) ^ Math.imul(scene.center.q + 7, 2654435761) ^ scene.center.r) >>> 0);
-  drawSeasonGrade(ctx, scene);
   const top = scene.climateTop ?? 120;
   if (c.weather === 'clear') sunRays(ctx, W, H, c.season === 'summer');
   else if (c.weather === 'rain') {
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = 'rgba(150, 165, 190, 0.35)';
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
     ripples(ctx, scene, rand);
     streaks(ctx, rand, W, H, 520, 0.32, 26);
   } else if (c.weather === 'storm') {
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = 'rgba(110, 120, 150, 0.5)';
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
     ripples(ctx, scene, rand);
     stormClouds(ctx, W, rand, loadAsset, top);
     lightning(ctx, rand, W, top + 70, top + 200);
@@ -293,6 +311,24 @@ function drawAtmosphere(ctx, scene, { loadAsset, seededRandom }) {
   } else if (c.weather === 'fog') fogBanks(ctx, scene, rand, loadAsset);
   else if (c.weather === 'heat') heatGlare(ctx, W, H);
   else if (c.weather === 'frost') frostCorners(ctx, W, H, rand);
+}
+
+// Сезонный тон, которым красится объект поверх (multiply): зимой — холодный; тёплые тона весны,
+// лета и осени — overlay/soft-light с силой ~0,1, на объектах почти не видны — без окраски.
+const SEASON_SHADE = { winter: [165, 178, 196, 0.30] };
+
+/**
+ * Цвет умножения для объектов, которые сайт рисует поверх слоя земли (спрайты в браузере): то же,
+ * что заливки drawAtmosphereTint делают с объектами на полной картинке. Белый — без окраски.
+ * @returns {string} '#rrggbb'
+ */
+function frameTint(climate) {
+  const k = [1, 1, 1];
+  for (const shade of [SEASON_SHADE[climate?.season], WEATHER_SHADE[climate?.weather]]) {
+    if (!shade) continue;
+    for (let i = 0; i < 3; i++) k[i] *= 1 - shade[3] + (shade[3] * shade[i]) / 255;
+  }
+  return `#${k.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 
 // ── Значки плашки (рисунок кодом: эмодзи canvas не рисует) ──────────────────
@@ -467,4 +503,4 @@ function drawClimateBadge(ctx, scene, { font, ink }) {
   ctx.restore();
 }
 
-module.exports = { recolorPixels, drawAtmosphere, drawClimateBadge, SEASON_LOOK };
+module.exports = { recolorPixels, drawAtmosphere, drawAtmosphereTint, drawAtmosphereEffects, frameTint, drawClimateBadge, SEASON_LOOK };

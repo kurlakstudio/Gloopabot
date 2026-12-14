@@ -67,12 +67,14 @@ function createMovementService({ database, clock, random = Math.random }) {
       if (!plan) throw new MovementError('no_path');
 
       await events.cancelEvent(db, slime.activity_event_id);
-      const dueAt = new Date(clock.now().getTime() + plan.firstStepMs);
+      const stepAt = clock.now();
+      const dueAt = new Date(stepAt.getTime() + plan.firstStepMs);
       const eventId = await events.scheduleEvent(db, {
         type: STEP_EVENT, dueAt, payload: { slimeId }
       });
-      // dir — шаг стрелкой (на экране «Шаг на запад»); next_at — когда слайм будет в следующей клетке.
-      const activity = { ...plan.activity, dir, next_at: dueAt.toISOString() };
+      // dir — шаг стрелкой (на экране «Шаг на запад»); next_at — когда слайм будет в следующей клетке;
+      // step_at — когда этот шаг начался (анимация хода на сайте).
+      const activity = { ...plan.activity, dir, step_at: stepAt.toISOString(), next_at: dueAt.toISOString() };
       await players.updateSlimeState(db, slimeId, {
         q: slime.q, r: slime.r, activity, activityEventId: eventId
       });
@@ -166,13 +168,14 @@ function createMovementService({ database, clock, random = Math.random }) {
       return 'done';
     }
 
-    const dueAt = new Date(clock.now().getTime() + result.nextStepMs);
+    const stepAt = clock.now();
+    const dueAt = new Date(stepAt.getTime() + result.nextStepMs);
     const nextEventId = await events.scheduleEvent(db, {
       type: STEP_EVENT, dueAt, payload: { slimeId: slime.id }
     });
     await players.updateSlimeState(db, slime.id, {
       q: result.position.q, r: result.position.r,
-      activity: { ...result.activity, next_at: dueAt.toISOString() }, activityEventId: nextEventId
+      activity: { ...result.activity, step_at: stepAt.toISOString(), next_at: dueAt.toISOString() }, activityEventId: nextEventId
     });
     return 'done';
   }

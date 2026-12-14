@@ -50,6 +50,19 @@ function inventoryFits(items, typeKey, quantity, limits = INVENTORY) {
   return null;
 }
 
+/**
+ * Сколько штук typeKey ещё влезет в инвентарь (пожелание игрока 2026-12-13: со склада — сколько
+ * влезет, а не отказ). 0 — нет места (вес или новый вид без свободной ячейки); Infinity — невесомое.
+ */
+function inventoryRoom(items, typeKey, limits = INVENTORY) {
+  const stacks = new Set(items.map((i) => i.type_key));
+  if (!stacks.has(typeKey) && stacks.size >= limits.baseSlots) return 0;
+  const w = ITEM_TYPES[typeKey].weight;
+  if (!(w > 0)) return Infinity;
+  const weight = items.reduce((s, i) => s + ITEM_TYPES[i.type_key].weight * i.quantity, 0);
+  return Math.max(0, Math.floor((limits.baseWeightKg - weight + 1e-9) / w));
+}
+
 function inventoryLoad(items) {
   return {
     weight: items.reduce((s, i) => s + ITEM_TYPES[i.type_key].weight * i.quantity, 0),
@@ -96,5 +109,5 @@ function hasNaturalQuality(typeKey) {
 }
 
 module.exports = {
-  gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
+  gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryRoom, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
 };

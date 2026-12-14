@@ -10,6 +10,7 @@ const land = require('../repositories/land');
 const world = require('../repositories/world');
 const buildingSim = require('../sim/building');
 const inspirationSim = require('../sim/inspiration');
+const extractionSim = require('../sim/extraction');
 const worldFeed = require('./worldFeedService');
 const houseService = require('./houseService');
 const realmService = require('./realmService');
@@ -23,7 +24,7 @@ const DAY = 24 * 60 * 60 * 1000;
 class LandError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // starter_zone | owned | not_owner | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | dead
+    this.code = code; // starter_zone | owned | not_owner | wrong_terrain | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | dead
     this.details = details;
   }
 }
@@ -35,7 +36,8 @@ function names(t) {
 /** Можно ли ставить вид в квартал города (без усадьбы, ратуши, шалаша, фермы и выключенных). */
 function quarterKind(kind) {
   const def = BUILDINGS[kind];
-  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !QUARTERS.excluded.includes(kind);
+  // Добывающим постройкам нужна своя местность (GDD §3.9.4) — в кварталы города они не встают.
+  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !def.extract && !QUARTERS.excluded.includes(kind);
 }
 
 /** Кварталы ратуши: постройки в них, сколько занято и сколько положено по размеру поселения. */
@@ -85,6 +87,8 @@ async function siteCheck(db, slime, kind, at = { q: slime.q, r: slime.r }, { loc
     if (buildings.some((b) => b.kind === kind && b.house_id === slime.house_id)) throw new LandError('already_site');
   } else {
     if (t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
+    // Добывающая постройка — только на клетке своей местности (GDD §3.9.4).
+    if (!extractionSim.fitsTerrain(kind, cell.terrain)) throw new LandError('wrong_terrain', { terrains: extractionSim.terrainsFor(kind) });
     // Ратуша (слой 9d): одна на территорию, в лимит не входит и снимает его.
     const hall = buildings.find((b) => b.kind === 'town_hall' && !b.upgrade_of);
     if (BUILDINGS[kind].townHall && hall) throw new LandError('has_hall');
@@ -137,7 +141,9 @@ async function deliver(db, slime, buildingId, only = null) {
   const owner = await players.getSlimeOwner(db, slime.id);
   await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'build.delivered', params: { kind: b.kind, moved } });
   // Чужая стройка — хозяину «тебе сдали материалы» (GDD §3.9.2, не чаще раза в N ч).
-  await require('./buildHelpService').notifyHelp(db, b, slime, 'delivered', { moved, now: new Date() });
+  const now = new Date();
+  await require('./buildHelpService').notifyHelp(db, b, slime, 'delivered', { moved, now });
+  await require('./buildHelpService').practiceHelp(db, b, slime, now); // «Поручения» за помощь (GDD §5.2)
   return moved;
 }
 
@@ -178,6 +184,8 @@ async function completeBuilding(db, building, now) {
   }
   await land.clearSiteStock(db, building.id);
   await land.setStatus(db, building.id, 'active', { completedAt: now, durability: def.durability });
+  // Добывающая постройка: запас её ресурса на территории — сразу ×2 (GDD §3.9.4).
+  if (def.extract) await require('../repositories/reserves').lockReserve(db, building.territory_id, def.extract.resource);
   const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });
   const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
   // Построил на захваченной земле — срок закрепления выполнен (слой 9b).

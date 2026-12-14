@@ -431,6 +431,58 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(ctx.out.replies.length).toBe(n);
   });
 
+  test('склад: не влезает в сумку — берётся сколько влезет (пожелание игрока 2026-12-13)', async () => {
+    const s = await slimeAt(cells[5]);
+    await land.setOwner(database, cells[5].territory_id, s.house_id, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE status <> 'ruined'");
+    const st = await built('storage', cells[5], s.house_id);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const combat = createCombatService({ database, clock, rng: zeroRng });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(s.userId);
+
+    // На складе 25 камня (3 кг), в сумке 1 глина: влезает 9 камней (29 кг).
+    await houseService.income(database, s.house_id, cells[5].territory_id, 'stone', 25);
+    await give(s, 'clay', 1);
+    const [stone] = await houseService.listStorage(database, st.id);
+    await bot.sendCallback(ctx, `h:tk:${stone.id}:all:${st.id}`);
+    expect(ctx.out.answers.at(-1)).toContain('влезло только');
+    expect(ctx.out.answers.at(-1)).toContain('×9 из 25');
+    expect(await count(s, 'stone')).toBe(9);
+    expect(await count(s, 'clay')).toBe(1);
+    const [left] = await houseService.listStorage(database, st.id);
+    expect(Number(left.quantity)).toBe(16);
+
+    // Совсем некуда — отказ, как раньше (регрессия), со склада ничего не ушло.
+    await bot.sendCallback(ctx, `h:tk:${left.id}:1:${st.id}`);
+    expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true, text: 'В сумке не хватит места.' });
+    expect(await count(s, 'stone')).toBe(9);
+
+    // Влезает целиком — всплывашки нет (регрессия): глину кладём и берём обратно.
+    const [clay] = (await items.listInventory(database, s.id)).filter((i) => i.type_key === 'clay');
+    await database.transaction((db) => houseService.putToStorage(db, s, clay.id, 1, st.id));
+    const clayStack = (await houseService.listStorage(database, st.id)).find((i) => i.type_key === 'clay');
+    await bot.sendCallback(ctx, `h:tk:${clayStack.id}:all:${st.id}`);
+    expect(ctx.out.answers.at(-1)).toBeUndefined();
+    expect(await count(s, 'clay')).toBe(1);
+
+    // Числом текстом: выбросили 3 камня — просим 10, приходит 3 и сказано, сколько просили.
+    const [bagStone] = (await items.listInventory(database, s.id)).filter((i) => i.type_key === 'stone');
+    await database.transaction((db) => houseService.dropItem(db, s, bagStone.id, 3));
+    await bot.sendCallback(ctx, `h:tn:${left.id}:${st.id}`);
+    await bot.sendText(ctx, '10');
+    expect(ctx.out.replies.at(-1).text).toContain('×3 из 10');
+    expect(await count(s, 'stone')).toBe(9);
+    // Сумка полна — тот же отказ и текстом (регрессия).
+    await bot.sendCallback(ctx, `h:tn:${left.id}:${st.id}`);
+    await bot.sendText(ctx, '50');
+    expect(ctx.out.replies.at(-1).text).toContain('В сумке не хватит места');
+  });
+
   test('шалаш (GDD §3.9.4): клетку не занимает; через 7 дней сносится сам — склад на склад рода, одно сообщение', async () => {
     const { LAND } = require('../../src/constants/buildings');
     const s = await slimeAt(cells[5]);

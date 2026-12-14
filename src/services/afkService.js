@@ -20,6 +20,7 @@ const marketService = require('./marketService');
 const questService = require('./questService');
 const warService = require('./warService');
 const jobService = require('./jobService');
+const { practice } = require('./practice');
 const tutorial = require('./tutorialService');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
@@ -150,6 +151,25 @@ function newsPayload(slime, top, n, random = Math.random) {
   };
 }
 
+/**
+ * Сообщение адресату серенады (GDD §3.5.7): один из вариантов `autoplay_serenade` (пожелание игрока
+ * 2026-12-13: «надо 30 разных шуток»). «Из рода …» опускается, если род зовут как певца.
+ * @param {{ name: string, emoji?: string }} singer
+ * @param {string|undefined} houseName
+ * @param {{ id: number, name: string }} target
+ */
+function serenadePayload(singer, houseName, target, random = Math.random) {
+  const house = houseName || singer.name;
+  return {
+    key: 'autoplay.serenade_variant', slimeId: target.id,
+    params: {
+      singer: `${singer.emoji ? `${singer.emoji} ` : ''}${singer.name}`, house, name: target.name,
+      from: house === singer.name ? '' : { key: 'autoplay.serenade_from', params: { house } }
+    },
+    joke: { key: 'autoplay_serenade', i: Math.floor(random() * 1e6) }
+  };
+}
+
 function createAfkService({ database, clock, movement, activity, combat, random = Math.random }) {
   const masteredSet = (skills) => new Set(skills.filter((s) => s.mastered_at).map((s) => s.skill));
 
@@ -197,8 +217,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         for (const it of (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource)) {
           if (need <= 0) break;
           const q = Math.min(need, it.quantity);
-          await houseService.takeFromStorage(db, s, it.id, q);
-          need -= q;
+          const got = await houseService.takeFromStorage(db, s, it.id, q);
+          need -= got.quantity;
+          if (got.quantity < q) break; // сумка полна — больше не унести
         }
       } else if (a.type === 'sell') {
         const it = (await items.listInventory(db, s.id)).find((i) => i.type_key === a.resource);
@@ -569,13 +590,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       await events.addJournalEntry(db, {
         houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.sang', params: { to_house: owner.house_id, to_name: target.name }
       });
-      await events.enqueueMessage(db, {
-        chatId: owner.user_id,
-        payload: {
-          key: 'autoplay.serenade', slimeId: target.id,
-          params: { singer: `${slime.emoji ? `${slime.emoji} ` : ''}${slime.name}`, house: h?.name || slime.name, name: target.name }
-        }
-      });
+      // Серенада чужому роду — практика «Поручений» (GDD §5.2); самоиграйка — без освоения.
+      await practice(db, slime, 'questing', { manual: false, now });
+      await events.enqueueMessage(db, { chatId: owner.user_id, payload: serenadePayload(slime, h?.name, target, random) });
     });
   }
 
@@ -906,8 +923,8 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
     addStep, deleteStep, toggleRepeat, toggleSeason, setSeasons, setStockCondition, cycleStopHp, setStopHp, renameScenario, setReaction,
     cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
-    autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, THINK_EVENT, AUTOPLAY_TICK
+    autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, sing, THINK_EVENT, AUTOPLAY_TICK
   };
 }
 
-module.exports = { createAfkService, AfkError, NEWS_ORDER, newsPayload, THINK_EVENT, AUTOPLAY_TICK, scheduleThink, inspirationActive, resolveGoTargets };
+module.exports = { createAfkService, AfkError, NEWS_ORDER, newsPayload, serenadePayload, THINK_EVENT, AUTOPLAY_TICK, scheduleThink, inspirationActive, resolveGoTargets };

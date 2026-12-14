@@ -16,6 +16,9 @@ const { BUILDINGS, TAVERN, UPKEEP, REST, LAND } = require('../constants/building
 const { INSPIRATION } = require('../constants/inspiration');
 
 const STORAGE = 'storage';
+// Постройки со складом: склад рода, усадьба, шалаш, добывающие (их склад — только свой ресурс).
+const STORAGE_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].storage));
+const EXTRACTION_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].extract));
 const UPKEEP_EVENT = 'world.upkeep';
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -23,7 +26,7 @@ const DAY = 24 * HOUR;
 class HouseError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // no_storage | full | no_item | no_room | not_here | no_access | capacity | no_coins | season | field_empty | field_full | no_seed | already_watered
+    this.code = code; // no_storage | full | only_kind | no_item | no_room | not_here | no_access | capacity | no_coins | season | field_empty | field_full | no_seed | already_watered
     this.details = details;
   }
 }
@@ -54,7 +57,17 @@ async function storagesHere(db, slime) {
     );
     if (rows[0]) list.push(rows[0]);
   }
-  return list;
+  // Склад добывающей постройки на этой клетке — последним: он только для своего ресурса (GDD §3.9.4).
+  const { rows: extract } = await db.query(
+    "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = ANY($3::text[]) AND house_id = $4 AND status = 'active' ORDER BY id",
+    [slime.q, slime.r, EXTRACTION_KINDS, slime.house_id]
+  );
+  return [...list, ...extract];
+}
+
+/** Единственный вид, который принимает склад постройки (добывающая — свой ресурс), или null. */
+function storageOnly(b) {
+  return BUILDINGS[b.kind]?.storage?.only || null;
 }
 
 /**
@@ -64,11 +77,12 @@ async function storagesHere(db, slime) {
 async function storageHere(db, slime, storageId = null) {
   const list = await storagesHere(db, slime);
   if (storageId) return list.find((b) => Number(b.id) === Number(storageId)) || null;
-  return list[0] || null;
+  return list.find((b) => !storageOnly(b)) || null; // главный — склад для всего
 }
 
 /** Ключ подписи кнопки склада по виду постройки. */
 function storageButtonKey(b) {
+  if (storageOnly(b)) return 'house.btn_extract_storage';
   return b.kind === 'hut' ? 'house.btn_hut_storage' : b.kind === 'manor' ? 'house.btn_manor_storage' : 'house.btn_storage';
 }
 
@@ -97,6 +111,8 @@ async function putToStorage(db, slime, itemId, quantity, storageId = null) {
   );
   const item = rows[0];
   if (!item) throw new HouseError('no_item');
+  // Склад добывающей постройки — «готовая продукция»: только свой ресурс (GDD §3.9.4).
+  if (storageOnly(st) && storageOnly(st) !== item.type_key) throw new HouseError('only_kind', { only: storageOnly(st) });
   const content = await listStorage(db, st.id);
   const types = new Set(content.map((i) => i.type_key));
   if (!types.has(item.type_key) && types.size >= (await storageSlots(db, st))) throw new HouseError('full');
@@ -122,20 +138,25 @@ async function dropItem(db, slime, itemId, quantity) {
   return { typeKey: item.type_key, quantity: q };
 }
 
-/** Взять со склада в сумку. */
+/**
+ * Взять со склада в сумку. Не влезает всё — берётся сколько влезет (пожелание игрока 2026-12-13);
+ * не влезает ни одной — no_room. @returns {{ typeKey, quantity, quality, asked }} asked — сколько просили
+ */
 async function takeFromStorage(db, slime, itemId, quantity, storageId = null) {
   const st = await storageHere(db, slime, storageId);
   if (!st) throw new HouseError('no_storage');
   const { rows } = await db.query('SELECT * FROM items WHERE id = $1 AND container_type = $2 AND container_id = $3 FOR UPDATE', [itemId, STORAGE, st.id]);
   const item = rows[0];
   if (!item) throw new HouseError('no_item');
-  const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
-  if (gathering.inventoryFits(await items.listInventory(db, slime.id), item.type_key, q, await items.inventoryLimits(db, slime.id))) throw new HouseError('no_room');
+  const asked = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
+  const room = gathering.inventoryRoom(await items.listInventory(db, slime.id), item.type_key, await items.inventoryLimits(db, slime.id));
+  const q = Math.min(asked, room);
+  if (q < 1) throw new HouseError('no_room');
   // Часть стопки отделяется «в пути» и сразу ложится в сумку (сливаясь с такой же стопкой).
   const movedId = await trades.moveItem(db, item, q, 'transit', st.id);
   const moved = (await db.query('SELECT * FROM items WHERE id = $1', [movedId])).rows[0];
   await trades.deliver(db, { ...moved, quantity: Number(moved.quantity) }, { slimeId: slime.id, houseId: slime.house_id });
-  return { typeKey: item.type_key, quantity: q, quality: item.quality };
+  return { typeKey: item.type_key, quantity: q, quality: item.quality, asked };
 }
 
 async function addToContainer(db, containerType, containerId, typeKey, quantity, quality = 3) {
@@ -415,7 +436,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   storageSlots, dropItem,
-  HouseError, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, storagesHere, storageButtonKey, listStorage, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

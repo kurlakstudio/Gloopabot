@@ -22,6 +22,7 @@ const SKILLS = Object.freeze({
   sweeping:    { branch: 'work' },     // городское дело «дворник» (слой 9d)
   healing:     { branch: 'work' },     // городское дело «лекарь» (слой 9d)
   questing:    { branch: 'social' },
+  management:  { branch: 'social' },  // смотритель усадьбы: шанс медной монеты (GDD §3.14.3)
   persuasion:  { branch: 'social' },
   tactics:     { branch: 'pvp' },
   ambush:      { branch: 'pvp' },

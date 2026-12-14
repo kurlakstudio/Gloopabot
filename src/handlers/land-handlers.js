@@ -17,6 +17,7 @@ const land = require('../repositories/land');
 const realm = require('../repositories/realm');
 const items = require('../repositories/items');
 const buildingSim = require('../sim/building');
+const extractionSim = require('../sim/extraction');
 const inspirationRepo = require('../repositories/inspiration');
 const landService = require('../services/landService');
 const { ActivityError } = require('../services/activityService');
@@ -128,8 +129,10 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       .find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of && b.status === 'active' && b.house_id === slime.house_id);
     const quarters = hall ? await landService.quartersOf(database, hall) : null;
     const lines = [quarters ? ctx.t('land.quarter_title', { used: quarters.used, max: quarters.max }) : ctx.t('land.new_title')];
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
     for (const [kind, def] of Object.entries(BUILDINGS)) {
       if (def.claims || def.upgradeOf || def.disabled) continue;
+      if (!extractionSim.fitsTerrain(kind, cell?.terrain)) continue; // добывающая — только на своей местности (GDD §3.9.4)
       if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
       const cost = Object.entries(def.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
       lines.push(ctx.t('land.new_line', { kind: ctx.t(`building.${kind}`), desc: ctx.t(`building.desc_${kind}`), cost, min: def.builder }));
