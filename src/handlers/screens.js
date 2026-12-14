@@ -138,10 +138,26 @@ async function buildingsHereLine(db, ctx, slime) {
   return ctx.t('slimes.buildings_here', { list: parts.join(', ') }).trim();
 }
 
+/** Значок отметки состояния в переключателе (GDD §8.6 п. 4); слова для незрячих — slimes.switch_<состояние>. */
+const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', idle: '😌' };
+
+/**
+ * Состояние слайма для переключателя (GDD §8.6 п. 4) — одна отметка по важности: в беде (гибель,
+ * бой, здоровье < 30 %), иначе спит, иначе без дела (нет занятия и АФК выключен); занят — null.
+ */
+function switcherState(s, now = new Date()) {
+  const max = needs.maxStats(s.food_slots, now);
+  const hp = s.state === 'dead' ? 0 : needs.currentHp({ hp: s.hp, hpAt: s.hp_at, max: max.hp, now, sickUntil: s.sick_until });
+  if (s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3) return 'trouble';
+  if (s.activity?.type === 'sleep') return 'sleep';
+  if (!s.activity && !s.afk) return 'idle';
+  return null;
+}
+
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * у слайма в беде (бой, гибель, здоровье < 30 %) — «⚠️». Нажатие — тот же раздел у другого
- * слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
+ * после значка — отметка состояния (⚠️ в беде, 💤 спит, 😌 без дела). Нажатие — тот же раздел у
+ * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
  */
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
   const all = await players.listSlimesOfHouse(db, slime.house_id);
@@ -152,13 +168,11 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
   const start = Math.min(Math.max(0, idx - Math.floor(SWITCHER_MAX / 2)), Math.max(0, all.length - SWITCHER_MAX));
   const shown = all.slice(start, start + SWITCHER_MAX);
   shown.forEach((s, i) => {
-    const max = needs.maxStats(s.food_slots, now);
-    const hp = s.state === 'dead' ? 0 : needs.currentHp({ hp: s.hp, hpAt: s.hp_at, max: max.hp, now, sickUntil: s.sick_until });
-    const trouble = s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3;
+    const state = switcherState(s, now);
     // Режим для незрячих (GDD §8.4): имя и слова вместо одних значков, по одному в ряд.
     const label = ctx.accessible
-      ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${trouble ? ` — ${ctx.t('slimes.switch_trouble')}` : ''}`
-      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${trouble ? '⚠️' : ''}`;
+      ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${state ? ` — ${ctx.t(`slimes.switch_${state}`)}` : ''}`
+      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${state ? SWITCHER_MARKS[state] : ''}`;
     // Выбранный — зелёной кнопкой (Bot API 9.4, style: success); старые клиенты покажут без цвета.
     if (s.id === slime.id) kb.add({ text: label, callback_data: `m:${section}@${s.id}`, style: 'success' });
     else kb.text(label, `m:${section}@${s.id}`);
@@ -739,5 +753,5 @@ function tl0skills(ctx) {
 }
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can
+  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherState, SWITCHER_MARKS
 };

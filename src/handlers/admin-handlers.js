@@ -4,7 +4,9 @@
 // Доступ — по ADMIN_IDS (src/utils/admin.js); остальным команды молча не отвечают.
 
 const players = require('../repositories/players');
-const { rerollSlimeName, normalizeSlimeName } = require('../services/playerService');
+const { rerollSlimeName, normalizeSlimeName, uniqueRandomName } = require('../services/playerService');
+const world = require('../repositories/world');
+const { NEXT_SLIME } = require('../constants/inspiration');
 const { normalizeLanguage } = require('../locales');
 const { isAdmin } = require('../utils/admin');
 const { escapeHtml } = require('../utils/html');
@@ -162,6 +164,18 @@ function parseHpArgs(arg) {
   if (!/^\d+$/.test(a)) return null;
   const n = Number(a);
   return n >= 1 && n <= ADMIN_HP_MAX ? n : null;
+}
+
+/**
+ * Аргумент /admin_slimes: сколько слаймов должно быть в роду, 2..NEXT_SLIME.maxSlimes (по умолчанию 2).
+ * @returns {number|null} null — неверный аргумент
+ */
+function parseSlimesArgs(arg) {
+  const a = String(arg || '').trim();
+  if (!a) return 2;
+  if (!/^\d+$/.test(a)) return null;
+  const n = Number(a);
+  return n >= 2 && n <= NEXT_SLIME.maxSlimes ? n : null;
 }
 
 function registerAdminHandlers(bot, { database, combat = null, digest = null, afk = null }) {
@@ -372,6 +386,37 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await players.updateSlimeNeeds(database, slime.id, { hp, hp_at: now });
     logAdminAction(ctx, 'hp', { slimeId: slime.id, hp });
     await ctx.reply(ctx.t('admin.hp_done', { n: hp, max: needs.maxStats(slime.food_slots, now).hp }));
+  }));
+
+  // /admin_slimes [n] — в роду вызвавшего не меньше n слаймов (по умолчанию 2): недостающие рождаются
+  // в случайной клетке стартовой зоны, выбранный не меняется; хватает — «уже». Проверить переключатель
+  // слаймов и его отметки (GDD §8.6) без порога нового слайма.
+  bot.command('admin_slimes', adminOnly(async (ctx) => {
+    const n = parseSlimesArgs(ctx.match);
+    if (n === null) {
+      await ctx.reply(ctx.t('admin.slimes_usage', { max: NEXT_SLIME.maxSlimes }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const house = user ? await players.getHouseByUser(database, ctx.from.id) : null;
+    if (!house) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const created = await database.transaction(async (db) => {
+      await db.query('SELECT id FROM houses WHERE id = $1 FOR UPDATE', [house.id]);
+      const have = (await players.listSlimesOfHouse(db, house.id)).length;
+      const born = [];
+      for (let i = have; i < n; i++) {
+        const spawn = await world.getRandomSpawnCell(db);
+        born.push(await players.createSlime(db, { houseId: house.id, name: await uniqueRandomName(db, user.language, Math.random), q: spawn.q, r: spawn.r }));
+      }
+      return born;
+    });
+    logAdminAction(ctx, 'slimes', { houseId: house.id, n, created: created.map((x) => x.id) });
+    await ctx.reply(created.length
+      ? ctx.t('admin.slimes_done', { n, names: created.map((x) => escapeHtml(x.name)).join(', ') })
+      : ctx.t('admin.slimes_already', { n }), { parse_mode: 'HTML' });
   }));
 
   // /admin_starter — выбранный (свободный) слайм встаёт в центр стартовой зоны: проверить
@@ -620,4 +665,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, adminOnly };

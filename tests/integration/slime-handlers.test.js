@@ -698,6 +698,13 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(top.find((x) => x.callback_data === `m:map@${a.id}`).style).toBe('success');
     expect(top.find((x) => x.callback_data === `m:map@${b.id}`).style).toBeUndefined();
     expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toContain('🪵');
+    // Отметка состояния (GDD §8.6 п. 4, пожелание игрока 2026-12-14): B без дела — «😌», спит — «💤».
+    expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵😌');
+    await database.query("UPDATE slimes SET activity = $2 WHERE id = $1", [b.id, { type: 'sleep', started_at: new Date().toISOString(), minutes: 60 }]);
+    const slept = await press('m:map');
+    const top2 = (slept.out.edits.at(-1) || slept.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0];
+    expect(top2.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵💤');
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
     await press(`m:map@${b.id}`);
     expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);
     // Сводка: по кнопке на каждого слайма из записей.
@@ -1094,6 +1101,40 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCommand(stranger, 'admin_hp');
     expect(stranger.out.replies).toHaveLength(0);
     expect(Number((await players.getSlime(database, sid)).hp)).toBe(strangerHp);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
+  test('/admin_slimes: в роду не меньше n слаймов (по умолчанию 2), выбранный тот же, повтор — «уже»; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2077';
+    const { ensurePlayer } = require('../../src/services/playerService');
+    const me = await ensurePlayer(database, { userId: 2077, firstName: 'S', language: 'ru' });
+    const admin = createCtx(2077);
+    const count = async () => (await players.listSlimesOfHouse(database, me.slime.house_id)).length;
+    expect(await count()).toBe(1);
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_slimes');
+    expect(admin.out.replies.pop().text).toMatch(/^🐣 В роду теперь 2 слаймов, родились: .+\.$/);
+    expect(await count()).toBe(2);
+    expect((await players.getUser(database, 2077)).selected_slime_id).toBe(me.slime.id);
+    await bot.sendCommand(admin, 'admin_slimes');
+    expect(admin.out.replies.pop().text).toBe('🐣 В роду уже не меньше 2 слаймов.');
+    expect(await count()).toBe(2);
+    admin.match = '3';
+    await bot.sendCommand(admin, 'admin_slimes');
+    expect(await count()).toBe(3);
+    admin.match = '1';
+    await bot.sendCommand(admin, 'admin_slimes');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_slimes');
+    expect(await count()).toBe(3);
+
+    const stranger = createCtx(2001);
+    const strangerHouse = (await players.getSlime(database, (await players.getUser(database, 2001)).selected_slime_id)).house_id;
+    const before = (await players.listSlimesOfHouse(database, strangerHouse)).length;
+    stranger.match = '5';
+    await bot.sendCommand(stranger, 'admin_slimes');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await players.listSlimesOfHouse(database, strangerHouse)).length).toBe(before);
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
