@@ -64,3 +64,27 @@ describe('значки внимания над слаймом', () => {
     expect(slimeAttention({ state: 'alive', activity: { type: 'gather' }, fatigue: 10 })).toEqual([]);
   });
 });
+
+describe('режим стройки: каталог и кандидаты', () => {
+  const { catalog, candidate } = require('../../src/views/buildView');
+  const { BUILDINGS } = require('../../src/constants/buildings');
+
+  test('каталог — без выключенных и улучшений; сначала земля (усадьба, шалаш)', () => {
+    const kinds = catalog();
+    expect(kinds.map((k) => k.kind)).not.toContain('mint');
+    expect(kinds.filter((k) => BUILDINGS[k.kind].upgradeOf)).toEqual([]);
+    expect(kinds.slice(0, 2).map((k) => k.kind).sort()).toEqual(['hut', 'manor']);
+    expect(kinds.find((k) => k.kind === 'storage')).toMatchObject({ group: 'building', cost: BUILDINGS.storage.cost, builder: BUILDINGS.storage.builder });
+  });
+
+  test('кандидаты по владельцу: усадьба — ничья вне стартовой; шалаш — и в стартовой; постройка — своя', () => {
+    const free = { territory_id: 1, owner_house_id: null, is_starter_zone: false };
+    const starter = { territory_id: 2, owner_house_id: null, is_starter_zone: true };
+    const mine = { territory_id: 3, owner_house_id: 10, is_starter_zone: false };
+    const theirs = { territory_id: 4, owner_house_id: 11, is_starter_zone: false };
+    expect([free, starter, mine, theirs].map((c) => candidate('manor', c, 10))).toEqual([true, false, true, false]);
+    expect([free, starter, mine, theirs].map((c) => candidate('hut', c, 10))).toEqual([true, true, true, false]);
+    expect([free, starter, mine, theirs].map((c) => candidate('storage', c, 10))).toEqual([false, false, true, false]);
+    expect(candidate('storage', { territory_id: null }, 10)).toBe(false);
+  });
+});

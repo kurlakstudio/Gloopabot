@@ -47,37 +47,35 @@ async function quartersOf(db, hall) {
   return { buildings: rows, used: rows.length, max: QUARTERS.slots[size] || 0 };
 }
 
-/** Заложить постройку в квартале ратуши (слайм на её клетке). */
-async function startQuarterSite(db, slime, t, hall, kind) {
-  if (hall.house_id !== slime.house_id || t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
-  if (hall.status !== 'active') throw new LandError('cell_taken');
-  if (!quarterKind(kind)) throw new LandError('not_in_quarter');
-  const q = await quartersOf(db, hall);
-  if (q.buildings.some((x) => x.kind === kind)) throw new LandError('quarter_kind');
-  if (q.used >= q.max) throw new LandError('quarters_full', { max: q.max });
-  const site = await land.createBuilding(db, { territoryId: t.id, q: hall.q, r: hall.r, kind, houseId: slime.house_id, quarterOf: hall.id });
-  await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
-  await worldFeed.onSiteStarted(db, site, t);
-  return site;
-}
-
-/** Заложить постройку на клетке слайма. На ничьей земле — только усадьба. */
-async function startSite(db, slime, kind) {
+/**
+ * Проверка «можно ли заложить вид kind на клетке at» по правилам GDD §3.9.1, §3.9.4, §3.9.6 — без
+ * записи. Бросает LandError с тем же кодом, что закладка. lock — блокировать территорию (закладка).
+ * @returns {{ t, mode: 'quarter'|'cell', hall: object|null }}
+ */
+async function siteCheck(db, slime, kind, at = { q: slime.q, r: slime.r }, { lock = false } = {}) {
   if (!BUILDINGS[kind] || BUILDINGS[kind].upgradeOf || BUILDINGS[kind].disabled) throw new LandError('unknown');
   if (slime.state === 'dead') throw new LandError('dead');
-  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const cell = await world.getCellInfo(db, at.q, at.r);
   // Стартовая зона — без построек, кроме шалаша (GDD §3.9.4).
   if (!cell?.territory_id || (cell.is_starter_zone && !BUILDINGS[kind].claimless)) throw new LandError('starter_zone');
-  const t = await land.getTerritory(db, cell.territory_id, { forUpdate: true });
+  const t = await land.getTerritory(db, cell.territory_id, { forUpdate: lock });
   const buildings = await land.listBuildings(db, t.id);
   // Клетка ратуши — кварталы города (GDD §3.9.6): постройка встаёт внутрь клетки.
-  const hall = (await land.buildingsAt(db, slime.q, slime.r)).find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of);
-  if (hall && !BUILDINGS[kind].claimless) return startQuarterSite(db, slime, t, hall, kind);
+  const hallHere = (await land.buildingsAt(db, at.q, at.r)).find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of);
+  if (hallHere && !BUILDINGS[kind].claimless) {
+    if (hallHere.house_id !== slime.house_id || t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
+    if (hallHere.status !== 'active') throw new LandError('cell_taken');
+    if (!quarterKind(kind)) throw new LandError('not_in_quarter');
+    const q = await quartersOf(db, hallHere);
+    if (q.buildings.some((x) => x.kind === kind)) throw new LandError('quarter_kind');
+    if (q.used >= q.max) throw new LandError('quarters_full', { max: q.max });
+    return { t, mode: 'quarter', hall: hallHere };
+  }
   if (BUILDINGS[kind].claimless) {
     // Шалаш (GDD §3.9.4): ничья или своя земля, без претензии на неё; до 3 у рода, один на клетку.
     if (t.owner_house_id && t.owner_house_id !== slime.house_id) throw new LandError('hut_owned');
     const huts = await land.listHouseHuts(db, slime.house_id);
-    if (huts.some((h) => h.q === slime.q && h.r === slime.r)) throw new LandError('hut_here');
+    if (huts.some((h) => h.q === at.q && h.r === at.r)) throw new LandError('hut_here');
     if (huts.length >= LAND.hutsPerHouse) throw new LandError('hut_limit', { max: LAND.hutsPerHouse });
   } else if (BUILDINGS[kind].claims) {
     if (await require('./ruinsService').guardianOf(db, t.id)) throw new LandError('dungeon');
@@ -97,8 +95,16 @@ async function startSite(db, slime, kind) {
     }
   }
   // Шалаш клетку не занимает (GDD §3.9.4); остальным нужна свободная клетка.
-  if (!BUILDINGS[kind].claimless && await land.cellOccupied(db, slime.q, slime.r)) throw new LandError('cell_taken');
-  const site = await land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
+  if (!BUILDINGS[kind].claimless && await land.cellOccupied(db, at.q, at.r)) throw new LandError('cell_taken');
+  return { t, mode: 'cell', hall: null };
+}
+
+/** Заложить постройку на клетке слайма. На ничьей земле — только усадьба; на клетке ратуши — квартал. */
+async function startSite(db, slime, kind) {
+  const { t, mode, hall } = await siteCheck(db, slime, kind, { q: slime.q, r: slime.r }, { lock: true });
+  const site = mode === 'quarter'
+    ? await land.createBuilding(db, { territoryId: t.id, q: hall.q, r: hall.r, kind, houseId: slime.house_id, quarterOf: hall.id })
+    : await land.createBuilding(db, { territoryId: t.id, q: slime.q, r: slime.r, kind, houseId: slime.house_id });
   // В журнал — для сводки рода («заложено: Шалаш»).
   await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'build.site', params: { kind } });
   await worldFeed.onSiteStarted(db, site, t);
@@ -342,6 +348,6 @@ async function handleLandCheckEvent(db, event, now) {
 }
 
 module.exports = {
-  LandError, startSite, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
+  LandError, startSite, siteCheck, deliver, cancelSite, completeBuilding, gatherAccess, payToll, checkLand, buildingHere,
   scheduleLandCheck, handleLandCheckEvent, LAND_CHECK_EVENT, buildingsHere, quarterKind, quartersOf, setPkForbidden
 };

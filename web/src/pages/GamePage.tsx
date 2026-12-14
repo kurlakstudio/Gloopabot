@@ -5,7 +5,10 @@ import { api, type FeedView, type HudView, type Me, type ProfileView, type Slime
 import { useLocale } from '../lib/locale';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useHouseEvents } from '../lib/useHouseEvents';
-import { WorldMap } from '../components/WorldMap';
+import { WorldMap, type BuildPick } from '../components/WorldMap';
+import { BuildPanel, loadPending, savePending, type PendingSite } from '../components/BuildPanel';
+import { useAction } from '../lib/useAction';
+import { actionErrorText } from '../lib/actions';
 import { SlimeHeader } from '../components/SlimeHeader';
 import { LangSwitch } from '../components/LangSwitch';
 import { Html } from '../components/Html';
@@ -109,6 +112,21 @@ export function GamePage({ me }: { me: Me }) {
   const [focus, setFocus] = useState<{ q: number; r: number; seq: number } | null>(null);
   const s = view.data?.slime ?? null;
 
+  // Режим стройки (этап D): выбранный вид, выбранная клетка, отложенная закладка «по приходу».
+  const [building, setBuilding] = useState(false);
+  const [buildKind, setBuildKind] = useState<string | null>(null);
+  const [pick, setPick] = useState<BuildPick | null>(null);
+  const [buildInfo, setBuildInfo] = useState<{ kind: string; count: number; reasons: Record<string, number>; limits: Record<string, number> } | null>(null);
+  const [pending, setPending] = useState<PendingSite | null>(() => loadPending());
+  const build = useAction(slimeId);
+  const keepPending = (p: PendingSite | null) => { savePending(p); setPending(p); };
+  const place = (kind: string) => build.act({ name: 'site_new', kind });
+  useEffect(() => {
+    // Заложено — режим и отложенная закладка закрываются.
+    if (build.last?.name === 'site_new' && build.result) { keepPending(null); setPick(null); setBuildKind(null); setBuilding(false); }
+  }, [build.last, build.result]); // eslint-disable-line react-hooks/exhaustive-deps
+  const arrived = pending && s && s.id === pending.slimeId && s.q === pending.q && s.r === pending.r && !s.activity ? pending : null;
+
   // Ручной бой начался — окно «Дела» с ходами открывается само (бой ждёт хода 30 секунд); в АФК бой ведёт тактика.
   const fightSeen = useRef<number | null>(null);
   useEffect(() => {
@@ -135,7 +153,25 @@ export function GamePage({ me }: { me: Me }) {
   return (
     <main className="game">
       <Toasts onOpen={() => setOpen('more')} lang={lang} />
-      <WorldMap focus={focus} onOpenBuilding={(id) => setOpen('building', { b: String(id) })} />
+      <WorldMap focus={focus} onOpenBuilding={(id) => setOpen('building', { b: String(id) })}
+        buildKind={building ? buildKind : null} onBuildPick={(p) => setPick(p)} onBuildInfo={setBuildInfo} />
+      {building && (
+        <BuildPanel slimeId={slimeId} kind={buildKind} setKind={(k) => { setBuildKind(k); setPick(null); }} pick={pick} info={buildInfo}
+          busy={build.pendingKey != null} error={build.error ? actionErrorText(t, build.error.code, build.error.details) : null}
+          onPlace={() => buildKind && place(buildKind)}
+          onGoAndPlace={() => { if (buildKind && pick && s) { keepPending({ slimeId: s.id, kind: buildKind, q: pick.q, r: pick.r, xy: pick.xy }); build.act({ name: 'move', q: pick.q, r: pick.r }); setBuilding(false); } }}
+          onClose={() => { setBuilding(false); setBuildKind(null); setPick(null); }} />
+      )}
+      {pending && !building && (
+        <aside className="build-pending game-card">
+          <p>{arrived ? t('web.build_arrived', { kind: t(`building.${pending.kind}`) }) : t('web.build_pending', { kind: t(`building.${pending.kind}`), x: pending.xy?.x ?? pending.q, y: pending.xy?.y ?? pending.r })}</p>
+          <div className="action-grid">
+            {arrived && <button type="button" className="btn action" disabled={build.pendingKey != null} onClick={() => place(pending.kind)}>{t('web.build_place', { kind: t(`building.${pending.kind}`) })}</button>}
+            <button type="button" className="btn small" onClick={() => keepPending(null)}>{t('web.afk_cancel')}</button>
+          </div>
+          {build.error && <p className="err">{actionErrorText(t, build.error.code, build.error.details)}</p>}
+        </aside>
+      )}
 
       <header className="hud-top game-bar">
         <div className="hud-house"><img src="/slime.png" alt="" /><b>{h?.house.name ?? me.house.name ?? t('web.nameless')}</b></div>
@@ -154,7 +190,7 @@ export function GamePage({ me }: { me: Me }) {
         </div>
       </header>
 
-      {tu && (
+      {tu && !building && (
         <aside className="hud-voice game-card">
           <p className="tutorial">{t('tutorial.line', { n: tu.n, total: tu.total, step: t(`tutorial.hint_${tu.step}`) }).replace(/<[^>]+>/g, '')}</p>
           <button type="button" className="btn small" onClick={() => setOpen('slime')}>{t('web.game_voice_more')}</button>
@@ -163,6 +199,9 @@ export function GamePage({ me }: { me: Me }) {
 
       <footer className="hud-bottom game-bar">
         <nav className="hud-menu" aria-label={t('web.sections')}>
+          <button type="button" className={`hud-btn ${building ? 'on' : ''}`} onClick={() => { setBuilding((b) => !b); setOpen(null); }} aria-pressed={building}>
+            <span className="hud-icon">🏗</span><span className="hud-label">{t('web.build_btn')}</span>
+          </button>
           {MENU.map((k) => (
             <button key={k} type="button" className={`hud-btn ${open === k ? 'on' : ''}`} onClick={() => setOpen(open === k ? null : k)} aria-pressed={open === k}>
               <span className="hud-icon">{WINDOW_ICON[k]}</span><span className="hud-label">{t(WINDOW_LABEL[k])}</span>

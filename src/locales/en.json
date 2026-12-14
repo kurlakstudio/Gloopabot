@@ -8487,7 +8487,20 @@
     "att_dead": "dead",
     "att_fight": "fighting",
     "att_exhausted": "exhausted",
-    "att_idle": "idle"
+    "att_idle": "idle",
+    "build_btn": "Build",
+    "build_title": "Construction",
+    "build_group_land": "Land",
+    "build_group_building": "Buildings",
+    "build_hint": "Pick a building — the map highlights cells where it can be laid. Drag the card onto a cell or click a cell. A slime lays it while standing on the cell.",
+    "build_no_here": "It cannot be laid here — suitable cells are highlighted green.",
+    "build_no_cells": "No cells nearby where this can be laid: move the map or pick another building.",
+    "build_place": "🏗 Lay: {{kind}}",
+    "build_go": "🚶 Go and lay: {{kind}}",
+    "build_go_hint": "The slime has to stand on the cell: {{n}} steps away. When it arrives, a «Lay» button appears.",
+    "build_pending": "🏗 {{kind}}: the slime is walking to cell ({{x}}, {{y}}) — lay it when it arrives.",
+    "build_arrived": "🏗 The slime is there — you can lay: {{kind}}.",
+    "build_cells": "Suitable cells nearby: {{n}} — highlighted green."
   },
   "demolish": {
     "error_not_found": "The building is already gone.",

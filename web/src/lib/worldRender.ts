@@ -139,7 +139,7 @@ function route(ctx: CanvasRenderingContext2D, from: { q: number; r: number }, pa
   ctx.restore();
 }
 
-export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null; preview: { q: number; r: number }[] | null }
+export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null; preview: { q: number; r: number }[] | null; build?: { q: number; r: number; here: boolean }[] | null; dropAt?: { q: number; r: number } | null }
 
 /** Нарисовать кадр. Порядок: плитки сзади вперёд, границы территорий, объекты по глубине, выделение. */
 export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: ImageGetter): void {
@@ -195,6 +195,28 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
       if (im && im.naturalWidth) ctx.drawImage(im, x - SIZE.resource / 2, y - SIZE.resource / 2, SIZE.resource, SIZE.resource);
       ctx.globalAlpha = 1;
     });
+  }
+
+  // Режим стройки: клетки, где можно заложить, — зелёные; клетка слайма — ярче; клетка под курсором при перетаскивании.
+  if (st.build?.length) {
+    for (const c of st.build) {
+      const p = toWorld(c.q, c.r);
+      if (!onScreen(p.x, p.y)) continue;
+      ctx.beginPath();
+      corners.forEach((v, i) => (i ? ctx.lineTo(p.x + v.x * 0.92, p.y + v.y * 0.92) : ctx.moveTo(p.x + v.x * 0.92, p.y + v.y * 0.92)));
+      ctx.closePath();
+      ctx.fillStyle = c.here ? 'rgba(47,199,154,0.45)' : 'rgba(111,207,90,0.28)';
+      ctx.fill();
+      ctx.strokeStyle = c.here ? '#2fc79a' : 'rgba(111,207,90,0.9)'; ctx.lineWidth = c.here ? 4 : 2.5; ctx.stroke();
+    }
+  }
+  if (st.dropAt) {
+    const p = toWorld(st.dropAt.q, st.dropAt.r);
+    ctx.beginPath();
+    corners.forEach((v, i) => (i ? ctx.lineTo(p.x + v.x, p.y + v.y) : ctx.moveTo(p.x + v.x, p.y + v.y)));
+    ctx.closePath();
+    const ok = st.build?.some((c) => c.q === st.dropAt!.q && c.r === st.dropAt!.r);
+    ctx.strokeStyle = ok ? '#ffd34d' : '#e0574a'; ctx.lineWidth = 5; ctx.stroke();
   }
 
   // Пути своих слаймов в дороге — пунктир (выбранный ярче), путь-предпросмотр до клика «Идти».

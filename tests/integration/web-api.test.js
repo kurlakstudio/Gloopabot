@@ -1153,4 +1153,43 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await request(app).get('/api/hud')).status).toBe(401);
     });
   });
+
+  // ── Веб-клиент v2, этап D: режим стройки ──
+  describe('режим стройки', () => {
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+
+    test('каталог; клетки для шалаша — те же правила, что закладка; клетка слайма — here; заложить на ней', async () => {
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+      await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, fatigue = 0 WHERE id = $1", [slime.id]);
+      await database.query("UPDATE buildings SET status = 'cancelled' WHERE kind = 'hut' AND house_id = $1 AND status NOT IN ('ruined', 'cancelled')", [house.id]);
+      const cat = (await get('/api/world/build')).body;
+      expect(cat).toMatchObject({ locked: null, kind: null, cells: [] });
+      expect(cat.kinds.map((k) => k.kind)).toEqual(expect.arrayContaining(['manor', 'hut', 'storage']));
+
+      const s = await players.getSlime(database, slime.id);
+      const hut = (await get(`/api/world/build?kind=hut&q=${s.q}&r=${s.r}`)).body;
+      expect(hut).toMatchObject({ kind: 'hut', radius: 6, slime: { id: slime.id, q: s.q, r: s.r } });
+      const here = hut.cells.find((c) => c.here);
+      expect(here).toMatchObject({ q: s.q, r: s.r, steps: 0, quarter: false });
+      expect(hut.cells.every((c) => typeof c.steps === 'number')).toBe(true);
+      // Чужая клетка с владельцем — не подсвечена: проверка та же, что у закладки.
+      const storage = (await get(`/api/world/build?kind=storage&q=${s.q}&r=${s.r}`)).body;
+      expect(storage.cells).toEqual([]); // своей земли нет
+
+      expect((await post('site_new', { kind: 'hut' })).status).toBe(200);
+      const after = (await get(`/api/world/build?kind=hut&q=${s.q}&r=${s.r}`)).body;
+      expect(after.cells.find((c) => c.here)).toBeUndefined();
+      expect(after.reasons.hut_here).toBe(1);
+      await database.query("UPDATE buildings SET status = 'cancelled' WHERE kind = 'hut' AND house_id = $1 AND status NOT IN ('ruined', 'cancelled')", [house.id]);
+      expect((await get('/api/world/build?kind=../x')).status).toBe(400);
+      expect((await get('/api/world/build?kind=mint')).body).toMatchObject({ kind: null, reasons: { unknown: 1 } });
+    });
+
+    test('путь новичка не пройден — каталог закрыт', async () => {
+      await database.query("UPDATE users SET tutorial = '{}'::jsonb WHERE user_id = $1", [USER]);
+      expect((await get('/api/world/build')).body).toMatchObject({ locked: { step: 'name' }, kinds: [] });
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+    });
+  });
 });

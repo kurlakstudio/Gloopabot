@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { api, type Config, type Named, type PathPreview, type SlimeView, type WorldChunk } from '../lib/api';
+import { api, type BuildView, type Config, type Named, type PathPreview, type SlimeView, type WorldChunk } from '../lib/api';
 import { countdown } from '../lib/time';
 import { useLocale } from '../lib/locale';
 import { actionErrorText } from '../lib/actions';
@@ -34,7 +34,15 @@ function useSprites(version: string | undefined, redraw: () => void): ImageGette
 // Карта мира (docs/tech/web-client-v2.md, этапы A–B): на весь экран — панорама, зум, туман войны
 // (GDD §15.6), клик по клетке — окно клетки и «Идти сюда» для выбранного слайма. focus — запрос
 // «камера к клетке» (полоса слаймов): seq меняется на каждый запрос.
-export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: number; seq: number } | null; onOpenBuilding?: (id: number) => void }) {
+/** Клетка, выбранная в режиме стройки: где, можно ли и стоит ли там слайм. */
+export interface BuildPick { q: number; r: number; xy: { x: number; y: number } | null; ok: boolean; here: boolean; quarter: boolean; steps: number; reasons: Record<string, number> }
+
+export function WorldMap({ focus, onOpenBuilding, buildKind = null, onBuildPick, onBuildInfo }: {
+  focus?: { q: number; r: number; seq: number } | null; onOpenBuilding?: (id: number) => void;
+  buildKind?: string | null; onBuildPick?: (pick: BuildPick) => void;
+  /** Сколько клеток рядом подходит и почему остальные — нет (для панели стройки). */
+  onBuildInfo?: (info: { kind: string; count: number; reasons: Record<string, number>; limits: Record<string, number> } | null) => void;
+}) {
   const { t, lang } = useLocale();
   const { slimeId, setSlimeId } = useSelectedSlime();
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity });
@@ -89,6 +97,22 @@ export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: nu
     if (hexDistance(at, center) > REFETCH_STEPS) setCenter(at);
   }, [cam, center]);
 
+  // Режим стройки: клетки вокруг центра куска, где выбранный вид можно заложить.
+  const build = useQuery({
+    queryKey: ['build', buildKind, center?.q, center?.r, self?.id],
+    queryFn: () => api<BuildView>(`/world/build?kind=${buildKind}&q=${center!.q}&r=${center!.r}${self ? `&slime=${self.id}` : ''}`),
+    enabled: Boolean(buildKind && center), placeholderData: keepPreviousData
+  });
+  const buildCells = buildKind && build.data?.kind === buildKind ? build.data.cells : null;
+  useEffect(() => {
+    onBuildInfo?.(buildKind && build.data?.kind === buildKind ? { kind: buildKind, count: build.data.cells.length, reasons: build.data.reasons, limits: build.data.limits } : null);
+  }, [buildKind, build.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [dropAt, setDropAt] = useState<{ q: number; r: number } | null>(null);
+  const pickBuild = (at: { q: number; r: number }) => {
+    const c = buildCells?.find((x) => x.q === at.q && x.r === at.r);
+    onBuildPick?.({ q: at.q, r: at.r, xy: c?.xy ?? cellAt(chunk.data ?? null, at.q, at.r)?.xy ?? null, ok: Boolean(c), here: Boolean(c?.here), quarter: Boolean(c?.quarter), steps: c?.steps ?? 0, reasons: build.data?.reasons ?? {} });
+  };
+
   // Путь до выбранной клетки — до нажатия «Идти» (пунктир и время в окне клетки).
   const preview = useQuery({
     queryKey: ['path', self?.id, picked?.q, picked?.r],
@@ -109,9 +133,9 @@ export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: nu
     if (!ctx) return;
     drawWorld(ctx, {
       chunk: chunk.data ?? null, cam: { ...cam, zoom: cam.zoom * dpr }, detail: cam.zoom >= DETAIL_ZOOM, vp: { w: vp.w * dpr, h: vp.h * dpr },
-      hover, picked, selectedId: self?.id ?? null, target, preview: previewPath?.path ?? null
+      hover, picked, selectedId: self?.id ?? null, target, preview: buildKind ? null : previewPath?.path ?? null, build: buildCells, dropAt
     }, img);
-  }, [chunk.data, cam, vp, hover, picked, self?.id, target, previewPath, img, tick]);
+  }, [chunk.data, cam, vp, hover, picked, self?.id, target, previewPath, buildCells, dropAt, buildKind, img, tick]);
 
   // Мышь и пальцы: перетаскивание — панорама, колесо и щипок — зум, клик — клетка.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -139,8 +163,14 @@ export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: nu
   };
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
-    if (pointers.current.size === 0 && !drag.current.moved) setPicked(cellUnder(e.clientX, e.clientY));
+    if (pointers.current.size === 0 && !drag.current.moved) {
+      const at = cellUnder(e.clientX, e.clientY);
+      if (buildKind) pickBuild(at); else setPicked(at);
+    }
   };
+  // Перетаскивание вида постройки из панели стройки на клетку карты.
+  const onDragOver = (e: React.DragEvent) => { if (!buildKind) return; e.preventDefault(); setDropAt(cellUnder(e.clientX, e.clientY)); };
+  const onDrop = (e: React.DragEvent) => { if (!buildKind) return; e.preventDefault(); const at = cellUnder(e.clientX, e.clientY); setDropAt(null); pickBuild(at); };
   const onWheel = (e: React.WheelEvent) => setCam((c) => zoomAt(c, vp, e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12));
 
   const centerOnSelf = () => { if (self) { const p = toWorld(self.q, self.r); setCam((c) => ({ ...c, x: p.x, y: p.y })); } };
@@ -149,7 +179,7 @@ export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: nu
     <div className="world">
       <canvas ref={canvasRef} className="world-canvas" style={{ width: vp.w, height: vp.h }} aria-label={t('web.world_title')}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-        onPointerLeave={() => setHover(null)} onWheel={onWheel} />
+        onPointerLeave={() => setHover(null)} onWheel={onWheel} onDragOver={onDragOver} onDrop={onDrop} onDragLeave={() => setDropAt(null)} />
       <div className="world-tools">
         {self && <button type="button" className="btn small" onClick={centerOnSelf} title={t('web.world_center')}>🎯</button>}
         <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 1.25))} aria-label="+">＋</button>
@@ -157,7 +187,7 @@ export function WorldMap({ focus, onOpenBuilding }: { focus?: { q: number; r: nu
         <span className="world-chip">{t('web.world_zoom', { n: Math.round(cam.zoom * 100) })}</span>
         {chunk.isFetching && <span className="world-chip">{t('web.loading')}</span>}
       </div>
-      {picked && chunk.data && (
+      {!buildKind && picked && chunk.data && (
         <CellPanel chunk={chunk.data} at={picked} lang={lang} selfId={self?.id ?? null} onClose={() => setPicked(null)}
           path={previewPath} noPath={Boolean(preview.data && !preview.data.path)} onOpenBuilding={onOpenBuilding}
           onSelect={(id) => setSlimeId(id)} onGo={() => action.act({ name: 'move', q: picked.q, r: picked.r })} busy={action.pendingKey != null}
