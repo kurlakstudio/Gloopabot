@@ -53,6 +53,7 @@ const { MILESTONES } = require('../constants/skills');
 const { INSPIRATION_ITEMS } = require('../constants/inspiration');
 const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
 const { TZ_LIMIT } = require('../views/profileView');
+const demolishService = require('../services/demolishService');
 const { FIGHT_ACTIONS } = require('../views/workView');
 
 /**
@@ -88,7 +89,7 @@ const FEATURE_OF = Object.freeze({
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
-  hunt: 'hunt', raid: 'bosses',
+  hunt: 'hunt', raid: 'bosses', demolish: 'land',
   book_literacy: 'books', book_read: 'books', book_copy: 'books', book_write: 'books',
   inspiration_activate: 'inspiration', inspiration_auto: 'inspiration', inspiration_seen: 'inspiration',
   digest_now: 'digest', notify_freq: 'notify', notify_category: 'notify', notify_dnd: 'notify', notify_dnd_hours: 'notify', notify_tz: 'notify'
@@ -601,6 +602,8 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       if (!Number.isInteger(offset) || offset % 60 !== 0 || offset < TZ_LIMIT.min || offset > TZ_LIMIT.max) throw new ActionError('bad_request', { field: 'offset' }, 400);
       return changeNotify(me.user, () => ({ offset }));
     },
+    // Снос постройки (GDD §3.9.7): сразу, издалека; подтверждение — на клиенте.
+    demolish: (slime, body) => database.transaction((db) => demolishService.demolish(db, slime, id(body.id, 'id'), new Date())),
     // Режим для незрячих (GDD §8.4): карта текстом; действует и в боте.
     accessible: async (slime, body, me) => ({ accessible: await setAccessible(database, me.user.user_id, bool(body.on, 'on')) })
   });
@@ -651,6 +654,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       if (err instanceof warService.WarError) throw new ActionError(err.code, err.details, 409, `war.error_${err.code}`);
       if (err instanceof partyService.PartyError) throw new ActionError(err.code, { max: PARTY_MAX }, 409, `party.error_${err.code}`);
       if (err instanceof PvpError) throw new ActionError(err.code, err.params || {}, 409, `pvp.error_${err.code}`);
+      if (err instanceof demolishService.DemolishError) throw new ActionError(err.code, err.details, 409, `demolish.error_${err.code}`);
       if (err instanceof CombatError) throw new ActionError(err.code, {}, 409, `fight.error_${err.code}`);
       throw err;
     }

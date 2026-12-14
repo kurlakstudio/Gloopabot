@@ -173,6 +173,49 @@ describeDb('владения рода (PostgreSQL)', () => {
     expect(kb.at(-1)).toBe('l:open');
   });
 
+  // Снос постройки (GDD §3.9.7): «🧱 Снести» в карточке → подтверждение → снесено; склад и половина
+  // цены — роду; жильцы без ночлега; усадьбу не снести; чужое — нельзя.
+  test('снос: склад с вещами — вещи и 50 % цены в запас рода, ночлег снят; усадьба без кнопки; чужому — отказ', async () => {
+    const owner = await newSlime(cells[0]);
+    const manor = await building(owner, 'manor', cells[0]);
+    const hut = await building(owner, 'hut', cells[1]);
+    await put(hut.id, 'berries', 4);
+    await database.query('INSERT INTO shelters (slime_id, building_id, paid_until) VALUES ($1, $2, NULL)', [owner.id, hut.id]);
+    const ctx = createCtx(owner.userId);
+
+    await bot.sendCallback(ctx, `h:bd:${manor.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`h:dm:${manor.id}`);
+    await bot.sendCallback(ctx, `h:bd:${hut.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`h:dm:${hut.id}`);
+
+    await bot.sendCallback(ctx, `h:dm:${hut.id}`);
+    const confirm = ctx.out.edits.at(-1);
+    expect(confirm.text).toContain('нельзя отменить');
+    expect(confirm.text).toContain('Травы ×15'); // шалаш — 30 трав, вернётся половина
+    expect(confirm.text).toContain('склад рода');
+    expect(buttons(confirm.extra)).toEqual([`h:dmok:${hut.id}`, `h:bd:${hut.id}`]);
+
+    const stranger = await newSlime(cells[1]);
+    const sctx = createCtx(stranger.userId);
+    await bot.sendCallback(sctx, `h:dmok:${hut.id}`);
+    expect(sctx.out.answers.at(-1).text).toBe('Сносить можно только постройки своего рода.');
+
+    await bot.sendCallback(ctx, `h:dmok:${hut.id}`);
+    expect(ctx.out.edits.at(-1).text).toContain('Снесено: Шалаш. Роду вернулось: 🌿 Травы ×15');
+    expect((await land.getBuilding(database, hut.id)).status).toBe('ruined');
+    const stock = Object.fromEntries((await inspirationRepo.listStock(database, owner.house_id)).map((x) => [x.type_key, x.quantity]));
+    expect(stock).toMatchObject({ berries: 4, herbs: 15 });
+    expect((await database.query('SELECT 1 FROM shelters WHERE building_id = $1', [hut.id])).rows).toHaveLength(0);
+    expect((await database.query("SELECT 1 FROM items WHERE container_type = 'storage' AND container_id = $1", [hut.id])).rows).toHaveLength(0);
+    const { rows: journal } = await database.query("SELECT params FROM journal_entries WHERE type = 'build.demolished' AND house_id = $1", [owner.house_id]);
+    expect(journal).toEqual([{ params: { kind: 'hut', territoryId: cells[1].territory_id } }]);
+
+    await bot.sendCallback(ctx, `h:dmok:${hut.id}`);
+    expect(ctx.out.answers.at(-1).text).toBe('Постройки уже нет.');
+    await bot.sendCallback(ctx, `h:dmok:${manor.id}`);
+    expect(ctx.out.answers.at(-1).text).toContain('Усадьбу и ратушу снести нельзя');
+  });
+
   test('род без построек — подсказка, куда идти строить', async () => {
     const owner = await newSlime(cells[0]);
     const ctx = createCtx(owner.userId);

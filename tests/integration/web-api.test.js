@@ -1057,4 +1057,52 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await request(app).get('/api/sprite/..%2F..%2Fpackage.png')).status).toBe(404);
     });
   });
+
+  // ── Снос постройки с сайта (GDD §3.9.7) ──
+  describe('снос постройки', () => {
+    const post = (name, body = {}) => request(app).post(`/api/action/${name}`).set('Cookie', cookie()).send(body);
+    const get = (path) => request(app).get(path).set('Cookie', cookie());
+    const ins = async (kind, cell) => Number((await database.query(
+      "INSERT INTO buildings (territory_id, q, r, kind, house_id, status, completed_at, durability) VALUES ($1, $2, $3, $4, $5, 'active', now(), 300) RETURNING id",
+      [cell.territory_id, cell.q, cell.r, kind, house.id]
+    )).rows[0].id);
+    let cells;
+
+    beforeAll(async () => {
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+      cells = (await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+        WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow')
+          AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) ORDER BY c.territory_id DESC LIMIT 3`)).rows;
+    });
+
+    test('карточка своей постройки — «Снести» с возвратом; снос: работник уволен с должностью, вещи склада роду; рынок с выручкой — отказ ключом', async () => {
+      const tavern = await ins('tavern', cells[0]);
+      const other = (await ensurePlayer(database, { userId: USER + 31, firstName: 'Работник', language: 'ru' })).slime;
+      const { rows: [job] } = await database.query(
+        "INSERT INTO jobs (building_id, house_id, post, min_practice, salary_coin, salary_amount, slime_id) VALUES ($1, $2, 'keeper', 0, 'coin_copper', 1, $3) RETURNING id",
+        [tavern, house.id, other.id]
+      );
+      const card = (await get(`/api/house/building/${tavern}`)).body;
+      expect(card.actions.find((a) => a.name === 'demolish')).toEqual({ name: 'demolish', id: tavern, kind: 'tavern', refund: { wood: 25, stone: 15, reed: 10 } });
+
+      const r = (await post('demolish', { id: tavern })).body.result;
+      expect(r).toMatchObject({ kind: 'tavern', refund: { wood: 25, stone: 15, reed: 10 }, moved: [] });
+      expect((await get(`/api/house/building/${tavern}`)).status).toBe(404);
+      expect((await database.query('SELECT 1 FROM jobs WHERE id = $1', [job.id])).rows).toHaveLength(0);
+      const { rows: msgs } = await database.query("SELECT payload FROM outbox WHERE chat_id = $1 AND payload->>'key' = 'job.fired'", [USER + 31]);
+      expect(msgs).toHaveLength(1);
+      expect((await post('demolish', { id: tavern })).body).toEqual({ error: 'not_found', key: 'demolish.error_not_found' });
+
+      const market = await ins('market', cells[1]);
+      await database.query("INSERT INTO market_accounts (market_id, house_id, coin, amount) VALUES ($1, $2, 'coin_copper', 3)", [market, house.id]);
+      expect((await post('demolish', { id: market })).body).toMatchObject({ error: 'busy_market', key: 'demolish.error_busy_market', revenue: 3 });
+      await database.query('DELETE FROM market_accounts WHERE market_id = $1', [market]);
+      expect((await post('demolish', { id: market })).status).toBe(200);
+
+      const manor = await ins('manor', cells[2]);
+      expect((await get(`/api/house/building/${manor}`)).body.actions.map((a) => a.name)).not.toContain('demolish');
+      expect((await post('demolish', { id: manor })).body).toMatchObject({ error: 'protected', key: 'demolish.error_protected' });
+      await database.query('DELETE FROM buildings WHERE id = $1', [manor]);
+    });
+  });
 });

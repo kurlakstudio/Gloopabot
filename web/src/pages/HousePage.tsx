@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type BuildingView, type HouseSlime, type HouseView, type LandView, type Named, type Stack } from '../lib/api';
 import { useLocale } from '../lib/locale';
@@ -280,6 +280,8 @@ function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: number | 
   const { t, lang } = useLocale();
   const view = useQuery({ queryKey: ['building', id, slimeId], queryFn: () => api<BuildingView>(`/house/building/${id}${slimeId ? `?slime=${slimeId}` : ''}`) });
   const action = useAction(slimeId);
+  // Постройку снесли — карточки больше нет: закрываем её.
+  useEffect(() => { if (action.last?.name === 'demolish' && action.result) onClose(); }, [action.last, action.result, onClose]);
   if (view.isPending) return <p>{t('web.loading')}</p>;
   if (view.isError) return <p className="err">{t('web.error', { code: (view.error as Error).message })}</p>;
   const b = view.data!;
@@ -347,6 +349,11 @@ function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: number | 
       {b.jobPost && <JobBlock b={b} action={action} />}
       {b.features.length > 0 && <p className="hint">{t('web.house_features_in_bot', { list: b.features.map((f) => t(`web.house_feature_${f}`)).join(', ') })}</p>}
       {find('goto') && <button type="button" className="btn action" disabled={busy} onClick={() => act(find('goto')!)}>{t('holdings.btn_goto')} · {t('web.goto_steps', { n: b.steps })}</button>}
+      {(() => {
+        const dm = acts.find((x): x is Extract<Action, { name: 'demolish' }> => x.name === 'demolish');
+        const refund = dm ? Object.entries(dm.refund).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ') || '—' : '';
+        return dm && <button type="button" className="btn action danger" disabled={busy} onClick={() => { if (window.confirm(t('web.house_demolish_confirm', { kind: t(`building.${dm.kind}`), refund }))) act(dm); }}>{t('house.btn_demolish')}</button>;
+      })()}
       {action.error && <p className="err" role="alert">{actionErrorText(t, action.error.code, action.error.details)}</p>}
     </div>
   );

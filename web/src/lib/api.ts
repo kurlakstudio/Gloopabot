@@ -141,7 +141,8 @@ export type Action =
   | { name: 'inspiration_activate'; typeKey: string; quantity: number; days: number } | { name: 'inspiration_auto'; on: boolean } | { name: 'inspiration_seen' }
   | { name: 'digest_now' } | { name: 'notify_freq'; n: number } | { name: 'notify_category'; category: string; on: boolean }
   | { name: 'notify_dnd'; enabled: boolean } | { name: 'notify_dnd_hours'; start: number; end: number } | { name: 'notify_tz'; offset: number; delta: number }
-  | { name: 'accessible'; on: boolean };
+  | { name: 'accessible'; on: boolean }
+  | { name: 'demolish'; id: number; kind: string; refund: Record<string, number> };
 
 export type FightAction = 'melee' | 'ranged' | 'block' | 'flee';
 

@@ -134,6 +134,7 @@ export function actionLabel(t: T, a: Action): string {
     case 'notify_dnd_hours': return `${t('notify.btn_dnd_start', { hour: a.start })} · ${t('notify.btn_dnd_end', { hour: a.end })}`;
     case 'notify_tz': return t(a.delta > 0 ? 'notify.btn_tz_plus' : 'notify.btn_tz_minus');
     case 'accessible': return t(a.on ? 'a11y.btn_enable' : 'a11y.btn_disable');
+    case 'demolish': return t('house.btn_demolish');
     default: return (a as { name: string }).name;
   }
 }
@@ -233,6 +234,7 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'book_write': body.skill = a.skill; body.milestone = a.milestone; break;
     case 'inspiration_activate': body.typeKey = a.typeKey; break;
     case 'inspiration_auto': case 'accessible': body.on = a.on; break;
+    case 'demolish': body.id = a.id; break;
     case 'notify_freq': body.n = a.n; break;
     case 'notify_category': body.category = a.category; body.on = a.on; break;
     case 'notify_dnd': body.enabled = a.enabled; break;

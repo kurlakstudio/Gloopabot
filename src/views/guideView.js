@@ -6,7 +6,7 @@
 
 const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK } = require('../constants/needs');
-const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION } = require('../constants/buildings');
+const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH } = require('../constants/buildings');
 const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
@@ -74,7 +74,7 @@ const SECTIONS = Object.freeze({
   house: () => ({
     extra: LAND.extraBuildings, huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
     manorBeds: BUILDINGS.manor.shelter.capacity, manorSlots: BUILDINGS.manor.storage.slots,
-    hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / ')
+    hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / '), refund: pct(DEMOLISH.refundShare)
   }),
   // Постройки: список собирается из BUILDINGS — цена, строитель, содержание, ночлег, склад (GDD §3.9).
   buildings: (t) => ({ list: buildingLines(t), off: offLines(t) }),

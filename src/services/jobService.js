@@ -516,5 +516,5 @@ module.exports = {
   workPlan,
   JobError, postOf, usable, liveJob, jobOf, unfitReason, openVacancy, cycleTerm, closeVacancy,
   apply, decide, hireOwn, quit, fire, applicationsSince: since, setTerms, setOrder,
-  rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, scheduleCheck, handleCheckEvent, CHECK_EVENT
+  rejectAll, rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, scheduleCheck, handleCheckEvent, CHECK_EVENT
 };

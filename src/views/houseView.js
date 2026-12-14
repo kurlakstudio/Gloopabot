@@ -28,6 +28,7 @@ const { JOBS } = require('../constants/jobs');
 const { SLIME_EMOJI, SLIME_EMOJI_SET } = require('../constants/slimes');
 const { SLIME_NAME } = require('../constants/sim');
 const { RECIPES } = require('../constants/recipes');
+const { demolishable, refundOf } = require('../services/demolishService');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork } = require('./common');
 
 const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
@@ -271,6 +272,8 @@ function buildingActions(slime, m, unlocked) {
     }
   }
   if (!m.here && m.own) a.push({ name: 'goto', target: `b${m.id}`, kind: 'building', q: m.q, r: m.r, steps: m.steps });
+  // Снос (GDD §3.9.7): своя постройка, кроме усадьбы и ратуши; издалека.
+  if (m.own && unlocked('land') && demolishable({ kind: m.kind, status: m.status, upgrade_of: null })) a.push({ name: 'demolish', id: m.id, kind: m.kind, refund: refundOf(m.kind) });
   return a;
 }
 

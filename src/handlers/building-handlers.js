@@ -30,6 +30,7 @@ const buildingSim = require('../sim/building');
 const jobService = require('../services/jobService');
 const { backTarget } = require('./holdings-handlers');
 const { whose } = require('./land-view');
+const demolishService = require('../services/demolishService');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -181,9 +182,39 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (post) kb.text(ctx.t('job.btn_building', { post: ctx.t(`job.post_${post.post}`) }), `j:o:${b.id}`).row();
     if (!here) lines.push('', `<i>${ctx.t('house.go_there')}</i>`);
     if (!here && mine) kb.text(ctx.t('holdings.btn_goto'), `s:goto:b:${b.id}`).row(); // путь к своей постройке
+    // Снос (GDD §3.9.7): своя постройка, кроме усадьбы и ратуши; издалека, с подтверждением.
+    if (mine && demolishService.demolishable(b)) kb.text(ctx.t('house.btn_demolish'), `h:dm:${b.id}`).row();
     kb.text(ctx.t('common.back'), await backTarget(database, slime, b));
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  const refundText = (ctx, refund) => Object.entries(refund).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') || '—';
+
+  // Снос: подтверждение (h:dm:<id>) → снести (h:dmok:<id>).
+  bot.callbackQuery(/^h:dm:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const b = await land.getBuilding(database, Number(ctx.match[1]));
+    if (!b || b.house_id !== slime.house_id || !demolishService.demolishable(b)) return showBuilding(ctx, slime, Number(ctx.match[1]));
+    const stored = await houseService.listStorage(database, b.id);
+    const kb = new InlineKeyboard().text(ctx.t('house.btn_demolish_yes'), `h:dmok:${b.id}`).text(ctx.t('common.back'), `h:bd:${b.id}`);
+    return edit(ctx, ctx.t('house.demolish_confirm', {
+      kind: ctx.t(`building.${b.kind}`), ...coords.params(b), refund: refundText(ctx, demolishService.refundOf(b.kind)),
+      moved: stored.length ? ctx.t('house.demolish_moved') : ''
+    }), kb);
+  }));
+
+  bot.callbackQuery(/^h:dmok:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    let r;
+    try {
+      r = await database.transaction((db) => demolishService.demolish(db, slime, Number(ctx.match[1]), new Date()));
+    } catch (err) {
+      if (!(err instanceof demolishService.DemolishError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`demolish.error_${err.code}`), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('house.demolished', { kind: ctx.t(`building.${r.kind}`), refund: refundText(ctx, r.refund) }));
+    return edit(ctx, ctx.t('house.demolished', { kind: ctx.t(`building.${r.kind}`), refund: refundText(ctx, r.refund) }),
+      new InlineKeyboard().text(ctx.t('holdings.btn_open'), 'ho:o'));
+  }));
 
   // ── Ратуша (слой 9d): городские дела и улучшение ───────────────────────────
   bot.callbackQuery(/^st:w:(\d+):(sweeper|healer|guard)$/, (ctx) => withSlime(ctx, async (slime) => {

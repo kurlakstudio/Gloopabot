@@ -73,6 +73,10 @@ const TAVERN = Object.freeze({ defaultCoin: 'coin_copper', defaultPrice: 2, pric
 // Содержание раз в неделю (понедельник 00:00 МСК); запустение — прочность −25 % в неделю.
 const UPKEEP = Object.freeze({ neglectLoss: 0.25 });
 
+// Снос постройки (GDD §3.9.7, утверждено 2026-12-14): роду — доля ресурсов стройки (вниз);
+// усадьба держит землю, ратуша — поселение: их не сносят.
+const DEMOLISH = Object.freeze({ refundShare: 0.5, protectedKinds: Object.freeze(['manor', 'town_hall']) });
+
 // Ферма: сев — 10 игровых минут на до 10 зёрен, полив и жатва — 10 минут.
 const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
 
@@ -92,4 +96,4 @@ const LAND = Object.freeze({
 // helpNotifyHours — хозяину чужой стройки: «тебе помогли» не чаще раза в N ч на пару стройка + помощник (GDD §3.9.2).
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20, helpNotifyHours: 6 });
 
-module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, FARMING, MARKET, QUESTS };
+module.exports = { BUILDINGS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, DEMOLISH, FARMING, MARKET, QUESTS };

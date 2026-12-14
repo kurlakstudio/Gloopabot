@@ -38,6 +38,9 @@ describe('действия этапа 7', () => {
     expect(actionBody({ name: 'notify_dnd_hours', start: 22, end: 7 }, null)).toEqual({ start: 22, end: 7 });
     expect(actionBody({ name: 'notify_tz', offset: 180, delta: 60 }, null)).toEqual({ offset: 180 });
     expect(actionBody({ name: 'accessible', on: true }, null)).toEqual({ on: true });
+    expect(actionBody({ name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } }, null)).toEqual({ id: 7 });
+    expect(actionLabel(t, { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } })).toBe('🧱 Снести');
+    expect(actionErrorText(t, 'busy_market', { key: 'demolish.error_busy_market' })).toContain('лоты');
   });
 
   test('ключи различают ходы, вехи, виды вдохновения и частоты', () => {

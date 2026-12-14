@@ -32,3 +32,22 @@ describe('спрайты', () => {
     expect(fileOf('buildings/nope')).toBeNull();
   });
 });
+
+describe('снос (GDD §3.9.7)', () => {
+  const { demolishable, refundOf } = require('../../src/services/demolishService');
+  const { DEMOLISH, BUILDINGS } = require('../../src/constants/buildings');
+
+  test('возврат — половина цены вниз; усадьбу, ратушу, стройку, улучшение и разрушенное — не сносить', () => {
+    expect(DEMOLISH.refundShare).toBe(0.5);
+    expect(refundOf('storage')).toEqual({ wood: Math.floor(BUILDINGS.storage.cost.wood / 2), stone: Math.floor(BUILDINGS.storage.cost.stone / 2) });
+    expect(refundOf('hut')).toEqual({ herbs: 15 });
+    expect(demolishable({ kind: 'storage', status: 'active' })).toBe(true);
+    expect(demolishable({ kind: 'tavern', status: 'neglected' })).toBe(true);
+    expect(demolishable({ kind: 'smithy', status: 'abandoned' })).toBe(true);
+    expect(demolishable({ kind: 'manor', status: 'active' })).toBe(false);
+    expect(demolishable({ kind: 'town_hall', status: 'active' })).toBe(false);
+    expect(demolishable({ kind: 'storage', status: 'site' })).toBe(false);
+    expect(demolishable({ kind: 'storage', status: 'ruined' })).toBe(false);
+    expect(demolishable({ kind: 'storage', status: 'active', upgrade_of: 3 })).toBe(false);
+  });
+});

@@ -41,7 +41,7 @@ const CALLBACKS = Object.freeze([
   [/^rl:/, 'realm'], [/^ho:/, 'holdings'], [/^au:/, 'auction'], [/^pt:/, 'party'], [/^s:wp/, 'waypoints'],
   [/^w:fc/, 'forecast'], [/^bm:/, 'biome'], [/^t:/, 'trade'], [/^mk:/, 'market'], [/^wr:/, 'siege'],
   [/^a:cook/, 'cook'], [/^a:hunt/, 'hunt'], [/^p:(list|a:)/, 'pvp'], [/^r:\d/, 'bosses'], [/^l:/, 'land'], [/^j:/, 'shift'],
-  [/^a:dr/, 'drop'], [/^a:eq/, 'equip'], [/^a:rp/, 'repair'], [/^a:gear/, 'gear'], [/^h:st/, 'storage'],
+  [/^a:dr/, 'drop'], [/^a:eq/, 'equip'], [/^a:rp/, 'repair'], [/^a:gear/, 'gear'], [/^h:dm/, 'land'], [/^h:st/, 'storage'],
   [/^k:on$/, 'afk_on'], [/^k:r/, 'reactions'], [/^k:(sea|stk|hp):/, 'scenario_extras'], [/^k:/, 'menu.afk']
 ]);
 

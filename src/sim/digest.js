@@ -241,6 +241,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     const laid = {};
     const delivered = {};
     const built = {};
+    const razed = {}; // снесено (GDD §3.9.7)
     for (const e of mine) {
       if (e.type === 'gather.success') gathered[e.params.resource] = (gathered[e.params.resource] || 0) + (e.params.quantity || 1);
       if (e.type === 'craft.done') {
@@ -267,6 +268,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       }
       if (e.type === 'build.step' || e.type === 'build.complete') count.buildSteps++;
       if (e.type === 'build.complete') built[e.params.kind] = (built[e.params.kind] || 0) + 1;
+      if (e.type === 'build.demolished') razed[e.params.kind] = (razed[e.params.kind] || 0) + 1;
     }
     const totals = [];
     const list = (o) => Object.entries(o).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
@@ -306,6 +308,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
     if (Object.keys(delivered).length) building.push(t('digest.delivered', { list: list(delivered) }));
     if (count.buildSteps) building.push(t('digest.build_steps', { n: count.buildSteps }));
     if (Object.keys(built).length) building.push(t('digest.built', { list: kinds(built) }));
+    if (Object.keys(razed).length) building.push(t('digest.demolished', { list: kinds(razed) }));
     if (building.length) lines.push(building.join(' · '));
 
     // Самые «интересные» события — сначала по одному каждого вида, по важности.
