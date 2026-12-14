@@ -285,9 +285,22 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 |---|---|---|
 | `_site.png` | `site` (стройка) — запасной, если нет `site/<key>.png` | a construction site: wooden scaffolding, a half-built timber frame, a pile of planks and stones |
 | `_neglected.png` (наложение) | `neglected` (запустение) | overlay only: creeping vines, cobwebs and a few loose boards, transparent everywhere else, same 512×512 framing as buildings |
-| `_ruins.png` | `abandoned` (данж) | crumbling overgrown stone ruins of a building, broken walls, moss and ivy |
+| `_ruins.png` | `abandoned` (данж) — запасной, если нет `ruins/<key>.png` | crumbling overgrown stone ruins of a building, broken walls, moss and ivy |
 
 `ruined` и `cancelled` не рисуются.
+
+### Руины — `buildings/ruins/<key>.png` (29)
+
+Заброшенная постройка (`abandoned`, данж §3.9.5) рисуется руинами **своего** здания: у каждого вида из
+`BUILDINGS` своя картинка, у ратуши — по размеру (`town_hall`, `town_hall_town/city/capital`). Нет файла —
+общие `_ruins.png`. Делаются в ChatGPT **по образцу самого здания**: прикрепить `buildings/<key>.png` и
+промпт «Generate an image with a real transparent background (PNG alpha, not a drawn checkerboard). Using the
+attached picture as the reference, draw an abandoned, ruined version of exactly this building: same building
+and layout, same style, camera angle, framing and scale. Long abandoned: roof partly collapsed with holes,
+broken walls and empty dark windows, fallen boards and cracked stones, faded colours, overgrown with moss,
+ivy and weeds; no slimes, no lit lamps, no smoke.» + ОБЪЕКТ (для рынка, доски, шалаша, добывающих — свои
+детали разрухи). Сплошной чёрный или белый фон, если ChatGPT его всё же отдал, вырезается заливкой от краёв
+по цвету углов (с мягким краем).
 
 ### Стройки — `buildings/site/<key>.png` (26)
 

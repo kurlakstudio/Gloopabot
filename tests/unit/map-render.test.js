@@ -315,6 +315,14 @@ describe('ассеты карты', () => {
     expect(missing).toEqual([]);
   });
 
+  test('у каждой постройки (и каждого размера ратуши) есть свои руины buildings/ruins/<key>.png', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { MAP_RENDER } = require('../../src/constants/map-render');
+    const missing = Object.keys(BUILDINGS)
+      .filter((key) => !fs.existsSync(path.join(MAP_RENDER.assetsDir, 'buildings', 'ruins', `${key}.png`)));
+    expect(missing).toEqual([]);
+  });
+
   testCanvas('стройка без своей картинки рисуется общими лесами _site', () => {
     const renderer = require('../../src/services/mapRenderer');
     const s = sampleScene();

@@ -74,9 +74,10 @@ function buildingAssets(b) {
   if (b.upgrade_of) return null;
   // Стройка — недострой своего здания (buildings/site/<kind>); нет картинки — общие леса _site.
   if (b.status === 'site') return { asset: `buildings/site/${b.kind}`, fallback: 'buildings/_site', overlay: null };
-  if (b.status === 'abandoned') return { asset: 'buildings/_ruins', overlay: null };
-  if (b.status !== 'active' && b.status !== 'neglected') return null;
   const kind = b.kind === 'town_hall' ? TOWN_HALL_BY_LEVEL[Number(b.state?.level) || 1] || 'town_hall' : b.kind;
+  // Заброшенная (данж) — руины своего здания (buildings/ruins/<kind>, ратуша — по размеру); нет — общие _ruins.
+  if (b.status === 'abandoned') return { asset: `buildings/ruins/${kind}`, fallback: 'buildings/_ruins', overlay: null };
+  if (b.status !== 'active' && b.status !== 'neglected') return null;
   return { asset: `buildings/${kind}`, overlay: b.status === 'neglected' ? 'buildings/_neglected' : null };
 }
 

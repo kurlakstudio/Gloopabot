@@ -132,7 +132,8 @@ describe('mapScene', () => {
   test('постройки по статусу: стройка, запустение, руины; разрушенные и улучшения не рисуются', () => {
     expect(buildingAssets({ kind: 'smithy', status: 'site' })).toEqual({ asset: 'buildings/site/smithy', fallback: 'buildings/_site', overlay: null });
     expect(buildingAssets({ kind: 'smithy', status: 'neglected' })).toEqual({ asset: 'buildings/smithy', overlay: 'buildings/_neglected' });
-    expect(buildingAssets({ kind: 'smithy', status: 'abandoned' }).asset).toBe('buildings/_ruins');
+    expect(buildingAssets({ kind: 'smithy', status: 'abandoned' })).toEqual({ asset: 'buildings/ruins/smithy', fallback: 'buildings/_ruins', overlay: null });
+    expect(buildingAssets({ kind: 'town_hall', status: 'abandoned', state: { level: 3 } }).asset).toBe('buildings/ruins/town_hall_city');
     expect(buildingAssets({ kind: 'smithy', status: 'ruined' })).toBeNull();
     expect(buildingAssets({ kind: 'smithy', status: 'cancelled' })).toBeNull();
     expect(buildingAssets({ kind: 'town_hall_town', status: 'site', upgrade_of: 5 })).toBeNull();
@@ -168,7 +169,7 @@ describe('mapScene', () => {
       buildings: [{ q: 1, r: -1, kind: 'manor', status: 'abandoned' }]
     });
     const objs = objectsAt(s, 1, -1);
-    expect(objs.find((o) => o.type === 'building').asset).toBe('buildings/_ruins');
+    expect(objs.find((o) => o.type === 'building')).toMatchObject({ asset: 'buildings/ruins/manor', fallbackAsset: 'buildings/_ruins' });
     expect(objs.find((o) => o.type === 'boss').asset).toBe('monsters/ruin_guardian');
     const none = scene({ territories: { 1: { counts: {}, reserves: [], bosses } } });
     expect(none.tiles.flatMap((t) => t.objects).some((o) => o.type === 'boss')).toBe(false);
