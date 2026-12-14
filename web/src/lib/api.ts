@@ -267,6 +267,8 @@ export interface Config {
 export interface MapTile {
   q: number; r: number; xy: XY; x: number; y: number; terrain: string; territoryId: number | null; distance: number;
   flooded: boolean; passable: boolean; slimes: number; buildings: string[]; monsters: string[];
+  /** Туман войны (GDD §15.6): вне поля зрения рода — только ландшафт. */
+  fog?: boolean;
   boss: { key: string; hp: number; hpMax: number } | null; icons: { resource: string; level: string }[];
   realm: { rulerId: number; own: boolean } | null;
 }

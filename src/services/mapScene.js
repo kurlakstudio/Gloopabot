@@ -112,9 +112,13 @@ function slotPoint(tile, slot) {
  * @param {string} input.lang
  * @param {Date} input.now
  * @param {object} [input.view] MAP_VIEWS.bot (по умолчанию) или MAP_VIEWS.wide — радиус и лист
+ * @param {Set<string>} [input.hidden] ключи клеток вне поля зрения рода (туман войны, GDD §15.6)
  */
 function buildMapScene(input) {
   const { center, self, lang = 'ru', now = new Date(), view = MAP_VIEWS.bot } = input;
+  // Туман войны (GDD §15.6): клетки вне поля зрения рода — только ландшафт; чужое там не рисуется.
+  // Сервис сам не отдаёт чужие постройки и слаймов с таких клеток; здесь — звери, боссы и запасы.
+  const hidden = input.hidden instanceof Set ? input.hidden : new Set();
   const fx = worldSim.effectsAt(now);
   const flooded = new Set(fx.flooded || []);
   const byKey = new Map((input.cells || []).map((c) => [hex.key(c.q, c.r), c]));
@@ -127,7 +131,7 @@ function buildMapScene(input) {
       q: cell.q, r: cell.r, terrain: cell.terrain, territoryId: cell.territory_id ?? null,
       x: p.x, y: p.y, elevation: TERRAIN_ELEVATION[cell.terrain] || 0,
       side: TERRAIN_SIDE[cell.terrain] || 'earth', distance: hex.distance(center, cell),
-      flooded: flooded.has(cell.terrain),
+      flooded: flooded.has(cell.terrain), ...(hidden.has(hex.key(cell.q, cell.r)) ? { fog: true } : {}),
       borders: [], realmBorders: [], objects: [], icons: [], _cell: cell, _free: new Set(Object.keys(SLOTS))
     });
   }
@@ -255,7 +259,7 @@ function buildMapScene(input) {
       const fallbackRuins = (input.buildings || []).filter((b) => b.status === 'abandoned' && ownKeys.has(hex.key(b.q, b.r)));
       const cell = bossCell(boss, info.cells || fallbackCells, info.ruins || fallbackRuins);
       const t = cell && tileAt.get(hex.key(cell.q, cell.r));
-      if (!t) continue;
+      if (!t || t.fog) continue;
       const key = boss.resource === RUINS.resource ? RUINS.boss : boss.boss_key;
       place(t, ['center', 'frontRight', 'right', 'left'], {
         type: 'boss', asset: `monsters/${key}`, fallbackAsset: key.endsWith('_young') ? `monsters/${key.replace(/_young$/, '')}` : null,
@@ -303,7 +307,7 @@ function buildMapScene(input) {
     .filter(([, info]) => (info.bosses || []).some((b) => b.resource === GAME.resource))
     .map(([tid]) => String(tid)));
   for (const t of tiles) {
-    if (!TERRAINS[t.terrain]?.passable) continue;
+    if (!TERRAINS[t.terrain]?.passable || t.fog) continue;
     if (t.territoryId != null && packLed.has(String(t.territoryId))) continue;
     // Рейд-боссы и страж руин в monstersAt не попадают: у них пустой список ландшафтов.
     // В городе (клетка действующей ратуши, GDD §3.9.4) зверей нет.
@@ -362,7 +366,7 @@ function buildMapScene(input) {
   // Значки ресурсов у переднего края клетки (сзади стоят монстры и декор).
   for (const t of tiles) {
     const territory = t.territoryId != null ? territories[t.territoryId] : null;
-    if (!territory || t._cell.is_town) continue;   // в городе сбора нет (GDD §3.9.4)
+    if (!territory || t._cell.is_town || t.fog) continue;   // в городе сбора нет (GDD §3.9.4); в тумане запас не виден
     const list = Object.keys(GATHERABLES).filter((res) => GATHERABLES[res].terrains.includes(t.terrain));
     const icons = list.map((res) => ({ resource: res, level: reserveLevelOf(res, territory, fx) })).filter((i) => i.level);
     const step = OBJECT_SIZE.resource + 4;
@@ -572,7 +576,7 @@ function climateOf(now, lang) {
 function sceneSignature(scene) {
   const round = (n) => Math.round(n);
   return JSON.stringify({
-    t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0, t.realm ? [t.realm.rulerId, t.realm.own ? 1 : 0] : 0,
+    t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0, t.fog ? 1 : 0, t.realm ? [t.realm.rulerId, t.realm.own ? 1 : 0] : 0,
       t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.size, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),

@@ -1125,6 +1125,24 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await get('/api/world/path?q=x&r=1')).status).toBe(400);
     });
 
+    test('широкая сцена живой карты: туман — чужой слайм за полем зрения не рисуется и не считается, клетки помечены fog; сцена бота — без тумана', async () => {
+      await database.query("UPDATE users SET tutorial = jsonb_build_object('skipped', now()) WHERE user_id = $1", [USER]);
+      const s = await players.getSlime(database, slime.id);
+      // Чужой слайм на 3 клетки от своего: в широкой сцене (радиус 4), но вне поля зрения (радиус 2).
+      const cell3 = (await database.query(`SELECT q, r FROM cells WHERE terrain IN ('field', 'meadow')
+        AND (abs(q - $1) + abs(r - $2) + abs(q + r - $1 - $2)) / 2 = 3 LIMIT 1`, [s.q, s.r])).rows[0];
+      const others = (await database.query('SELECT id FROM slimes WHERE house_id = $1 AND id <> $2', [house.id, slime.id])).rows;
+      expect(others).toEqual([]); // поле зрения — только от этого слайма
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [far.id, cell3.q, cell3.r]);
+      const wide = (await get('/api/map?lang=ru&view=wide')).body.scene;
+      const t3 = wide.tiles.find((t) => t.q === cell3.q && t.r === cell3.r);
+      expect(t3).toMatchObject({ fog: true, slimes: 0, monsters: [], icons: [], boss: null });
+      expect(wide.tiles.filter((t) => t.distance <= 2).every((t) => !t.fog)).toBe(true);
+      expect(wide.tiles.filter((t) => t.distance >= 3).every((t) => t.fog)).toBe(true);
+      const bot = (await get('/api/map?lang=ru')).body.scene;
+      expect(bot.tiles.every((t) => !t.fog)).toBe(true);
+    });
+
     test('спрайты: уменьшенный PNG с кэшем по версии; чужой путь — 404; версия — в /api/config', async () => {
       const { spritesVersion } = (await request(app).get('/api/config')).body;
       expect(spritesVersion).toMatch(/^\d+:\d+$/);

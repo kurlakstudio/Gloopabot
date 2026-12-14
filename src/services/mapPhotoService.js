@@ -10,6 +10,7 @@ const neighbourhood = require('../repositories/neighbourhood');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
+const players = require('../repositories/players');
 const mapScene = require('./mapScene');
 const { territoryRulers } = require('./biomeMap');
 const { translate } = require('../locales');
@@ -72,9 +73,23 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
       if (ruler != null) realms[c.territory_id] = { rulerId: ruler, own: ruler === selfRuler, name: nameOf(byId.get(ruler)) };
     }
     const me = slimes.find((s) => s.id === slime.id);
+    // Туман войны (GDD §15.6): в широкой сцене сайта клетки дальше поля зрения рода — только ландшафт;
+    // чужие постройки и слаймы оттуда не отдаются вовсе. Сцена бота (радиус 2 вокруг слайма) — целиком
+    // в поле зрения, её картинка не меняется.
+    let hidden = new Set();
+    let shownBuildings = buildings;
+    let shownSlimes = slimes;
+    if (view.radius > MAP_VIEWS.bot.radius && slime.house_id != null) {
+      const { visionOf } = require('../views/worldView');
+      const own = await players.listSlimesOfHouse(db, slime.house_id);
+      const seen = visionOf(own);
+      hidden = new Set(inner.filter((c) => !seen.has(hex.key(c.q, c.r))).map((c) => hex.key(c.q, c.r)));
+      shownBuildings = buildings.filter((b) => b.house_id === slime.house_id || !hidden.has(hex.key(b.q, b.r)));
+      shownSlimes = slimes.filter((s) => s.house_id === slime.house_id || !hidden.has(hex.key(s.q, s.r)));
+    }
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,
-      cells, buildings, slimes: slimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now(), view
+      cells, buildings: shownBuildings, slimes: shownSlimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now(), view, hidden
     });
   }
 

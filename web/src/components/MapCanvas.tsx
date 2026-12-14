@@ -5,7 +5,7 @@ import { useLocale } from '../lib/locale';
 import { stepTiming, type Pt } from '../lib/motion';
 import {
   clampCamera, fitZoom, MAX_ZOOM, newRig, panBy, rectOf, sceneToView, VIEW, viewBoxOf, ZOOM_STEP, zoomAt,
-  type Camera, type CameraRig
+  type Camera, type CameraRig, type Size
 } from '../lib/camera';
 import { MapStage, layerUrl as buildLayerUrl, preloadScene } from './MapStage';
 
@@ -24,6 +24,26 @@ interface Props {
   /** Клик по клетке (null — ходить сейчас нельзя). */
   onPick: ((tile: AnyTile) => void) | null;
   lang: 'ru' | 'en';
+  // ── Главный экран сайта (docs/tech/web-client-v2.md): карта на весь экран и слои поверх ──
+  /** Карта занимает весь контейнер: окно камеры — размер контейнера (view), без листа бота. */
+  fill?: boolean;
+  /** Окно камеры в логических px (fill): размер контейнера. */
+  view?: Size;
+  /** Клик по любой клетке (окно клетки) — вместо подсказки «идти сюда». */
+  onCell?: (tile: AnyTile) => void;
+  /** Выбранная клетка — рамкой. */
+  picked?: { q: number; r: number } | null;
+  /** Значки внимания: «q,r» → коды (картинки /ui/att/<код>.png над клеткой). */
+  marks?: Record<string, string[]>;
+  /** Клетки, где можно заложить постройку (here — клетка слайма). */
+  highlight?: { q: number; r: number; here: boolean }[] | null;
+  /** Путь до выбранной клетки (до «Идти») — жёлтый пунктир. */
+  preview?: { q: number; r: number }[] | null;
+  /** Перетаскивание карточки постройки на клетку: клетка под курсором и бросок. */
+  onDragCell?: (tile: AnyTile | null) => void;
+  onDropCell?: (tile: AnyTile) => void;
+  /** Клетка, над которой сейчас перетаскивают карточку. */
+  dropAt?: { q: number; r: number } | null;
 }
 
 function isInner(t: AnyTile): t is MapTile {
@@ -71,7 +91,10 @@ const selfOf = (sc: MapScene): Pt | null => {
  * вернуться к слайму. SVG-гексы для наведения и клика смотрят тем же окном (viewBox). Плашка
  * сезона и рамка листа — поверх камеры. Без WebGL/canvas — картинка целиком, как в боте.
  */
-export function MapCanvas({ scene, imageBase, center, route, motion = null, offsetMs = 0, onPick, lang }: Props) {
+export function MapCanvas({
+  scene, imageBase, center, route, motion = null, offsetMs = 0, onPick, lang,
+  fill = false, view = VIEW, onCell, picked = null, marks, highlight = null, preview = null, onDragCell, onDropCell, dropAt = null
+}: Props) {
   const { t } = useLocale();
   const [live, setLive] = useState<boolean>(canLive);
   const reduced = useMemo(prefersReduced, []);
@@ -85,7 +108,7 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
   // Pixi нарисовал первую сцену: до того — заставка, картинка целиком.
   const [stageReady, setStageReady] = useState(false);
   const rigRef = useRef<CameraRig | null>(null);
-  if (!rigRef.current) rigRef.current = newRig(selfOf(scene), { w: scene.width, h: scene.height });
+  if (!rigRef.current) rigRef.current = newRig(selfOf(scene), { w: scene.width, h: scene.height }, view);
   const rig = rigRef.current;
   const [follow, setFollow] = useState(true);
 
@@ -113,13 +136,16 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
   const size2 = { w: sc.width, h: sc.height };
 
   /** Камера сдвинулась (кадр Pixi): окно SVG и подсказка — следом, без перерисовки React. */
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const onCamera = useCallback((cam: Camera) => {
-    svgRef.current?.setAttribute('viewBox', viewBoxOf(cam));
+    const v0 = viewRef.current;
+    svgRef.current?.setAttribute('viewBox', viewBoxOf(cam, v0));
     const h = hoverRef.current;
     if (h && tipRef.current) {
-      const v = sceneToView(cam, h);
-      tipRef.current.style.left = `${(v.x / VIEW.w) * 100}%`;
-      tipRef.current.style.top = `${(v.y / VIEW.h) * 100}%`;
+      const v = sceneToView(cam, h, v0);
+      tipRef.current.style.left = `${(v.x / v0.w) * 100}%`;
+      tipRef.current.style.top = `${(v.y / v0.h) * 100}%`;
     }
   }, []);
 
@@ -128,18 +154,18 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
   const gesture = useRef({ travel: 0, pinch: 0, suppressClick: false });
   const toView = (e: { clientX: number; clientY: number }): Pt => {
     const r = stackRef.current!.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * VIEW.w, y: ((e.clientY - r.top) / r.height) * VIEW.h };
+    return { x: ((e.clientX - r.left) / r.width) * view.w, y: ((e.clientY - r.top) / r.height) * view.h };
   };
   const stopFollowing = () => {
     if (rig.follow) { rig.follow = false; setFollow(false); }
     rig.target = null;
   };
   const zoomBy = (factor: number, anchor: Pt | null) => {
-    const min = fitZoom(size2);
+    const min = fitZoom(size2, view);
     if (rig.follow) rig.zoom = Math.min(MAX_ZOOM, Math.max(min, rig.zoom * factor));
     else {
       const base = rig.target ?? rig.cam;
-      const next = clampCamera(zoomAt(base, factor, anchor ?? { x: VIEW.w / 2, y: VIEW.h / 2 }), size2);
+      const next = clampCamera(zoomAt(base, factor, anchor ?? { x: view.w / 2, y: view.h / 2 }, view), size2, view);
       if (anchor) { rig.cam = next; rig.target = null; } else rig.target = next;
     }
   };
@@ -163,7 +189,7 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
       if (g.travel < DRAG_PX) return;
       if (!stackRef.current?.hasPointerCapture(e.pointerId)) stackRef.current?.setPointerCapture(e.pointerId);
       stopFollowing();
-      rig.cam = clampCamera(panBy(rig.cam, dx, dy), size2);
+      rig.cam = clampCamera(panBy(rig.cam, dx, dy), size2, view);
     } else if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -225,16 +251,21 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
   };
 
   const clickable = (x: AnyTile) => Boolean(onPick) && x.passable && !(x.q === shown.center.q && x.r === shown.center.r);
-  // В живом режиме окно — камера (VIEW), иначе — вся картинка.
+  // В живом режиме окно — камера (view), иначе — вся картинка.
   const cam = rig.cam;
-  const viewBox = live ? viewBoxOf(cam) : `0 0 ${sc.width} ${sc.height}`;
-  const tipAt = hover ? (live ? sceneToView(cam, hover) : { x: (hover.x / sc.width) * VIEW.w, y: (hover.y / sc.height) * VIEW.h }) : null;
-  const rect = rectOf(cam);
-  const chromeless = live && !sc.chrome;
+  const viewBox = live ? viewBoxOf(cam, view) : `0 0 ${sc.width} ${sc.height}`;
+  const tipAt = hover ? (live ? sceneToView(cam, hover, view) : { x: (hover.x / sc.width) * view.w, y: (hover.y / sc.height) * view.h }) : null;
+  const rect = rectOf(cam, view);
+  const chromeless = live && !sc.chrome && !fill;
+  const key = (q: number, r: number) => `${q},${r}`;
+  const highlightSet = useMemo(() => new Map((highlight ?? []).map((c) => [key(c.q, c.r), c.here])), [highlight]);
+  const previewPts = (preview ?? []).map((c) => at.get(key(c.q, c.r))).filter((x): x is AnyTile => Boolean(x));
+  const pickedTile = picked ? at.get(key(picked.q, picked.r)) : null;
+  const dropTile = dropAt ? at.get(key(dropAt.q, dropAt.r)) : null;
   return (
     <div className={`map-wrap${live ? ' map-animated' : ''}`} lang={lang}>
       <div ref={stackRef} className={`map-stack${live ? ' map-camera' : ''}`}
-        style={{ aspectRatio: live ? `${VIEW.w} / ${VIEW.h}` : `${sc.width} / ${sc.height}` }}
+        style={fill ? { width: '100%', height: '100%' } : { aspectRatio: live ? `${view.w} / ${view.h}` : `${sc.width} / ${sc.height}` }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         {live ? (
           <>
@@ -244,18 +275,45 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
                 style={{ width: `${(sc.width / rect.w) * 100}%`, left: `${(-rect.x / rect.w) * 100}%`, top: `${(-rect.y / rect.h) * 100}%` }} />
             )}
             <MapStage scene={sc} imageBase={imageBase} step={step} offsetMs={offsetMs} route={livePts} reduced={reduced}
-              rig={rig} onCamera={onCamera} onReady={() => setStageReady(true)} onFail={() => setLive(false)} />
+              rig={rig} view={view} onCamera={onCamera} onReady={() => setStageReady(true)} onFail={() => setLive(false)} />
           </>
         ) : (
           <img src={layerUrl(sc, null)} alt="" className="map-img" draggable={false} />
         )}
         <svg ref={svgRef} className="map-overlay" viewBox={viewBox} preserveAspectRatio="xMidYMid meet">
+          {/* Туман войны (GDD §15.6): клетки вне поля зрения рода приглушены. */}
+          {sc.tiles.filter((x) => x.fog).map((x) => (
+            <polygon key={`fog${x.q},${x.r}`} className="hex fog" points={hexPointsAttr(x.x, x.y, size, squash)} />
+          ))}
+          {[...highlightSet.entries()].map(([k, here]) => {
+            const x = at.get(k);
+            return x ? <polygon key={`b${k}`} className={`hex build${here ? ' here' : ''}`} points={hexPointsAttr(x.x, x.y, size * 0.92, squash)} /> : null;
+          })}
           {all.map((x) => (
             <polygon key={`${x.q},${x.r}`} points={hexPointsAttr(x.x, x.y, size, squash)} data-cell={`${x.q},${x.r}`}
-              className={`hex ${clickable(x) ? 'go' : ''} ${hover === x ? 'hover' : ''}`}
+              className={`hex ${clickable(x) || onCell ? 'go' : ''} ${hover === x ? 'hover' : ''}`}
               onMouseEnter={() => setHover(x)} onMouseLeave={() => setHover((h) => (h === x ? null : h))}
-              onClick={() => { if (!gesture.current.suppressClick && clickable(x) && onPick) onPick(x); }} />
+              onDragOver={onDropCell ? (e) => { e.preventDefault(); onDragCell?.(x); } : undefined}
+              onDrop={onDropCell ? (e) => { e.preventDefault(); onDragCell?.(null); onDropCell(x); } : undefined}
+              onClick={() => {
+                if (gesture.current.suppressClick) return;
+                if (onCell) onCell(x);
+                else if (clickable(x) && onPick) onPick(x);
+              }} />
           ))}
+          {previewPts.length > 0 && self && (
+            <polyline className="route preview" points={[self, ...previewPts].map((p) => `${p.x},${p.y}`).join(' ')} />
+          )}
+          {pickedTile && <polygon className="hex picked" points={hexPointsAttr(pickedTile.x, pickedTile.y, size, squash)} />}
+          {dropTile && <polygon className={`hex drop${highlightSet.has(key(dropTile.q, dropTile.r)) ? ' ok' : ''}`} points={hexPointsAttr(dropTile.x, dropTile.y, size, squash)} />}
+          {marks && Object.entries(marks).map(([k, codes]) => {
+            const x = at.get(k);
+            if (!x || !codes.length) return null;
+            return codes.slice(0, 2).map((code, i) => (
+              <image key={`m${k}${code}`} href={`/ui/att/${code}.png`} className="att-mark"
+                x={x.x - 22 + (i - (Math.min(codes.length, 2) - 1) / 2) * 46} y={x.y - size * squash * 1.9} width={44} height={44} />
+            ));
+          })}
           {!live && routePts.length > 0 && self && (
             <polyline className="route" points={[self, ...routePts].map((p) => `${p.x},${p.y}`).join(' ')} />
           )}
@@ -278,7 +336,7 @@ export function MapCanvas({ scene, imageBase, center, route, motion = null, offs
         </div>
       )}
       {hover && tipAt && (
-        <div ref={tipRef} className="map-tip" style={{ left: `${(tipAt.x / VIEW.w) * 100}%`, top: `${(tipAt.y / VIEW.h) * 100}%` }}>
+        <div ref={tipRef} className="map-tip" style={{ left: `${(tipAt.x / view.w) * 100}%`, top: `${(tipAt.y / view.h) * 100}%` }}>
           {info(hover).map((line, i) => <div key={i}>{line}</div>)}
           {clickable(hover) && <div className="muted">{t('web.map_click_go')}</div>}
         </div>
