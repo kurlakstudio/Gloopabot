@@ -21,10 +21,19 @@ export function GuestPage() {
   const widgetRef = useRef<HTMLDivElement>(null);
 
   const botUsername = config.data?.botUsername;
+  // Колбэк виджета живёт, пока открыта страница. Раньше он ставился в эффекте с зависимостью от login:
+  // useMutation (React Query v5) отдаёт новый объект на каждый рендер, эффект перезапускался, cleanup
+  // удалял window.onTelegramAuth, а повторная установка пропускалась (виджет уже вставлен) — после входа
+  // в окне Telegram вызывать было нечего, вход молча не происходил.
+  const mutateRef = useRef(login.mutate);
+  mutateRef.current = login.mutate;
+  useEffect(() => {
+    window.onTelegramAuth = (user) => mutateRef.current({ path: '/auth/telegram', data: user });
+    return () => { delete window.onTelegramAuth; };
+  }, []);
   useEffect(() => {
     const host = widgetRef.current;
     if (!botUsername || !host || host.childElementCount) return;
-    window.onTelegramAuth = (user) => login.mutate({ path: '/auth/telegram', data: user });
     const script = document.createElement('script');
     script.src = 'https://telegram.org/js/telegram-widget.js?22';
     script.async = true;
@@ -34,8 +43,7 @@ export function GuestPage() {
     script.dataset.onauth = 'onTelegramAuth(user)';
     script.dataset.requestAccess = 'write';
     host.appendChild(script);
-    return () => { delete window.onTelegramAuth; };
-  }, [botUsername, login]);
+  }, [botUsername]);
 
   return (
     <main className="page guest">
