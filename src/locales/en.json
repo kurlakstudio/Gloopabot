@@ -5988,6 +5988,7 @@
     "take_partial": "🎒 Only {{item}} ×{{n}} of {{asked}} fit in the bag — took as much as fits.",
     "qty_put": "Put into storage: {{item}} ×{{n}}",
     "btn_back_storage": "📦 Back to storage",
+    "btn_to_building": "🏠 {{kind}}",
     "shelter_here": "you are here, sleep gives rest",
     "shelter_way": "{{way}}; sleep with rest — only there",
     "btn_demolish": "🧱 Demolish",

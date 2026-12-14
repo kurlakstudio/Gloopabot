@@ -238,6 +238,8 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(a, `h:st:${hut.id}`);
     expect(a.out.edits.at(-1).text).toContain('Склад шалаша');
     expect(a.out.edits.at(-1).text).not.toContain('Склад рода');
+    expect(buttons(a.out.edits.at(-1).extra)).toContain(`h:bd:${hut.id}`); // «🏠 Шалаш» — в карточку шалаша
+    expect(JSON.stringify(a.out.edits.at(-1).extra)).toContain('🏠 Шалаш');
     // «Положить всё, кроме еды»: еда остаётся в сумке, остальное — на склад.
     await database.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [hut.id]);
     await items.addToInventory(database, A.slime.id, { typeKey: 'wood', quantity: 3 });

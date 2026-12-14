@@ -355,7 +355,9 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       }
       kb.row();
     }
-    kb.text(ctx.t('house.btn_put'), `h:pt:${st.id}`).row().text(ctx.t('common.back'), 'm:items');
+    kb.text(ctx.t('house.btn_put'), `h:pt:${st.id}`).row().text(ctx.t('common.back'), 'm:items').row();
+    // В карточку постройки этого склада (GDD §8.7; пожелание игрока 2026-12-14).
+    kb.text(ctx.t('house.btn_to_building', { kind: ctx.t(`building.${st.kind}`) }), `h:bd:${st.id}`);
     return edit(ctx, lines.join('\n'), kb);
   }
 

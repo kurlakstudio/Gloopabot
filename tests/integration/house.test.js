@@ -321,6 +321,13 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(buttons(mine.extra)).not.toContain(`h:rent:${manor.id}`);
     await bot.sendCallback(ctx, `h:st:${manor.id}`);
     expect(ctx.out.edits.at(-1).text).toContain('Склад усадьбы');
+    // Со склада: «Назад» — в 🎒 Вещи, как раньше; «🏠 Усадьба» — в карточку усадьбы (пожелание игрока 2026-12-14).
+    const stKb = buttons(ctx.out.edits.at(-1).extra);
+    expect(stKb).toEqual(expect.arrayContaining(['m:items', `h:bd:${manor.id}`]));
+    expect(stKb.indexOf('m:items')).toBeLessThan(stKb.indexOf(`h:bd:${manor.id}`));
+    expect(JSON.stringify(ctx.out.edits.at(-1).extra)).toContain('🏠 Усадьба');
+    await bot.sendCallback(ctx, `h:bd:${manor.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`h:st:${manor.id}`);
     const guest = await slimeAt(cells[4]);
     const gctx = createCtx(guest.userId);
     await bot.sendCallback(gctx, `h:bd:${manor.id}`);

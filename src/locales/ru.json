@@ -5988,6 +5988,7 @@
     "take_partial": "🎒 В сумку влезло только {{item}} ×{{n}} из {{asked}} — взято сколько поместилось.",
     "qty_put": "Положено на склад: {{item}} ×{{n}}",
     "btn_back_storage": "📦 К складу",
+    "btn_to_building": "🏠 {{kind}}",
     "shelter_here": "ты здесь, сон даст отдых",
     "shelter_way": "{{way}}; спать с отдыхом — только там",
     "btn_demolish": "🧱 Снести",
