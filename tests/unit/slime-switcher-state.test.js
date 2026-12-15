@@ -8,8 +8,8 @@ describe('отметка состояния в переключателе сла
   const now = new Date('2026-12-14T12:00:00Z');
   const slime = (over = {}) => ({ state: 'alive', hp: 100, hp_at: now.toISOString(), food_slots: [], activity: null, afk: false, ...over });
 
-  test('значки: ⚠️ в беде, 💤 спит, 😌 без дела', () => {
-    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', idle: '😌' });
+  test('значки: ⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 😌 без дела', () => {
+    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', idle: '😌' });
   });
 
   test('регрессия: в беде — гибель, бой, ПК, здоровье < 30 % (как было)', () => {
@@ -28,12 +28,25 @@ describe('отметка состояния в переключателе сла
     expect(switcherState(slime({ activity: { type: 'sleep' }, afk: true }), now)).toBe('sleep');
   });
 
-  test('без занятия и без АФК — 😌; без занятия в АФК — без отметки', () => {
+  test('регрессия: без занятия и без АФК — 😌', () => {
     expect(switcherState(slime(), now)).toBe('idle');
-    expect(switcherState(slime({ afk: true }), now)).toBeNull();
   });
 
-  test('занят делом или в пути — без отметки', () => {
+  test('в АФК: занят — 🧠, стоит без занятия — 😌 (пожелание владельца 2026-12-15)', () => {
+    expect(switcherState(slime({ afk: true, activity: { type: 'gather' } }), now)).toBe('afk');
+    expect(switcherState(slime({ afk: true, activity: { type: 'move' } }), now)).toBe('afk');
+    expect(switcherState(slime({ afk: true }), now)).toBe('idle');
+  });
+
+  test('в самоиграйке — 🌀 (и в пути, и без занятия); сон и беда важнее', () => {
+    const since = now.toISOString();
+    expect(switcherState(slime({ autoplay_since: since, activity: { type: 'move' } }), now)).toBe('autoplay');
+    expect(switcherState(slime({ autoplay_since: since }), now)).toBe('autoplay');
+    expect(switcherState(slime({ autoplay_since: since, activity: { type: 'sleep' } }), now)).toBe('sleep');
+    expect(switcherState(slime({ autoplay_since: since, hp: 1 }), now)).toBe('trouble');
+  });
+
+  test('регрессия: занят делом или в пути руками игрока — без отметки', () => {
     expect(switcherState(slime({ activity: { type: 'gather' } }), now)).toBeNull();
     expect(switcherState(slime({ activity: { type: 'move' } }), now)).toBeNull();
   });

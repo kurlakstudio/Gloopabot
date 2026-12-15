@@ -630,6 +630,28 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t(r.already ? 'admin.stump_already' : 'admin.stump_done'));
   }));
 
+  // /admin_autoplay [off] — выбранный (свободный, без АФК, с вдохновением) слайм сразу входит в
+  // самоиграйку; off — выходит. Проверить отметку «🌀» в переключателе (GDD §8.6 п. 4). Повтор — «уже».
+  bot.command('admin_autoplay', adminOnly(async (ctx) => {
+    const mode = adminAutoplay.parseAutoplayArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.autoplay_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await adminAutoplay.toggleAutoplay(database, user.selected_slime_id, mode, new Date());
+    logAdminAction(ctx, `autoplay_${mode}`, { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.autoplay_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t(`admin.autoplay_${mode}${r.already ? '_already' : ''}`));
+  }));
+
   // /admin_serenade — выбранный слайм сразу поёт серенаду чужому слайму на своей клетке (например,
   // мишени /admin_pvp_target), как «Менестрель»: проверить практику «Поручений» (GDD §5.2).
   // /admin_serenade me — наоборот: чужой слайм клетки поёт выбранному, сообщение-серенада приходит админу.

@@ -704,6 +704,19 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     const slept = await press('m:map');
     const top2 = (slept.out.edits.at(-1) || slept.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0];
     expect(top2.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵💤');
+    // АФК и самоиграйка (GDD §8.6 п. 4, пожелание владельца 2026-12-15): в АФК занят — «🧠»,
+    // в АФК стоит без занятия — «😌», в самоиграйке — «🌀».
+    const mark = async () => {
+      const r = await press('m:map');
+      return (r.out.edits.at(-1) || r.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0].find((x) => x.callback_data === `m:map@${b.id}`).text;
+    };
+    await database.query("UPDATE slimes SET afk = true, activity = $2 WHERE id = $1", [b.id, { type: 'gather', started_at: new Date().toISOString() }]);
+    expect(await mark()).toBe('🪵🧠');
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
+    expect(await mark()).toBe('🪵😌');
+    await database.query("UPDATE slimes SET afk = false, autoplay_since = now(), activity = $2 WHERE id = $1", [b.id, { type: 'move', started_at: new Date().toISOString() }]);
+    expect(await mark()).toBe('🪵🌀');
+    await database.query('UPDATE slimes SET autoplay_since = NULL WHERE id = $1', [b.id]);
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
     await press(`m:map@${b.id}`);
     expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);
@@ -930,6 +943,44 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(admin, 'm:work');
     expect(admin.out.edits.at(-1).text).not.toContain('В АФК');
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [id]);
+  });
+
+  test('/admin_autoplay: свободный слайм — самоиграйка (повтор — «уже»), off — выкл.; АФК, аргумент — отказ; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    await database.query("UPDATE slimes SET activity = NULL, activity_event_id = NULL, afk = false, autoplay_since = NULL, state = 'alive' WHERE id = $1", [id]);
+
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_autoplay');
+    expect(admin.out.replies.pop().text).toContain('Слайм в самоиграйке');
+    expect((await players.getSlime(database, id)).autoplay_since).not.toBeNull();
+    const { rows } = await database.query("SELECT 1 FROM scheduled_events WHERE type = 'slime.think' AND payload->>'slimeId' = $1 AND status = 'pending'", [String(id)]);
+    expect(rows.length).toBeGreaterThan(0);
+    await bot.sendCommand(admin, 'admin_autoplay');
+    expect(admin.out.replies.pop().text).toContain('уже в самоиграйке');
+    admin.match = 'off';
+    await bot.sendCommand(admin, 'admin_autoplay');
+    expect(admin.out.replies.pop().text).toContain('Самоиграйка выключена');
+    expect((await players.getSlime(database, id)).autoplay_since).toBeNull();
+
+    await database.query('UPDATE slimes SET afk = true WHERE id = $1', [id]);
+    admin.match = '';
+    await bot.sendCommand(admin, 'admin_autoplay');
+    expect(admin.out.replies.pop().text).toContain('АФК');
+    await database.query('UPDATE slimes SET afk = false WHERE id = $1', [id]);
+    admin.match = 'x';
+    await bot.sendCommand(admin, 'admin_autoplay');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_autoplay');
+
+    const stranger = createCtx(2001);
+    stranger.match = '';
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    await bot.sendCommand(stranger, 'admin_autoplay');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await players.getSlime(database, sid)).autoplay_since).toBeNull();
+    process.env.ADMIN_IDS = prevAdmins;
   });
 
   test('/admin_stump: свободный слайм — самоиграйка и бой с пнём (повтор — «уже»); ход в бою — самоиграйка выкл.; занятый, АФК, аргумент — отказ; не админу — тишина', async () => {

@@ -5,7 +5,7 @@
 // живой слайм без АФК; повтор, пока бой с пнём в самоиграйке идёт, — ничего не делает.
 
 const players = require('../repositories/players');
-const { NEWS_ORDER, newsPayload } = require('./afkService');
+const { NEWS_ORDER, newsPayload, scheduleThink, inspirationActive } = require('./afkService');
 
 // /admin_news [провал] — показать «🗞 Весточку» выбранного слайма прямо сейчас (GDD §3.5.7):
 // тот же текст и та же случайная шутка, что шлёт воркер, но без журнала и без очереди сообщений.
@@ -83,4 +83,37 @@ function parseSerenadeArgs(arg) {
   return a === 'me' ? { reverse: true } : null;
 }
 
-module.exports = { startStumpFight, serenade, parseSerenadeArgs, parseNewsKind, previewNews, NEWS_KINDS };
+/** Аргумент /admin_autoplay: пусто — 'on', off — 'off', иначе null (подсказка). */
+function parseAutoplayArgs(arg) {
+  const a = String(arg || '').trim().toLowerCase();
+  if (!a) return 'on';
+  return a === 'off' ? 'off' : null;
+}
+
+/**
+ * /admin_autoplay [off] — выбранный слайм сразу входит в самоиграйку (GDD §3.5.7), как после часа
+ * простоя, без ожидания воркера; off — самоиграйка выкл. (как ручное действие). Только этот слайм;
+ * повтор — «уже». Проверить отметку «🌀» в переключателе слаймов (GDD §8.6 п. 4).
+ * @returns {{ ok: true, already?: true } | { ok: false, reason: 'no_slime'|'dead'|'afk'|'busy'|'no_inspiration' }}
+ */
+async function toggleAutoplay(database, slimeId, mode, now) {
+  const s = await players.getSlime(database, slimeId);
+  if (!s) return { ok: false, reason: 'no_slime' };
+  if (mode === 'off') {
+    if (!s.autoplay_since) return { ok: true, already: true };
+    await players.setAutoplay(database, s.id, null);
+    return { ok: true };
+  }
+  if (s.autoplay_since) return { ok: true, already: true };
+  if (s.state === 'dead') return { ok: false, reason: 'dead' };
+  if (s.afk) return { ok: false, reason: 'afk' };
+  if (s.activity) return { ok: false, reason: 'busy' };
+  if (!inspirationActive(s, now)) return { ok: false, reason: 'no_inspiration' };
+  await database.transaction(async (db) => {
+    await players.setAutoplay(db, s.id, now, { origin: { q: s.q, r: s.r }, next_wander_at: null });
+    await scheduleThink(db, s.id, now);
+  });
+  return { ok: true };
+}
+
+module.exports = { toggleAutoplay, parseAutoplayArgs, startStumpFight, serenade, parseSerenadeArgs, parseNewsKind, previewNews, NEWS_KINDS };

@@ -4,7 +4,7 @@
 
 jest.mock('../../src/repositories/players', () => ({ getSlime: jest.fn(), setAutoplay: jest.fn() }));
 const players = require('../../src/repositories/players');
-const { startStumpFight, serenade, parseSerenadeArgs, parseNewsKind, previewNews, NEWS_KINDS } = require('../../src/services/adminAutoplayService');
+const { toggleAutoplay, parseAutoplayArgs, startStumpFight, serenade, parseSerenadeArgs, parseNewsKind, previewNews, NEWS_KINDS } = require('../../src/services/adminAutoplayService');
 const { renderMessage } = require('../../src/worker/sender');
 
 describe('adminAutoplayService.startStumpFight', () => {
@@ -118,5 +118,42 @@ describe('adminAutoplayService: /admin_news', () => {
   test('нет слайма — отказ', async () => {
     players.getSlime.mockResolvedValue(null);
     expect(await previewNews({}, 7, 'fled')).toEqual({ ok: false, reason: 'no_slime' });
+  });
+});
+
+describe('/admin_autoplay (стенд): самоиграйка выбранного слайма сразу', () => {
+  const now = new Date('2026-12-15T10:00:00Z');
+  const db = { query: jest.fn(async () => ({ rows: [{ id: 1 }] })), transaction: (fn) => fn(db) };
+  beforeEach(() => jest.clearAllMocks());
+  const run = (slime, mode = 'on') => { players.getSlime.mockResolvedValue(slime); return toggleAutoplay(db, 7, mode, now); };
+  const free = { id: 7, q: 1, r: 2, state: 'alive', afk: false, activity: null, autoplay_since: null, inspired_until: '2026-12-16T10:00:00Z' };
+
+  test('аргументы: пусто — on, off — off, прочее — подсказка', () => {
+    expect(parseAutoplayArgs('')).toBe('on');
+    expect(parseAutoplayArgs(' OFF ')).toBe('off');
+    expect(parseAutoplayArgs('x')).toBeNull();
+  });
+
+  test('свободный слайм — самоиграйка с места и первая мысль сейчас', async () => {
+    expect(await run(free)).toEqual({ ok: true });
+    expect(players.setAutoplay).toHaveBeenCalledWith(db, 7, now, { origin: { q: 1, r: 2 }, next_wander_at: null });
+    expect(db.query).toHaveBeenCalledTimes(1); // scheduleThink — одно событие
+  });
+
+  test('повтор — «уже», без второго события; off — выкл., повтор off — «уже»', async () => {
+    expect(await run({ ...free, autoplay_since: now })).toEqual({ ok: true, already: true });
+    expect(await run({ ...free, autoplay_since: now }, 'off')).toEqual({ ok: true });
+    expect(players.setAutoplay).toHaveBeenCalledWith(db, 7, null);
+    expect(await run(free, 'off')).toEqual({ ok: true, already: true });
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  test('отказы: нет слайма, погиб, АФК, занят, нет вдохновения', async () => {
+    expect(await run(null)).toEqual({ ok: false, reason: 'no_slime' });
+    expect(await run({ ...free, state: 'dead' })).toEqual({ ok: false, reason: 'dead' });
+    expect(await run({ ...free, afk: true })).toEqual({ ok: false, reason: 'afk' });
+    expect(await run({ ...free, activity: { type: 'gather' } })).toEqual({ ok: false, reason: 'busy' });
+    expect(await run({ ...free, inspired_until: null })).toEqual({ ok: false, reason: 'no_inspiration' });
+    expect(players.setAutoplay).not.toHaveBeenCalled();
   });
 });
