@@ -139,12 +139,13 @@ async function buildingsHereLine(db, ctx, slime) {
 }
 
 /** Значок отметки состояния в переключателе (GDD §8.6 п. 4); слова для незрячих — slimes.switch_<состояние>. */
-const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', idle: '😌' };
+const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
 
 /**
  * Состояние слайма для переключателя (GDD §8.6 п. 4) — одна отметка по важности: в беде (гибель,
  * бой, здоровье < 30 %), иначе спит, иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
- * самоиграйке, иначе без дела (нет занятия); занят руками игрока — null.
+ * самоиграйке, иначе в пути (переход руками игрока, 2026-12-15), иначе без дела (нет занятия);
+ * прочие дела руками игрока — null.
  */
 function switcherState(s, now = new Date()) {
   const max = needs.maxStats(s.food_slots, now);
@@ -153,13 +154,14 @@ function switcherState(s, now = new Date()) {
   if (s.activity?.type === 'sleep') return 'sleep';
   if (s.afk) return s.activity ? 'afk' : 'idle';
   if (s.autoplay_since) return 'autoplay';
+  if (s.activity?.type === 'move') return 'move';
   if (!s.activity) return 'idle';
   return null;
 }
 
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * после значка — отметка состояния (⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 😌 без дела). Нажатие — тот же раздел у
+ * после значка — отметка состояния (⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
  * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
  */
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {

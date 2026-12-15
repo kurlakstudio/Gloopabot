@@ -8,8 +8,8 @@ describe('отметка состояния в переключателе сла
   const now = new Date('2026-12-14T12:00:00Z');
   const slime = (over = {}) => ({ state: 'alive', hp: 100, hp_at: now.toISOString(), food_slots: [], activity: null, afk: false, ...over });
 
-  test('значки: ⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 😌 без дела', () => {
-    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', idle: '😌' });
+  test('значки: ⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела', () => {
+    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' });
   });
 
   test('регрессия: в беде — гибель, бой, ПК, здоровье < 30 % (как было)', () => {
@@ -46,9 +46,15 @@ describe('отметка состояния в переключателе сла
     expect(switcherState(slime({ autoplay_since: since, hp: 1 }), now)).toBe('trouble');
   });
 
-  test('регрессия: занят делом или в пути руками игрока — без отметки', () => {
+  test('регрессия: занят делом руками игрока — без отметки', () => {
     expect(switcherState(slime({ activity: { type: 'gather' } }), now)).toBeNull();
-    expect(switcherState(slime({ activity: { type: 'move' } }), now)).toBeNull();
+  });
+
+  test('в пути руками игрока — 🚶 (пожелание игрока 2026-12-15); АФК, самоиграйка и беда важнее', () => {
+    expect(switcherState(slime({ activity: { type: 'move' } }), now)).toBe('move');
+    expect(switcherState(slime({ afk: true, activity: { type: 'move' } }), now)).toBe('afk');
+    expect(switcherState(slime({ autoplay_since: now.toISOString(), activity: { type: 'move' } }), now)).toBe('autoplay');
+    expect(switcherState(slime({ hp: 1, activity: { type: 'move' } }), now)).toBe('trouble');
   });
 
   test('порог 30 % — по максимуму здоровья', () => {
