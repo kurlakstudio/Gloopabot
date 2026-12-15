@@ -232,7 +232,7 @@
     "mastery_progress": "освоение {{n}}/{{max}}"
   },
   "inventory": {
-    "title": "🎒 <b>Инвентарь</b> · {{weight}}/{{weightMax}} кг · ячеек {{slots}}/{{slotsMax}}",
+    "title": "🎒 <b>{{name}}</b> — инвентарь · {{weight}}/{{weightMax}} кг · ячеек {{slots}}/{{slotsMax}}",
     "empty": "Пусто.",
     "item": "• {{item}} ×{{quantity}} {{quality}}{{maker}}",
     "maker": " · мастер {{maker}}",
@@ -442,7 +442,7 @@
   },
   "work": {
     "btn_build_site": "🔨 Строить: {{kind}} — {{pct}}%",
-    "title": "🔨 <b>Дела</b> · {{terrain}}",
+    "title": "🔨 <b>{{name}}</b> — дела · {{terrain}}",
     "nothing_here": "Здесь собирать и охотиться не на кого — можно поспать, заняться ремеслом или пойти дальше (🗺).",
     "gear": "🛡 Надето: {{list}}",
     "gear_none": "🛡 Надето: ничего — снаряжение в «🎒 Вещи» → «Снаряжение»",

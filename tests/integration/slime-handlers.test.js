@@ -275,12 +275,13 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
 
     await bot.sendHears(ctx, '🔨');
     const work = ctx.out.replies.pop();
-    expect(work.text).toContain('Дела');
+    // Шапка — с именем слайма, как у 🟢 и 🗺 (GDD §8.6 п. 1; пожелание игрока 2026-12-15).
+    expect(work.text.split('\n')[0]).toMatch(/^🔨 <b>(\S+ )?Тягучик<\/b> — дела · /);
     expect(buttons(work.extra)).toEqual(expect.arrayContaining(['a:sleep', 'a:cook', 'm:work']));
 
     await bot.sendHears(ctx, '🎒');
     const things = ctx.out.replies.pop();
-    expect(things.text).toContain('Инвентарь');
+    expect(things.text.split('\n')[0]).toMatch(/^🎒 <b>(\S+ )?Тягучик<\/b> — инвентарь · \d/);
     expect(buttons(things.extra)).toEqual(expect.arrayContaining(['a:gear', 'm:items']));
 
     await bot.sendHears(ctx, '🧠');

@@ -337,11 +337,16 @@ function overloadLinesOf(ctx, overload) {
   return overload ? [ctx.t('inventory.overload', { weight: fmt1(overload.weight), max: overload.max, n: OVERLOAD.stepMultiplier })] : [];
 }
 
+/** Имя слайма в заголовке экрана — со значком (GDD §8.6 п. 1: «кто — видно сразу»). */
+function titleName(slime) {
+  return `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}`;
+}
+
 async function slimeSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const job = await jobOfModel(db, slime);
   const lines = [
-    ctx.t('slime.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }) + (await houseSuffix(db, ctx, slime)),
+    ctx.t('slime.title', { name: titleName(slime) }) + (await houseSuffix(db, ctx, slime)),
     statusLine(ctx, slime),
     ...foodLines(ctx, slime),
     ...(await overloadLines(db, ctx, slime)),
@@ -380,7 +385,7 @@ async function mapSection(db, ctx, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const nearby = await players.listSlimesAtCell(db, slime.q, slime.r, slime.id);
   const lines = [
-    ctx.t('map.title', { name: `${slime.emoji ? `${slime.emoji} ` : ''}${escapeHtml(slime.name)}` }),
+    ctx.t('map.title', { name: titleName(slime) }),
     ctx.t('slime.address', {
       region: escapeHtml(pick(lang, cell.region_ru, cell.region_en)),
       district: escapeHtml(pick(lang, cell.district_ru, cell.district_en)),
@@ -548,7 +553,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const m = await workModel(db, slime, { now, unlocked: (f) => can(ctx, f) });
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const lines = [
-    ctx.t('work.title', { terrain: ctx.t(`terrain.${m.cell.terrain}`) }),
+    ctx.t('work.title', { name: titleName(slime), terrain: ctx.t(`terrain.${m.cell.terrain}`) }),
     statusLine(ctx, slime, now),
     ...foodLines(ctx, slime, now),
     ...restLines(ctx, m.rest, now),
@@ -641,7 +646,7 @@ async function itemsSection(db, ctx, slime) {
   const now = new Date(); // еда — в реальном времени
   const m = await itemsModel(db, slime, { now, unlocked: (f) => can(ctx, f) });
   const has = (name, itemId) => m.actions.some((a) => a.name === name && a.itemId === itemId);
-  const lines = [ctx.t('inventory.title', { weight: m.load.weight, weightMax: m.load.weightMax, slots: m.load.slots, slotsMax: m.load.slotsMax })];
+  const lines = [ctx.t('inventory.title', { name: titleName(slime), weight: m.load.weight, weightMax: m.load.weightMax, slots: m.load.slots, slotsMax: m.load.slotsMax })];
   // Перегруз (GDD §3.13.2): тяжелее грузоподъёмности — шаг дольше, пока не разгрузится.
   if (m.load.over) lines.push(ctx.t('inventory.overload', { weight: m.load.weight, max: m.load.weightMax, n: OVERLOAD.stepMultiplier }));
   // Что делает сейчас — как в остальных разделах (занят — в рамке и жирным).

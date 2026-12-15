@@ -61,7 +61,7 @@ export function ItemsPage() {
   for (const r of v.recipes) bySkill.set(r.skill, [...(bySkill.get(r.skill) ?? []), r]);
   return (
     <>
-      <h3>{t('inventory.title', { weight: v.load.weight, weightMax: v.load.weightMax, slots: v.load.slots, slotsMax: v.load.slotsMax })}</h3>
+      <h3>{t('inventory.title', { name: `${v.slime.emoji ? `${v.slime.emoji} ` : ''}${v.slime.name}`, weight: v.load.weight, weightMax: v.load.weightMax, slots: v.load.slots, slotsMax: v.load.slotsMax })}</h3>
       {v.load.over && <p className="err">{t('inventory.overload', { weight: v.load.weight, max: v.load.weightMax, n: v.rules.overloadMultiplier })}</p>}
       {v.inventory.length ? <ul className="items">{v.inventory.map((it) => <ItemLine key={it.id} it={it} />)}</ul> : <p className="muted">{t('inventory.empty')}</p>}
       {same.length > 0 && <p className="muted">{t('inventory.cant_eat_same', { items: same.join(', '), pct: v.rules.canEatBelowPct })}</p>}

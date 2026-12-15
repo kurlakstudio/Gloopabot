@@ -232,7 +232,7 @@
     "mastery_progress": "mastery {{n}}/{{max}}"
   },
   "inventory": {
-    "title": "🎒 <b>Inventory</b> · {{weight}}/{{weightMax}} kg · slots {{slots}}/{{slotsMax}}",
+    "title": "🎒 <b>{{name}}</b> — inventory · {{weight}}/{{weightMax}} kg · slots {{slots}}/{{slotsMax}}",
     "empty": "Empty.",
     "item": "• {{item}} ×{{quantity}} {{quality}}{{maker}}",
     "maker": " · made by {{maker}}",
@@ -442,7 +442,7 @@
   },
   "work": {
     "btn_build_site": "🔨 Build: {{kind}} — {{pct}}%",
-    "title": "🔨 <b>Work</b> · {{terrain}}",
+    "title": "🔨 <b>{{name}}</b> — work · {{terrain}}",
     "nothing_here": "Nothing to gather or hunt here — sleep, craft, or move on (🗺).",
     "gear": "🛡 Equipped: {{list}}",
     "gear_none": "🛡 Equipped: nothing — gear in «🎒 Items» → «Gear»",
