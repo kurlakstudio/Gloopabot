@@ -699,12 +699,12 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(top.find((x) => x.callback_data === `m:map@${a.id}`).style).toBe('success');
     expect(top.find((x) => x.callback_data === `m:map@${b.id}`).style).toBeUndefined();
     expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toContain('🪵');
-    // Отметка состояния (GDD §8.6 п. 4, пожелание игрока 2026-12-14): B без дела — «😌», спит — «💤».
-    expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵😌');
+    // Отметка состояния (GDD §8.6 п. 4, пожелание игрока 2026-12-14) — после «·» (2026-12-15): B без дела — «😌», спит — «💤».
+    expect(top.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵·😌');
     await database.query("UPDATE slimes SET activity = $2 WHERE id = $1", [b.id, { type: 'sleep', started_at: new Date().toISOString(), minutes: 60 }]);
     const slept = await press('m:map');
     const top2 = (slept.out.edits.at(-1) || slept.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0];
-    expect(top2.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵💤');
+    expect(top2.find((x) => x.callback_data === `m:map@${b.id}`).text).toBe('🪵·💤');
     // АФК и самоиграйка (GDD §8.6 п. 4, пожелание владельца 2026-12-15): в АФК занят — «🧠»,
     // в АФК стоит без занятия — «😌», в самоиграйке — «🌀».
     const mark = async () => {
@@ -712,14 +712,17 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
       return (r.out.edits.at(-1) || r.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0].find((x) => x.callback_data === `m:map@${b.id}`).text;
     };
     await database.query("UPDATE slimes SET afk = true, activity = $2 WHERE id = $1", [b.id, { type: 'gather', started_at: new Date().toISOString() }]);
-    expect(await mark()).toBe('🪵🧠');
+    expect(await mark()).toBe('🪵·🧠');
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
-    expect(await mark()).toBe('🪵😌');
+    expect(await mark()).toBe('🪵·😌');
     await database.query("UPDATE slimes SET afk = false, autoplay_since = now(), activity = $2 WHERE id = $1", [b.id, { type: 'move', started_at: new Date().toISOString() }]);
-    expect(await mark()).toBe('🪵🌀');
+    expect(await mark()).toBe('🪵·🌀');
     await database.query('UPDATE slimes SET autoplay_since = NULL WHERE id = $1', [b.id]);
     // В пути руками игрока — «🚶» (пожелание игрока 2026-12-15).
-    expect(await mark()).toBe('🪵🚶');
+    expect(await mark()).toBe('🪵·🚶');
+    // Ручное дело без отметки — и без разделителя «·» (пожелание игрока 2026-12-15).
+    await database.query("UPDATE slimes SET activity = $2 WHERE id = $1", [b.id, { type: 'gather', started_at: new Date().toISOString() }]);
+    expect(await mark()).toBe('🪵');
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
     await press(`m:map@${b.id}`);
     expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);

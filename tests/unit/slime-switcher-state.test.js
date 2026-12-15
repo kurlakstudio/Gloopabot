@@ -1,6 +1,6 @@
 'use strict';
 
-const { switcherState, SWITCHER_MARKS } = require('../../src/handlers/screens');
+const { switcherState, switcherMark, SWITCHER_MARKS } = require('../../src/handlers/screens');
 const { BASE_STATS } = require('../../src/constants/needs');
 
 // Переключатель слаймов (GDD §8.6 п. 4): одна отметка состояния после значка слайма.
@@ -59,5 +59,12 @@ describe('отметка состояния в переключателе сла
 
   test('порог 30 % — по максимуму здоровья', () => {
     expect(switcherState(slime({ hp: Math.ceil(BASE_STATS.hp * 0.3) }), now)).toBe('idle');
+  });
+
+  test('отметка в кнопке — через «·» (пожелание игрока 2026-12-15); нет состояния — ни отметки, ни точки', () => {
+    expect(switcherMark('sleep')).toBe('·💤');
+    expect(switcherMark('trouble')).toBe('·⚠️');
+    expect(switcherMark('afk')).toBe('·🧠');
+    expect(switcherMark(null)).toBe('');
   });
 });

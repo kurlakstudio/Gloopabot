@@ -142,6 +142,14 @@ async function buildingsHereLine(db, ctx, slime) {
 const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
 
 /**
+ * Отметка в кнопке переключателя — через разделитель «·», чтобы значок слайма не сливался с его
+ * состоянием (GDD §8.6 п. 4; пожелание игрока 2026-12-15): «🪵·🧠». Нет состояния — пусто: «🪵».
+ */
+function switcherMark(state) {
+  return state ? `·${SWITCHER_MARKS[state]}` : '';
+}
+
+/**
  * Состояние слайма для переключателя (GDD §8.6 п. 4) — одна отметка по важности: в беде (гибель,
  * бой, здоровье < 30 %), иначе спит, иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
  * самоиграйке, иначе в пути (переход руками игрока, 2026-12-15), иначе без дела (нет занятия);
@@ -161,7 +169,7 @@ function switcherState(s, now = new Date()) {
 
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * после значка — отметка состояния (⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
+ * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
  * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
  */
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
@@ -177,7 +185,7 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
     // Режим для незрячих (GDD §8.4): имя и слова вместо одних значков, по одному в ряд.
     const label = ctx.accessible
       ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${state ? ` — ${ctx.t(`slimes.switch_${state}`)}` : ''}`
-      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${state ? SWITCHER_MARKS[state] : ''}`;
+      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${switcherMark(state)}`;
     // Выбранный — зелёной кнопкой (Bot API 9.4, style: success); старые клиенты покажут без цвета.
     if (s.id === slime.id) kb.add({ text: label, callback_data: `m:${section}@${s.id}`, style: 'success' });
     else kb.text(label, `m:${section}@${s.id}`);
@@ -763,5 +771,5 @@ function tl0skills(ctx) {
 }
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherState, SWITCHER_MARKS
+  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherState, switcherMark, SWITCHER_MARKS
 };
