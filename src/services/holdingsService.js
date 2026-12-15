@@ -11,6 +11,7 @@ const jobService = require('./jobService');
 const buildingSim = require('../sim/building');
 const holdingsSim = require('../sim/holdings');
 const hex = require('../sim/hex');
+const intruderService = require('./intruderService');
 
 // Постройки со складом — из BUILDINGS (склад рода, усадьба, шалаш, добывающие, GDD §3.9.4).
 const { STORAGE_KINDS } = houseService;
@@ -23,12 +24,14 @@ async function overview(db, houseId, from, now = new Date()) {
   const buildings = await land.listHoldings(db, houseId);
   const posts = await jobs.listOfHouse(db, houseId, jobService.applicationsSince(now));
   const jobOf = new Map(posts.map((j) => [Number(j.building_id), j]));
+  const raiders = await intruderService.raidersOf(db, buildings.map((b) => b.id)); // кто грабит сейчас (GDD §6.3.3)
   const list = buildings.map((b) => ({
     ...b,
     steps: hex.distance(from, b),
     pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null,
     stalled: holdingsSim.stalled(b),
-    job: jobOf.get(Number(b.id)) || null
+    job: jobOf.get(Number(b.id)) || null,
+    raiders: raiders.get(Number(b.id)) || []
   }));
   const storages = [];
   for (const b of list) {

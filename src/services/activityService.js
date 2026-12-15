@@ -52,6 +52,10 @@ const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
 const tutorial = require('./tutorialService');
+const realmRepo = require('../repositories/realm');
+const intruders = require('../sim/intruders');
+const { slimeLabel } = require('../sim/slime-tag');
+const { escapeHtml } = require('../utils/html');
 
 const ACTIVITY_EVENT = 'slime.activity';
 
@@ -339,7 +343,15 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
       await events.enqueueMessage(db, {
         chatId: house.user_id,
-        payload: { key: 'banditry.alarm', params: { name: slime.name, ...coords.params(b) }, keys: { kind: `building.${b.kind}` } }
+        payload: {
+          key: 'banditry.alarm',
+          params: {
+            name: escapeHtml(slimeLabel(slime)), house: await realmRepo.houseLabelParam(db, slime.house_id, { html: true }),
+            min: intruders.etaMinutes(minutesToMs(BANDITRY.minutes)), ...coords.params(b)
+          },
+          keys: { kind: `building.${b.kind}` },
+          buttons: [{ key: 'holdings.btn_open', data: 'ho:o' }]
+        }
       });
       return schedule(db, slime, { type: 'banditry', buildingId: Number(b.id), kind: b.kind }, BANDITRY.minutes);
     });
@@ -386,7 +398,14 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!war) throw new ActivityError('no_war');
       if (!(await warService.targetManor(db, war))) throw new ActivityError('no_manor');
       if (await warService.presence(db, war, 'defender')) throw new ActivityError('defenders');
-      return schedule(db, slime, { type: 'siege', warId: Number(war.id) }, WAR.siege.minutes);
+      const res = await schedule(db, slime, { type: 'siege', warId: Number(war.id) }, WAR.siege.minutes);
+      // Хозяину усадьбы — что её осаждают и когда удар (GDD §8.1.2, §6.3.3).
+      const manor = await warService.targetManor(db, war);
+      await realmService.notifyHouse(db, manor.house_id, 'war.siege_alarm', {
+        name: escapeHtml(slimeLabel(slime)), house: await realmRepo.houseLabelParam(db, slime.house_id, { html: true }),
+        min: intruders.etaMinutes(minutesToMs(WAR.siege.minutes)), ...coords.params(manor)
+      });
+      return res;
     });
   }
 
@@ -1046,10 +1065,17 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (act.type === 'siege') {
       const war = await warService.getWar(db, act.warId, { forUpdate: true });
       const skill = await items.getSkill(db, slime.id, 'siege');
+      const manor = war ? await warService.targetManor(db, war) : null; // хозяин — до удара: усадьба может пасть
       const hit = war ? await warService.siegeHit(db, war, skill.practice, now) : null;
       const after = await applySkill(db, slime, 'siege', Boolean(hit?.damage), now);
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'war.siege', params: { war: act.warId, damage: hit?.damage || 0 } });
       if (war && hit) await worldFeed.onSiege(db, war, slime); // первый удар осады — в летопись
+      // Хозяину усадьбы — итог удара (падение усадьбы — сообщением о конце войны).
+      if (manor && hit && !hit.captured) {
+        await realmService.notifyHouse(db, manor.house_id, hit.blocked ? 'war.siege_blocked_defender' : 'war.siege_hit_defender', {
+          name: escapeHtml(slimeLabel(slime)), damage: hit.damage, left: hit.left, ...coords.params(manor)
+        });
+      }
       await finish(db, slime);
       const key = !hit ? 'war.siege_over' : hit.blocked ? 'war.siege_blocked' : hit.captured ? 'war.siege_captured' : 'war.siege_hit';
       await notify(db, slime, key, { damage: hit?.damage || 0, left: hit?.left ?? 0 }, { buttons: [{ key: 'war.btn_siege', data: 'wr:s' }] });

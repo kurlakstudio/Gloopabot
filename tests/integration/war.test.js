@@ -25,6 +25,7 @@ const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
 const world = require('../../src/repositories/world');
 const { BUILDINGS } = require('../../src/constants/buildings');
+const { translate } = require('../../src/locales');
 const { BACKGROUND_NOOP } = require('../utils/background-events');
 const { NEUTRAL_TIME } = require('../utils/world-time');
 const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
@@ -175,6 +176,19 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     await database.query("UPDATE pvp_fights SET status = 'done'");
 
     await items.saveSkill(database, A.slime.id, 'siege', { practice: 1000, manual_successes: 5, mastered_at: clock.now() }, clock.now());
+    // Хозяину усадьбы — о начале удара; защитник пришёл до удара — «осада сорвалась» (GDD §6.3.3, §8.1.2).
+    const toD = async (key) => (await database.query("SELECT payload FROM outbox WHERE chat_id = $1 AND payload->>'key' = $2 ORDER BY id DESC LIMIT 1", [D.userId, key])).rows[0]?.payload;
+    await database.query('DELETE FROM outbox');
+    await activity.startSiege(A.slime.id);
+    const alarm = await toD('war.siege_alarm');
+    expect(alarm.params).toMatchObject({ name: A.slime.name, min: 30 });
+    expect(translate('ru', alarm.key, { ...alarm.params, house: 'Х' })).toContain('осаждает твою усадьбу');
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [D.slime.id, cells[0].q, cells[0].r]);
+    clock.advance(31 * MIN);
+    while (await scheduler.runOnce()) { /* удар */ }
+    expect(await toD('war.siege_blocked_defender')).toBeTruthy();
+    expect(await toD('war.siege_hit_defender')).toBeUndefined();
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [D.slime.id, far.q, far.r]);
     for (let i = 0; i < 5; i++) {
       await activity.startSiege(A.slime.id);
       clock.advance(31 * MIN);
@@ -183,6 +197,11 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     }
     const ended = await war.getWar(database, w.id);
     expect(ended.outcome).toBe('captured');
+    // Удары до падения — хозяину «−N прочности, осталось M»; само падение — концом войны.
+    const hits = (await database.query("SELECT payload FROM outbox WHERE chat_id = $1 AND payload->>'key' = 'war.siege_hit_defender'", [D.userId])).rows;
+    expect(hits.length).toBeGreaterThan(0);
+    for (const { payload } of hits) expect(payload.params.left).toBeGreaterThan(0);
+    expect((await database.query("SELECT 1 FROM outbox WHERE chat_id = $1 AND payload->>'key' = 'war.end_captured'", [D.userId])).rows.length).toBeGreaterThan(0);
     const t = await land.getTerritory(database, target);
     expect(t.owner_house_id).toBe(A.houseId);
     expect(new Date(t.hold_until).getTime()).toBeGreaterThan(clock.now().getTime());

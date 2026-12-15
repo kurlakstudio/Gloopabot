@@ -54,7 +54,8 @@ function buildingBrief(b, slime, now) {
   return {
     id: Number(b.id), kind: b.kind, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime),
     pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null,
-    stalled: holdingsSim.stalled(b), job: jobBrief(b.job, now)
+    stalled: holdingsSim.stalled(b), job: jobBrief(b.job, now),
+    raiders: (b.raiders || []).map((x) => ({ name: x.name, emoji: x.emoji, houseName: x.houseName, endsAt: x.endsAt }))
   };
 }
 

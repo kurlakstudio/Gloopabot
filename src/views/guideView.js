@@ -14,6 +14,7 @@ const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { INSPIRATION, NEXT_SLIME } = require('../constants/inspiration');
 const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp');
+const { INTRUDERS } = require('../constants/intruders');
 const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
@@ -109,7 +110,7 @@ const SECTIONS = Object.freeze({
     holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
-  conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS })
+  conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes })
 });
 
 const listOf = (t, obj) => Object.entries(obj).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');

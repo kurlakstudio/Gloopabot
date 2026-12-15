@@ -380,7 +380,9 @@ export interface HouseSlime {
 }
 export interface NextSlime { ok: boolean; mastered: number; need: number; notInspired: string[]; full: boolean; max: number; count: number }
 export interface JobBrief { id: number; post: string; slimeId: number | null; workerName: string | null; hours: number; quota: number; debt: number; salaryCoin: string; apps: number }
-export interface HoldingBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null }
+/** Кто грабит постройку прямо сейчас (GDD §6.3.3). */
+export interface Raider { name: string; emoji: string | null; houseName: string | null; endsAt: string }
+export interface HoldingBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null; raiders?: Raider[] }
 export interface Holdings {
   territories: { territoryId: number; name: Named; buildings: HoldingBuilding[] }[];
   attention: { neglected: number; stalled: number; applications: number; debt: number };

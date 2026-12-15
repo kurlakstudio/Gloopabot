@@ -29,7 +29,8 @@ const { UPGRADE_KIND } = require('../constants/settlement');
 const landService = require('../services/landService');
 const buildingSim = require('../sim/building');
 const jobService = require('../services/jobService');
-const { backTarget } = require('./holdings-handlers');
+const { backTarget, raiderLine } = require('./holdings-handlers');
+const intruderService = require('../services/intruderService');
 const { whose } = require('./land-view');
 const demolishService = require('../services/demolishService');
 
@@ -89,6 +90,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         : ctx.t('house.upkeep_none')
     ];
     if (b.status === 'neglected') lines.push(ctx.t('house.neglected'));
+    // Свою постройку грабят прямо сейчас — кто и сколько ещё (GDD §6.3.3).
+    if (mine) for (const x of (await intruderService.raidersOf(database, [b.id])).get(Number(b.id)) || []) lines.push(raiderLine(ctx, x, now));
     // Содержание и ремонт (GDD §3.9.5): слаймы сдают нужное из сумки на клетке постройки.
     const given = await land.restoreStock(database, b.id);
     const restore = buildingSim.restoreNeed(b, given);

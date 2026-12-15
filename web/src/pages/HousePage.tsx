@@ -155,6 +155,11 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
                     <button type="button" className="link" onClick={() => onOpen(b.id)}>
                       {t(`holdings.line_${b.status}`, { kind: t(`building.${b.kind}`), pct: b.pct ?? 0, where: where(t, b.steps), x: b.xy.x, y: b.xy.y })}{b.stalled ? t('holdings.stalled') : ''}
                     </button>
+                    {(b.raiders ?? []).map((x, i) => (
+                      <div key={`r${i}`} className="muted" data-testid="raider">
+                        <WithTimer k="holdings.raider" params={{ name: `${x.emoji ? `${x.emoji} ` : ''}${x.name}`, house: x.houseName ?? t('common.house_nameless') }} endsAt={x.endsAt} />
+                      </div>
+                    ))}
                     {b.job && (
                       <div className="muted">
                         {b.job.slimeId

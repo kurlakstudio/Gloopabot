@@ -16,6 +16,7 @@ const { registerPvpHandlers } = require('../../src/handlers/pvp-handlers');
 const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
 const { registerLandHandlers } = require('../../src/handlers/land-handlers');
 const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+const { registerHoldingsHandlers } = require('../../src/handlers/holdings-handlers');
 const events = require('../../src/repositories/events');
 const { ensurePlayer } = require('../../src/services/playerService');
 const questService = require('../../src/services/questService');
@@ -279,6 +280,86 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(await count(thief, 'coin_copper')).toBe(2);
     const left = (await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY type_key", [st.id])).rows;
     expect(left.map((r) => Number(r.quantity))).toEqual([13, 18]);
+  });
+
+  test('чужие у построек (GDD §6.3.3): «👀 идёт» раз в час; ход разбоя в карточке и во Владениях; тревога с концом', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    const owner = await slimeAt(cell);
+    process.env.ADMIN_IDS = String(owner.userId);
+    const spot = (await database.query(`SELECT c.q, c.r FROM cells c WHERE c.territory_id = $1 AND c.terrain = 'meadow'
+      AND NOT (c.q = $2 AND c.r = $3) ORDER BY c.q DESC, c.r DESC LIMIT 1`, [cell.territory_id, cell.q, cell.r])).rows[0];
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, spot.q, spot.r]);
+    const manor = await land.createBuilding(database, { territoryId: cell.territory_id, q: spot.q, r: spot.r, kind: 'manor', houseId: owner.house_id });
+    await land.setStatus(database, manor.id, 'active', { durability: BUILDINGS.manor.durability });
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('stone', 30, 'storage', $1)", [manor.id]);
+    const movement = createMovementService({ database, clock });
+    const toOwner = async (key) => (await database.query("SELECT payload FROM outbox WHERE chat_id = $1 AND payload->>'key' = $2 ORDER BY id", [owner.userId, key])).rows.map((r) => r.payload);
+
+    // Чужой идёт к клетке усадьбы — сообщение хозяину; повтор в течение часа — тишина.
+    const thief = await slimeAt(cell);
+    await database.query("UPDATE houses SET name = 'Тихони' WHERE id = $1", [thief.house_id]);
+    await movement.startMove(thief.id, spot);
+    let msgs = await toOwner('intruders.approach');
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].params).toMatchObject({ name: thief.name, house: 'Тихони' });
+    expect(msgs[0].params.min).toBeGreaterThan(0);
+    const { renderMessage } = require('../../src/worker/sender');
+    expect(renderMessage(msgs[0], 'ru')).toContain(`👀 ${thief.name} из рода «Тихони» идёт к твоей постройке «Усадьба»`);
+    await movement.stop(thief.id);
+    await movement.startMove(thief.id, spot);
+    expect(await toOwner('intruders.approach')).toHaveLength(1);
+    await movement.stop(thief.id);
+    clock.advance(61 * MIN);
+    await movement.startMove(thief.id, spot);
+    expect(await toOwner('intruders.approach')).toHaveLength(2);
+    await movement.stop(thief.id);
+    // Свой слайм — без сообщения.
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cell.q, cell.r]);
+    await movement.startMove(owner.id, spot);
+    expect(await toOwner('intruders.approach')).toHaveLength(2);
+    await movement.stop(owner.id);
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, spot.q, spot.r]);
+
+    // Разбой: тревога — с концом; хозяин видит ход в карточке усадьбы и во Владениях.
+    await database.query('UPDATE slimes SET q = $2, r = $3, activity = NULL WHERE id = $1', [thief.id, spot.q, spot.r]);
+    await activity.startBanditry(thief.id, manor.id);
+    const [alarm] = await toOwner('banditry.alarm');
+    expect(renderMessage(alarm, 'ru')).toContain('— закончит через ~30 мин');
+    const bot = createFakeBot();
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    registerHoldingsHandlers(bot, { database, ...screen });
+    const c = createCtx(owner.userId);
+    await bot.sendCallback(c, `h:bd:${manor.id}`);
+    expect(c.out.edits.at(-1).text).toMatch(new RegExp(`🚨 Грабит ${thief.name} из рода «Тихони» — ещё \\d+:\\d\\d`));
+    await bot.sendCallback(c, 'ho:o');
+    expect(c.out.edits.at(-1).text).toContain(`🚨 Грабит ${thief.name} из рода «Тихони» — ещё`);
+    clock.advance(31 * MIN);
+    await scheduler.runOnce();
+    await bot.sendCallback(c, `h:bd:${manor.id}`);
+    expect(c.out.edits.at(-1).text).not.toContain('🚨 Грабит');
+
+    // /admin_intruder: синтаксис; go — «👀 идёт»; raid — разбой Мишени.
+    registerAdminHandlers(bot, { database, movement, activity });
+    const send = async (arg) => { c.match = arg; await bot.sendCommand(c, 'admin_intruder'); return c.out.replies.at(-1).text; };
+    expect(await send('nonsense')).toContain('/admin_intruder raid');
+    await database.query('UPDATE users SET selected_slime_id = $2 WHERE user_id = $1', [owner.userId, owner.id]);
+    const before = (await toOwner('intruders.approach')).length;
+    expect(await send('')).toContain('Мишень идёт к твоей постройке «Усадьба»');
+    expect(await toOwner('intruders.approach')).toHaveLength(before + 1);
+    expect(await send('go')).toContain('Мишень идёт'); // повтор — «раз в час» сброшен
+    expect(await toOwner('intruders.approach')).toHaveLength(before + 2);
+    expect(await send('raid')).toContain('Мишень грабит');
+    expect(await toOwner('banditry.alarm')).toHaveLength(2);
+    await bot.sendCallback(c, `h:bd:${manor.id}`);
+    expect(c.out.edits.at(-1).text).toContain('🚨 Грабит Мишень из рода «🎯 Мишень» — ещё');
+    clock.advance(31 * MIN);
+    await scheduler.runOnce();
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, starter.q, starter.r]);
+    expect(await send('')).toContain('стартовой зоне');
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [manor.id]);
+    await database.query("UPDATE slimes SET name = 'Мишень-' || id WHERE name = 'Мишень'"); // имя мишени — другим админам
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
   test('разбой склада усадьбы (GDD §3.9.4): как склад рода — 10 % добычи', async () => {

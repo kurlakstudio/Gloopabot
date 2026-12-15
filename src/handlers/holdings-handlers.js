@@ -15,7 +15,8 @@ const houseService = require('../services/houseService');
 const { holdingsOf } = require('../views/houseView');
 const { stackName } = require('./item-view');
 const { escapeHtml } = require('../utils/html');
-const { pick } = require('./screens');
+const { pick, untilText } = require('./screens');
+const { slimeLabel } = require('../sim/slime-tag');
 
 /** Сколько построек показать на одном экране (лимит длины сообщения Telegram). */
 const MAX_BUILDINGS = 40;
@@ -24,11 +25,19 @@ function whereText(ctx, steps) {
   return steps === 0 ? ctx.t('holdings.here') : ctx.t('holdings.steps', { n: steps });
 }
 
+/** «🚨 Грабит 🪵 Лесник из рода «Слизни» — ещё 12:30» (разбойник из read-модели: name, emoji, houseName, endsAt). */
+function raiderLine(ctx, x, now = new Date()) {
+  return ctx.t('holdings.raider', {
+    name: escapeHtml(slimeLabel(x)), house: escapeHtml(x.houseName || ctx.t('common.house_nameless')), left: untilText(x.endsAt, now)
+  });
+}
+
 /** Строки постройки (из read-модели views/houseView.holdingsOf): сама постройка и её должность. */
 function buildingLines(ctx, b) {
   const kind = ctx.t(`building.${b.kind}`);
   const params = { kind, pct: b.pct, where: whereText(ctx, b.steps), ...coords.params(b) };
   const out = [ctx.t(`holdings.line_${b.status}`, params) + (b.stalled ? ctx.t('holdings.stalled') : '')];
+  for (const x of b.raiders || []) out.push(raiderLine(ctx, x)); // разбой идёт прямо сейчас (GDD §6.3.3)
   const j = b.job;
   if (j) {
     const post = ctx.t(`job.post_${j.post}`);
@@ -148,4 +157,4 @@ function registerHoldingsHandlers(bot, { database, currentSlime }) {
   });
 }
 
-module.exports = { registerHoldingsHandlers, holdingsScreen, storageScreen, backTarget, MAX_BUILDINGS };
+module.exports = { registerHoldingsHandlers, holdingsScreen, storageScreen, backTarget, raiderLine, MAX_BUILDINGS };

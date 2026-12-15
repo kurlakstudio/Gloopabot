@@ -25,6 +25,7 @@ const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
 const adminHunt = require('../services/adminHuntService');
 const adminDigest = require('../services/adminDigestService');
+const adminIntruder = require('../services/adminIntruderService');
 const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
@@ -198,7 +199,7 @@ function parseSlimesArgs(arg) {
   return n >= 2 && n <= NEXT_SLIME.maxSlimes ? n : null;
 }
 
-function registerAdminHandlers(bot, { database, combat = null, digest = null, afk = null }) {
+function registerAdminHandlers(bot, { database, combat = null, digest = null, afk = null, movement = null, activity = null }) {
   // /admin_land off | on [id] — своему роду: снять всю землю (и господина) / дать ничью территорию.
   // Для проверки «👑 Страна» без земли и с землёй (GDD §3.8.4).
   bot.command('admin_land', adminOnly(async (ctx) => {
@@ -273,6 +274,36 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       ctx.t(`admin.pvp_target_${mode}`, { name: slime.name }),
       ctx.t(r.starter ? 'admin.pvp_target_starter' : 'admin.pvp_target_open')
     ].join('\n'));
+  }));
+
+  // /admin_intruder [go|raid] — чужой слайм «Мишень» идёт к своей усадьбе, складу рода или шалашу
+  // на клетке выбранного слайма (go) или грабит эту постройку (raid): проверить «👀 … идёт» и ход
+  // разбоя (GDD §6.3.3). Мишень у админа одна; «раз в час» для неё сбрасывается.
+  bot.command('admin_intruder', adminOnly(async (ctx) => {
+    const mode = adminIntruder.parseIntruderArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.intruder_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminIntruder.placeIntruder(db, ctx.from.id, slime, mode, new Date()));
+    if (!r.ok) {
+      logAdminAction(ctx, 'intruder', { slimeId: slime.id, mode, reason: r.reason });
+      await ctx.reply(ctx.t(r.reason === 'busy' ? 'admin.pvp_target_busy' : `admin.intruder_${r.reason}`));
+      return;
+    }
+    const { systemClock } = require('../sim/clock');
+    const { createMovementService } = require('../services/movementService');
+    const { createActivityService } = require('../services/activityService');
+    if (mode === 'go') await (movement || createMovementService({ database, clock: systemClock })).startMove(r.target.id, { q: slime.q, r: slime.r });
+    else await (activity || createActivityService({ database, clock: systemClock })).startBanditry(r.target.id, r.building.id);
+    logAdminAction(ctx, 'intruder', { slimeId: slime.id, mode, targetId: r.target.id, buildingId: r.building.id });
+    await ctx.reply(ctx.t(`admin.intruder_${mode}`, { kind: ctx.t(`building.${r.building.kind}`), ...coords.params(r.building) }));
   }));
 
   // /admin_house_name off | <имя> — своему роду снять имя (род «безфамильный», GDD §3.7) или

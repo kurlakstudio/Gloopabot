@@ -19,6 +19,8 @@ const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { practice } = require('./practice');
 const partyService = require('./partyService');
 const { scheduleThink } = require('./afkService');
+const intruderService = require('./intruderService');
+const { minutesToMs } = require('../sim/time');
 
 const STEP_EVENT = 'slime.step';
 
@@ -78,6 +80,8 @@ function createMovementService({ database, clock, random = Math.random }) {
       await players.updateSlimeState(db, slimeId, {
         q: slime.q, r: slime.r, activity, activityEventId: eventId
       });
+      // Чужой идёт к усадьбе, складу рода или шалашу — хозяину сообщение (GDD §6.3.3).
+      await intruderService.onRouteStart(db, slime, target, minutesToMs(plan.activity.totalMinutes * fx.stepMultiplier * slow), stepAt);
       return { activity, firstStepAt: dueAt };
     });
   }
