@@ -113,10 +113,21 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
       const own = createCtx(a.userId);
       await bot.sendCallback(own, 'l:open');
       expect(buttons(own.out.edits[0].extra)).not.toContain('l:new:manor');
+      // В списке — только постройки клетки слайма (GDD §8.3): здесь пусто, две стройки — на других клетках.
+      expect(own.out.edits[0].text).toContain('На этой клетке построек нет.');
+      expect(own.out.edits[0].text).toContain('Ещё на территории: 2 — все свои во 🟢 → 🏘 Владения.');
+      expect(buttons(own.out.edits[0].extra)).not.toContain(`l:s:${siteA.id}`);
       const other = createCtx(c.userId);
       await bot.sendCallback(other, 'l:open');
       expect(buttons(other.out.edits[0].extra)).toContain('l:new:manor');
       await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [a.id, cells[0].q, cells[0].r]);
+      // На клетке своей стройки — она в списке с кнопкой, чужая с соседней клетки — только числом.
+      const home = createCtx(a.userId);
+      await bot.sendCallback(home, 'l:open');
+      expect(buttons(home.out.edits[0].extra)).toContain(`l:s:${siteA.id}`);
+      expect(buttons(home.out.edits[0].extra)).not.toContain(`l:s:${siteB.id}`);
+      expect(home.out.edits[0].text).toContain('Ещё на территории: 1');
+      expect(home.out.edits[0].text).not.toContain('построек нет');
     }
 
     await give(b, 'wood', 7);
@@ -229,7 +240,9 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     expect(buttons(ctx.out.edits.at(-1).extra)).toContain('l:open');
     await bot.sendCallback(ctx, 'l:open');
     const landScreen = ctx.out.edits.at(-1);
-    expect(landScreen.text).toContain('заброшена');
+    // Заброшенная усадьба — на соседней клетке: в списке её нет, только числом (GDD §8.3).
+    expect(landScreen.text).not.toContain('заброшена');
+    expect(landScreen.text).toContain('Ещё на территории: 1');
     expect(buttons(landScreen.extra)).toContain('l:new:manor');
     expect(buttons(landScreen.extra)).toContain('m:work'); // «Назад» — в Дела
     await bot.sendCallback(ctx, 'l:new:manor');

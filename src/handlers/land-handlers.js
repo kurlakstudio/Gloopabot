@@ -63,9 +63,11 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       ownerLine(ctx, cell, info),
       ''
     ];
-    if (!buildings.length) lines.push(ctx.t('land.no_buildings'));
+    // В списке — только постройки и стройки клетки слайма; прочие на территории — одной строкой (GDD §8.3).
+    const here = buildings.filter((b) => b.q === slime.q && b.r === slime.r);
+    if (!here.length) lines.push(ctx.t('land.no_buildings'));
     const kb = new InlineKeyboard();
-    for (const b of buildings) {
+    for (const b of here) {
       const kind = ctx.t(`building.${b.kind}`);
       // Чей это (шалаши в стартовой зоне стоят у разных родов рядом — баг 2026-12-11).
       const whoseText = await whose(database, ctx, b, slime.house_id);
@@ -79,6 +81,8 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         if (['active', 'neglected'].includes(b.status)) kb.text(`${ctx.t('land.btn_building', { kind })} · ${whoseBtn}`, `h:bd:${b.id}`).row();
       }
     }
+    const elsewhere = buildings.length - here.length;
+    if (elsewhere) lines.push(ctx.t('land.elsewhere', { count: elsewhere }));
     // Шалаш — и в стартовой зоне (GDD §3.9.4).
     // Шалаш клетку не занимает (GDD §3.9.4) — его можно поставить и рядом с постройкой.
     const occupied = await land.cellOccupied(database, slime.q, slime.r);
