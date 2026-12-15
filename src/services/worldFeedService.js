@@ -50,21 +50,46 @@ async function pickJoke(db, event, random = Math.random) {
 }
 
 /**
+ * Приписка страны к территории события (GDD §8.2.3): земля страны — « (страна «…»)» после
+ * территории. place: { territoryId } — страна владельца земли сейчас; { houseId } — страна рода
+ * (у «Земля снова ничья» земля уже ничья — страна рода, потерявшего её). Ничья земля или страна
+ * без названия — без приписки ('').
+ */
+async function realmAt(db, place) {
+  if (!place) return '';
+  let owner = place.houseId || null;
+  if (place.territoryId) {
+    const { rows: [t] } = await db.query('SELECT owner_house_id FROM territories WHERE id = $1', [place.territoryId]);
+    owner = t?.owner_house_id || null;
+  }
+  if (!owner) return '';
+  const name = await realm.realmName(db, owner);
+  return name ? { key: 'chronicle.in_realm', params: { realm: escapeHtml(name) } } : '';
+}
+
+/** Сообщение летописи без языка и темы (общее для RU и EN) — для очереди и для /admin_chronicle. */
+async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null }) {
+  const withRealm = localized.territory ? { ...params, realm_at: await realmAt(db, place) } : params;
+  return { key: `feed.${event}`, section, params: withRealm, keys, localized };
+}
+
+/**
  * Поставить событие летописи в очередь отправки (в обе языковые темы).
  * params — уже экранированные (имена слаймов и родов — ввод игроков).
  */
-async function publish(db, { event, section, params = {}, keys = {}, localized = {} }) {
+async function publish(db, opts) {
   const targets = feedTargets();
   if (!targets.length) return false;
-  const i = await pickJoke(db, event);
+  const base = await buildPayload(db, opts);
+  const i = await pickJoke(db, opts.event);
   for (const t of targets) {
     await events.enqueueMessage(db, {
       chatId: t.chatId,
       kind: 'feed',
       payload: {
-        key: `feed.${event}`, section, params, keys, localized, lang: t.lang, thread: t.thread,
+        ...base, lang: t.lang, thread: t.thread,
         ...(t.chat ? { chat: t.chat } : {}),
-        ...(i === null ? {} : { joke: { key: `feed_joke.${event}`, i } })
+        ...(i === null ? {} : { joke: { key: `feed_joke.${opts.event}`, i } })
       }
     });
   }
@@ -150,30 +175,31 @@ async function onCrafted(db, slime, typeKey) {
 
 // ── 👹 Боссы ──────────────────────────────────────────────────────────────────
 
-async function onRaidSpawn(db, territory, bossKey, resource) {
+async function onRaidSpawn(db, territory, bossKey, resource, territoryId = null) {
   return publish(db, {
-    event: 'raid_spawn', section: 'bosses', localized: territory, keys: { boss: `monster.${bossKey}`, resource: `item.${resource}` }
+    event: 'raid_spawn', section: 'bosses', localized: territory, place: { territoryId }, keys: { boss: `monster.${bossKey}`, resource: `item.${resource}` }
   });
 }
 
 /** Босс повержен; top — слайм с наибольшим уроном (или null). */
 async function onRaidDefeated(db, territory, boss, top) {
   const keys = { boss: `monster.${boss.boss_key}`, resource: `item.${boss.resource}` };
-  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', localized: territory, keys });
+  const place = { territoryId: boss.territory_id };
+  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', localized: territory, place, keys });
   return publish(db, {
-    event: 'raid_defeated_by', section: 'bosses', localized: territory, keys,
+    event: 'raid_defeated_by', section: 'bosses', localized: territory, place, keys,
     params: { name: slimeName(top), house: await house(db, top.house_id) }
   });
 }
 
 async function onRuinsDungeon(db, t) {
-  return publish(db, { event: 'ruins_dungeon', section: 'bosses', localized: territoryNames(t) });
+  return publish(db, { event: 'ruins_dungeon', section: 'bosses', localized: territoryNames(t), place: { territoryId: t.id } });
 }
 
 async function onRuinsCleared(db, t, top) {
-  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', localized: territoryNames(t) });
+  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', localized: territoryNames(t), place: { territoryId: t.id } });
   return publish(db, {
-    event: 'ruins_cleared_by', section: 'bosses', localized: territoryNames(t),
+    event: 'ruins_cleared_by', section: 'bosses', localized: territoryNames(t), place: { territoryId: t.id },
     params: { name: slimeName(top), house: await house(db, top.house_id) }
   });
 }
@@ -184,7 +210,7 @@ async function onRuinsCleared(db, t, top) {
 async function onSiteStarted(db, building, t) {
   if (BUILDINGS[building.kind]?.claimless || BUILDINGS[building.kind]?.upgradeOf) return false;
   return publish(db, {
-    event: 'site_started', section: 'build', localized: territoryNames(t),
+    event: 'site_started', section: 'build', localized: territoryNames(t), place: { territoryId: t.id },
     params: { house: await house(db, building.house_id) }, keys: { kind: `building.${building.kind}` }
   });
 }
@@ -196,19 +222,20 @@ async function onSiteStarted(db, building, t) {
 async function onBuilt(db, building, t, { claimed = false, level = null } = {}) {
   const def = BUILDINGS[building.kind] || {};
   const h = await house(db, building.house_id);
+  const place = { territoryId: t.id };
   if (level) {
     return publish(db, {
-      event: level > 1 ? 'settlement_grew' : 'settlement_founded', section: 'land', localized: territoryNames(t),
+      event: level > 1 ? 'settlement_grew' : 'settlement_founded', section: 'land', localized: territoryNames(t), place,
       params: { house: h }, keys: { size: `settlement.size_${level}` }
     });
   }
-  if (claimed) return publish(db, { event: 'land_claimed', section: 'land', localized: territoryNames(t), params: { house: h } });
+  if (claimed) return publish(db, { event: 'land_claimed', section: 'land', localized: territoryNames(t), place, params: { house: h } });
   if (def.claimless) return false;
-  return publish(db, { event: 'built', section: 'build', localized: territoryNames(t), params: { house: h }, keys: { kind: `building.${building.kind}` } });
+  return publish(db, { event: 'built', section: 'build', localized: territoryNames(t), place, params: { house: h }, keys: { kind: `building.${building.kind}` } });
 }
 
 async function onLandLost(db, t, houseId) {
-  return publish(db, { event: 'land_lost', section: 'land', localized: territoryNames(t), params: { house: houseId ? await house(db, houseId) : '?' } });
+  return publish(db, { event: 'land_lost', section: 'land', localized: territoryNames(t), place: { houseId }, params: { house: houseId ? await house(db, houseId) : '?' } });
 }
 
 // ── 👑 Политика ───────────────────────────────────────────────────────────────
@@ -257,7 +284,7 @@ async function onRealmNamed(db, houseId, name) {
 
 async function onWarDeclared(db, war, t) {
   return publish(db, {
-    event: 'war_declared', section: 'war', localized: territoryNames(t),
+    event: 'war_declared', section: 'war', localized: territoryNames(t), place: { territoryId: t.id },
     params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
   });
 }
@@ -283,7 +310,7 @@ async function onWarEnd(db, war, outcome) {
 /** Слайм стал преступником (новая метка, не продление). */
 async function onOutlaw(db, slime, t) {
   return publish(db, {
-    event: 'outlaw', section: 'crime', localized: t ? territoryNames(t) : { territory: { ru: '?', en: '?' } },
+    event: 'outlaw', section: 'crime', localized: t ? territoryNames(t) : { territory: { ru: '?', en: '?' } }, place: t ? { territoryId: t.id } : null,
     params: { name: slimeName(slime), house: await house(db, slime.house_id) }
   });
 }
@@ -311,7 +338,7 @@ async function onSeason(db, season) {
 }
 
 module.exports = {
-  SECTIONS, publish, feedTargets, pickJoke, first,
+  SECTIONS, publish, buildPayload, realmAt, feedTargets, pickJoke, first,
   onNewHouse, onNewSlime, onSkillMastered, onSkillProgress, onMonsterKilled, onCrafted,
   onRaidSpawn, onRaidDefeated, onRuinsDungeon, onRuinsCleared,
   onSiteStarted, onBuilt, onLandLost, announceTitles, onOath, onAlliance, onRealmNamed,

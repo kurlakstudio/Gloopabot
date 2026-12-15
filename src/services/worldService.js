@@ -49,7 +49,7 @@ async function takeFromReserve(db, cell, resource, quantity, now) {
   const bossKey = cell.is_starter_zone ? `${def.key}_young` : def.key;
   const boss = await reserves.spawnBoss(db, { territoryId: cell.territory_id, resource, bossKey, hp: def.hp, at: now });
   if (boss) {
-    await worldFeed.onRaidSpawn(db, territoryNames(cell), bossKey, resource);
+    await worldFeed.onRaidSpawn(db, territoryNames(cell), bossKey, resource, cell.territory_id);
   }
   return { taken, depleted: true, boss };
 }

@@ -14,6 +14,9 @@ const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
 const { MILESTONES } = require('../../src/constants/skills');
 const { assertTelegramHtml } = require('../utils/telegram-html');
+const { renderFeed } = require('../../src/worker/sender');
+const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+const { createFakeBot, createCtx } = require('../utils/fake-bot');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
 const describeDb = TEST_DB ? describe : describe.skip;
@@ -140,6 +143,84 @@ describeDb('летопись мира (PostgreSQL)', () => {
     expect(await tx((db) => worldFeed.announceTitles(db))).toBe(1);
     expect(await tx((db) => worldFeed.announceTitles(db))).toBe(0);
     expect(await events()).toEqual(['feed.site_started', 'feed.hire', 'feed.title_county']);
+  });
+
+  // Страна на территории события (GDD §8.2.3, пожелание владельца 2026-12-15).
+  async function territoryOf(houseId, n = 0) {
+    const { rows: [t] } = await database.query(
+      'SELECT * FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id OFFSET $1 LIMIT 1', [n]
+    );
+    if (houseId) await database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [t.id, houseId]);
+    return t;
+  }
+  const rendered = async (lang) => (await feed()).filter((m) => m.payload.lang === lang).map((m) => renderFeed(m.payload).split('\n')[1]);
+
+  test('страна: событие на земле страны с названием — « (страна «…»)» после территории; вассал — страна правителя; без названия и ничья — без приписки', async () => {
+    const ruler = await newPlayer();
+    const vassal = await newPlayer();
+    const nameless = await newPlayer();
+    await database.query("UPDATE houses SET name = 'Бульки', realm_name = 'Желейное <королевство>' WHERE id = $1", [ruler.house_id]);
+    await database.query("UPDATE houses SET name = 'Тягучие', liege_house_id = $2 WHERE id = $1", [vassal.house_id, ruler.house_id]);
+    await database.query("UPDATE houses SET name = 'Слизни' WHERE id = $1", [nameless.house_id]);
+    const own = await territoryOf(ruler.house_id);
+    const fief = await territoryOf(vassal.house_id);
+    const plain = await territoryOf(nameless.house_id);
+    const free = await territoryOf(null, 3);
+    await database.query('DELETE FROM outbox');
+
+    await tx((db) => worldFeed.onSiteStarted(db, { kind: 'smithy', house_id: ruler.house_id }, own));
+    await tx((db) => worldFeed.onBuilt(db, { kind: 'smithy', house_id: vassal.house_id }, fief));
+    await tx((db) => worldFeed.onSiteStarted(db, { kind: 'smithy', house_id: nameless.house_id }, plain));
+    await tx((db) => worldFeed.onRaidSpawn(db, { territory: { ru: free.name_ru, en: free.name_en } }, 'pack_leader', 'berries', free.id));
+    await tx((db) => worldFeed.onLandLost(db, free, vassal.house_id)); // земля уже ничья — страна потерявшего
+    await tx((db) => worldFeed.onWarDeclared(db, { attacker_house_id: nameless.house_id, defender_house_id: vassal.house_id }, fief));
+
+    const realmRu = ' (страна «Желейное &lt;королевство&gt;»)';
+    const ru = await rendered('ru');
+    expect(ru[0]).toContain(`в «${own.name_ru}»${realmRu}.`);
+    expect(ru[1]).toContain(`В «${fief.name_ru}»${realmRu} достроена`);
+    expect(ru[2]).toContain(`в «${plain.name_ru}».`);
+    expect(ru[2]).not.toContain('страна');
+    expect(ru[3]).toContain(`В «${free.name_ru}» кончился`);
+    expect(ru[4]).toContain(`«${free.name_ru}»${realmRu} снова ничья`);
+    expect(ru[5]).toContain(`цель — «${fief.name_ru}»${realmRu}.`);
+    const en = await rendered('en');
+    expect(en[0]).toContain(`in “${own.name_en}” (realm “Желейное &lt;королевство&gt;”).`);
+    expect(en[2]).not.toContain('realm');
+    for (const m of await feed()) assertTelegramHtml(renderFeed(m.payload), { parse_mode: 'HTML' });
+  });
+
+  test('/admin_chronicle: синтаксис; пример летописи о клетке выбранного слайма — со страной; в очередь ничего', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    const me = await newPlayer();
+    const userId = nextUser;
+    process.env.ADMIN_IDS = String(userId);
+    const t = await territoryOf(me.house_id, 5);
+    const { rows: [c] } = await database.query('SELECT q, r FROM cells WHERE territory_id = $1 LIMIT 1', [t.id]);
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, c.q, c.r]);
+    await database.query('DELETE FROM outbox');
+    const bot = createFakeBot();
+    registerAdminHandlers(bot, { database });
+    const ctx = createCtx(userId);
+    const send = async (arg) => { ctx.match = arg; await bot.sendCommand(ctx, 'admin_chronicle'); return ctx.out.replies.at(-1).text; };
+    expect(await send('x')).toContain('Синтаксис: /admin_chronicle');
+    let text = await send('');
+    expect(text).toContain('Пример летописи');
+    expect(text).toContain('📜 <b>ЛЕТОПИСЬ · СТРОЙКА</b>');
+    expect(text).toContain(`«Усадьба» в «${t.name_ru}».`); // страна без названия — без приписки
+    await database.query("UPDATE houses SET realm_name = 'Студень' WHERE id = $1", [me.house_id]);
+    text = await send('');
+    expect(text).toContain(`в «${t.name_ru}» (страна «Студень»).`);
+    // По id территории — слайм может стоять где угодно; ничья земля — без страны; нет такой — ответ.
+    await database.query('UPDATE slimes SET q = 0, r = 0 WHERE id = $1', [me.id]);
+    expect(await send(String(t.id))).toContain(`в «${t.name_ru}» (страна «Студень»).`);
+    const free = await territoryOf(null, 7);
+    text = await send(String(free.id));
+    expect(text).toContain(`в «${free.name_ru}».`);
+    expect(text).not.toContain('страна');
+    expect(await send('999999')).toContain('Нет такой территории');
+    expect(await feed()).toHaveLength(0);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
   test('без настроенной группы — ничего не ставится, но «первое» запоминается', async () => {

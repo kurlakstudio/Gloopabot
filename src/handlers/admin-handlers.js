@@ -26,6 +26,7 @@ const adminSkill = require('../services/adminSkillService');
 const adminHunt = require('../services/adminHuntService');
 const adminDigest = require('../services/adminDigestService');
 const adminIntruder = require('../services/adminIntruderService');
+const adminChronicle = require('../services/adminChronicleService');
 const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
@@ -279,6 +280,29 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   // /admin_intruder [go|raid] — чужой слайм «Мишень» идёт к своей усадьбе, складу рода или шалашу
   // на клетке выбранного слайма (go) или грабит эту постройку (raid): проверить «👀 … идёт» и ход
   // разбоя (GDD §6.3.3). Мишень у админа одна; «раз в час» для неё сбрасывается.
+  // /admin_chronicle [id территории] — пример летописи о территории (без id — клетки выбранного слайма,
+  // GDD §8.2.3): с припиской страны, если земля — страны с названием. В группу не шлёт, ничего не меняет.
+  bot.command('admin_chronicle', adminOnly(async (ctx) => {
+    const args = adminChronicle.parseChronicleArgs(ctx.match);
+    if (!args) {
+      await ctx.reply(ctx.t('admin.chronicle_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await adminChronicle.previewChronicle(database, slime, ctx.lang, args);
+    logAdminAction(ctx, 'chronicle', { slimeId: slime.id, territoryId: args.territoryId, ok: r.ok });
+    if (!r.ok) {
+      await ctx.reply(ctx.t('admin.chronicle_no_territory'));
+      return;
+    }
+    await ctx.reply(`${ctx.t('admin.chronicle_preview')}\n\n${r.text}`, { parse_mode: 'HTML' });
+  }));
+
   bot.command('admin_intruder', adminOnly(async (ctx) => {
     const mode = adminIntruder.parseIntruderArgs(ctx.match);
     if (!mode) {

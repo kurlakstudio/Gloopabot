@@ -87,3 +87,46 @@ describe('летопись мира: куда писать', () => {
     expect(worldFeed.feedTargets()).toEqual([]);
   });
 });
+
+describe('летопись мира: страна на территории (GDD §8.2.3)', () => {
+  const { parseChronicleArgs } = require('../../src/services/adminChronicleService');
+  const payload = {
+    key: 'feed.site_started', section: 'build', params: { house: 'Бульки' }, keys: { kind: 'building.smithy' },
+    localized: { territory: { ru: 'Луг', en: 'Meadow' } }
+  };
+
+  test('приписка страны — после территории, на языке темы', () => {
+    const realmAt = { key: 'chronicle.in_realm', params: { realm: 'Студень' } };
+    expect(renderFeed({ ...payload, params: { ...payload.params, realm_at: realmAt }, lang: 'ru' }).split('\n')[1])
+      .toBe('🏗 Род <b>Бульки</b> заложил постройку «Кузница» в «Луг» (страна «Студень»).');
+    expect(renderFeed({ ...payload, params: { ...payload.params, realm_at: realmAt }, lang: 'en' })).toContain('in “Meadow” (realm “Студень”).');
+  });
+
+  test('регрессия: старое сообщение без приписки — без «{{realm_at}}»', () => {
+    const line = renderFeed({ ...payload, lang: 'ru' }).split('\n')[1];
+    expect(line).toBe('🏗 Род <b>Бульки</b> заложил постройку «Кузница» в «Луг».');
+  });
+
+  test('realmAt: ничья земля, нет места, страна без названия — пусто; с названием — ключ с экранированным именем', async () => {
+    const db = (owner, liege = null, realmName = null) => ({
+      query: async (sql, args) => {
+        if (/FROM territories/.test(sql)) return { rows: [{ owner_house_id: owner }] };
+        if (/realm_name/.test(sql)) return { rows: [{ realm_name: realmName }] };
+        return { rows: [{ id: args[0], liege_house_id: args[0] === owner ? liege : null }] };
+      }
+    });
+    expect(await worldFeed.realmAt(db(null), { territoryId: 1 })).toBe('');
+    expect(await worldFeed.realmAt(db(5), null)).toBe('');
+    expect(await worldFeed.realmAt(db(5), { territoryId: 1 })).toBe('');
+    expect(await worldFeed.realmAt(db(5, null, 'A<B'), { territoryId: 1 })).toEqual({ key: 'chronicle.in_realm', params: { realm: 'A&lt;B' } });
+    expect(await worldFeed.realmAt(db(5, null, 'X'), { houseId: 7 })).toEqual({ key: 'chronicle.in_realm', params: { realm: 'X' } });
+  });
+
+  test('/admin_chronicle: пусто — клетка слайма, число — id территории, прочее — синтаксис', () => {
+    expect(parseChronicleArgs('')).toEqual({ territoryId: null });
+    expect(parseChronicleArgs(undefined)).toEqual({ territoryId: null });
+    expect(parseChronicleArgs(' 12 ')).toEqual({ territoryId: 12 });
+    expect(parseChronicleArgs('ru')).toBeNull();
+    expect(parseChronicleArgs('1 2')).toBeNull();
+  });
+});

@@ -62,8 +62,9 @@ function renderMessage(payload, language) {
  */
 function renderFeed(payload) {
   const lang = normalizeLanguage(payload.lang);
-  const body = renderMessage(payload, lang);
-  if (!payload.section) return body;
+  if (!payload.section) return renderMessage(payload, lang);
+  // Приписка страны к территории (GDD §8.2.3); в старых сообщениях её нет — пусто.
+  const body = renderMessage({ ...payload, params: { realm_at: '', ...(payload.params || {}) } }, lang);
   const head = translate(lang, 'chronicle.header', { section: translate(lang, `chronicle.section_${payload.section}`) });
   const tags = translate(lang, 'chronicle.tags', { tag: translate(lang, `chronicle.tag_${payload.section}`) });
   return `${head}\n${body}\n\n${tags}`;
