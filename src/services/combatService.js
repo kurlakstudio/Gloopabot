@@ -318,7 +318,12 @@ function createCombatService({ database, clock, rng = null }) {
     let round;
 
     if (action === 'flee') {
-      if (combat.tryFlee(r)) {
+      // Навык «Бегство»: шанс от практики, растёт от каждой попытки — удачной и нет (GDD §3.12.3).
+      const fleeSkill = await items.getSkill(db, slime.id, 'flee');
+      const fled = combat.tryFlee(r, fleeSkill.practice);
+      const fleeAfter = await addPractice(db, slime, 'flee', fled, now, !act.afk);
+      if (fleeAfter.justMastered) mastered.push('flee');
+      if (fled) {
         await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
         await journal(db, slime, 'fight.fled', { monster: act.monster });
         return { outcome: 'fled', hp, hpMax: v.max.hp, mastered };

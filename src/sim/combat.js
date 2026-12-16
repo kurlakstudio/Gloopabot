@@ -60,9 +60,15 @@ function resolveRound({ slime, monster }) {
   };
 }
 
-/** Удачно ли бегство. */
-function tryFlee(rng) {
-  return rng.next() < COMBAT.fleeChance;
+/** Шанс бегства по практике навыка «Бегство»: 50 % + 1 п. п. за 10 практики, не выше 80 % (GDD §3.12.3). */
+function fleeChance(practice = 0) {
+  const bonus = Math.max(0, Number(practice) || 0) / COMBAT.fleePracticePerPoint / 100;
+  return Math.min(COMBAT.fleeChanceMax, COMBAT.fleeChance + bonus);
+}
+
+/** Удачно ли бегство (practice — практика навыка «Бегство»). */
+function tryFlee(rng, practice = 0) {
+  return rng.next() < fleeChance(practice);
 }
 
 /** Встреча на охоте: случайный монстр по весу редкости (монетный голем — редкий). */
@@ -84,4 +90,4 @@ function rollLoot(rng, monsterKey) {
   }));
 }
 
-module.exports = { pickMonster, monstersAt, matchupMultiplier, monsterAction, affordableAction, resolveRound, tryFlee, rollLoot };
+module.exports = { pickMonster, monstersAt, matchupMultiplier, monsterAction, affordableAction, resolveRound, tryFlee, fleeChance, rollLoot };

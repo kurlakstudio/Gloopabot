@@ -201,8 +201,17 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const sb = await sideOf(b, 'b');
     const r = pvp.resolvePvpRound(sa, sb);
     // Бегство: удалось — бой кончается без потерь.
-    const fled = (r.aAction === 'flee' && combatSim.tryFlee({ next: random })) ? a
-      : (r.bAction === 'flee' && combatSim.tryFlee({ next: random })) ? b : null;
+    // Навык «Бегство» (GDD §3.12.3): шанс от практики, растёт от каждой попытки — удачной и нет.
+    const fleeOf = async (s, act) => {
+      if (act !== 'flee') return false;
+      const skill = await items.getSkill(db, s.id, 'flee');
+      const ok = combatSim.tryFlee({ next: random }, skill.practice);
+      await practice(db, s, 'flee', { success: ok, manual: !s.afk, now });
+      return ok;
+    };
+    const aFled = await fleeOf(a, r.aAction);
+    const bFled = await fleeOf(b, r.bAction);
+    const fled = aFled ? a : bFled ? b : null;
     const next = {
       a_hp: Number(fight.a_hp) - r.toA, b_hp: Number(fight.b_hp) - r.toB,
       a_stamina: Math.max(0, Number(fight.a_stamina) - r.aSpent), b_stamina: Math.max(0, Number(fight.b_stamina) - r.bSpent)

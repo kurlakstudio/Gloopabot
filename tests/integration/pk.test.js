@@ -213,6 +213,9 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await pvp.attack(a.id, b.id);
     await pvp.choose(a.id, 'melee');
     expect((await fightOf(a)).outcome).toBe('fled');
+    // Навык «Бегство» (GDD §3.12.3): попытка в ПК растит практику беглеца; у нападавшего — нет.
+    expect(Number((await items.getSkill(database, b.id, 'flee')).practice)).toBeGreaterThan(0);
+    expect(Number((await items.getSkill(database, a.id, 'flee')).practice)).toBe(0);
 
     // Защита после бегства (GDD §6.3.1): сбежавший минуту не атакуем и не нападает сам.
     expect(new Date((await players.getSlime(database, b.id)).fled_until).getTime()).toBe(clock.now().getTime() + MIN);

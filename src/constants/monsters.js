@@ -76,7 +76,9 @@ const COMBAT = Object.freeze({
   practicePerDamage: 20,   // урон + практика / 20
   staminaCost: { melee: 5, ranged: 5, block: 2 },
   habitChance: 0.6,
-  fleeChance: 0.5,
+  fleeChance: 0.5,        // база бегства; навык «Бегство» — +1 п. п. за fleePracticePerPoint практики
+  fleePracticePerPoint: 10,
+  fleeChanceMax: 0.8,
   manualTurnSeconds: 30,   // реальные секунды на выбор хода; не выбрал — защита
   maxRounds: 30,
   minutesPerRound: 0.5     // для усталости: бой утомляет как бой
