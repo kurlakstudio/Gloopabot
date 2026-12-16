@@ -190,15 +190,26 @@ async function jobOf(db, slime, b, mine, now) {
   if (!job) return out;
   out.job = {
     id: Number(job.id), minPractice: Number(job.min_practice), salaryCoin: job.salary_coin, salaryAmount: Number(job.salary_amount), slimeId: job.slime_id == null ? null : Number(job.slime_id),
-    workerName: job.slime_id ? (await players.getSlime(db, job.slime_id))?.name || null : null, debt: Number(job.debt) || 0,
+    workerName: null, workerHouse: null, workerRealm: null, debt: Number(job.debt) || 0,
     hours: holdingsSim.quotaHours(job, now), quota: JOBS.quotaMinutes / 60,
     order: def.craft ? { recipe: RECIPES[job.order_recipe] ? job.order_recipe : null, left: Number(job.order_left) || 0, recipes: jobService.orderRecipes(def.post).map((key) => ({ key, output: RECIPES[key].output, inputs: RECIPES[key].inputs })) } : null,
     applications: [], candidates: []
   };
+  if (job.slime_id) {
+    // Работник — с родом и страной (GDD §3.14.1).
+    const w = await players.getSlime(db, job.slime_id);
+    out.job.workerName = w?.name || null;
+    if (w) {
+      const sign = await jobService.signOf(db, w.house_id);
+      out.job.workerHouse = sign.house;
+      out.job.workerRealm = sign.realm;
+    }
+  }
   if (mine && !job.slime_id) {
     for (const a of await jobs.pendingApplications(db, job.id, jobService.applicationsSince(now))) {
       out.job.applications.push({
         id: Number(a.id), slimeId: Number(a.slime_id), name: a.slime_name, houseName: a.house_name || null,
+        realmName: (await jobService.signOf(db, a.house_id)).realm,
         practice: def.skill ? Math.floor(Number((await items.getSkill(db, a.slime_id, def.skill)).practice)) : null
       });
     }

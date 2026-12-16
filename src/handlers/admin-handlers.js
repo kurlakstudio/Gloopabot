@@ -17,6 +17,7 @@ const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
 const adminManorHut = require('../services/adminManorHutService');
 const adminShift = require('../services/adminShiftService');
+const adminApplicant = require('../services/adminApplicantService');
 const adminShelter = require('../services/adminShelterService');
 const adminNeglect = require('../services/adminNeglectService');
 const adminStarter = require('../services/adminStarterService');
@@ -432,6 +433,36 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t(r.already ? 'admin.shift_already' : 'admin.shift_done', {
       kind: ctx.t(`building.${r.kind}`), ...coords.params(r)
     }));
+  }));
+
+  // /admin_applicant [none] — чужой слайм «Мишень» (род «🎯 Мишень», правитель страны «🎯 Земли
+  // Мишени»; none — без страны) подаёт заявку смотрителем в усадьбу рода выбранного слайма (нет
+  // усадьбы — как /admin_manor_hut): проверить подпись заявителя родом и страной (GDD §3.14.1).
+  // Повтор — заново (прежняя заявка Мишени снимается).
+  bot.command('admin_applicant', adminOnly(async (ctx) => {
+    const mode = adminApplicant.parseApplicantArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.applicant_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    const r = await database.transaction((db) => adminApplicant.placeApplicant(db, ctx.from.id, slimeId, mode, new Date()));
+    logAdminAction(ctx, 'applicant', { slimeId, mode, ...r });
+    if (!r.ok) {
+      const key = r.reason === 'no_slime' ? 'admin.no_slime'
+        : r.reason === 'target_busy' ? 'admin.pvp_target_busy'
+          : r.reason === 'taken' ? 'admin.applicant_taken' : `admin.manor_hut_${r.reason}`;
+      await ctx.reply(ctx.t(key));
+      return;
+    }
+    await ctx.reply(r.realm
+      ? ctx.t('admin.applicant_done', { realm: escapeHtml(r.realm), ...coords.params(r) })
+      : ctx.t('admin.applicant_done_none', coords.params(r)), { parse_mode: 'HTML' });
   }));
 
   // /admin_shelter [off] — выбранному слайму убежище в шалаше рода (усадьба и шалаш, как

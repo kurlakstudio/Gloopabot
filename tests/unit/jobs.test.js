@@ -31,3 +31,37 @@ describe('должности', () => {
     expect(jobService.usable(job, null)).toBe(false);
   });
 });
+
+describe('подпись заявителя и работника (GDD §3.14.1)', () => {
+  const { renderMessage } = require('../../src/worker/sender');
+  // Фейковая БД: роды с именем, господином и названием страны.
+  const fakeDb = (houses) => ({
+    query: async (sql, [id]) => {
+      const h = houses[id];
+      if (/SELECT realm_name/.test(sql)) return { rows: h ? [{ realm_name: h.realm_name || null }] : [] };
+      return { rows: h ? [{ id, ...h }] : [] };
+    }
+  });
+  const db = fakeDb({
+    1: { name: 'Короли', realm_name: 'Желейное <королевство>' },
+    2: { name: 'Тестовые', liege_house_id: 1 },
+    3: { name: null },
+    4: { name: 'Одиночки', realm_name: null }
+  });
+
+  test('вассал — страна правителя; без страны — null; безфамильный — house null', async () => {
+    expect(await jobService.signOf(db, 2)).toEqual({ house: 'Тестовые', realm: 'Желейное <королевство>' });
+    expect(await jobService.signOf(db, 4)).toEqual({ house: 'Одиночки', realm: null });
+    expect(await jobService.signOf(db, 3)).toEqual({ house: null, realm: null });
+  });
+
+  test('параметры сообщения: HTML экранирован, «безфамильный» и страна — на языке получателя', async () => {
+    const p2 = await jobService.signParams(db, 2);
+    expect(p2).toEqual({ house: 'Тестовые', realm: { key: 'job.realm_part', params: { realm: 'Желейное &lt;королевство&gt;' } } });
+    const p3 = await jobService.signParams(db, 3);
+    expect(p3).toEqual({ house: { key: 'common.house_nameless' }, realm: '' });
+    const payload = (params) => ({ key: 'job.application_new_noskill', params: { name: 'Буль', x: 1, y: 2, ...params }, keys: { post: 'job.post_warden', building: 'building.manor' } });
+    expect(renderMessage(payload(p2), 'ru')).toContain('Буль (род Тестовые, страна «Желейное &lt;королевство&gt;») хочет работать');
+    expect(renderMessage(payload(p3), 'en')).toContain('Буль (house nameless) wants to work');
+  });
+});

@@ -640,7 +640,9 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await post('job_terms', { jobId, minPractice: 0 });
       expect((await post('job_hire_own', { jobId, workerId: slime.id })).body.result).toEqual({ name: slime.name });
       b = (await get(`/api/house/building/${st.id}`)).body;
-      expect(b.jobPost.job).toMatchObject({ slimeId: slime.id, workerName: slime.name, hours: 0, quota: 12 });
+      expect(b.jobPost.job).toMatchObject({ slimeId: slime.id, workerName: slime.name, hours: 0, quota: 12, workerRealm: null });
+      const { rows: [hn] } = await database.query('SELECT name FROM houses WHERE id = $1', [house.id]);
+      expect(b.jobPost.job.workerHouse).toBe(hn.name || null); // работник — с родом (GDD §3.14.1)
       expect(b.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['job_fire', 'job_quit', 'shift']));
       expect((await get('/api/house')).body.house.slimes[0].job).toMatchObject({ post: 'storekeeper', kind: 'storage' });
       expect((await post('job_quit')).body.result).toEqual({ quit: true });

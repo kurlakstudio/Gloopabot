@@ -50,7 +50,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
     world.resetTerrainCache();
     const { rows } = await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
-      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 16`);
+      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 18`);
     cells = rows;
     const clock = createFakeClock(NEUTRAL_TIME);
     bot = createFakeBot();
@@ -146,6 +146,49 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await bot.sendCallback(wctx, 'j:quit');
     expect((await jobsRepo.getJob(database, job.id)).slime_id).toBeNull();
     expect((await outbox(owner.userId)).at(-1)).toMatchObject({ key: 'job.quit' });
+  });
+
+  test('заявитель и работник — с родом и страной (GDD §3.14.1): сообщение, список заявок, строка «Работник», сайт', async () => {
+    const { renderMessage } = require('../../src/worker/sender');
+    const { buildingModel } = require('../../src/views/houseView');
+    const owner = await newSlime(cells[16]);
+    const smithy = await building(owner, 'smithy', cells[16]);
+    const job = await tx((db) => jobService.openVacancy(db, owner, smithy.id));
+    // Вассал страны «Желейное королевство» (название — у правителя) и безфамильный без страны.
+    const ruler = await newSlime(cells[17]);
+    await database.query("UPDATE houses SET realm_name = 'Желейное королевство' WHERE id = $1", [ruler.house_id]);
+    const a = await newSlime(cells[16]);
+    await database.query("UPDATE houses SET name = 'Тестовые', liege_house_id = $2 WHERE id = $1", [a.house_id, ruler.house_id]);
+    const b = await newSlime(cells[16]);
+    await skill(a, 'smithing', 30);
+    await skill(b, 'smithing', 30);
+    const appA = await tx((db) => jobService.apply(db, a, job.id));
+    const appB = await tx((db) => jobService.apply(db, b, job.id));
+    const [msgA, msgB] = await outbox(owner.userId);
+    expect(msgA.params).toMatchObject({ house: 'Тестовые', realm: { key: 'job.realm_part', params: { realm: 'Желейное королевство' } } });
+    expect(renderMessage(msgA, 'ru')).toContain(`${a.name} (род Тестовые, страна «Желейное королевство») хочет работать`);
+    expect(renderMessage(msgA, 'en')).toContain(`${a.name} (house Тестовые, realm “Желейное королевство”) wants to work`);
+    expect(msgB.params).toMatchObject({ house: { key: 'common.house_nameless' }, realm: '' });
+    expect(renderMessage(msgB, 'ru')).toContain(`${b.name} (род безфамильный) хочет работать`);
+
+    // Экран вакансии: список заявок.
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, `j:o:${smithy.id}`);
+    const screenText = ctx.out.edits.at(-1).text;
+    expect(screenText).toContain(`• ${a.name} (род Тестовые, страна «Желейное королевство») — навык 30`);
+    expect(screenText).toContain(`• ${b.name} (род безфамильный) — навык 30`);
+    // Сайт: страна заявителя.
+    let site = await buildingModel(database, owner, smithy.id);
+    expect(site.jobPost.job.applications).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: Number(appA.id), houseName: 'Тестовые', realmName: 'Желейное королевство' }),
+      expect.objectContaining({ id: Number(appB.id), houseName: null, realmName: null })
+    ]));
+
+    // Нанят — строка «Работник» с родом и страной, на сайте — тоже.
+    await bot.sendCallback(ctx, `j:ok:${appA.id}`);
+    expect(ctx.out.edits.at(-1).text).toContain(`Работник: <b>${a.name}</b> (род Тестовые, страна «Желейное королевство»)`);
+    site = await buildingModel(database, owner, smithy.id);
+    expect(site.jobPost.job).toMatchObject({ workerName: a.name, workerHouse: 'Тестовые', workerRealm: 'Желейное королевство' });
   });
 
   test('свой — сразу, без заявки; уволить; постройка в запустении — должность закрыта, работнику сообщение', async () => {
@@ -706,6 +749,46 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await bot.sendCommand(stranger, 'admin_shift');
     expect(stranger.out.replies).toHaveLength(0);
     expect((await players.getSlime(database, other.id)).activity).toBeNull();
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
+  test('/admin_applicant: Мишень со страной подаёт заявку в усадьбу, хозяину — «📨 Заявка» с родом и страной; нанята → повтор none — без страны; синтаксис; не админу — тишина', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const { renderMessage } = require('../../src/worker/sender');
+    const prevAdmins = process.env.ADMIN_IDS;
+    const me = await newSlime(cells[16]);
+    process.env.ADMIN_IDS = String(me.userId);
+    registerAdminHandlers(bot, { database, activity: createActivityService({ database, clock: createFakeClock(new Date()) }) });
+    const admin = createCtx(me.userId);
+    const send = async (arg) => { admin.match = arg; await bot.sendCommand(admin, 'admin_applicant'); return admin.out.replies.at(-1)?.text; };
+
+    expect(await send('x')).toContain('Синтаксис: /admin_applicant');
+    expect(await outbox(me.userId)).toHaveLength(0);
+
+    expect(await send('')).toMatch(/^📨 Мишень подала заявку смотрителем в усадьбу \(.+\); её род — в стране «🎯 Земли Мишени»/);
+    let msgs = await outbox(me.userId);
+    expect(msgs).toHaveLength(1);
+    expect(renderMessage(msgs[0], 'ru')).toMatch(/^📨 Заявка: Мишень \(род 🎯 Мишень[^,]*, страна «🎯 Земли Мишени»\) хочет работать — Смотритель/);
+    const appId = Number(msgs[0].buttons[0].data.split(':')[2]);
+
+    // Хозяин нанимает — строка «Работник» со страной.
+    const owner = createCtx(me.userId);
+    await bot.sendCallback(owner, `j:ok:${appId}`);
+    expect(owner.out.edits.at(-1).text).toMatch(/Работник: <b>Мишень<\/b> \(род 🎯 Мишень[^,]*, страна «🎯 Земли Мишени»\)/);
+
+    // Повтор без страны: нанятая Мишень снова на вакансии и подаёт заявку заново.
+    expect(await send('none')).toContain('её род — без страны');
+    msgs = await outbox(me.userId);
+    expect(renderMessage(msgs.at(-1), 'ru')).toMatch(/^📨 Заявка: Мишень \(род 🎯 Мишень[^)]*\) хочет работать/);
+    expect(renderMessage(msgs.at(-1), 'ru')).not.toContain('страна');
+    const manorJobs = await database.query("SELECT slime_id FROM jobs WHERE house_id = $1 AND post = 'warden'", [me.house_id]);
+    expect(manorJobs.rows).toEqual([{ slime_id: null }]);
+
+    const other = await newSlime(cells[17]);
+    const stranger = createCtx(other.userId);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_applicant');
+    expect(stranger.out.replies).toHaveLength(0);
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 });

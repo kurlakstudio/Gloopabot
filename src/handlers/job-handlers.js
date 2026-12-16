@@ -59,6 +59,15 @@ function registerJobHandlers(bot, { database, activity, showSection, currentSlim
     return parts.join(' · ');
   }
 
+  /** Род и страна слайма для строки экрана (GDD §3.14.1): «род Тестовые, страна «…»». */
+  async function signText(ctx, houseId) {
+    const sign = await jobService.signOf(database, houseId);
+    return {
+      house: sign.house ? escapeHtml(sign.house) : ctx.t('common.house_nameless'),
+      realm: sign.realm ? ctx.t('job.realm_part', { realm: escapeHtml(sign.realm) }) : ''
+    };
+  }
+
   // ── Экран должности постройки ───────────────────────────────────────────────
   async function showJob(ctx, slime, buildingId) {
     const b = await land.getBuilding(database, buildingId);
@@ -89,7 +98,7 @@ function registerJobHandlers(bot, { database, activity, showSection, currentSlim
       }
       if (job.slime_id) {
         const w = await players.getSlime(database, job.slime_id);
-        lines.push(ctx.t('job.worker_line', { name: escapeHtml(w.name) }));
+        lines.push(ctx.t('job.worker_line', { name: escapeHtml(w.name), ...(await signText(ctx, w.house_id)) }));
         if (mine) kb.text(ctx.t('job.btn_fire'), `j:fire:${job.id}`).row();
       } else {
         lines.push(ctx.t('job.vacant'));
@@ -103,7 +112,7 @@ function registerJobHandlers(bot, { database, activity, showSection, currentSlim
           for (const a of apps) {
             const practice = def.skill ? Math.floor(Number((await items.getSkill(database, a.slime_id, def.skill)).practice)) : null;
             lines.push(ctx.t(practice === null ? 'job.application_line_noskill' : 'job.application_line', {
-              name: escapeHtml(a.slime_name), house: a.house_name ? escapeHtml(a.house_name) : ctx.t('common.house_nameless'), practice
+              name: escapeHtml(a.slime_name), ...(await signText(ctx, a.house_id)), practice
             }));
             kb.text(ctx.t('job.btn_accept_named', { name: a.slime_name }), `j:ok:${a.id}`).text(ctx.t('job.btn_reject'), `j:no:${a.id}`).row();
           }

@@ -9,6 +9,8 @@ const land = require('../repositories/land');
 const items = require('../repositories/items');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
+const realm = require('../repositories/realm');
+const { escapeHtml } = require('../utils/html');
 const inspirationSim = require('../sim/inspiration');
 const { JOB_POSTS, JOBS } = require('../constants/jobs');
 const { INSPIRATION } = require('../constants/inspiration');
@@ -46,6 +48,25 @@ async function userOfHouse(db, houseId) {
 
 async function tell(db, chatId, payload) {
   if (chatId) await events.enqueueMessage(db, { chatId, payload });
+}
+
+/**
+ * Чей слайм (GDD §3.14.1): имя рода и название его страны (у правителя; страна без названия —
+ * null). Для экранов вакансии.
+ */
+async function signOf(db, houseId) {
+  const name = await realm.realmName(db, houseId);
+  const h = await realm.getHouse(db, houseId);
+  return { house: h?.name || null, realm: name || null };
+}
+
+/** Параметры house / realm для отложенного сообщения: перевод — на языке получателя (sender). */
+async function signParams(db, houseId) {
+  const s = await signOf(db, houseId);
+  return {
+    house: s.house ? escapeHtml(s.house) : { key: realm.NAMELESS_KEY },
+    realm: s.realm ? { key: 'job.realm_part', params: { realm: escapeHtml(s.realm) } } : ''
+  };
 }
 
 /** Ключи для текста сообщения: должность и постройка. */
@@ -203,7 +224,7 @@ async function apply(db, slime, jobId, now = new Date()) {
   const practice = def.skill ? Number((await items.getSkill(db, slime.id, def.skill)).practice) : 0;
   await tell(db, await userOfHouse(db, job.house_id), {
     key: def.skill ? 'job.application_new' : 'job.application_new_noskill',
-    params: { name: slime.name, practice: Math.floor(practice), ...coordsOf(b) },
+    params: { name: escapeHtml(slime.name), practice: Math.floor(practice), ...coordsOf(b), ...(await signParams(db, slime.house_id)) },
     keys: { ...jobKeys(job, b.kind), ...(def.skill ? { skill: `skill.${def.skill}` } : {}) },
     buttons: [{ key: 'job.btn_accept', data: `j:ok:${app.id}` }, { key: 'job.btn_reject', data: `j:no:${app.id}` }]
   });
@@ -513,7 +534,7 @@ async function handleCheckEvent(db, event, now) {
 }
 
 module.exports = {
-  workPlan,
+  workPlan, signOf, signParams,
   JobError, postOf, usable, liveJob, jobOf, unfitReason, openVacancy, cycleTerm, closeVacancy,
   apply, decide, hireOwn, quit, fire, applicationsSince: since, setTerms, setOrder,
   rejectAll, rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, scheduleCheck, handleCheckEvent, CHECK_EVENT

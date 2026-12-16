@@ -16,6 +16,8 @@ type Lang = 'ru' | 'en';
 const pick = (lang: Lang, n: Named | null | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
 const costText = (t: T, cost: Record<string, number>) => Object.entries(cost).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
 const whose = (t: T, own: boolean, houseName: string | null) => (own ? t('land.whose_mine') : houseName ? t('land.whose', { house: houseName }) : t('common.house_nameless_full'));
+/** «, страна «…»» после рода (GDD §3.14.1); страна без названия — пусто. */
+const realmPart = (t: T, realm: string | null | undefined) => (realm ? t('job.realm_part', { realm }) : '');
 const where = (t: T, steps: number) => (steps === 0 ? t('holdings.here') : t('holdings.steps', { n: steps }));
 
 /** Строка локали с таймером на месте {{left}} (как ActivityLine). */
@@ -443,7 +445,7 @@ function JobBlock({ b, action }: { b: BuildingView; action: Act }) {
               ? t('job.order_line', { item: t(`item.${j.order.recipes.find((r) => r.key === j.order!.recipe)?.output ?? j.order.recipe}`), n: j.order.left, inputs: costText(t, j.order.recipes.find((r) => r.key === j.order!.recipe)?.inputs ?? {}) })
               : t('job.order_none')}</p>
           )}
-          <p>{j.slimeId ? `${t('job.worker_line', { name: j.workerName ?? '—' })} · ${t('web.house_quota', { hours: j.hours, quota: j.quota })}` : t('job.vacant')}{j.debt > 0 ? t('holdings.worker_debt', { n: j.debt, coin: t(`item.${j.salaryCoin}`) }) : ''}</p>
+          <p>{j.slimeId ? `${t('job.worker_line', { name: j.workerName ?? '—', house: j.workerHouse ?? t('common.house_nameless'), realm: realmPart(t, j.workerRealm) })} · ${t('web.house_quota', { hours: j.hours, quota: j.quota })}` : t('job.vacant')}{j.debt > 0 ? t('holdings.worker_debt', { n: j.debt, coin: t(`item.${j.salaryCoin}`) }) : ''}</p>
           {(terms || order) && (
             <div className="refine">
               {terms && (
@@ -484,7 +486,7 @@ function JobBlock({ b, action }: { b: BuildingView; action: Act }) {
               <ul className="items">
                 {j.applications.map((ap) => (
                   <li key={ap.id}>
-                    {t(ap.practice == null ? 'job.application_line_noskill' : 'job.application_line', { name: ap.name, house: ap.houseName ?? t('common.house_nameless'), practice: ap.practice ?? 0 })}
+                    {t(ap.practice == null ? 'job.application_line_noskill' : 'job.application_line', { name: ap.name, house: ap.houseName ?? t('common.house_nameless'), realm: realmPart(t, ap.realmName), practice: ap.practice ?? 0 })}
                     <span className="wp-btns">
                       <button type="button" className="btn small" disabled={busy} onClick={() => action.act({ name: 'job_decide', applicationId: ap.id, slimeName: ap.name, accept: true })}>{t('job.btn_accept_named', { name: ap.name })}</button>
                       <button type="button" className="btn small danger" disabled={busy} onClick={() => action.act({ name: 'job_decide', applicationId: ap.id, slimeName: ap.name, accept: false })}>{t('job.btn_reject')}</button>

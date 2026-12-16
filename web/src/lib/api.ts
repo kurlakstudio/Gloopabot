@@ -422,9 +422,9 @@ export interface BuildingView {
     post: string; skill: string | null; perk: string | null; defaultMin: number; craft: boolean;
     choices: { practiceSteps: number[]; salaryAmounts: number[]; orderCounts: number[] };
     job: {
-      id: number; minPractice: number; salaryCoin: string; salaryAmount: number; slimeId: number | null; workerName: string | null; debt: number; hours: number; quota: number;
+      id: number; minPractice: number; salaryCoin: string; salaryAmount: number; slimeId: number | null; workerName: string | null; workerHouse: string | null; workerRealm: string | null; debt: number; hours: number; quota: number;
       order: { recipe: string | null; left: number; recipes: { key: string; output: string; inputs: Record<string, number> }[] } | null;
-      applications: { id: number; slimeId: number; name: string; houseName: string | null; practice: number | null }[];
+      applications: { id: number; slimeId: number; name: string; houseName: string | null; realmName: string | null; practice: number | null }[];
       candidates: { id: number; name: string; emoji: string | null }[];
     } | null;
     myApplication: boolean;
