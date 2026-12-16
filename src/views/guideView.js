@@ -7,8 +7,8 @@
 const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
-const { COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
-const { SCARCITY, RAID, RESERVE_BOOST } = require('../constants/world');
+const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
+const { SCARCITY, RAID, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
 const { AFK, LIMITS, DEFAULT_REACTIONS } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
@@ -55,6 +55,8 @@ const SECTIONS = Object.freeze({
     flee: pct(COMBAT.fleeChance), rounds: COMBAT.maxRounds,
     revive: DEATH.reviveMinutes, lost: pct(DEATH.lostResourcesShare), wear: pct(DEATH.gearWearShare), reviveHp: pct(DEATH.reviveHpShare)
   }),
+  // Звери и кочевья (GDD §3.11.3, §8.5): где кто водится и по каким сезонам — из MONSTERS и MIGRATIONS.
+  beasts: (t) => ({ list: beastLines(t) }),
   bosses: () => ({
     chance: pct(BOSS_ENCOUNTER.chance), minChance: pct(BOSS_ENCOUNTER.minChance), reward: pct(RAID.rewardShare),
     packHp: RAID.bossHp.pack_leader, starter: RAID.starterScale
@@ -149,6 +151,29 @@ function extractionLines(t) {
   })).join('\n');
 }
 
+/**
+ * Звери охоты (GDD §3.11.3): ландшафты, ограничения, добыча и где водятся по сезонам. Кочующие —
+ * по MIGRATIONS (у зверя своего региона — только сезоны, когда регион в кочевье); остальные — круглый год.
+ */
+function beastLines(t) {
+  const region = (key) => t(`guide.region_${key}`);
+  return Object.entries(MONSTERS).filter(([, m]) => !m.raid && m.where.terrains.length).map(([key, m]) => {
+    const w = m.where;
+    let where = '';
+    if (w.region) where += t('guide.beast_region', { region: region(w.region) });
+    if (w.outsideStarter) where += t('guide.beast_outside');
+    if (m.rarity != null) where += t('guide.beast_rare');
+    let when = t('guide.beast_all_year');
+    if (MIGRATING_MONSTERS.includes(key)) {
+      when = w.region
+        ? t('guide.beast_only', { seasons: SEASONS.filter((s) => MIGRATIONS[s].includes(w.region)).map((s) => t(`season.${s}`)).join(', ') })
+        : SEASONS.map((s) => t('guide.beast_season', { season: t(`season.${s}`), regions: MIGRATIONS[s].map(region).join(', ') })).join(' · ');
+    }
+    const loot = m.loot.map((l) => `${t(`item.${l.item}`)} ×${l.min === l.max ? l.min : `${l.min}–${l.max}`}`).join(', ');
+    return t('guide.beast_line', { name: t(`monster.${key}`), terrains: w.terrains.map((x) => t(`terrain.${x}`)).join(', '), where, loot, when });
+  }).join('\n');
+}
+
 /** Постройки, которые пока не закладываются. */
 function offLines(t) {
   return Object.entries(BUILDINGS).filter(([, d]) => d.disabled).map(([kind]) => t(`building.${kind}`)).join(', ');
@@ -164,4 +189,4 @@ function guideView(lang) {
   return Object.keys(SECTIONS).map((key) => ({ key, title: t(`guide.title_${key}`), text: t(`guide.text_${key}`, SECTIONS[key](t)) }));
 }
 
-module.exports = { SECTIONS, guideView, buildingLines, jobLines, extractionLines, offLines };
+module.exports = { SECTIONS, guideView, buildingLines, jobLines, extractionLines, offLines, beastLines };

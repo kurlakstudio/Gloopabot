@@ -37,6 +37,12 @@ describe('справочник', () => {
     const ctx = createCtx(1);
     await bot.sendCallback(ctx, 'g:s:hunt');
     expect(ctx.out.edits.at(-1).text).toContain(`ищет зря ${HUNT_SEARCH.minutes} мин`);
+    // Звери и кочевья (баг игрока 2026-12-16): заяц по сезонам, волк — только зимой.
+    await bot.sendCallback(ctx, 'g:s:beasts');
+    const beasts = ctx.out.edits.at(-1).text;
+    expect(beasts).toContain('🐾 Звери и кочевья');
+    expect(beasts).toContain('☀️ Лето: Предгорья');
+    expect(beasts).toContain('водится только: 🌧 Зима');
     await bot.sendCallback(ctx, 'g:s:bosses');
     expect(ctx.out.edits.at(-1).text).toContain(`шанс ${Math.round(BOSS_ENCOUNTER.chance * 100)} %`);
     await bot.sendCallback(ctx, 'g:s:skills');
