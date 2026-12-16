@@ -495,10 +495,17 @@ async function storagesCount(db, houseId, territoryId, typeKey) {
   return r.n;
 }
 
-/** Изделие работника — на склад рода (склад территории первым): с качеством, редкостью и подписью мастера. */
+/**
+ * Изделие работника — на склад рода (склад территории первым). Снаряжение — поштучно, с классом и
+ * подписью мастера; еда и материалы — в стопку того же вида и качества (GDD §3.13.3).
+ */
 async function deposit(db, houseId, territoryId, product) {
   const [storageId] = await houseStorages(db, houseId, territoryId);
   if (!storageId) return false;
+  if (product.durability == null) {
+    await require('./houseService').addToContainer(db, 'storage', storageId, product.typeKey, product.quantity || 1, product.quality ?? 3);
+    return true;
+  }
   await db.query(
     `INSERT INTO items (type_key, quantity, quality, rarity, maker_slime_id, maker_name, durability, container_type, container_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'storage', $8)`,

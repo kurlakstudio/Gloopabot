@@ -617,4 +617,71 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [s.id]);
     await database.query('DELETE FROM realm_knowledge WHERE ruler_house_id = $1', [s.house_id]);
   });
+  test('стопка без подписи (баг «не стакается», GDD §3.13.3): еда разных поваров — одна стопка в сумке, на складе и в изделиях работника; снаряжение — поштучно с подписью', async () => {
+    const jobService = require('../../src/services/jobService');
+    const cook = await slimeAt(cells[1]);
+    const other = await slimeAt(cells[1]);
+    const rows = async (container, id, typeKey) => (await database.query(
+      'SELECT quantity::int AS quantity, rarity, maker_slime_id FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 ORDER BY id',
+      [container, id, typeKey])).rows;
+    // Сумка: сварил сам (с классом), сварил другой, выдано без подписи — одна стопка того же качества.
+    await items.addToInventory(database, cook.id, { typeKey: 'fried_meat', quantity: 4, quality: 2, rarity: 2, makerSlimeId: cook.id, makerName: 'A' });
+    await items.addToInventory(database, cook.id, { typeKey: 'fried_meat', quantity: 3, quality: 2, makerSlimeId: other.id, makerName: 'B' });
+    await items.addToInventory(database, cook.id, { typeKey: 'fried_meat', quantity: 1, quality: 2 });
+    await items.addToInventory(database, cook.id, { typeKey: 'fried_meat', quantity: 2, quality: 1 }); // другое качество — своя строка
+    expect(await rows('slime', cook.id, 'fried_meat')).toEqual([
+      { quantity: 8, rarity: 1, maker_slime_id: null }, { quantity: 2, rarity: 1, maker_slime_id: null }
+    ]);
+    // Изделия работника на склад рода: еда — в стопку, снаряжение — поштучно с подписью.
+    const { rows: busy } = await database.query("SELECT q, r FROM buildings WHERE status NOT IN ('ruined', 'cancelled')");
+    const free = cells.find((c) => !busy.some((b) => b.q === c.q && b.r === c.r));
+    const st = await built('storage', free, cook.house_id);
+    for (const maker of [cook, other]) {
+      await jobService.deposit(database, cook.house_id, free.territory_id, { typeKey: 'fried_meat', quantity: 2, quality: 2, rarity: 2, makerSlimeId: maker.id, makerName: 'M' });
+      await jobService.deposit(database, cook.house_id, free.territory_id, { typeKey: 'stone_axe', quality: 2, rarity: 1, makerSlimeId: maker.id, makerName: 'M', durability: 50 });
+    }
+    expect(await rows('storage', st.id, 'fried_meat')).toEqual([{ quantity: 4, rarity: 1, maker_slime_id: null }]);
+    expect((await rows('storage', st.id, 'stone_axe')).map((r) => r.maker_slime_id)).toEqual([cook.id, other.id]);
+    // Положить на склад — сливается с той же стопкой.
+    const meat = (await items.listInventory(database, cook.id)).find((i) => i.type_key === 'fried_meat' && i.quality === 2);
+    const atStorage = await moveTo(cook, free);
+    await database.transaction((db) => houseService.putToStorage(db, atStorage, meat.id, 8, st.id));
+    expect(await rows('storage', st.id, 'fried_meat')).toEqual([{ quantity: 12, rarity: 1, maker_slime_id: null }]);
+    // Регрессия: снаряжение в сумке по-прежнему с подписью и классом.
+    await items.addGear(database, cook.id, { typeKey: 'stone_axe', durability: 50, quality: 2, rarity: 2, makerSlimeId: cook.id, makerName: 'A' });
+    expect(await rows('slime', cook.id, 'stone_axe')).toEqual([{ quantity: 1, rarity: 2, maker_slime_id: cook.id }]);
+    await database.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [st.id]);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [st.id]);
+  });
+
+  test('миграция 0051: стопки еды, разделённые подписью и классом, слиты; снаряжение, книги и «transit» не тронуты', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const s = await slimeAt(cells[0]);
+    const ins = (typeKey, q, quality, rarity, maker, extra = {}) => database.query(
+      `INSERT INTO items (type_key, quantity, quality, rarity, maker_slime_id, maker_name, durability, attrs, container_type, container_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [typeKey, q, quality, rarity, maker, maker ? 'M' : null, extra.durability ?? null, JSON.stringify(extra.attrs || {}), extra.container || 'slime', s.id]);
+    await ins('fried_meat', 4, 2, 1, s.id);
+    await ins('fried_meat', 3, 2, 2, s.id);
+    await ins('fried_meat', 14, 2, 1, null);
+    await ins('fried_meat', 3, 1, 1, s.id); // другое качество
+    const { rows: [axe] } = await ins('stone_axe', 1, 2, 2, s.id, { durability: 40 });
+    const { rows: [tr] } = await ins('fried_meat', 5, 2, 1, s.id, { container: 'transit' });
+
+    await database.query(fs.readFileSync(path.join(__dirname, '../../sql/migrations/0051_stacks_without_maker.sql'), 'utf8'));
+
+    const { rows } = await database.query(
+      "SELECT quantity::int AS quantity, quality, rarity, maker_slime_id, maker_name FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'fried_meat' ORDER BY quality DESC",
+      [s.id]);
+    expect(rows).toEqual([
+      { quantity: 21, quality: 2, rarity: 1, maker_slime_id: null, maker_name: null },
+      { quantity: 3, quality: 1, rarity: 1, maker_slime_id: null, maker_name: null }
+    ]);
+    const { rows: [a] } = await database.query('SELECT rarity, maker_slime_id FROM items WHERE id = $1', [axe.id]);
+    expect(a).toEqual({ rarity: 2, maker_slime_id: s.id });
+    const { rows: [t] } = await database.query('SELECT quantity::int AS quantity, maker_slime_id FROM items WHERE id = $1', [tr.id]);
+    expect(t).toEqual({ quantity: 5, maker_slime_id: null });
+    await database.query("DELETE FROM items WHERE container_id = $1 AND container_type IN ('slime', 'transit')", [s.id]);
+  });
 });

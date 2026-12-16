@@ -1,4 +1,4 @@
-const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseStacksArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -53,6 +53,13 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseItemArgs('flatbread 0')).toEqual({ item: 'flatbread', n: 0 });
     expect(parseItemArgs('reed 300')).toEqual({ item: 'reed', n: 300 });
     for (const bad of ['', undefined, 'gold 5', 'club', 'boot', 'reed 301', 'reed -1', 'reed x', 'reed 1 2']) expect(parseItemArgs(bad)).toBeNull();
+  });
+
+  test('/admin_stacks: пусто — жареное мясо, еда — как есть; не еда и лишнее — синтаксис', () => {
+    expect(parseStacksArgs('')).toBe('fried_meat');
+    expect(parseStacksArgs(undefined)).toBe('fried_meat');
+    expect(parseStacksArgs(' BERRY_MIX ')).toBe('berry_mix');
+    for (const bad of ['wood', 'stone_axe', 'coin_copper', 'fried_meat 2', 'x']) expect(parseStacksArgs(bad)).toBeNull();
   });
 
   test('/admin_slimes: пусто — 2, 2..20 — как есть; 0, 1, 21 и прочее — синтаксис', () => {

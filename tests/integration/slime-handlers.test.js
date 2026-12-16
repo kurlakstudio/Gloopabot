@@ -1128,6 +1128,37 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_stacks: еда «от разных поваров» в сумке — одна стопка ×4 🟢, повтор — то же; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const itemsRepo = require('../../src/repositories/items');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    for (let i = 0; i < 2; i++) {
+      admin.match = '';
+      await bot.sendCommand(admin, 'admin_stacks');
+      const text = admin.out.replies.pop().text;
+      expect(text).toContain('Жареное мясо');
+      expect(text).toContain('стопок: 1');
+      expect(text).toContain('×4');
+      const meat = (await itemsRepo.listInventory(database, id)).filter((it) => it.type_key === 'fried_meat');
+      expect(meat).toHaveLength(1);
+      expect(meat[0]).toMatchObject({ quantity: 4, quality: 2, rarity: 1, maker_slime_id: null });
+    }
+    admin.match = 'wood';
+    await bot.sendCommand(admin, 'admin_stacks');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_stacks');
+
+    const stranger = createCtx(2001);
+    stranger.match = '';
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    const before = (await itemsRepo.countByType(database, sid)).fried_meat || 0;
+    await bot.sendCommand(stranger, 'admin_stacks');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await itemsRepo.countByType(database, sid)).fried_meat || 0).toBe(before);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_hp: здоровье выбранного слайма ровно n (по умолчанию 1, не выше максимума), повтор — то же; мёртвому — отказ; плохой аргумент — синтаксис; не админу — тишина', async () => {
     const prevAdmins = process.env.ADMIN_IDS;
     process.env.ADMIN_IDS = '2005';

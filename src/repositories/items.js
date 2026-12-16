@@ -1,7 +1,8 @@
 'use strict';
 
 // Предметы и навыки слайма. Предмет — строка (GDD §13.4.2); стопка — одинаковые
-// тип + качество + класс + мастер в одном контейнере.
+// тип + качество в одном контейнере. Подпись мастера и класс — только у поштучных вещей
+// (снаряжение, addGear), у стопок их нет (GDD §3.13.3, решение владельца 2026-12-16).
 
 const SLIME = 'slime';
 
@@ -14,8 +15,14 @@ async function listInventory(db, slimeId) {
   return rows.map((r) => ({ ...r, quantity: Number(r.quantity) }));
 }
 
-/** Добавить в инвентарь, сложив в существующую стопку. */
-async function addToInventory(db, slimeId, { typeKey, quantity, quality = 3, rarity = 1, makerSlimeId = null, makerName = null }) {
+/**
+ * Добавить в инвентарь, сложив в существующую стопку того же вида и качества. Класс и подпись
+ * мастера у стопки не хранятся (GDD §3.13.3): еда разных поваров — одна стопка.
+ */
+async function addToInventory(db, slimeId, { typeKey, quantity, quality = 3 }) {
+  const rarity = 1;
+  const makerSlimeId = null;
+  const makerName = null;
   const { rows } = await db.query(
     `UPDATE items SET quantity = quantity + $7
       WHERE id = (

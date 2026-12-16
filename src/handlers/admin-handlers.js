@@ -23,6 +23,7 @@ const adminNeglect = require('../services/adminNeglectService');
 const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
+const adminStack = require('../services/adminStackService');
 const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
 const adminHunt = require('../services/adminHuntService');
@@ -161,6 +162,16 @@ function parseItemArgs(arg) {
   if (!/^\d+$/.test(parts[1])) return null;
   const n = Number(parts[1]);
   return n <= adminItem.ADMIN_ITEM_MAX ? { item: parts[0], n } : null;
+}
+
+/**
+ * Аргумент /admin_stacks: еда (по умолчанию жареное мясо).
+ * @returns {string|null} null — неверный аргумент
+ */
+function parseStacksArgs(arg) {
+  const a = String(arg || '').trim().toLowerCase();
+  if (!a) return adminStack.ADMIN_STACKS_DEFAULT;
+  return adminStack.stackableFoods().includes(a) ? a : null;
 }
 
 /**
@@ -563,6 +574,25 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t('admin.item_done', { item: ctx.t(`item.${args.item}`), n }));
   }));
 
+  // /admin_stacks [еда] — в сумке выбранного слайма ровно 4 🟢 этой еды из двух порций «от разных
+  // поваров» (баг «не стакается», GDD §3.13.3): должна быть одна стопка ×4.
+  bot.command('admin_stacks', adminOnly(async (ctx) => {
+    const item = parseStacksArgs(ctx.match);
+    if (!item) {
+      await ctx.reply(ctx.t('admin.stacks_usage', { item: adminStack.ADMIN_STACKS_DEFAULT, items: adminStack.stackableFoods().join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminStack.makeCookedStacks(db, slime, item));
+    logAdminAction(ctx, 'stacks', { slimeId: slime.id, item, ...r });
+    await ctx.reply(ctx.t('admin.stacks_done', { item: ctx.t(`item.${item}`), stacks: r.stacks, n: r.total }));
+  }));
+
   // /admin_fatigue [n] — у выбранного слайма усталость ровно n (по умолчанию максимум): чтобы
   // уложить спать кнопкой «💤 Поспать» и проверить, что во сне не едят (GDD §3.5.1).
   bot.command('admin_fatigue', adminOnly(async (ctx) => {
@@ -905,4 +935,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseStacksArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly };

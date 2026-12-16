@@ -132,7 +132,7 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await expect(activity.startGather(slime.id, 'herbs')).rejects.toMatchObject({ code: 'busy' });
   });
 
-  test('готовка забирает материалы и даёт блюдо с подписью мастера; отмена возвращает материалы', async () => {
+  test('готовка забирает материалы и даёт блюдо (стопка без подписи мастера, GDD §3.13.3); отмена возвращает материалы', async () => {
     const slime = await slimeAt(groveCell);
     await items.addToInventory(database, slime.id, { typeKey: 'mushrooms', quantity: 4 });
 
@@ -145,7 +145,7 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await finishActivity();
     const inv = await items.listInventory(database, slime.id);
     const dish = inv.find((i) => i.type_key === 'baked_mushrooms');
-    expect(dish.maker_name).toBe(slime.name);
+    expect(dish).toMatchObject({ maker_name: null, maker_slime_id: null, rarity: 1 }); // еда разных поваров складывается
     expect(dish.quality).toBeGreaterThanOrEqual(1);
     await expect(activity.startCraft(slime.id, 'fried_fish')).rejects.toMatchObject({ code: 'no_inputs' });
   });
