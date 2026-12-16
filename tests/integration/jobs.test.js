@@ -672,4 +672,40 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(dtext).toContain(`Кузнец ${s.name} — 4 ч`);
     });
   });
+
+  test('/admin_shift: выбранный слайм — смотритель усадьбы рода и на смене, вдохновение — пробное; повтор — «уже»; синтаксис; занятому — отказ; не админу — тишина', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const prevAdmins = process.env.ADMIN_IDS;
+    const me = await newSlime(cells[14], { inspired: false });
+    process.env.ADMIN_IDS = String(me.userId);
+    const clock = createFakeClock(new Date());
+    registerAdminHandlers(bot, { database, activity: createActivityService({ database, clock }) });
+    const admin = createCtx(me.userId);
+    const send = async (arg) => { admin.match = arg; await bot.sendCommand(admin, 'admin_shift'); return admin.out.replies.at(-1)?.text; };
+
+    expect(await send('x')).toContain('Синтаксис: /admin_shift');
+    expect((await players.getSlime(database, me.id)).activity).toBeNull();
+
+    expect(await send('')).toMatch(/^💼 Выбранный слайм на смене: Усадьба, клетка/);
+    const s = await players.getSlime(database, me.id);
+    expect(s.activity).toMatchObject({ type: 'shift', post: 'warden', kind: 'manor' });
+    expect(new Date(s.inspired_until).getTime()).toBeGreaterThan(Date.now());
+    const job = await jobsRepo.jobOfSlime(database, me.id);
+    expect(job).toMatchObject({ post: 'warden', kind: 'manor', house_id: me.house_id });
+    expect([Number(s.q), Number(s.r)]).toEqual([Number(job.q), Number(job.r)]);
+
+    expect(await send('')).toMatch(/^💼 Выбранный слайм уже на смене: Усадьба/);
+    expect((await database.query('SELECT count(*)::int AS n FROM jobs WHERE house_id = $1', [me.house_id])).rows[0].n).toBe(1);
+
+    await database.query("UPDATE slimes SET activity = $2 WHERE id = $1", [me.id, { type: 'gather', started_at: new Date().toISOString() }]);
+    expect(await send('')).toContain('Слайм занят');
+
+    const other = await newSlime(cells[15]);
+    const stranger = createCtx(other.userId);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_shift');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect((await players.getSlime(database, other.id)).activity).toBeNull();
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
 });

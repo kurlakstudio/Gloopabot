@@ -139,7 +139,7 @@ async function buildingsHereLine(db, ctx, slime) {
 }
 
 /** Значок отметки состояния в переключателе (GDD §8.6 п. 4); слова для незрячих — slimes.switch_<состояние>. */
-const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
+const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', shift: '💼', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
 
 /**
  * Отметка в кнопке переключателя — через разделитель «·», чтобы значок слайма не сливался с его
@@ -151,7 +151,7 @@ function switcherMark(state) {
 
 /**
  * Состояние слайма для переключателя (GDD §8.6 п. 4) — одна отметка по важности: в беде (гибель,
- * бой, здоровье < 30 %), иначе спит, иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
+ * бой, здоровье < 30 %), иначе спит, иначе на смене (руками, в АФК или самоиграйке, 2026-12-16), иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
  * самоиграйке, иначе в пути (переход руками игрока, 2026-12-15), иначе без дела (нет занятия);
  * прочие дела руками игрока — null.
  */
@@ -160,6 +160,7 @@ function switcherState(s, now = new Date()) {
   const hp = s.state === 'dead' ? 0 : needs.currentHp({ hp: s.hp, hpAt: s.hp_at, max: max.hp, now, sickUntil: s.sick_until });
   if (s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3) return 'trouble';
   if (s.activity?.type === 'sleep') return 'sleep';
+  if (s.activity?.type === 'shift') return 'shift';
   if (s.afk) return s.activity ? 'afk' : 'idle';
   if (s.autoplay_since) return 'autoplay';
   if (s.activity?.type === 'move') return 'move';
@@ -169,7 +170,7 @@ function switcherState(s, now = new Date()) {
 
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
+ * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
  * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
  */
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {

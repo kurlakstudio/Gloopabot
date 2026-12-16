@@ -9,7 +9,7 @@ describe('отметка состояния в переключателе сла
   const slime = (over = {}) => ({ state: 'alive', hp: 100, hp_at: now.toISOString(), food_slots: [], activity: null, afk: false, ...over });
 
   test('значки: ⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела', () => {
-    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' });
+    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', shift: '💼', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' });
   });
 
   test('регрессия: в беде — гибель, бой, ПК, здоровье < 30 % (как было)', () => {
@@ -55,6 +55,15 @@ describe('отметка состояния в переключателе сла
     expect(switcherState(slime({ afk: true, activity: { type: 'move' } }), now)).toBe('afk');
     expect(switcherState(slime({ autoplay_since: now.toISOString(), activity: { type: 'move' } }), now)).toBe('autoplay');
     expect(switcherState(slime({ hp: 1, activity: { type: 'move' } }), now)).toBe('trouble');
+  });
+
+  test('на смене — 💼 и руками, и в АФК, и в самоиграйке (пожелание владельца 2026-12-16); беда важнее', () => {
+    const shift = { type: 'shift', round: 1, rounds: 4 };
+    expect(switcherState(slime({ activity: shift }), now)).toBe('shift');
+    expect(switcherState(slime({ afk: true, activity: shift }), now)).toBe('shift');
+    expect(switcherState(slime({ autoplay_since: now.toISOString(), activity: shift }), now)).toBe('shift');
+    expect(switcherState(slime({ hp: 1, activity: shift }), now)).toBe('trouble');
+    expect(switcherMark('shift')).toBe('·💼');
   });
 
   test('порог 30 % — по максимуму здоровья', () => {

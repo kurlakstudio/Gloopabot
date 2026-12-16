@@ -723,6 +723,10 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     // Ручное дело без отметки — и без разделителя «·» (пожелание игрока 2026-12-15).
     await database.query("UPDATE slimes SET activity = $2 WHERE id = $1", [b.id, { type: 'gather', started_at: new Date().toISOString() }]);
     expect(await mark()).toBe('🪵');
+    // На смене — «💼», в том числе в АФК (пожелание владельца 2026-12-16).
+    await database.query('UPDATE slimes SET afk = true, activity = $2 WHERE id = $1', [b.id, { type: 'shift', started_at: new Date().toISOString(), round: 0, rounds: 4, minutes: 20 }]);
+    expect(await mark()).toBe('🪵·💼');
+    await database.query('UPDATE slimes SET afk = false WHERE id = $1', [b.id]);
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
     await press(`m:map@${b.id}`);
     expect((await players.getUser(database, 2001)).selected_slime_id).toBe(b.id);

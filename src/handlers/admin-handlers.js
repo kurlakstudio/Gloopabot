@@ -16,6 +16,7 @@ const adminBandit = require('../services/adminBanditService');
 const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
 const adminManorHut = require('../services/adminManorHutService');
+const adminShift = require('../services/adminShiftService');
 const adminShelter = require('../services/adminShelterService');
 const adminNeglect = require('../services/adminNeglectService');
 const adminStarter = require('../services/adminStarterService');
@@ -398,6 +399,39 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t('admin.manor_hut_done', {
       ...coords.params(r.cell), territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
     }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_shift — выбранный слайм встаёт на смену (GDD §3.14.2): нанят — у своей постройки, нет —
+  // смотрителем усадьбы рода (как /admin_manor_hut); нет вдохновения — пробное на сутки. Проверить
+  // отметку «💼» в ряду слаймов (GDD §8.6 п. 4). Аргументов нет; на смене — «уже».
+  bot.command('admin_shift', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.shift_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    const r = await database.transaction((db) => adminShift.prepareShift(db, slimeId, new Date()));
+    if (!r.ok) {
+      logAdminAction(ctx, 'shift', { slimeId, reason: r.reason });
+      const key = r.reason === 'no_slime' ? 'admin.no_slime'
+        : r.reason === 'taken' ? 'admin.shift_taken' : `admin.manor_hut_${r.reason}`;
+      await ctx.reply(ctx.t(key));
+      return;
+    }
+    if (!r.already) {
+      const { systemClock } = require('../sim/clock');
+      const { createActivityService } = require('../services/activityService');
+      await (activity || createActivityService({ database, clock: systemClock })).startShift(slimeId);
+    }
+    logAdminAction(ctx, 'shift', { slimeId, buildingId: r.buildingId, already: Boolean(r.already), inspired: r.inspired });
+    await ctx.reply(ctx.t(r.already ? 'admin.shift_already' : 'admin.shift_done', {
+      kind: ctx.t(`building.${r.kind}`), ...coords.params(r)
+    }));
   }));
 
   // /admin_shelter [off] — выбранному слайму убежище в шалаше рода (усадьба и шалаш, как
