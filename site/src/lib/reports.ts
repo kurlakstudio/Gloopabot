@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { goatcounterScript } from './analytics';
 
 export const REPORTS_DIR = fileURLToPath(new URL('../../../docs/reports/', import.meta.url));
 
@@ -76,6 +77,7 @@ export function reportPage(r: Report, site: string, siteName: string): string {
         `<meta property="og:image" content="${new URL('/og.jpg', site).href}">`,
         `<meta name="twitter:card" content="summary_large_image">`,
         `<link rel="icon" href="/favicon.png">`,
+        `<script>${goatcounterScript()}</script>`,
         `<script type="application/ld+json">${JSON.stringify({
             '@context': 'https://schema.org', '@type': 'BlogPosting', headline: r.headline, description: desc,
             datePublished: r.date, inLanguage: 'ru', url, image: new URL('/og.jpg', site).href,

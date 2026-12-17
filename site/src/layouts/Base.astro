@@ -5,6 +5,7 @@
  */
 import { SITE_NAME, BOT_URL, CHAT_URL } from '../config';
 import { T, HOME, type Lang } from '../i18n';
+import { goatcounterScript } from '../lib/analytics';
 
 interface Props { lang: Lang; title: string; description: string }
 const { lang, title, description } = Astro.props;
@@ -48,6 +49,7 @@ const jsonLd = {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap">
+    <script is:inline set:html={goatcounterScript()} />
     <style is:global>
         :root {
             color-scheme: light dark;

@@ -18,6 +18,8 @@
   на артефакт прошлого = добавить id в словарь**. Отчёты входят в sitemap (`customPages` в `astro.config.mjs`).
 - `/llms.txt` — справка об игре для нейросетей, собирается из `i18n.ts` и списка отчётов. `public/robots.txt` — со строкой
   Sitemap (если Cloudflare подменяет robots.txt своим — выключить managed robots.txt в Cloudflare).
+- Аналитика — GoatCounter https://afkslime.goatcounter.com (без cookie, плашка согласия не нужна): `site/src/lib/analytics.ts`,
+  на лендинге и в отчётах, только на хосте afkslime.com. Событие `play-click` — клик по кнопке с `data-cta`, ссылке в Telegram или веб-клиент.
 - Индексация: клиент игры и все хосты не из `SITE_HOST` отдаются с `X-Robots-Tag: noindex, nofollow` (`siteStatic.js`).
 - Арт — `site/src/assets/*.jpg`, сгенерирован в ChatGPT (Claude in Chrome) по образцу
   `web/public/slime.png`; исходники PNG — `~/Downloads/afkslime_art/`. Astro сам режет их в webp
