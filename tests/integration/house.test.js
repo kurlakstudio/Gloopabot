@@ -471,30 +471,32 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(kb.length).toBeLessThanOrEqual(100);
     expect(kb).toEqual(expect.arrayContaining([`h:pt:${manor.id}`, 'm:items', `h:bd:${manor.id}`, `h:st:${manor.id}:1`]));
     expect(kb).not.toContain(`h:st:${manor.id}:0`);
-    expect(out.text).toContain('страница 1 из 5');
+    expect(out.text).toContain('страница 1 из 2');
     expect(out.text).toContain('Стопок: 40');
     // Регрессия: на первой странице кнопки без хвоста страницы.
     expect(kb).toContain(`h:tk:${all[0].id}:1:${manor.id}`);
-    expect(kb).not.toContain(`h:tk:${all[8].id}:1:${manor.id}`);
+    expect(kb).toContain(`h:tk:${all[29].id}:1:${manor.id}`); // 30 стопок на странице
+    expect(kb).not.toContain(`h:tk:${all[30].id}:1:${manor.id}`);
 
     // Вторая страница: свои стопки, листание в обе стороны, «взять» остаётся на ней.
     await bot.sendCallback(ctx, `h:st:${manor.id}:1`);
     kb = buttons(ctx.out.edits.at(-1).extra);
-    expect(kb).toEqual(expect.arrayContaining([`h:st:${manor.id}`, `h:st:${manor.id}:2`, `h:tk:${all[8].id}:1:${manor.id}:1`, `h:pt:${manor.id}`]));
-    await bot.sendCallback(ctx, `h:tk:${all[8].id}:1:${manor.id}:1`);
+    expect(kb).toEqual(expect.arrayContaining([`h:st:${manor.id}`, `h:tk:${all[30].id}:1:${manor.id}:1`, `h:pt:${manor.id}`]));
+    expect(kb).not.toContain(`h:st:${manor.id}:2`); // последняя страница — без «▶️»
+    await bot.sendCallback(ctx, `h:tk:${all[30].id}:1:${manor.id}:1`);
     out = ctx.out.edits.at(-1);
-    expect(out.text).toContain('страница 2 из 5');
-    expect(await count(s, all[8].type_key)).toBe(1);
+    expect(out.text).toContain('страница 2 из 2');
+    expect(await count(s, all[30].type_key)).toBe(1);
 
     // «✏️ Сколько?» со второй страницы — «📦 К складу» ведёт обратно на неё.
-    await bot.sendCallback(ctx, `h:tn:${all[9].id}:${manor.id}:1`);
+    await bot.sendCallback(ctx, `h:tn:${all[31].id}:${manor.id}:1`);
     await bot.sendText(ctx, '2');
     expect(buttons(ctx.out.replies.at(-1).extra)).toContain(`h:st:${manor.id}:1`);
 
     // Страница за краем (стопки разобрали) — последняя.
     await bot.sendCallback(ctx, `h:st:${manor.id}:99`);
-    expect(ctx.out.edits.at(-1).text).toContain('страница 5 из 5');
-    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`h:st:${manor.id}:5`);
+    expect(ctx.out.edits.at(-1).text).toContain('страница 2 из 2');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`h:st:${manor.id}:2`);
   });
 
   test('склад: не влезает в сумку — берётся сколько влезет (пожелание игрока 2026-12-13)', async () => {

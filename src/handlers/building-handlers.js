@@ -36,9 +36,10 @@ const { whose } = require('./land-view');
 const demolishService = require('../services/demolishService');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
-// Стопок на страницу склада и экрана «Положить»: 3 кнопки на стопку + листание и низ экрана —
-// с запасом под предел Telegram в 100 кнопок (баг игрока 2026-12-16).
-const STORAGE_PAGE = 8;
+// Стопок на страницу склада и экрана «Положить»: 3 кнопки на стопку + листание (2) и низ экрана
+// (до 3) — 95 из предела Telegram в 100 кнопок (баг игрока 2026-12-16; 30 вместо 8 — просьба
+// владельца листать меньше).
+const STORAGE_PAGE = 30;
 
 /** Кнопки листания ◀️ / ▶️ (только если страниц больше одной). */
 function pagerRow(ctx, kb, p, total, cb) {
