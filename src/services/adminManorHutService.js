@@ -85,4 +85,4 @@ async function placeManorHut(db, slimeId, now = new Date()) {
   return { ok: true, cell: at, territory, manorId: Number(manor.id), hutId: Number(hut.id), newManor, newHut };
 }
 
-module.exports = { placeManorHut };
+module.exports = { placeManorHut, activeManor };

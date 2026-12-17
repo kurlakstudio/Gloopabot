@@ -24,6 +24,7 @@ const adminStarter = require('../services/adminStarterService');
 const adminAutoplay = require('../services/adminAutoplayService');
 const adminItem = require('../services/adminItemService');
 const adminStack = require('../services/adminStackService');
+const adminStorageFill = require('../services/adminStorageFillService');
 const adminTerrain = require('../services/adminTerrainService');
 const adminSkill = require('../services/adminSkillService');
 const adminHunt = require('../services/adminHuntService');
@@ -591,6 +592,28 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     const r = await database.transaction((db) => adminStack.makeCookedStacks(db, slime, item));
     logAdminAction(ctx, 'stacks', { slimeId: slime.id, item, ...r });
     await ctx.reply(ctx.t('admin.stacks_done', { item: ctx.t(`item.${item}`), stacks: r.stacks, n: r.total }));
+  }));
+
+  // /admin_storage_fill — склад усадьбы рода выбранного слайма забит десятками стопок (вид × качество):
+  // проверить, что длинный склад листается и кнопки внизу на месте (баг игрока 2026-12-16).
+  // Аргументов нет; повтор — то же.
+  bot.command('admin_storage_fill', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.storage_fill_usage', { n: adminStorageFill.ADMIN_FILL_KINDS.length * adminStorageFill.ADMIN_FILL_QUALITIES.length }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminStorageFill.fillManorStorage(db, user.selected_slime_id));
+    logAdminAction(ctx, 'storage_fill', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : 'admin.storage_fill_no_manor'));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.storage_fill_done', { filled: r.filled, stacks: r.stacks, qty: adminStorageFill.ADMIN_FILL_QTY }));
   }));
 
   // /admin_fatigue [n] — у выбранного слайма усталость ровно n (по умолчанию максимум): чтобы

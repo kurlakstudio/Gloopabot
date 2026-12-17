@@ -441,6 +441,62 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(ctx.out.replies.length).toBe(n);
   });
 
+  test('склад усадьбы: много стопок — по страницам, кнопки действий на месте (баг игрока 2026-12-16)', async () => {
+    const s = await slimeAt(cells[6]);
+    await land.setOwner(database, cells[6].territory_id, s.house_id, clock.now());
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE status <> 'ruined'");
+    const manor = await built('manor', cells[6], s.house_id);
+    const bot = createFakeBot();
+    const movement = createMovementService({ database, clock });
+    const combat = createCombatService({ database, clock, rng: zeroRng });
+    const screen = registerSlimeHandlers(bot, { database, movement, activity });
+    registerLifeHandlers(bot, { database, activity, combat, ...screen });
+    registerLandHandlers(bot, { database, activity, ...screen });
+    registerBuildingHandlers(bot, { database, activity, ...screen });
+    const ctx = createCtx(s.userId);
+
+    // 10 видов × 4 качества = 40 стопок: раньше 120 кнопок, низ экрана обрезался.
+    const kinds = ['wood', 'stone', 'clay', 'herbs', 'berries', 'meat', 'mushrooms', 'reed', 'flax', 'wild_grain'];
+    for (const k of kinds) {
+      for (const q of [1, 2, 3, 4]) {
+        await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, 5, $2, 'storage', $3)", [k, q, manor.id]);
+      }
+    }
+    const all = await houseService.listStorage(database, manor.id);
+    expect(all).toHaveLength(40);
+
+    await bot.sendCallback(ctx, `h:st:${manor.id}`);
+    let out = ctx.out.edits.at(-1);
+    let kb = buttons(out.extra);
+    expect(kb.length).toBeLessThanOrEqual(100);
+    expect(kb).toEqual(expect.arrayContaining([`h:pt:${manor.id}`, 'm:items', `h:bd:${manor.id}`, `h:st:${manor.id}:1`]));
+    expect(kb).not.toContain(`h:st:${manor.id}:0`);
+    expect(out.text).toContain('страница 1 из 5');
+    expect(out.text).toContain('Стопок: 40');
+    // Регрессия: на первой странице кнопки без хвоста страницы.
+    expect(kb).toContain(`h:tk:${all[0].id}:1:${manor.id}`);
+    expect(kb).not.toContain(`h:tk:${all[8].id}:1:${manor.id}`);
+
+    // Вторая страница: свои стопки, листание в обе стороны, «взять» остаётся на ней.
+    await bot.sendCallback(ctx, `h:st:${manor.id}:1`);
+    kb = buttons(ctx.out.edits.at(-1).extra);
+    expect(kb).toEqual(expect.arrayContaining([`h:st:${manor.id}`, `h:st:${manor.id}:2`, `h:tk:${all[8].id}:1:${manor.id}:1`, `h:pt:${manor.id}`]));
+    await bot.sendCallback(ctx, `h:tk:${all[8].id}:1:${manor.id}:1`);
+    out = ctx.out.edits.at(-1);
+    expect(out.text).toContain('страница 2 из 5');
+    expect(await count(s, all[8].type_key)).toBe(1);
+
+    // «✏️ Сколько?» со второй страницы — «📦 К складу» ведёт обратно на неё.
+    await bot.sendCallback(ctx, `h:tn:${all[9].id}:${manor.id}:1`);
+    await bot.sendText(ctx, '2');
+    expect(buttons(ctx.out.replies.at(-1).extra)).toContain(`h:st:${manor.id}:1`);
+
+    // Страница за краем (стопки разобрали) — последняя.
+    await bot.sendCallback(ctx, `h:st:${manor.id}:99`);
+    expect(ctx.out.edits.at(-1).text).toContain('страница 5 из 5');
+    expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`h:st:${manor.id}:5`);
+  });
+
   test('склад: не влезает в сумку — берётся сколько влезет (пожелание игрока 2026-12-13)', async () => {
     const s = await slimeAt(cells[5]);
     await land.setOwner(database, cells[5].territory_id, s.house_id, clock.now());

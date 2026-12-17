@@ -513,4 +513,47 @@ describeDb('шалаш (PostgreSQL)', () => {
       process.env.ADMIN_IDS = prevAdmins ?? '';
     }
   });
+
+  test('/admin_storage_fill: склад усадьбы — 40 стопок, листается, кнопки внизу на месте; повтор — то же; без усадьбы — отказ; не админу — тишина', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const H = await newHouse(spots[4][0]);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(H.userId);
+    try {
+      const bot = createFakeBot();
+      const movement = createMovementService({ database, clock });
+      const screen = registerSlimeHandlers(bot, { database, movement, activity });
+      registerAdminHandlers(bot, { database });
+      registerBuildingHandlers(bot, { database, activity, ...screen });
+      const ctx = createCtx(H.userId);
+      ctx.match = 'x';
+      await bot.sendCommand(ctx, 'admin_storage_fill', '/admin_storage_fill x');
+      expect(ctx.out.replies.at(-1).text).toContain('Синтаксис: /admin_storage_fill');
+      ctx.match = '';
+      await bot.sendCommand(ctx, 'admin_storage_fill');
+      expect(ctx.out.replies.at(-1).text).toContain('нет усадьбы');
+
+      await bot.sendCommand(ctx, 'admin_manor_hut');
+      await items.addToInventory(database, H.slime.id, { typeKey: 'wood', quantity: 3 });
+      for (let i = 0; i < 2; i++) {
+        await bot.sendCommand(ctx, 'admin_storage_fill');
+        expect(ctx.out.replies.at(-1).text).toContain('40 стопок по ×5, всего строк на складе: 40');
+      }
+      const manor = (await database.query("SELECT id FROM buildings WHERE house_id = $1 AND kind = 'manor' AND status = 'active'", [H.houseId])).rows[0];
+      expect((await houseService.listStorage(database, manor.id)).every((it) => it.quantity === 5)).toBe(true);
+      expect((await items.countByType(database, H.slime.id)).wood).toBe(3); // сумку не трогает
+
+      await bot.sendCallback(ctx, `h:st:${manor.id}`);
+      const kb = buttons(ctx.out.edits.at(-1).extra);
+      expect(kb.length).toBeLessThanOrEqual(100);
+      expect(kb).toEqual(expect.arrayContaining([`h:pt:${manor.id}`, 'm:items', `h:bd:${manor.id}`, `h:st:${manor.id}:1`]));
+
+      const O = await newHouse(spots[4][0]);
+      const octx = createCtx(O.userId);
+      await bot.sendCommand(octx, 'admin_storage_fill');
+      expect(octx.out.replies).toHaveLength(0);
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
+  });
 });
