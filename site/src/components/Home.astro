@@ -1,0 +1,237 @@
+---
+/**
+ * Главная (RU / и EN /en/). Порядок — по макету 2026-12-17: герой со сплеш-артом,
+ * «сначала научи — потом доверь» (3 шага), «мир делают игроки» (bento), альфа с цифрами
+ * свежего отчёта, дневник альфы (все отчёты docs/reports), финальный призыв.
+ */
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import { T, type Lang } from '../i18n';
+import { BOT_URL, CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME } from '../config';
+import { loadReports, formatDate } from '../lib/reports';
+import hero from '../assets/hero.jpg';
+import train from '../assets/train.jpg';
+import journey from '../assets/journey.jpg';
+import digest from '../assets/digest.jpg';
+import boss from '../assets/boss.jpg';
+import wave from '../assets/wave.jpg';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = T[lang];
+const reports = loadReports();
+const latest = reports[0];
+const stepImgs = [train, journey, digest];
+// Отчёты — на русском; на /en/ подписи цифр переводим по словарю, незнакомые оставляем как есть
+const KPI_EN: Record<string, string> = { 'игроков': 'players', 'игрока': 'players', 'запись в журналах': 'journal entries', 'освоенных навыка': 'skills mastered', 'освоенных навыков': 'skills mastered', 'слаймов': 'slimes', 'записей в журналах': 'journal entries', 'медных монет': 'copper coins', 'родов': 'clans', 'построек': 'buildings' };
+const kpiLabel = (label: string) => (lang === 'en' && KPI_EN[label]) || label;
+const tones = ['goo', 'sun', 'sky', 'pink', 'goo'];
+const featureIcons = ['', '🪓', '🏗️', '⚖️', '📜', '🖥️'];
+const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1-.9 1.3-1.7.8l-4.8-3.6-2.3 2.2c-.3.3-.5.5-1 .5l.3-4.9 8.9-8c.4-.3-.1-.5-.6-.2L6.5 13.1 1.8 11.6c-1-.3-1-1 .2-1.5l18.5-7.1c.9-.3 1.6.2 1.4 1.3Z"/></svg>`;
+---
+<Base lang={lang} title={t.title} description={t.description}>
+    <section class="hero" data-cta-block>
+        <Image class="hero-img" src={hero} alt={t.heroAlt} widths={[640, 1024, 1536]} sizes="100vw" loading="eager" fetchpriority="high" />
+        <div class="wrap hero-in">
+            <div class="hero-text">
+                <span class="badge"><i aria-hidden="true"></i>{t.badge}</span>
+                <h1>{t.h1}</h1>
+                <p class="lead">{t.lead}</p>
+                <div class="ctas">
+                    <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="hero"><Fragment set:html={tg} />{t.playTg}</a>
+                    <a class="btn btn-ghost" href={WEB_CLIENT_URL} rel="noopener" data-cta="hero-web">{t.playWeb}</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="how" class="wrap block">
+        <h2 class="reveal">{t.howTitle}</h2>
+        <p class="sub reveal">{t.howLead}</p>
+        <ol class="steps">
+            {t.steps.map((s, i) => (
+                <li class="step reveal">
+                    <div class="step-img"><Image src={stepImgs[i]} alt={s.alt} widths={[360, 720]} sizes="(min-width: 900px) 360px, 90vw" /></div>
+                    <span class="num" aria-hidden="true">{i + 1}</span>
+                    <h3>{s.title}</h3>
+                    <p>{s.text}</p>
+                </li>
+            ))}
+        </ol>
+    </section>
+
+    <section id="world" class="world">
+        <div class="wrap block">
+            <h2 class="reveal">{t.worldTitle}</h2>
+            <p class="sub reveal">{t.worldLead}</p>
+            <div class="bento">
+                {t.features.map((f, i) => f.wide ? (
+                    <article class="tile wide reveal">
+                        <Image src={boss} alt={f.alt ?? ''} widths={[480, 900]} sizes="(min-width: 900px) 560px, 90vw" />
+                        <div class="tile-body"><h3>{f.title}</h3><p>{f.text}</p></div>
+                    </article>
+                ) : (
+                    <article class:list={['tile', 'reveal', tones[i % tones.length]]}>
+                        <span class="icon" aria-hidden="true">{featureIcons[i]}</span>
+                        <h3>{f.title}</h3><p>{f.text}</p>
+                    </article>
+                ))}
+            </div>
+        </div>
+    </section>
+
+    <section id="alpha" class="wrap block alpha" data-cta-block>
+        <div class="alpha-card reveal">
+            <div class="alpha-text">
+                <span class="badge"><i aria-hidden="true"></i>{t.badge}</span>
+                <h2>{t.alphaTitle}</h2>
+                <p class="sub">{t.alphaLead}</p>
+                <ul class="facts">{t.alphaFacts.map(f => <li>{f}</li>)}</ul>
+                <div class="ctas">
+                    <a class="btn btn-play" href={CHAT[lang]} rel="noopener" data-cta="chat"><Fragment set:html={tg} />{t.chat} {CHAT_HANDLE}</a>
+                    <a class="btn btn-ghost" href={BOT_URL} rel="noopener" data-cta="alpha-bot">{t.bot} @{BOT_USERNAME}</a>
+                </div>
+            </div>
+            {latest && latest.kpis.length > 0 && (
+                <div class="kpis">
+                    {latest.kpis.map(k => (
+                        <div class="kpi"><b>{k.value}</b><span>{kpiLabel(k.label)}</span>{k.delta && lang === 'ru' && <small>{k.delta}</small>}</div>
+                    ))}
+                    <p class="kpi-note"><a href={`/alpha/${latest.date}/`}>{t.alphaNote(formatDate(latest.date, lang))}</a></p>
+                </div>
+            )}
+        </div>
+    </section>
+
+    {reports.length > 0 && (
+        <section id="reports" class="wrap block">
+            <h2 class="reveal">{t.reportsTitle}</h2>
+            <p class="sub reveal">{t.reportsLead} {t.reportsLang}</p>
+            <div class="reports">
+                {reports.map((r, i) => (
+                    <a class:list={['report', 'reveal', { fresh: i === 0 }]} href={`/alpha/${r.date}/`} hreflang="ru">
+                        <time datetime={r.date}>{formatDate(r.date, lang)}</time>
+                        <b>{r.title}</b>
+                        <span>{r.headline}</span>
+                        <i aria-hidden="true">{t.open} →</i>
+                    </a>
+                ))}
+            </div>
+        </section>
+    )}
+
+    <section class="wrap block final" data-cta-block>
+        <div class="final-card reveal">
+            <Image src={wave} alt={t.finalAlt} widths={[300, 600]} sizes="300px" />
+            <div>
+                <h2>{t.finalTitle}</h2>
+                <p class="sub">{t.finalText}</p>
+                <div class="ctas">
+                    <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="final"><Fragment set:html={tg} />{t.playTg}</a>
+                    <a class="btn btn-ghost" href={WEB_CLIENT_URL} rel="noopener" data-cta="final-web">{t.playWeb}</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <Fragment slot="footer">
+        <a href={BOT_URL} rel="noopener">@{BOT_USERNAME}</a>
+        <a href={CHAT[lang]} rel="noopener">{CHAT_HANDLE}</a>
+        <a href={WEB_CLIENT_URL} rel="noopener">{t.playWeb}</a>
+    </Fragment>
+</Base>
+
+<style>
+    .block { padding-block: clamp(56px, 9vw, 110px); }
+    .ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 26px; }
+    .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: var(--card); color: var(--deep); font-weight: 900; font-size: 14px; box-shadow: var(--shadow); }
+    .badge i { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 0 0 var(--hot); animation: ping 1.8s ease-out infinite; }
+    @keyframes ping { 70% { box-shadow: 0 0 0 9px rgb(255 95 162 / 0); } 100% { box-shadow: 0 0 0 0 rgb(255 95 162 / 0); } }
+    @media (prefers-reduced-motion: reduce) { .badge i { animation: none; } }
+
+    /* ── Герой: арт на всю ширину. Десктоп — текст слева поверх спокойной трети картинки. ── */
+    .hero { position: relative; overflow: hidden; }
+    .hero-img { width: 100%; height: min(56svh, 520px); min-height: 300px; object-fit: cover; object-position: 62% 40%; }
+    .hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 40%, var(--bg) min(56svh, 520px)); }
+    .hero-in { position: relative; z-index: 1; margin-top: -90px; padding-bottom: 20px; }
+    .hero h1 { margin: 16px 0 14px; }
+    .lead { font-size: 19px; color: var(--muted); max-width: 54ch; margin: 0; }
+    @media (min-width: 900px) {
+        .hero { min-height: min(88svh, 820px); display: flex; align-items: center; }
+        .hero-img { position: absolute; inset: 0; height: 100%; object-position: 70% 50%; }
+        .hero::after { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 32%, color-mix(in srgb, var(--bg) 30%, transparent) 46%, transparent 56%), linear-gradient(180deg, transparent 80%, var(--bg) 100%); }
+        .hero-in { margin-top: 0; padding-block: 60px; width: 100%; }
+        .hero-text { max-width: 560px; }
+        .lead { color: var(--fg); }
+    }
+    .hero-text { animation: rise .7s cubic-bezier(.2, .8, .2, 1) both; }
+    @keyframes rise { from { opacity: 0; transform: translateY(20px); } }
+
+    /* ── Шаги ── */
+    .steps { list-style: none; padding: 0; margin: 36px 0 0; display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); counter-reset: s; }
+    .step { position: relative; background: var(--card); border-radius: var(--r); padding: 14px 14px 22px; box-shadow: var(--shadow); transition: transform .25s ease; }
+    .step:hover { transform: translateY(-6px) rotate(-.4deg); }
+    .step-img { border-radius: 16px; overflow: hidden; aspect-ratio: 1; margin-bottom: 16px; }
+    .step-img :global(img) { width: 100%; height: 100%; object-fit: cover; transition: transform .5s ease; }
+    .step:hover .step-img :global(img) { transform: scale(1.05); }
+    .num { position: absolute; top: 24px; left: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--slime); color: var(--on-slime); font-weight: 900; font-size: 22px; box-shadow: 0 4px 0 #4f9a12; }
+    .step h3, .step p { padding-inline: 8px; }
+    .step p { color: var(--muted); margin: 0; }
+
+    /* ── Мир: bento ── */
+    .world { background: var(--goo); border-radius: clamp(28px, 5vw, 56px); margin-inline: clamp(0px, 1.5vw, 20px); }
+    .bento { display: grid; gap: 16px; margin-top: 36px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .tile { background: var(--card); border-radius: var(--r); padding: 22px; box-shadow: var(--shadow); }
+    .tile p { color: var(--muted); margin: 0; }
+    .tile .icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; font-size: 26px; margin-bottom: 14px; background: var(--goo); }
+    .tile.sun .icon { background: light-dark(#fff1c2, #3a3014); }
+    .tile.sky .icon { background: light-dark(#dcefff, #142430); }
+    .tile.pink .icon { background: light-dark(#ffe1ec, #2d1620); }
+    .tile.wide { padding: 0; overflow: hidden; display: grid; }
+    .tile.wide :global(img) { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+    .tile.wide .tile-body { padding: 18px 22px 22px; }
+    @media (min-width: 900px) {
+        .bento { grid-template-columns: repeat(3, 1fr); }
+        .tile.wide { grid-column: span 2; grid-row: span 2; }
+        .tile.wide :global(img) { aspect-ratio: auto; height: 100%; min-height: 300px; }
+        .tile.wide { grid-template-rows: 1fr auto; }
+    }
+
+    /* ── Альфа ── */
+    .alpha-card { display: grid; gap: 32px; background: light-dark(#1f5f2c, #1a3d22); color: #f4fbe9; border-radius: clamp(28px, 4vw, 44px); padding: clamp(26px, 5vw, 56px); box-shadow: var(--shadow-lg); }
+    .alpha-card .sub { color: inherit; opacity: .88; }
+    .alpha-card .badge { background: color-mix(in srgb, var(--slime) 25%, transparent); color: inherit; box-shadow: none; }
+    .alpha-card h2 { margin-top: 16px; }
+    .facts { padding-left: 0; list-style: none; margin: 18px 0 0; display: grid; gap: 8px; font-size: 17px; }
+    .facts li::before { content: '🟢 '; }
+    .alpha-card .btn-ghost { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 40%, transparent); }
+    .alpha-card .btn-ghost:hover { border-color: currentColor; }
+    .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: center; }
+    .kpi { background: rgb(244 251 233 / .1); border-radius: 20px; padding: 18px; }
+    .kpi b { display: block; font-size: clamp(30px, 4vw, 44px); line-height: 1; font-weight: 900; color: var(--slime); }
+    .kpi span { display: block; font-weight: 800; margin-top: 6px; }
+    .kpi small { display: block; font-size: 14px; opacity: .75; }
+    .kpi-note { grid-column: 1 / -1; font-size: 14px; margin: 4px 0 0; }
+    .kpi-note a { color: inherit; opacity: .85; }
+    @media (min-width: 900px) { .alpha-card { grid-template-columns: 1.15fr 1fr; align-items: center; } }
+
+    /* ── Отчёты ── */
+    .reports { display: grid; gap: 14px; margin-top: 32px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .report { display: flex; flex-direction: column; gap: 6px; padding: 22px; border-radius: var(--r); background: var(--card); color: var(--fg); text-decoration: none; box-shadow: var(--shadow); border: 2px solid transparent; transition: transform .2s ease, border-color .2s ease; }
+    .report:hover { transform: translateY(-4px); border-color: var(--slime); }
+    .report time { font-size: 14px; font-weight: 900; color: var(--deep); text-transform: uppercase; letter-spacing: .05em; }
+    .report b { font-size: 20px; line-height: 1.2; font-weight: 900; }
+    .report span { color: var(--muted); font-size: 15px; line-height: 1.45; flex: 1; }
+    .report i { font-style: normal; font-weight: 900; color: var(--deep); margin-top: 6px; }
+    .report.fresh { background: var(--slime); color: var(--on-slime); }
+    .report.fresh time, .report.fresh span, .report.fresh i { color: var(--on-slime); }
+    @media (min-width: 900px) { .report.fresh { grid-column: span 2; } .report.fresh b { font-size: 28px; } }
+
+    /* ── Финал ── */
+    .final { padding-top: 0; }
+    .final-card { display: grid; gap: 20px; align-items: center; justify-items: center; text-align: center; background: var(--card); border-radius: clamp(28px, 4vw, 44px); padding: clamp(26px, 5vw, 56px); box-shadow: var(--shadow-lg); }
+    .final-card :global(img) { width: min(260px, 70%); border-radius: 50%; aspect-ratio: 1; object-fit: cover; }
+    .final-card .ctas { justify-content: center; }
+    @media (min-width: 760px) { .final-card { grid-template-columns: 260px 1fr; text-align: left; justify-items: start; } .final-card .ctas { justify-content: flex-start; } .final-card :global(img) { width: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .step, .step-img :global(img), .report { transition: none; } }
+</style>

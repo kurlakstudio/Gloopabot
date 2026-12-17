@@ -1,0 +1,15 @@
+{
+  "name": "afkslime-site",
+  "private": true,
+  "type": "module",
+  "description": "Лендинг afkslime.com: Astro, собирается в site/dist и отдаётся Express бота по домену SITE_HOST (src/services/siteStatic.js).",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.2.1",
+    "astro": "^5.1.0"
+  }
+}

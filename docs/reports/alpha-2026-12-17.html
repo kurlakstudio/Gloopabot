@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Альфа Gloopabot: пятый и шестой день</title>
+<meta name="claude:search" content="Отчёт для тестеров альфа-теста игры про слаймов в Telegram за пятый и шестой день: открытие веб-версии, первые медные монеты, достроенные лесничества и рудник, вылазки к боссам, новички и что изменилось в боте. Сочные зелёные цвета, крупные цифры, столбики активности по двухчасовкам и списки навыков, ресурсов и ремесла.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+.kpi small{display:block;font-size:14px;color:#2f5a22;font-weight:700}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+.firsts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.firsts div{background:var(--bg);border:2px solid var(--deep);border-radius:18px;padding:16px}
+.firsts b{display:block;font-size:20px;color:var(--deep)}
+section.web{background:var(--deep);color:light-dark(#f4fbe9,#0f1a12)}.web p{font-size:18px}.web a.btn{display:inline-block;margin-top:6px;padding:12px 22px;border-radius:14px;background:var(--slime);color:#10240f;font-weight:900;font-size:20px;text-decoration:none}.web a.btn:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+footer a{color:var(--deep)}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Пятый и шестой день альфы: в мире появились монеты</h1>
+      <p>С утра 15 декабря до утра 17-го слаймы впервые выбили из Монетного голема медь, достроили первые лесничества и медный рудник, а лесоруб и рудокоп вышли на первые смены. И главное — открылась веб-версия игры.</p>
+      <div class="kpis">
+        <div class="kpi"><b>37</b><span>игроков</span><small>+3 за двое суток</small></div>
+        <div class="kpi"><b>95</b><span>слаймов</span><small>+10 за двое суток</small></div>
+        <div class="kpi"><b>40 337</b><span>записей в журналах</span><small>+15 666 за двое суток</small></div>
+        <div class="kpi"><b>56</b><span>медных монет</span><small>было 0</small></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="Слайм держит медную монету рядом с каменным големом">
+      <circle cx="272" cy="44" r="22" fill="#f6ffde"/>
+      <ellipse cx="160" cy="216" rx="148" ry="16" fill="#5fae16"/>
+      <path d="M206 206 L212 150 L200 110 L220 84 L262 84 L282 110 L270 150 L276 206 Z" fill="#a59a8a" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M222 120 l14 8 M246 140 l12 -6 M230 170 l16 4" stroke="#6e6457" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="232" cy="102" r="5" fill="#ffcf4a"/><circle cx="252" cy="102" r="5" fill="#ffcf4a"/>
+      <circle cx="262" cy="160" r="9" fill="#d98a3a" stroke="#10240f" stroke-width="3"/>
+      <path d="M36 200 C30 152 60 108 106 108 C152 108 184 152 176 200 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5"/>
+      <ellipse cx="80" cy="134" rx="15" ry="8" fill="#fff" opacity=".7"/>
+      <circle cx="92" cy="150" r="6" fill="#10240f"/><circle cx="130" cy="150" r="6" fill="#10240f"/>
+      <path d="M96 170 q15 13 30 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <circle cx="166" cy="96" r="24" fill="#e08f3c" stroke="#10240f" stroke-width="5"/>
+      <circle cx="166" cy="96" r="14" fill="none" stroke="#a55a1c" stroke-width="4"/>
+      <path d="M150 74 l-6 -10 M182 74 l6 -10 M166 66 v-12" stroke="#ffe08a" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+  </div>
+</header>
+
+<section class="web">
+  <div class="wrap">
+    <h2>Веб-версия открыта</h2>
+    <p>Gloopabot теперь можно играть и в браузере: карта мира на весь экран, слаймы прыгают по клеткам, окна дел, вещей, рода и стройки открываются поверх карты. Вход — кнопкой «Войти с Telegram», аккаунт и слаймы те же, что в боте: начали дело на сайте — оно идёт и в боте, и наоборот.</p>
+    <a class="btn" href="https://test.afkslime.com">test.afkslime.com</a>
+    <p class="note" style="color:inherit;opacity:.8;margin-top:14px">Это тестовый адрес: сайт иногда может быть недоступен, пока мы его обновляем. Что неудобно или сломалось на сайте — пишите в группу, это сейчас самые нужные отзывы.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Двое суток без провалов</h2>
+    <p>Записи в журналах родов за каждые два часа: от 503 до 859, живых родов — 25–31 из 37. Самые бойкие часы — утро 16-го, 08:00–10:00, самые тихие — вечер того же дня, 16:00–18:00.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Записей в журнале за два часа, 15.12 08:00 — 17.12 06:00 по времени сервера. Под столбиком — начало двухчасовки и число родов, у которых в это время что-то случилось.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Чем были заняты слаймы</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">За двое суток. Побед в бою на шестой день было 189 — в два с половиной раза больше, чем на пятый (74). Бегств пока всё ещё больше: 750 за двое суток. С вечера 16-го бегство — навык, и шанс сбежать растёт с практикой.</p>
+    </div>
+    <div>
+      <h2>Самые прокачанные навыки</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Суммарная практика всех слаймов за всё время. Натиск обогнал Блок, Кулинария — Плевок. Лесозаготовка снова выросла вдвое, с 332 до 662. Сразу за десяткой — новое Горное дело: 286 практики у рудокопов.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Что накоплено</h2>
+      <div class="bars" id="bag"></div>
+      <p class="note" style="margin-top:12px">В сумках и на складах вместе. Тростника стало 136 — вчетверо больше. Новое в запасах — 56 медных монет и 32 медной руды с рудника.</p>
+    </div>
+    <div>
+      <h2>Что приготовили и смастерили</h2>
+      <div class="bars" id="craft"></div>
+      <p class="note" style="margin-top:12px">За двое суток — 767 изделий, по 380 в день, было 236. Ягодный сбор обогнал лепёшку. Хитиновых черевичков всего уже 52 пары, 33 надеты.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Первые в летописи за эти дни</h2>
+    <div class="firsts" id="firsts"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Мир строится и воюет</h2>
+      <ul>
+        <li><b>75 слаймов из 95</b> живут за пределами стартовой зоны. Было 69 из 85.</li>
+        <li><b>Работают</b> 5 усадеб, 12 шалашей, 2 лесничества и медный рудник. Строятся 9 усадеб, 6 шалашей, охотничий домик и ратуша.</li>
+        <li><b>5 территорий</b> во владении родов, было 3. Стран с названием — тоже 5.</li>
+        <li><b>62 удачные вылазки</b> к боссам, из них 37 — к Старому Дубу за древесиной. Боссов обобрали до нитки 49 раз, чаще всех молодой чертополох (14) и Чертополох-великан (9).</li>
+        <li><b>14 смертей</b> за двое суток: 4 от Старого Дуба, по 2 от болотной жабы, Монетного голема, Вожака стаи и Чертополоха-великана и 2 от чужих слаймов. Все воскресли.</li>
+        <li><b>3 дуэли</b> (всего за альфу 15) и <b>3 разбоя</b> у чужих усадеб. Теперь хозяин заранее видит «👀 … идёт к твоей постройке».</li>
+        <li><b>80 отравлений</b> — около 40 в день, как раньше. 59 из них — от сырых ягод.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Новички и самоиграйка</h2>
+      <ul>
+        <li><b>3 новых игрока</b>, все 15 декабря, и никто пока не прошёл дальше еды: один остановился после имени, один после сбора, один после первой еды. Из восьми новичков всех дней всю дорогу до сводки прошли трое.</li>
+        <li><b>69 слаймов из 95</b> живут в самоиграйке, было 41. В АФК — 14, было 3. За двое суток слаймы 116 раз что-то выдумали, 40 раз спели, 90 раз принесли сувенир и 121 раз заблудились.</li>
+        <li><b>Активны</b> 13 игроков за последние сутки и 18 за двое. Журналы жили у 34 родов из 37.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Ещё никто не сделал — можно стать первым</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Что поменялось в боте за два дня</h2>
+    <p>Двенадцать правок для игры за 15 и 16 декабря, семь из них — по вашим сообщениям.</p>
+    <div class="cols">
+      <div>
+        <h3>Починили и улучшили</h3>
+        <ul>
+          <li><b>Еда разных поваров — в одной стопке.</b> Жареное мясо от двух поваров больше не лежит двумя строками. Подпись мастера осталась только у снаряжения.</li>
+          <li><b>Переключатель слаймов</b> показывает, кто чем занят: 🧠 АФК, 🌀 самоиграйка, 🚶 в пути, 💼 на смене. Значок и отметка разделены точкой: «🪵·💤».</li>
+          <li><b>В шапках «🔨 Дела» и «🎒 Вещи»</b> — значок и имя слайма, видно, чей экран.</li>
+          <li><b>«🏰 Земля»</b> показывает только постройки на клетке слайма, остальные — одной строкой со ссылкой во Владения.</li>
+          <li><b>Заявки на работу и летопись</b> пишут род и страну: видно, чей слайм просится на работу и на чьей земле что случилось.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Новое</h3>
+        <ul>
+          <li><b>🏃 Бегство — навык.</b> Шанс сбежать — 50 % и ещё 1 % за каждые 10 практики, до 80 %. Растёт от каждой попытки, удачной и нет, с монстрами и в дуэлях.</li>
+          <li><b>👀 Чужие у ваших построек.</b> Чужой слайм идёт к вашей усадьбе, складу или шалашу — сразу сообщение, когда он будет на месте. Ход разбоя виден в карточке постройки.</li>
+          <li><b>🐾 Справочник «Звери и кочевья».</b> Где водится каждый зверь, что с него падает и куда он уходит по сезонам. Например, зайцы летом уходят в Предгорья.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Сайт</h3>
+        <ul>
+          <li><b>Открыт для всех тестеров</b> на <a href="https://test.afkslime.com">test.afkslime.com</a>, вход через Telegram.</li>
+          <li><b>Всё, что есть в боте,</b> есть и на сайте: дела, вещи, АФК, род, торг, стройка на карте, бой и охота.</li>
+          <li><b>Туман войны:</b> карта видна на две клетки вокруг ваших слаймов, свои постройки — всегда.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Нашли баг, что-то непонятно или просто смешно — пишите в группу. Каждый отзыв читаем.</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Цифры за двое суток — с 07:15 15 декабря до 06:45 17 декабря 2026, по всем игрокам альфы, включая разработчика; служебный слайм-мишень не считается. Где слаймы, что накоплено, постройки и активность — срез на 17 декабря, 07:00. Список изменений — на 16 декабря, 22:00. Прошлые отчёты: <a href="https://claude.ai/artifact/TGUWpfHhXgszVfc2Jz8W1p">первая ночь</a>, <a href="https://claude.ai/artifact/6pg6buqtMmLgUzcYMhHkyz">второй день</a>, <a href="https://claude.ai/artifact/CQqwHoMcRGf2u9gYZHm1Zz">третий день</a>, <a href="https://claude.ai/artifact/TE7BBBCJ2ZD9H6KuT6cFUh">четвёртый день</a>.</div></footer>
+
+<script>
+{
+const esc = (s) => String(s);
+const hours = [['08',604,26],['10',796,31],['12',614,30],['14',511,28],['16',620,29],['18',645,28],['20',698,30],['22',618,29],['00',650,31],['02',753,29],['04',654,30],['06',655,29],['08',859,31],['10',650,28],['12',734,31],['14',773,30],['16',503,26],['18',544,25],['20',713,31],['22',795,31],['00',698,29],['02',616,27],['04',568,28]];
+const maxH = Math.max(...hours.map(h => h[1]));
+document.getElementById('hours').innerHTML = hours.map(([h, n, r]) =>
+  `<div title="${h}:00 — ${n} записей, ${r} родов"><em>${n}</em><i style="height:${n / maxH * 80}%"></i><small>${h}</small><small>${r}</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${esc(l)}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('ru')}</b></div>`).join('');
+};
+bars('acts', [['Удачный сбор',3304],['Дошёл куда шёл',3080],['Блуждания',2684],['Пустой сбор',1961],['Смастерил',767],['Сбежал из боя',750],['Выспался',547],['Бил пень',511],['Победа в бою',263],['Шаг стройки',118],['Освоил навык',106],['Отравился',80],['Вылазка к боссу',62],['Смена на работе',25],['Умер и воскрес',14]], [3,5,11]);
+bars('skills', [['Странствие',5833],['Собирательство',4416],['Натиск',2265],['Блок',1958],['Кулинария',1341],['Плевок',1229],['Охота',682],['Лесозаготовка',662],['Скрытность',345],['Строительство',325]], [7]);
+bars('bag', [['Травы',1912],['Ягоды',853],['Глина',613],['Древесина',590],['Дикие злаки',535],['Камень',506],['Лён',433],['Хитин',244],['Тростник',136],['Ягодный сбор',123]], [8]);
+bars('craft', [['Ягодный сбор',268],['Лепёшка',252],['Печёные грибы',144],['Жареное мясо',54],['Хитиновые черевички',30],['Дубина',15],['Кожаный доспех',3],['Каменный топор',1]], [0]);
+
+const firsts = [['Первые монеты','56 медных: 49 выбили из Монетного голема, 6 принесли смены сторожа.'],['Монетный голем повержен','Редкий зверь в холмах за стартовой зоной. 9 побед, двоих он убил.'],['Добывающие достроены','Два лесничества и медный рудник уже работают.'],['Лесоруб и рудокоп','Первые смены на добывающих. Медной руды в запасах уже 32.'],['Ещё две усадьбы','Теперь работают пять.'],['Вторая группа','Утром 15-го слаймы снова пошли вместе.']];
+document.getElementById('firsts').innerHTML = firsts.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+
+const zero = [['Победа над боссом','62 вылазки, ни одной победы.'],['Книга','Папируса по-прежнему ровно 3 листа — хватит на одну.'],['Второй обмен','Предложили ещё один, и он снова истёк без ответа.'],['Охотничий домик','Единственная добывающая, которая ещё строится.'],['Ратуша','Одна заложена, ни одной не достроено.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+# Лендинг afkslime.com
+
+Промо-страница игры (сделана 2026-12-17): зовёт в бота @Gloopabot, в веб-клиент и в чат альфы
+@AFKSlime, показывает цифры свежего отчёта альфы и все отчёты.
+
+## Как устроено
+
+- `site/` — Astro (как `../Farm-tg/site`), собирается в `site/dist`. RU — `/`, EN — `/en/`.
+- Тексты — `site/src/i18n.ts`, адреса бота, чата и веб-клиента — `site/src/config.ts`.
+- Отчёты альфы читаются при сборке из `docs/reports/alpha-YYYY-MM-DD.html`
+  (`site/src/lib/reports.ts`): каждый отдаётся как есть по `/alpha/YYYY-MM-DD/`, на главной — список
+  (свежий первым) и плашки `.kpi` свежего отчёта. **Новый отчёт = положить файл в `docs/reports/`
+  и задеплоить**, код не трогать. Плашки берутся из разметки `<div class="kpi"><b>…</b><span>…</span><small>…</small></div>`;
+  на `/en/` подписи переводятся словарём `KPI_EN` в `Home.astro`, незнакомые остаются по-русски.
+- Арт — `site/src/assets/*.jpg`, сгенерирован в ChatGPT (Claude in Chrome) по образцу
+  `web/public/slime.png`; исходники PNG — `~/Downloads/afkslime_art/`. Astro сам режет их в webp
+  нескольких размеров. `public/og.jpg` (1200×630) — кадр из `hero.jpg`, превью ссылки в Telegram.
+
+## Отдача
+
+Тот же Express, что у клиента игры (`src/services/webServer.js` → `src/services/siteStatic.js`):
+
+- хост из `SITE_HOST` (через запятую: `afkslime.com,www.afkslime.com`) → лендинг из `site/dist`,
+  чужой путь → его 404; `/api/*` и `/health` идут дальше как раньше;
+- любой другой хост (`test.afkslime.com`, `localhost`, `*.herokuapp.com`) → клиент игры `web/dist`;
+- нет `SITE_HOST` или `site/dist` → лендинга нет, всё как до него.
+
+Сборка на Heroku — в `heroku-postbuild` (корневой `package.json`); упала — бот деплоится без лендинга
+(в логе сборки `[SITE]`). При старте web-процесса в логе `[WEB] Лендинг site/dist на …`.
+
+## Локально
+
+```bash
+npm run site:dev     # http://localhost:4321 — живая правка
+npm run site:build   # site/dist
+```
+
+В dev-сервере Astro отчёт открывается по `/alpha/2026-12-17/index.html` (со слэшем — 404); в сборке и
+через Express работают оба адреса.
+
+## Чтобы включить на проде
+
+1. DNS `afkslime.com` (и `www`) → приложение (Cloudflare: CNAME на Heroku / туннель).
+2. `heroku domains:add afkslime.com` (+ `www.afkslime.com`), env `SITE_HOST=afkslime.com,www.afkslime.com`.
+3. Веб-клиент остаётся на своём адресе (`WEB_CLIENT_URL` в `site/src/config.ts`, сейчас
+   `https://test.afkslime.com`) — поменять там, когда у клиента будет боевой адрес.

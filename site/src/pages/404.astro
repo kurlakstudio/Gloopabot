@@ -1,0 +1,12 @@
+---
+import Base from '../layouts/Base.astro';
+import { T } from '../i18n';
+const t = T.ru;
+---
+<Base lang="ru" title="404 — AFK Slime" description={t.description}>
+    <section class="wrap" style="padding:90px 20px;text-align:center">
+        <h1>Слайм уполз не туда</h1>
+        <p class="sub" style="margin:0 auto 24px">Такой страницы нет. / This page doesn't exist.</p>
+        <a class="btn btn-play" href="/">На главную</a>
+    </section>
+</Base>

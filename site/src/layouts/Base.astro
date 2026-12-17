@@ -1,0 +1,161 @@
+---
+/**
+ * Каркас лендинга: шапка, футер, липкая «Играть» на телефоне, темы светлая/тёмная.
+ * Палитра — та же, что у отчётов альфы (docs/reports): слаймово-зелёный + розовый акцент.
+ */
+import { SITE_NAME, BOT_URL } from '../config';
+import { T, HOME, type Lang } from '../i18n';
+
+interface Props { lang: Lang; title: string; description: string }
+const { lang, title, description } = Astro.props;
+const t = T[lang];
+const other: Lang = lang === 'ru' ? 'en' : 'ru';
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const og = new URL('/og.jpg', Astro.site).href;
+const jsonLd = {
+    '@context': 'https://schema.org', '@type': 'VideoGame', name: SITE_NAME, alternateName: 'Gloopabot',
+    description, url: canonical, image: og, inLanguage: ['ru', 'en'], gamePlatform: 'Telegram',
+    applicationCategory: 'GameApplication', playMode: 'MultiPlayer', isAccessibleForFree: true
+};
+---
+<!doctype html>
+<html lang={t.htmlLang}>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{title}</title>
+    <meta name="description" content={description}>
+    <link rel="canonical" href={canonical}>
+    <link rel="alternate" hreflang="ru" href={new URL(HOME.ru, Astro.site).href}>
+    <link rel="alternate" hreflang="en" href={new URL(HOME.en, Astro.site).href}>
+    <link rel="alternate" hreflang="x-default" href={new URL(HOME.ru, Astro.site).href}>
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content={SITE_NAME}>
+    <meta property="og:title" content={title}>
+    <meta property="og:description" content={description}>
+    <meta property="og:url" content={canonical}>
+    <meta property="og:locale" content={t.ogLocale}>
+    <meta property="og:image" content={og}>
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <link rel="icon" href="/favicon.png">
+    <meta name="theme-color" content="#f4fbe9" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0f1a12" media="(prefers-color-scheme: dark)">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap">
+    <style is:global>
+        :root {
+            color-scheme: light dark;
+            --bg: light-dark(#f4fbe9, #0f1a12); --fg: light-dark(#14261a, #e6f5dc); --muted: light-dark(#4d6455, #a9c3ac);
+            --card: light-dark(#ffffff, #16241a); --goo: light-dark(#dff3c4, #1a2e1d); --line: light-dark(#c9e3ad, #2b4630);
+            --slime: #7ed321; --slime-hi: #9be84a; --deep: light-dark(#1f5f2c, #9be84a); --on-slime: #10240f;
+            --hot: #ff5fa2; --sun: #ffcf4a;
+            --shadow: 0 1px 2px rgb(20 40 20 / .08), 0 10px 30px rgb(20 40 20 / .10);
+            --shadow-lg: 0 2px 6px rgb(20 40 20 / .10), 0 24px 50px rgb(20 40 20 / .18);
+            --r: 22px;
+        }
+        * { box-sizing: border-box; min-width: 0; }
+        html { scroll-behavior: smooth; scroll-padding-top: 76px; -webkit-text-size-adjust: 100%; }
+        @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+        body { margin: 0; background: var(--bg); color: var(--fg); font: 500 17px/1.6 Nunito, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+        h1, h2, h3 { font-weight: 900; line-height: 1.08; letter-spacing: -.015em; text-wrap: balance; margin: 0 0 12px; }
+        h1 { font-size: clamp(36px, 6.4vw, 68px); }
+        h2 { font-size: clamp(28px, 4.4vw, 44px); }
+        h3 { font-size: 21px; line-height: 1.2; }
+        p { margin: 0 0 12px; text-wrap: pretty; }
+        a { color: var(--deep); text-underline-offset: 3px; }
+        img { display: block; max-width: 100%; height: auto; }
+        .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+        .sub { font-size: 19px; color: var(--muted); max-width: 60ch; }
+        :focus-visible { outline: 3px solid var(--hot); outline-offset: 3px; border-radius: 6px; }
+
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; padding: 0 26px; border-radius: 18px; font-weight: 900; font-size: 18px; text-decoration: none; white-space: nowrap; transition: transform .15s ease, box-shadow .15s ease, background .15s ease; -webkit-tap-highlight-color: transparent; }
+        .btn:active { transform: translateY(1px) scale(.99); }
+        .btn-play { background: var(--slime); color: var(--on-slime); box-shadow: 0 6px 0 #4f9a12, 0 12px 26px rgb(79 154 18 / .35); }
+        .btn-play:hover { background: var(--slime-hi); transform: translateY(-2px); box-shadow: 0 8px 0 #4f9a12, 0 16px 30px rgb(79 154 18 / .4); }
+        .btn-play:active { transform: translateY(4px); box-shadow: 0 2px 0 #4f9a12, 0 6px 14px rgb(79 154 18 / .3); }
+        .btn-ghost { background: color-mix(in srgb, var(--card) 85%, transparent); color: var(--fg); border: 2px solid var(--line); }
+        .btn-ghost:hover { border-color: var(--deep); transform: translateY(-2px); }
+        .btn svg { flex: none; }
+        @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+
+        header.site { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+        header.site .bar { display: flex; align-items: center; gap: 18px; padding-block: 10px; }
+        .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 900; font-size: 21px; color: var(--fg); text-decoration: none; margin-right: auto; white-space: nowrap; }
+        .logo img { width: 36px; height: 36px; }
+        header.site nav { display: flex; gap: 4px; }
+        header.site nav a { color: var(--fg); text-decoration: none; font-weight: 800; font-size: 15px; padding: 8px 12px; border-radius: 999px; }
+        header.site nav a:hover { background: var(--goo); color: var(--deep); }
+        .lang { font-weight: 800; font-size: 14px; color: var(--muted); text-decoration: none; padding: 7px 11px; border-radius: 999px; border: 2px solid var(--line); }
+        .lang:hover { color: var(--fg); border-color: var(--deep); }
+        header.site .btn { min-height: 42px; padding: 0 18px; font-size: 15px; border-radius: 14px; box-shadow: 0 4px 0 #4f9a12; }
+        @media (max-width: 860px) { header.site nav { display: none; } }
+        @media (max-width: 520px) { header.site .btn-play { display: none; } }
+
+        footer.site { border-top: 1px solid var(--line); padding: 30px 0 calc(100px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 15px; }
+        footer.site .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+        footer.site a { color: var(--muted); text-decoration: none; font-weight: 700; }
+        footer.site a:hover { color: var(--fg); }
+        footer.site .copy { margin-right: auto; }
+        @media (min-width: 760px) { footer.site { padding-bottom: 30px; } }
+
+        .sticky-play { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; transform: translateY(160%); transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
+        .sticky-play .btn { width: 100%; }
+        .sticky-play.show { transform: none; }
+        @media (min-width: 760px) { .sticky-play { display: none; } }
+
+        /* Появление блоков при прокрутке — только CSS, где браузер умеет */
+        @supports (animation-timeline: view()) {
+            @media (prefers-reduced-motion: no-preference) {
+                .reveal { animation: reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; }
+                @keyframes reveal { from { opacity: 0; transform: translateY(36px) scale(.98); } }
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="site">
+        <div class="wrap bar">
+            <a class="logo" href={HOME[lang]}><img src="/favicon.png" alt="" width="36" height="36">{SITE_NAME}</a>
+            <nav aria-label="Sections">
+                <a href="#how">{t.nav.how}</a>
+                <a href="#world">{t.nav.world}</a>
+                <a href="#alpha">{t.nav.alpha}</a>
+                <a href="#reports">{t.nav.reports}</a>
+            </nav>
+            <a class="lang" href={HOME[other]} hreflang={other} lang={other} title={t.langTitle}>{t.langSwitch}</a>
+            <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="header">{t.playTg}</a>
+        </div>
+    </header>
+    <main>
+        <slot />
+    </main>
+    <footer class="site">
+        <div class="wrap">
+            <span class="copy">{SITE_NAME} — {t.footer}</span>
+            <slot name="footer" />
+        </div>
+    </footer>
+    <div class="sticky-play" data-sticky-play>
+        <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="sticky">{t.playTg}</a>
+    </div>
+    <script is:inline>
+        // Липкая кнопка на телефоне: после первого экрана и пока не виден ни один блок с кнопками
+        (function () {
+            var bar = document.querySelector('[data-sticky-play]');
+            if (!bar || !('IntersectionObserver' in window)) return;
+            var visible = new Set();
+            function update() { bar.classList.toggle('show', window.scrollY > 420 && visible.size === 0); }
+            var io = new IntersectionObserver(function (es) {
+                es.forEach(function (e) { e.isIntersecting ? visible.add(e.target) : visible.delete(e.target); });
+                update();
+            });
+            document.querySelectorAll('[data-cta-block]').forEach(function (el) { io.observe(el); });
+            window.addEventListener('scroll', update, { passive: true });
+        })();
+    </script>
+</body>
+</html>

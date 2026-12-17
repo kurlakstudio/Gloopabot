@@ -8,6 +8,7 @@ const { createApiRouter } = require('../web/routes');
 const { createHouseEvents } = require('../web/houseEvents');
 const { createActions } = require('../web/actions');
 const { systemClock } = require('../sim/clock');
+const { createSiteStatic } = require('./siteStatic');
 
 // Heroku web-дино обязан слушать $PORT. Здесь: healthcheck, API сайта (/api/*), SSE и статика
 // собранного фронта web/dist (GDD §13.8); позже — вебхуки платежей, админка.
@@ -46,9 +47,11 @@ function defaultMaps() {
 }
 
 /** Собрать приложение без listen — для тестов (supertest). services — { activity, movement, afk, inspiration, trade, pvp, combat, digest }; maps — { photo, biome, renderer } (null — без карт). */
-function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db), maps } = {}) {
+function createApp({ db = database, houseEvents = createHouseEvents({ database: db }), distDir = DIST, heartbeatMs, services = defaultServices(db), maps, site = createSiteStatic() } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  // Лендинг afkslime.com (site/dist) — только на хостах SITE_HOST; остальные хосты — клиент игры ниже.
+  app.use(site.middleware);
   app.get('/health', (req, res) => res.json({ ok: true }));
   const actions = createActions({ database: db, ...services });
   app.use('/api', createApiRouter({ database: db, houseEvents, actions, maps: maps === undefined ? defaultMaps() : maps, inspiration: services.inspiration || null, trade: services.trade || null, pvp: services.pvp || null, heartbeatMs }));
@@ -67,12 +70,14 @@ function createApp({ db = database, houseEvents = createHouseEvents({ database: 
 
 function startWebServer({ services, maps } = {}) {
   const houseEvents = createHouseEvents({ database });
-  const app = createApp({ houseEvents, ...(services ? { services } : {}), ...(maps ? { maps } : {}) });
+  const site = createSiteStatic();
+  const app = createApp({ houseEvents, site, ...(services ? { services } : {}), ...(maps ? { maps } : {}) });
   if (database.isEnabled()) {
     houseEvents.start().then(() => console.log('[WEB] LISTEN house_events'));
   }
   const port = process.env.PORT || 3000;
   const server = app.listen(port, () => console.log(`[WEB] Слушаем порт ${port}`));
+  console.log(site.enabled ? `[WEB] Лендинг site/dist на ${[...site.hosts].join(', ')}` : '[WEB] Лендинг не подключён: нет SITE_HOST или site/dist');
   server.houseEvents = houseEvents;
   return server;
 }

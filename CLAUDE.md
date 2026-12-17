@@ -25,6 +25,7 @@ npm run world:generate  # generate Mezhdurechye into the DB (refuses if slimes e
 npm test             # Jest
 npm run lint:bugs    # bug-only ESLint rules (eslint-bugs.json)
 npm run web:build    # site → web/dist (served by the bot's Express); npm run web:dev — Vite with /api proxy
+npm run site:build   # landing afkslime.com → site/dist (Astro; served on SITE_HOST); npm run site:dev — dev server
 ```
 
 How to run bot, worker and site locally (env, one polling per token, site without polling):
@@ -45,6 +46,8 @@ How to run bot, worker and site locally (env, one polling per token, site withou
 | `src/models/`, `src/constants/` | data models, game constants (numbers from the GDD live here) |
 | `src/locales/` | `ru.json` / `en.json`, `ctx.t(key, params)`; key sets must match (tested) |
 | `sql/migrations/` | numbered SQL migrations, applied by `scripts/migrate.js` |
+| `site/` | landing afkslime.com (Astro): texts `src/i18n.ts`, alpha reports read from `docs/reports/` at build — [docs/tech/landing.md](docs/tech/landing.md) |
+| `docs/reports/` | alpha reports (`alpha-YYYY-MM-DD.html`), published on the landing at `/alpha/<date>/` |
 | `docs/gdd/` | game design document, one file per section |
 
 ## Rules
