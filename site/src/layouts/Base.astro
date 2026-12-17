@@ -3,7 +3,7 @@
  * Каркас лендинга: шапка, футер, липкая «Играть» на телефоне, темы светлая/тёмная.
  * Палитра — та же, что у отчётов альфы (docs/reports): слаймово-зелёный + розовый акцент.
  */
-import { SITE_NAME, BOT_URL } from '../config';
+import { SITE_NAME, BOT_URL, CHAT_URL } from '../config';
 import { T, HOME, type Lang } from '../i18n';
 
 interface Props { lang: Lang; title: string; description: string }
@@ -15,7 +15,9 @@ const og = new URL('/og.jpg', Astro.site).href;
 const jsonLd = {
     '@context': 'https://schema.org', '@type': 'VideoGame', name: SITE_NAME, alternateName: 'Gloopabot',
     description, url: canonical, image: og, inLanguage: ['ru', 'en'], gamePlatform: 'Telegram',
-    applicationCategory: 'GameApplication', playMode: 'MultiPlayer', isAccessibleForFree: true
+    applicationCategory: 'GameApplication', playMode: 'MultiPlayer', isAccessibleForFree: true,
+    genre: ['Sandbox', 'MMO', 'Idle'], sameAs: [BOT_URL, CHAT_URL],
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD', availability: 'https://schema.org/InStock', url: BOT_URL }
 };
 ---
 <!doctype html>

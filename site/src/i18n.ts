@@ -56,7 +56,7 @@ export const T = {
     en: {
         htmlLang: 'en', ogLocale: 'en_US',
         title: 'AFK Slime — slimes that play for you in Telegram',
-        description: 'A sandbox MMO in Telegram about a clan of slimes: teach a slime a craft and how to fight, then let it live on its own. No NPCs, funny daily digests, a web version. Alpha test is live.',
+        description: 'A sandbox MMO in Telegram about a clan of slimes: teach a slime to craft and fight, then let it live on its own. No NPCs, daily digests. Free alpha test.',
         nav: { how: 'How to play', world: 'World', alpha: 'Alpha', reports: 'Reports' },
         langSwitch: 'RU', langTitle: 'Русская версия',
         badge: 'Alpha test is live · free',

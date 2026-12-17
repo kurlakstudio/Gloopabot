@@ -8,6 +8,10 @@
  * клиент игры web/dist. /api/* и /health проходят дальше на любом хосте.
  * Нет site/dist или SITE_HOST не задан — лендинг не подключается, клиент работает как раньше.
  *
+ * Индексация: всё, что отдаётся НЕ на хостах SITE_HOST (клиент игры на test.afkslime.com, *.herokuapp.com,
+ * localhost), получает `X-Robots-Tag: noindex, nofollow` — в поиске должен быть только лендинг. Без SITE_HOST
+ * (например, тестовое приложение) noindex на всех хостах.
+ *
  * Кэш: /_astro/* — файлы с хэшем в имени, навсегда; HTML и отчёты — с ревалидацией, чтобы новый
  * отчёт альфы был виден сразу после деплоя.
  */
@@ -32,7 +36,13 @@ function parseHosts(value) {
 function createSiteStatic({ distDir = DEFAULT_DIST, hosts = process.env.SITE_HOST } = {}) {
   const hostSet = parseHosts(hosts);
   const enabled = hostSet.size > 0 && fs.existsSync(path.join(distDir, 'index.html'));
-  if (!enabled) return { enabled, hosts: hostSet, middleware: (req, res, next) => next() };
+  const isSiteHost = (req) => hostSet.has(String(req.hostname || '').toLowerCase());
+  /** Не домен лендинга — не индексировать (клиент игры, служебные адреса). */
+  function noindexOthers(req, res, next) {
+    if (!isSiteHost(req)) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  }
+  if (!enabled) return { enabled, hosts: hostSet, middleware: noindexOthers };
 
   const notFoundPage = path.join(distDir, '404.html');
   const serveStatic = express.static(distDir, {
@@ -45,7 +55,7 @@ function createSiteStatic({ distDir = DEFAULT_DIST, hosts = process.env.SITE_HOS
   });
 
   function middleware(req, res, next) {
-    if (!hostSet.has(String(req.hostname || '').toLowerCase())) return next();
+    if (!isSiteHost(req)) return noindexOthers(req, res, next);
     if (req.path === '/health' || req.path.startsWith('/api/')) return next();
     serveStatic(req, res, () => {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();

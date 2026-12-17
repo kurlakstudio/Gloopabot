@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://afkslime.com/sitemap-index.xml

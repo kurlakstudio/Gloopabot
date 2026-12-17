@@ -81,6 +81,27 @@ describe('лендинг afkslime.com по домену', () => {
     expect((await request(app(noBuild)).get('/').set('Host', 'afkslime.com')).text).toContain('CLIENT');
   });
 
+  test('клиент игры на других хостах — X-Robots-Tag: noindex; лендинг индексируется', async () => {
+    const a = app(createSiteStatic({ distDir: siteDir, hosts: 'afkslime.com, www.afkslime.com' }));
+    for (const host of ['test.afkslime.com', 'gloopabot.herokuapp.com', 'localhost']) {
+      const res = await request(a).get('/').set('Host', host);
+      expect(res.text).toContain('CLIENT');
+      expect(res.headers['x-robots-tag']).toBe('noindex, nofollow');
+    }
+    expect((await request(a).get('/robots.txt').set('Host', 'test.afkslime.com')).headers['x-robots-tag']).toBe('noindex, nofollow');
+    for (const p of ['/', '/en/', '/alpha/2026-12-17/', '/_astro/hero.abc123.webp']) {
+      expect((await request(a).get(p).set('Host', 'afkslime.com')).headers['x-robots-tag']).toBeUndefined();
+    }
+  });
+
+  test('без SITE_HOST (тестовое приложение) — noindex на всех хостах; без сборки домен лендинга не закрывается', async () => {
+    const noHost = createSiteStatic({ distDir: siteDir, hosts: '' });
+    expect((await request(app(noHost)).get('/').set('Host', 'test.afkslime.com')).headers['x-robots-tag']).toBe('noindex, nofollow');
+    const noBuild = createSiteStatic({ distDir: '/nonexistent', hosts: 'afkslime.com' });
+    expect((await request(app(noBuild)).get('/').set('Host', 'afkslime.com')).headers['x-robots-tag']).toBeUndefined();
+    expect((await request(app(noBuild)).get('/').set('Host', 'test.afkslime.com')).headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+
   test('parseHosts: через запятую, без пробелов и регистра', () => {
     expect([...parseHosts(' AFKslime.com ,www.afkslime.com,, ')]).toEqual(['afkslime.com', 'www.afkslime.com']);
     expect(parseHosts(undefined).size).toBe(0);

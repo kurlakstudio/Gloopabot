@@ -12,6 +12,13 @@
   (свежий первым) и плашки `.kpi` свежего отчёта. **Новый отчёт = положить файл в `docs/reports/`
   и задеплоить**, код не трогать. Плашки берутся из разметки `<div class="kpi"><b>…</b><span>…</span><small>…</small></div>`;
   на `/en/` подписи переводятся словарём `KPI_EN` в `Home.astro`, незнакомые остаются по-русски.
+- На сайте отчёт дополняется при сборке (`reportPage` в `reports.ts`): заголовок «<h1> | AFK Slime», description из
+  первого абзаца после `<h1>`, canonical, Open Graph, JSON-LD BlogPosting, ссылка на главную. Ссылки на прошлые отчёты
+  вида `claude.ai/artifact/<id>` заменяются на `/alpha/<дата>/` по словарю `ARTIFACT_DATES` — **новый отчёт со ссылкой
+  на артефакт прошлого = добавить id в словарь**. Отчёты входят в sitemap (`customPages` в `astro.config.mjs`).
+- `/llms.txt` — справка об игре для нейросетей, собирается из `i18n.ts` и списка отчётов. `public/robots.txt` — со строкой
+  Sitemap (если Cloudflare подменяет robots.txt своим — выключить managed robots.txt в Cloudflare).
+- Индексация: клиент игры и все хосты не из `SITE_HOST` отдаются с `X-Robots-Tag: noindex, nofollow` (`siteStatic.js`).
 - Арт — `site/src/assets/*.jpg`, сгенерирован в ChatGPT (Claude in Chrome) по образцу
   `web/public/slime.png`; исходники PNG — `~/Downloads/afkslime_art/`. Astro сам режет их в webp
   нескольких размеров. `public/og.jpg` (1200×630) — кадр из `hero.jpg`, превью ссылки в Telegram.
