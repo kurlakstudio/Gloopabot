@@ -12,6 +12,8 @@ if pgrep -f "node.*index.js" >/dev/null; then
 fi
 
 npm run web:build
+# Лендинг afkslime.com (site/dist): отдаётся на хостах SITE_HOST из .env, сборка не обязательна для клиента.
+npm run site:build || echo "⚠️ Лендинг не собрался — afkslime.com будет без него" >&2
 
 # production: вход «как разработчик» выключен, cookie сессии secure (сайт идёт по HTTPS через туннель).
 # dotenv не перекрывает переменные из окружения, поэтому NODE_ENV отсюда сильнее .env.

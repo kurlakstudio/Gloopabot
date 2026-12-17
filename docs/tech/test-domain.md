@@ -53,6 +53,11 @@ Ctrl+C гасит всё. Локальный `npm run dev` в это время 
 Туннель на этом маке уже создан: `gloopabot-test`, CNAME `test.afkslime.com` в Cloudflare,
 конфиг `~/.cloudflared/config.yml`.
 
+Лендинг `afkslime.com` и `www.afkslime.com` идут через тот же туннель: в `ingress` — оба хоста на
+`http://localhost:3000`, CNAME — `cloudflared tunnel route dns gloopabot-test afkslime.com` (и `www`),
+в `.env` — `SITE_HOST=afkslime.com,www.afkslime.com` ([landing.md](landing.md)). Без CNAME Cloudflare
+отдаёт свою заглушку «404 (002) pixie proxy».
+
 ## Почему production
 
 `NODE_ENV=production` выключает вход «как разработчик» (`WEB_DEV_LOGIN_ID`, `src/web/routes.js`) —
