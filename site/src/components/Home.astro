@@ -31,11 +31,18 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
 ---
 <Base lang={lang} title={t.title} description={t.description}>
     <section class="hero" data-cta-block>
-        <Image class="hero-img" src={hero} alt={t.heroAlt} widths={[640, 1024, 1536]} sizes="100vw" loading="eager" fetchpriority="high" />
+        <div class="hero-scene" data-parallax>
+            <Image class="hero-img" src={hero} alt={t.heroAlt} widths={[640, 1024, 1536]} sizes="100vw" loading="eager" fetchpriority="high" />
+        </div>
+        <div class="hero-fx" aria-hidden="true">
+            <div class="hero-sun"></div>
+            <div class="rays"><i></i><i></i><i></i><i></i><i></i></div>
+            <canvas class="pollen" data-pollen></canvas>
+        </div>
         <div class="wrap hero-in">
             <div class="hero-text">
                 <span class="badge"><i aria-hidden="true"></i>{t.badge}</span>
-                <h1>{t.h1}</h1>
+                <h1>{t.h1} <span class="shine">{t.h1Accent}</span></h1>
                 <p class="lead">{t.lead}</p>
                 <div class="ctas">
                     <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="hero"><Fragment set:html={tg} />{t.playTg}</a>
@@ -61,6 +68,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     </section>
 
     <section id="world" class="world">
+        <div class="bubbles" aria-hidden="true">{Array.from({ length: 9 }, () => <i></i>)}</div>
         <div class="wrap block">
             <h2 class="reveal">{t.worldTitle}</h2>
             <p class="sub reveal">{t.worldLead}</p>
@@ -95,7 +103,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
             {latest && latest.kpis.length > 0 && (
                 <div class="kpis">
                     {latest.kpis.map(k => (
-                        <div class="kpi"><b>{k.value}</b><span>{kpiLabel(k.label)}</span>{k.delta && lang === 'ru' && <small>{k.delta}</small>}</div>
+                        <div class="kpi"><b data-count={k.value}>{k.value}</b><span>{kpiLabel(k.label)}</span>{k.delta && lang === 'ru' && <small>{k.delta}</small>}</div>
                     ))}
                     <p class="kpi-note"><a href={`/alpha/${latest.date}/`}>{t.alphaNote(formatDate(latest.date, lang))}</a></p>
                 </div>
@@ -122,7 +130,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
 
     <section class="wrap block final" data-cta-block>
         <div class="final-card reveal">
-            <Image src={wave} alt={t.finalAlt} widths={[300, 600]} sizes="300px" />
+            <div class="wave"><Image src={wave} alt={t.finalAlt} widths={[300, 600]} sizes="300px" /></div>
             <div>
                 <h2>{t.finalTitle}</h2>
                 <p class="sub">{t.finalText}</p>
@@ -141,6 +149,10 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     </Fragment>
 </Base>
 
+<script>
+    import '../scripts/fx';
+</script>
+
 <style>
     .block { padding-block: clamp(56px, 9vw, 110px); }
     .ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 26px; }
@@ -149,36 +161,83 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     @keyframes ping { 70% { box-shadow: 0 0 0 9px rgb(255 95 162 / 0); } 100% { box-shadow: 0 0 0 0 rgb(255 95 162 / 0); } }
     @media (prefers-reduced-motion: reduce) { .badge i { animation: none; } }
 
-    /* ── Герой: арт на всю ширину. Десктоп — текст слева поверх спокойной трети картинки. ── */
-    .hero { position: relative; overflow: hidden; }
-    .hero-img { width: 100%; height: min(56svh, 520px); min-height: 300px; object-fit: cover; object-position: 62% 40%; }
-    .hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 40%, var(--bg) min(56svh, 520px)); }
-    .hero-in { position: relative; z-index: 1; margin-top: -90px; padding-bottom: 20px; }
+    /* ── Герой: слои с параллаксом (картинка → солнце и лучи → пыльца → текст), как погода «ясно» на карте ── */
+    .hero { position: relative; overflow: hidden; --mx: 0; --my: 0; --sy: 0; }
+    .hero-scene { position: relative; height: min(56svh, 520px); min-height: 300px; overflow: hidden; }
+    .hero-img { position: absolute; inset: -4%; width: 108%; height: 108%; max-width: none; object-fit: cover; object-position: 62% 40%;
+        transform: translate3d(calc(var(--mx) * -14px), calc(var(--my) * -10px + var(--sy) * .18px), 0) scale(1.02); will-change: transform; }
+    .hero::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, transparent 40%, var(--bg) min(56svh, 520px)); }
+    .hero-in { position: relative; z-index: 3; margin-top: -90px; padding-bottom: 20px; }
     .hero h1 { margin: 16px 0 14px; }
     .lead { font-size: 19px; color: var(--muted); max-width: 54ch; margin: 0; }
+
+    /* Солнце и лучи — из левого верхнего угла, где солнце на арте; поверх затемнения, под текстом */
+    .hero-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden;
+        transform: translate3d(calc(var(--mx) * -26px), calc(var(--my) * -18px + var(--sy) * .1px), 0); }
+    .hero-sun { position: absolute; left: -12vmax; top: -14vmax; width: 44vmax; height: 44vmax; border-radius: 50%;
+        background: radial-gradient(circle, rgb(255 246 205 / .95) 0%, rgb(255 226 150 / .55) 22%, rgb(255 214 120 / .18) 45%, transparent 68%);
+        mix-blend-mode: screen; animation: glow 7s ease-in-out infinite; }
+    @keyframes glow { 50% { transform: scale(1.08); opacity: .82; } }
+    .rays { position: absolute; left: -2vmax; top: -3vmax; width: 0; height: 0; }
+    .rays i { position: absolute; left: 0; top: 0; width: 150vmax; height: 7vmax; transform-origin: 0 50%; border-radius: 50%;
+        background: linear-gradient(90deg, rgb(255 236 170 / .55), rgb(255 226 150 / .18) 45%, transparent 80%);
+        mix-blend-mode: screen; filter: blur(6px); opacity: .2; animation: ray 9s ease-in-out infinite; }
+    .rays i:nth-child(1) { --r: 22deg; animation-delay: -1s; }
+    .rays i:nth-child(2) { --r: 31deg; height: 4vmax; animation-delay: -4s; animation-duration: 11s; }
+    .rays i:nth-child(3) { --r: 40deg; height: 9vmax; animation-delay: -2.5s; }
+    .rays i:nth-child(4) { --r: 50deg; height: 5vmax; animation-delay: -6s; animation-duration: 12s; }
+    .rays i:nth-child(5) { --r: 60deg; animation-delay: -3s; animation-duration: 10s; }
+    @keyframes ray { 0%, 100% { transform: rotate(var(--r)); opacity: .14; } 50% { transform: rotate(calc(var(--r) + 1.2deg)); opacity: .3; } }
+    .pollen { position: absolute; inset: 0; width: 100%; height: 100%; transform: translate3d(calc(var(--mx) * -40px), calc(var(--my) * -28px), 0); }
+
+    /* «пока ты спишь» — переливается слаймом */
+    .shine { background: linear-gradient(100deg, var(--deep) 0%, var(--slime) 25%, #2fd3a0 45%, var(--slime) 65%, var(--deep) 100%);
+        background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 6s linear infinite; }
+    @keyframes shine { to { background-position: -220% 0; } }
+
     @media (min-width: 900px) {
         .hero { min-height: min(88svh, 820px); display: flex; align-items: center; }
-        .hero-img { position: absolute; inset: 0; height: 100%; object-position: 70% 50%; }
+        .hero-scene { position: absolute; inset: 0; height: auto; }
+        .hero-img { object-position: 70% 50%; }
         .hero::after { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 32%, color-mix(in srgb, var(--bg) 30%, transparent) 46%, transparent 56%), linear-gradient(180deg, transparent 80%, var(--bg) 100%); }
-        .hero-in { margin-top: 0; padding-block: 60px; width: 100%; }
+        .hero-in { margin-top: 0; padding-block: 60px; width: 100%; transform: translate3d(calc(var(--mx) * 6px), calc(var(--my) * 4px), 0); }
         .hero-text { max-width: 560px; }
         .lead { color: var(--fg); }
     }
+    @media (max-width: 899px) { .hero-fx { bottom: auto; height: min(56svh, 520px); } }
     .hero-text { animation: rise .7s cubic-bezier(.2, .8, .2, 1) both; }
     @keyframes rise { from { opacity: 0; transform: translateY(20px); } }
 
     /* ── Шаги ── */
     .steps { list-style: none; padding: 0; margin: 36px 0 0; display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); counter-reset: s; }
     .step { position: relative; background: var(--card); border-radius: var(--r); padding: 14px 14px 22px; box-shadow: var(--shadow); transition: transform .25s ease; }
-    .step:hover { transform: translateY(-6px) rotate(-.4deg); }
+    .step:hover { animation: jelly .7s cubic-bezier(.3, 1.6, .5, 1) both; }
+    @keyframes jelly { 0% { transform: none; } 30% { transform: translateY(-8px) scale(1.03, .97); } 55% { transform: translateY(-6px) scale(.98, 1.02); } 100% { transform: translateY(-6px); } }
     .step-img { border-radius: 16px; overflow: hidden; aspect-ratio: 1; margin-bottom: 16px; }
     .step-img :global(img) { width: 100%; height: 100%; object-fit: cover; transition: transform .5s ease; }
     .step:hover .step-img :global(img) { transform: scale(1.05); }
-    .num { position: absolute; top: 24px; left: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--slime); color: var(--on-slime); font-weight: 900; font-size: 22px; box-shadow: 0 4px 0 #4f9a12; }
+    .num { animation: blob 3.2s ease-in-out infinite; position: absolute; top: 24px; left: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--slime); color: var(--on-slime); font-weight: 900; font-size: 22px; box-shadow: 0 4px 0 #4f9a12; }
+    .step:nth-child(2) .num { animation-delay: -1s; } .step:nth-child(3) .num { animation-delay: -2s; }
+    @keyframes blob { 0%, 100% { border-radius: 14px; transform: none; } 50% { border-radius: 20px 12px 18px 10px; transform: translateY(-3px) scale(1.06, .95); } }
     .step h3, .step p { padding-inline: 8px; }
     .step p { color: var(--muted); margin: 0; }
 
     /* ── Мир: bento ── */
+    .world { position: relative; overflow: hidden; isolation: isolate; }
+    .bubbles { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+    .bubbles i { position: absolute; bottom: -80px; width: var(--s, 40px); height: var(--s, 40px); border-radius: 50%;
+        background: radial-gradient(circle at 32% 30%, rgb(255 255 255 / .75), rgb(126 211 33 / .35) 38%, rgb(126 211 33 / .12) 70%); box-shadow: inset 0 0 0 1px rgb(126 211 33 / .25);
+        animation: rise-bubble var(--d, 16s) linear infinite; animation-delay: var(--dl, 0s); opacity: .7; }
+    .bubbles i:nth-child(1) { left: 6%; --s: 46px; --d: 18s; --dl: -2s; }
+    .bubbles i:nth-child(2) { left: 18%; --s: 22px; --d: 13s; --dl: -9s; }
+    .bubbles i:nth-child(3) { left: 31%; --s: 64px; --d: 22s; --dl: -14s; }
+    .bubbles i:nth-child(4) { left: 46%; --s: 18px; --d: 12s; --dl: -4s; }
+    .bubbles i:nth-child(5) { left: 58%; --s: 38px; --d: 17s; --dl: -11s; }
+    .bubbles i:nth-child(6) { left: 69%; --s: 26px; --d: 14s; --dl: -6s; }
+    .bubbles i:nth-child(7) { left: 79%; --s: 56px; --d: 21s; --dl: -17s; }
+    .bubbles i:nth-child(8) { left: 89%; --s: 20px; --d: 12s; --dl: -1s; }
+    .bubbles i:nth-child(9) { left: 95%; --s: 34px; --d: 19s; --dl: -8s; }
+    @keyframes rise-bubble { 0% { transform: translate(0, 0) scale(.8); } 50% { transform: translate(18px, -55vh) scale(1); } 100% { transform: translate(-10px, -115vh) scale(1.1); opacity: 0; } }
     .world { background: var(--goo); border-radius: clamp(28px, 5vw, 56px); margin-inline: clamp(0px, 1.5vw, 20px); }
     .bento { display: grid; gap: 16px; margin-top: 36px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
     .tile { background: var(--card); border-radius: var(--r); padding: 22px; box-shadow: var(--shadow); }
@@ -230,8 +289,41 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     /* ── Финал ── */
     .final { padding-top: 0; }
     .final-card { display: grid; gap: 20px; align-items: center; justify-items: center; text-align: center; background: var(--card); border-radius: clamp(28px, 4vw, 44px); padding: clamp(26px, 5vw, 56px); box-shadow: var(--shadow-lg); }
-    .final-card :global(img) { width: min(260px, 70%); border-radius: 50%; aspect-ratio: 1; object-fit: cover; }
+    .final-card :global(img) { width: 100%; border-radius: 50%; aspect-ratio: 1; object-fit: cover; }
     .final-card .ctas { justify-content: center; }
-    @media (min-width: 760px) { .final-card { grid-template-columns: 260px 1fr; text-align: left; justify-items: start; } .final-card .ctas { justify-content: flex-start; } .final-card :global(img) { width: 100%; } }
-    @media (prefers-reduced-motion: reduce) { .step, .step-img :global(img), .report { transition: none; } }
+    @media (min-width: 760px) { .final-card { grid-template-columns: 260px 1fr; text-align: left; justify-items: start; } .final-card .ctas { justify-content: flex-start; } .wave { width: 100%; } }
+    @supports (animation-timeline: view()) {
+        @media (prefers-reduced-motion: no-preference) {
+            .step-img :global(img), .tile.wide :global(img) { animation: drift linear both; animation-timeline: view(); scale: 1.12; }
+            @keyframes drift { from { translate: 0 -5%; } to { translate: 0 5%; } }
+        }
+    }
+
+    /* Свежий отчёт — бегущая подсветка по краю */
+    @property --a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+    .report.fresh { position: relative; isolation: isolate; }
+    .report.fresh::before { content: ''; position: absolute; inset: -3px; z-index: -1; border-radius: calc(var(--r) + 3px);
+        background: conic-gradient(from var(--a), #7ed321, #fff6a8, #2fd3a0, #7ed321, #ff5fa2, #7ed321); animation: spin 5s linear infinite; filter: blur(.5px); }
+    .report.fresh::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--r); background: var(--slime); }
+    @keyframes spin { to { --a: 360deg; } }
+
+    /* Альфа — медленно гуляющий свет */
+    .alpha-card { position: relative; overflow: hidden; isolation: isolate; }
+    .alpha-card::before { content: ''; position: absolute; z-index: -1; width: 70%; aspect-ratio: 1; left: -10%; top: -40%; border-radius: 50%;
+        background: radial-gradient(circle, rgb(155 232 74 / .35), transparent 65%); animation: roam 14s ease-in-out infinite alternate; }
+    @keyframes roam { to { transform: translate(90%, 70%); } }
+    .kpi b { text-shadow: 0 0 18px rgb(126 211 33 / .45); }
+
+    /* Финал — слайм подпрыгивает, за ним светится ореол */
+    .wave { position: relative; }
+    @media (max-width: 759px) { .wave { width: min(260px, 70%); } }
+    .wave::before { content: ''; position: absolute; inset: -14%; border-radius: 50%; background: radial-gradient(circle, rgb(255 214 120 / .55), rgb(126 211 33 / .25) 45%, transparent 70%); animation: glow 4s ease-in-out infinite; }
+    .wave :global(img) { position: relative; animation: bob 3s ease-in-out infinite; }
+    @keyframes bob { 50% { transform: translateY(-10px) rotate(-2deg); } }
+
+    @media (prefers-reduced-motion: reduce) {
+        .step, .step-img :global(img), .report { transition: none; }
+        .hero-sun, .rays i, .shine, .num, .bubbles i, .report.fresh::before, .alpha-card::before, .wave::before, .wave :global(img), .step:hover { animation: none !important; }
+        .hero-img, .hero-fx, .hero-in, .pollen { transform: none !important; }
+    }
 </style>

@@ -77,6 +77,12 @@ const jsonLd = {
         .btn-play { background: var(--slime); color: var(--on-slime); box-shadow: 0 6px 0 #4f9a12, 0 12px 26px rgb(79 154 18 / .35); }
         .btn-play:hover { background: var(--slime-hi); transform: translateY(-2px); box-shadow: 0 8px 0 #4f9a12, 0 16px 30px rgb(79 154 18 / .4); }
         .btn-play:active { transform: translateY(4px); box-shadow: 0 2px 0 #4f9a12, 0 6px 14px rgb(79 154 18 / .3); }
+        /* Блик пробегает по «Играть» раз в несколько секунд */
+        .btn-play { position: relative; overflow: hidden; isolation: isolate; }
+        .btn-play::after { content: ''; position: absolute; inset: -20% auto -20% -40%; width: 30%; z-index: -1; transform: skewX(-20deg) translateX(-120%);
+            background: linear-gradient(90deg, transparent, rgb(255 255 255 / .65), transparent); animation: sheen 4.5s ease-in-out infinite; }
+        @keyframes sheen { 0%, 62% { transform: skewX(-20deg) translateX(-120%); } 85%, 100% { transform: skewX(-20deg) translateX(560%); } }
+        @media (prefers-reduced-motion: reduce) { .btn-play::after { animation: none; display: none; } }
         .btn-ghost { background: color-mix(in srgb, var(--card) 85%, transparent); color: var(--fg); border: 2px solid var(--line); }
         .btn-ghost:hover { border-color: var(--deep); transform: translateY(-2px); }
         .btn svg { flex: none; }
