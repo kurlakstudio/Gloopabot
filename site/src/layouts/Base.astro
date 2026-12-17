@@ -3,7 +3,7 @@
  * Каркас лендинга: шапка, футер, липкая «Играть» на телефоне, темы светлая/тёмная.
  * Палитра — та же, что у отчётов альфы (docs/reports): слаймово-зелёный + розовый акцент.
  */
-import { SITE_NAME, BOT_URL, CHAT_URL } from '../config';
+import { SITE_NAME, BOT_URL, CHAT_URL, botLink } from '../config';
 import { T, HOME, type Lang } from '../i18n';
 import { goatcounterScript } from '../lib/analytics';
 
@@ -137,7 +137,7 @@ const jsonLd = {
                 <a href="#reports">{t.nav.reports}</a>
             </nav>
             <a class="lang" href={HOME[other]} hreflang={other} lang={other} title={t.langTitle}>{t.langSwitch}</a>
-            <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="header">{t.playTg}</a>
+            <a class="btn btn-play" href={botLink(`${lang}_header`)} rel="noopener" data-cta="header">{t.playTg}</a>
         </div>
     </header>
     <main>
@@ -150,7 +150,7 @@ const jsonLd = {
         </div>
     </footer>
     <div class="sticky-play" data-sticky-play>
-        <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="sticky">{t.playTg}</a>
+        <a class="btn btn-play" href={botLink(`${lang}_sticky`)} rel="noopener" data-cta="sticky">{t.playTg}</a>
     </div>
     <script is:inline>
         // Липкая кнопка на телефоне: после первого экрана и пока не виден ни один блок с кнопками

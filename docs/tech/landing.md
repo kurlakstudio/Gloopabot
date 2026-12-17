@@ -22,6 +22,8 @@
   на лендинге и в отчётах, только на хосте afkslime.com. Событие `play-click` — клик по кнопке с `data-cta`, ссылке в Telegram или веб-клиент.
 - IndexNow (Яндекс, Bing): ключ — файл `site/public/d3d595e4977f75070f18bbbcce6b0cf3.txt` (**не удалять**); новые страницы
   отправляет farm-seo: `SITE=afkslime python3 scripts/seo.py indexnow https://afkslime.com [url …]`.
+- Кнопки «Играть в Telegram» ведут на `botLink('<язык>_<кнопка>')` → `t.me/Gloopabot?start=site_ru_hero`: бот пишет новому игроку
+  источник `site` и метку (GDD §12.1). Новую кнопку на бота — тоже через `botLink`.
 - Индексация: клиент игры и все хосты не из `SITE_HOST` отдаются с `X-Robots-Tag: noindex, nofollow` (`siteStatic.js`).
 - Арт — `site/src/assets/*.jpg`, сгенерирован в ChatGPT (Claude in Chrome) по образцу
   `web/public/slime.png`; исходники PNG — `~/Downloads/afkslime_art/`. Astro сам режет их в webp

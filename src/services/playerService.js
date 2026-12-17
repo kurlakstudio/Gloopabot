@@ -33,9 +33,21 @@ async function uniqueRandomName(db, language, random) {
 
 /**
  * Найти или создать игрока, род и первого слайма.
+ * acquisition — { source, slug } из параметра /start (acquisition.js); пишется только новому игроку.
  * @returns {{ user, house, slime, created: boolean }}
  */
-async function ensurePlayer(database, { userId, username, firstName, language, random = Math.random }) {
+async function ensurePlayer(database, { userId, username, firstName, language, acquisition = null, random = Math.random }) {
+  const result = await createOrLoadPlayer(database, { userId, username, firstName, language, random });
+  // Источник игрока — только при создании рода (GDD §12.1), после коммита и не роняя регистрацию:
+  // сбой записи (например, миграция 0052 ещё не применена) — только в лог.
+  if (result.created && acquisition) {
+    await players.setAcquisition(database, userId, acquisition)
+      .catch((e) => console.error(`[ACQ] не записан источник ${userId}: ${e.message}`));
+  }
+  return result;
+}
+
+async function createOrLoadPlayer(database, { userId, username, firstName, language, random }) {
   return database.transaction(async (db) => {
     const user = await players.upsertUser(db, { userId, username, firstName, language });
     let house = await players.getHouseByUser(db, userId);

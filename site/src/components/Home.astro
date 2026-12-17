@@ -7,7 +7,7 @@
 import { Image } from 'astro:assets';
 import Base from '../layouts/Base.astro';
 import { T, type Lang } from '../i18n';
-import { BOT_URL, CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME } from '../config';
+import { CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME, botLink } from '../config';
 import { loadReports, formatDate } from '../lib/reports';
 import hero from '../assets/hero.jpg';
 import train from '../assets/train.jpg';
@@ -45,7 +45,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
                 <h1>{t.h1} <span class="shine">{t.h1Accent}</span></h1>
                 <p class="lead">{t.lead}</p>
                 <div class="ctas">
-                    <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="hero"><Fragment set:html={tg} />{t.playTg}</a>
+                    <a class="btn btn-play" href={botLink(`${lang}_hero`)} rel="noopener" data-cta="hero"><Fragment set:html={tg} />{t.playTg}</a>
                     <a class="btn btn-ghost" href={WEB_CLIENT_URL} rel="noopener" data-cta="hero-web">{t.playWeb}</a>
                 </div>
             </div>
@@ -97,7 +97,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
                 <ul class="facts">{t.alphaFacts.map(f => <li>{f}</li>)}</ul>
                 <div class="ctas">
                     <a class="btn btn-play" href={CHAT[lang]} rel="noopener" data-cta="chat"><Fragment set:html={tg} />{t.chat} {CHAT_HANDLE}</a>
-                    <a class="btn btn-ghost" href={BOT_URL} rel="noopener" data-cta="alpha-bot">{t.bot} @{BOT_USERNAME}</a>
+                    <a class="btn btn-ghost" href={botLink(`${lang}_alpha`)} rel="noopener" data-cta="alpha-bot">{t.bot} @{BOT_USERNAME}</a>
                 </div>
             </div>
             {latest && latest.kpis.length > 0 && (
@@ -135,7 +135,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
                 <h2>{t.finalTitle}</h2>
                 <p class="sub">{t.finalText}</p>
                 <div class="ctas">
-                    <a class="btn btn-play" href={BOT_URL} rel="noopener" data-cta="final"><Fragment set:html={tg} />{t.playTg}</a>
+                    <a class="btn btn-play" href={botLink(`${lang}_final`)} rel="noopener" data-cta="final"><Fragment set:html={tg} />{t.playTg}</a>
                     <a class="btn btn-ghost" href={WEB_CLIENT_URL} rel="noopener" data-cta="final-web">{t.playWeb}</a>
                 </div>
             </div>
@@ -143,7 +143,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     </section>
 
     <Fragment slot="footer">
-        <a href={BOT_URL} rel="noopener">@{BOT_USERNAME}</a>
+        <a href={botLink(`${lang}_footer`)} rel="noopener">@{BOT_USERNAME}</a>
         <a href={CHAT[lang]} rel="noopener">{CHAT_HANDLE}</a>
         <a href={WEB_CLIENT_URL} rel="noopener">{t.playWeb}</a>
     </Fragment>

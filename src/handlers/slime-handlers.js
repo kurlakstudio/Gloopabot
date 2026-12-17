@@ -8,6 +8,7 @@ const { pendingInput } = require('../services/pendingInput');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const { ensurePlayer, normalizeSlimeName } = require('../services/playerService');
+const { parseStartPayload } = require('../services/acquisition');
 const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
 const { bearing } = require('./map-describe');
@@ -168,7 +169,9 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       userId: ctx.from.id,
       username: ctx.from.username,
       firstName: ctx.from.first_name,
-      language: ctx.lang
+      language: ctx.lang,
+      // t.me/Gloopabot?start=site_<страница> → источник нового игрока (GDD §12.1)
+      acquisition: parseStartPayload(typeof ctx.match === 'string' ? ctx.match : '')
     });
     if (created) {
       // Новый игрок: путь новичка с первого шага — меню 🟢 🔨 🎒, остальное откроется по шагам (GDD §9.4).

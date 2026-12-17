@@ -156,6 +156,31 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(await players.listSlimesOfHouse(database, house.id)).toHaveLength(1);
   });
 
+  test('/start с сайта (start=site_<страница>): новому игроку пишется источник, старому — нет (GDD §12.1)', async () => {
+    const fresh = createCtx(2101);
+    fresh.match = 'site_ru_hero';
+    await bot.sendCommand(fresh, 'start');
+    const u = await players.getUser(database, 2101);
+    expect([u.acq_source, u.acq_slug]).toEqual(['site', 'ru_hero']);
+
+    // Регрессия: обычный /start без параметра — источника нет; повторный /start по ссылке его не дописывает.
+    const plain = createCtx(2102);
+    await bot.sendCommand(plain, 'start');
+    const again = createCtx(2102);
+    again.match = 'site_en_final';
+    await bot.sendCommand(again, 'start');
+    const p = await players.getUser(database, 2102);
+    expect([p.acq_source, p.acq_slug]).toEqual([null, null]);
+    expect(await players.listSlimesOfHouse(database, (await players.getHouseByUser(database, 2102)).id)).toHaveLength(1);
+
+    // Чужой параметр — без источника, игра стартует как обычно.
+    const other = createCtx(2103);
+    other.match = 'ads_tg1';
+    await bot.sendCommand(other, 'start');
+    expect((await players.getUser(database, 2103)).acq_source).toBeNull();
+    expect(other.out.replies[0].text).toContain('<b>Как начать:</b>');
+  });
+
   test('шаг кнопкой: слайм идёт, на экране «идёт» и кнопка «Стоп»; стоп — снова стоит', async () => {
     const ctx = createCtx(2001);
     const terrainAt = await world.loadTerrainMap(database);

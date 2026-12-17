@@ -24,6 +24,14 @@ async function touchActive(db, userId) {
   );
 }
 
+/** Источник игрока (GDD §12.1): один раз, не перезаписывает уже записанный. */
+async function setAcquisition(db, userId, { source, slug }) {
+  await db.query(
+    'UPDATE users SET acq_source = $2, acq_slug = $3 WHERE user_id = $1 AND acq_source IS NULL',
+    [userId, source, slug || null]
+  );
+}
+
 async function getUser(db, userId) {
   const { rows } = await db.query('SELECT * FROM users WHERE user_id = $1', [userId]);
   return rows[0] || null;
@@ -187,6 +195,7 @@ async function getHouseUser(db, houseId) {
 }
 
 module.exports = {
+  setAcquisition,
   getHouseUser,
   renameHouse,
   setNotificationSettings, setTimezoneOffset,
