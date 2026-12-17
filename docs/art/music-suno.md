@@ -362,4 +362,36 @@ short musical sting, one clear gesture, clean ending, instrumental, no vocals
 | `skirmish` | [2:18](https://suno.com/song/6f5a72ef-a801-4534-bb20-45109d6d8eaf) | [2:34](https://suno.com/song/7939f498-c02f-4adb-bde4-519820c582ee) | — |
 
 Не прослушано (у ассистента нет звука): выбрать вариант на слух, проверить, что нет вокала и
-резких концовок. Стингеры §4 — следующим заходом.
+резких концовок.
+
+### Заход 2 — 2026-12-17, черновики остального (только для прослушивания)
+
+Тот же бесплатный аккаунт и v6-mini, только 2 полных трека на запуск. После каждого запуска
+бесплатный тариф даёт паузу ≈10 мин, а после 16 запусков за день — ≈9,5 ч.
+
+| key | Вариант A | Вариант B |
+|---|---|---|
+| `raid_boss` | [3:18](https://suno.com/song/86d92baf-68f5-4c09-af0e-8b03391a8fa5) | [3:10](https://suno.com/song/a4f2442d-8c2b-4543-97b0-00656a2a1360) |
+| `war_siege` | [2:00](https://suno.com/song/de047ffc-0866-4074-8791-74c19abea5e3) | [1:53](https://suno.com/song/08461350-7c9f-47c1-b23d-cdebf4846757) |
+| `build_mode` | [2:38](https://suno.com/song/2093c5e1-1578-42b2-a582-f43029e643d6) | [2:32](https://suno.com/song/859c3df2-04f5-4cac-ac90-e34a2765e81f) |
+| `market` | [2:34](https://suno.com/song/069008bc-c176-443e-afa1-ee8f94ef3567) | [2:42](https://suno.com/song/2603d723-576d-4806-93da-d1565778a459) |
+| `realm` | [2:20](https://suno.com/song/274820d7-d427-4e3e-87f4-66fb8540ebf9) | [2:07](https://suno.com/song/666068fe-d7cf-4504-b4c0-16c73dca4fc5) |
+| `afk_lullaby` | [3:04](https://suno.com/song/092721f6-2b2f-40b1-95f8-b6e07d83942e) | [2:49](https://suno.com/song/2d45169d-4a3c-4340-97df-69584420ddbf) |
+| `newcomer` | [2:14](https://suno.com/song/252c7e6c-981a-46cc-8276-97d919ae9831) | [2:04](https://suno.com/song/dad82ea3-0a91-4710-b18b-e2104b0fb614) |
+| `region_foothills` | [2:45](https://suno.com/song/ed81684e-efe0-4843-84e0-b889929bb851) | [3:00](https://suno.com/song/aa40f3e1-99bd-447e-8b1c-f5231f1db8ad) |
+| `region_forest_bank` | [3:09](https://suno.com/song/831e16ec-ec95-4fc9-8461-86d3954f766e) | [3:07](https://suno.com/song/9d6e1585-f174-4099-80b8-8c43d3f30107) |
+| `region_fields` | [2:44](https://suno.com/song/d972ec17-7448-4915-863a-0a412e87f096) | [2:39](https://suno.com/song/286185a3-504b-4516-bd7c-5561bd7b6cd0) |
+| `region_steppe_bank` | [3:02](https://suno.com/song/ad1d3759-9d2d-4f12-abba-1072d496430d) | [3:03](https://suno.com/song/d7a83abf-b47b-4223-b9a1-aca4a1ae07b5) |
+| `region_delta` | — не успели, дневной лимит | — |
+
+Регионы сделаны на общей пасторальной основе (не на конкретном сезоне) + добавка из таблицы п. 14 в §3.
+
+**Стингеры — наборами.** Один трек с несколькими короткими сигналами подряд: разметка в Lyrics
+(`[Sting 1: …] [Silence] [Sting 2: …]`), потом нарезать. Suno не всегда держит паузы и порядок —
+что-то придётся вырезать на слух.
+
+| Набор | Что внутри (по порядку) | Вариант A | Вариант B |
+|---|---|---|---|
+| `stingers_joy` | slime_born, skill_mastered, milestone, victory, flee_ok, build_done, coins, tutorial_step, notification | [0:44](https://suno.com/song/5d183d8f-6d64-41e1-8761-92074439d94c) | [0:14](https://suno.com/song/7ad75e84-56f8-4573-a727-a56caa08877e) |
+| `stingers_sad` | defeat, slime_died, resurrected (+ вариации) ⚠️ в Lyrics попал хвост набора joy — повторить, если вышло плохо | [0:30](https://suno.com/song/2a8a5d26-8365-498c-a20f-1edfd51f9fb8) | [1:14](https://suno.com/song/32116045-d11f-4df0-bab0-1da544253b5e) |
+| `stingers_world` | build_started, season_change, weather_storm, title_granted, war_declared | [1:29](https://suno.com/song/a0f778e0-a6d1-4c06-9a12-f6f42c1db453) | [0:55](https://suno.com/song/a1ec0fee-8aa9-4c9f-93ba-7b4b86dfe219) |
