@@ -20,6 +20,8 @@
   Sitemap (если Cloudflare подменяет robots.txt своим — выключить managed robots.txt в Cloudflare).
 - Аналитика — GoatCounter https://afkslime.goatcounter.com (без cookie, плашка согласия не нужна): `site/src/lib/analytics.ts`,
   на лендинге и в отчётах, только на хосте afkslime.com. Событие `play-click` — клик по кнопке с `data-cta`, ссылке в Telegram или веб-клиент.
+- IndexNow (Яндекс, Bing): ключ — файл `site/public/d3d595e4977f75070f18bbbcce6b0cf3.txt` (**не удалять**); новые страницы
+  отправляет farm-seo: `SITE=afkslime python3 scripts/seo.py indexnow https://afkslime.com [url …]`.
 - Индексация: клиент игры и все хосты не из `SITE_HOST` отдаются с `X-Robots-Tag: noindex, nofollow` (`siteStatic.js`).
 - Арт — `site/src/assets/*.jpg`, сгенерирован в ChatGPT (Claude in Chrome) по образцу
   `web/public/slime.png`; исходники PNG — `~/Downloads/afkslime_art/`. Astro сам режет их в webp
