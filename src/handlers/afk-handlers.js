@@ -1,9 +1,11 @@
 'use strict';
 
 // Раздел 🧠 АФК: включение, сценарии (заготовки, правка мастером на кнопках), реакции
-// (техдизайн слоя 3, §10). Текст не вводится — только выбор из коротких списков.
+// (техдизайн слоя 3, §10). Цели шагов — только выбор из коротких списков; текстом вводится
+// лишь имя сценария (GDD §3.5.6).
 //
 // Callback-данные: k:on | k:off | k:add | k:p:<preset|own> (own — свой сценарий с первого шага) | k:s:<id> | k:en|up|rep|hp|del|delok:<id>
+//   k:ren:<id> — переименовать сценарий (имя следующим сообщением)
 //   k:sd:<id>:<i> — удалить шаг; мастер шага: k:as:<id> → k:at:<id>:<type> → k:a?:<id>:…
 //   k:r | k:rh | k:rt — реакции; k:sea:<id> — сезоны сценария, k:sz:<id>:<season> — вкл/выкл сезон.
 
@@ -17,9 +19,10 @@ const waypoints = require('../services/waypointService');
 const { gotoTargets, placeName, wayTo } = require('./goto-targets');
 const behaviorSim = require('../sim/behavior');
 const { AfkError } = require('../services/afkService');
+const { pendingInput } = require('../services/pendingInput');
 const { stepText, scenarioMark } = require('./afk-view');
 const { escapeHtml } = require('../utils/html');
-const { PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
+const { SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const gatheringSim = require('../sim/gathering');
 const { RECIPES } = require('../constants/recipes');
@@ -32,6 +35,8 @@ const { ITEM_TYPES } = require('../constants/items');
 const TRADE_GOODS = Object.keys(ITEM_TYPES).filter((k) => ITEM_TYPES[k].kind !== 'gear');
 
 function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) {
+  const awaitingName = pendingInput(database, 'scenario_name'); // { slimeId, id } — имя сценария текстом
+
   async function edit(ctx, text, kb) {
     try {
       await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb });
@@ -164,6 +169,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (extras) kb.text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`);
     kb.row();
     if (extras) kb.text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).text(ctx.t('afk.btn_stock'), `k:stk:${id}`).row();
+    kb.text(ctx.t('afk.btn_rename'), `k:ren:${id}`).row();
     kb.text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
@@ -305,6 +311,33 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       await showScenario(ctx, slime.id, ctx.match[2]);
     }
   }));
+
+  // Имя сценария (GDD §3.5.6): «✏️ Переименовать» → имя следующим сообщением.
+  bot.callbackQuery(/^k:ren:(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const sc = await findSc(slime.id, ctx.match[1]);
+    if (!sc) {
+      await ctx.answerCallbackQuery();
+      return showSection(ctx, 'afk', { edit: true });
+    }
+    await ctx.answerCallbackQuery();
+    await awaitingName.set(ctx.from.id, { slimeId: slime.id, id: sc.id });
+    return ctx.reply(ctx.t('afk.rename_prompt', { name: escapeHtml(sc.name), max: SCENARIO_NAME_MAX }), { parse_mode: 'HTML' });
+  }));
+
+  bot.on('message:text', async (ctx, next) => {
+    const pending = await awaitingName.get(ctx.from.id);
+    if (!pending || ctx.message.text.startsWith('/')) return next();
+    try {
+      const name = await afk.renameScenario(pending.slimeId, pending.id, ctx.message.text);
+      await awaitingName.delete(ctx.from.id);
+      const kb = new InlineKeyboard().text(ctx.t('afk.btn_open_scenario'), `k:s:${pending.id}`);
+      return ctx.reply(ctx.t('afk.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML', reply_markup: kb });
+    } catch (err) {
+      if (!(err instanceof AfkError)) throw err;
+      if (err.code !== 'bad_name') await awaitingName.delete(ctx.from.id); // сценарий удалён — ждать нечего
+      return ctx.reply(ctx.t(`afk.error_${err.code}`, { max: err.details.max, missing: '' }));
+    }
+  });
 
   bot.callbackQuery(/^k:del:(\w+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();

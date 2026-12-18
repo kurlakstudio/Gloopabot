@@ -33,7 +33,7 @@ const autoplaySim = require('../sim/autoplay');
 const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 const combatSim = require('../sim/combat');
 const { isPassable } = require('../sim/terrain');
-const { AFK, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD } = require('../constants/afk');
+const { AFK, SCENARIO_NAME_MAX, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD } = require('../constants/afk');
 
 const THINK_EVENT = 'slime.think';
 const AUTOPLAY_TICK = 'slime.autoplay_tick'; // поиск простаивающих — самоиграйка (GDD §3.5.7)
@@ -867,12 +867,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     });
   }
 
-  /** Имя сценария от игрока (сайт): 1–24 символа без управляющих. */
+  /** Имя сценария от игрока (бот и сайт, GDD §3.5.6): 1–SCENARIO_NAME_MAX символов без управляющих. */
   function renameScenario(slimeId, id, text) {
     return editBehavior(slimeId, (b) => {
       const sc = findScenario(b, id);
       const name = String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!name || [...name].length > 24) throw new AfkError('bad_name', { max: 24 });
+      if (!name || [...name].length > SCENARIO_NAME_MAX) throw new AfkError('bad_name', { max: SCENARIO_NAME_MAX });
       sc.name = name;
       return name;
     });

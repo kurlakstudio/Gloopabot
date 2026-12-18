@@ -189,6 +189,16 @@ describeDb('путь новичка (PostgreSQL)', () => {
     const edButtons = buttons(ed.out.edits.at(-1).extra);
     expect(edButtons).toContain(`k:rep:${scId}`);
     for (const hidden of [`k:hp:${scId}`, `k:sea:${scId}`, `k:stk:${scId}`]) expect(edButtons).not.toContain(hidden);
+    // Имя сценария (GDD §3.5.6) — уже на пути: кнопка → имя текстом → в базе и на экране.
+    expect(edButtons).toContain(`k:ren:${scId}`);
+    await bot.sendCallback(ed, `k:ren:${scId}`);
+    expect(ed.out.replies.at(-1).text).toContain('Как назвать сценарий «Сбор»');
+    await bot.sendText(ed, '  Ягодный   круг ');
+    expect(ed.out.replies.at(-1).text).toContain('теперь называется «<b>Ягодный круг</b>»');
+    const renamed = (await players.getSlime(database, slimeId)).behavior.scenarios.find((x) => x.id === scId);
+    expect(renamed.name).toBe('Ягодный круг');
+    await bot.sendCallback(ed, `k:s:${scId}`);
+    expect(ed.out.edits.at(-1).text).toContain('<b>Ягодный круг</b>');
 
     await bot.sendCallback(await ctxFor(USER), 'i:open');
     expect((await tutorialOf(USER)).steps.inspiration).toBeDefined();
