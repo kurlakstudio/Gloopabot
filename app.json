@@ -10,7 +10,10 @@
     "NODE_ENV": { "description": "Environment", "value": "production" },
     "BOT_TOKEN": { "description": "Telegram Bot Token" },
     "ADMIN_IDS": { "description": "Comma-separated Telegram IDs of admins", "required": false },
-    "AMPLITUDE_API_KEY": { "description": "Amplitude API key", "required": false }
+    "AMPLITUDE_API_KEY": { "description": "Amplitude API key", "required": false },
+    "WEB_SESSION_SECRET": { "description": "Site cookie-session signing secret (GDD §13.8)", "generator": "secret" },
+    "BOT_USERNAME": { "description": "Bot username without @ for the Telegram login widget; empty — getMe", "required": false },
+    "SITE_HOST": { "description": "Landing hosts, comma-separated (docs/tech/landing.md)", "required": false }
   },
   "addons": ["heroku-postgresql:essential-0"]
 }
