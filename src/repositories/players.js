@@ -3,25 +3,35 @@
 // Игроки, роды, слаймы. db — пул (database) или клиент транзакции.
 
 async function upsertUser(db, { userId, username, firstName, language }) {
+  // prev_active_at — отметка до этого входа (для daily_active, GDD §12.2); новый игрок — null.
   const { rows } = await db.query(
-    `INSERT INTO users (user_id, username, first_name, language, last_active_at)
+    `WITH prev AS (SELECT last_active_at FROM users WHERE user_id = $1)
+     INSERT INTO users (user_id, username, first_name, language, last_active_at)
      VALUES ($1, $2, $3, $4, now())
      ON CONFLICT (user_id) DO UPDATE
        SET username = EXCLUDED.username, first_name = EXCLUDED.first_name,
            language = EXCLUDED.language, updated_at = now(), last_active_at = now()
-     RETURNING *`,
+     RETURNING *, (SELECT last_active_at FROM prev) AS prev_active_at`,
     [userId, username || null, firstName || null, language]
   );
   return rows[0];
 }
 
-/** Игрок что-то нажал или написал: last_active_at — не чаще раза в минуту (GDD §13.4). */
+/**
+ * Игрок что-то нажал или написал: last_active_at — не чаще раза в минуту (GDD §13.4).
+ * @returns {Promise<{ firstToday: boolean }>} первое действие за сутки МСК (daily_active, GDD §12.2):
+ *   отметка обновилась, а прошлая была в другие сутки или её не было
+ */
 async function touchActive(db, userId) {
-  await db.query(
-    `UPDATE users SET last_active_at = now()
-      WHERE user_id = $1 AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute')`,
+  const { rows } = await db.query(
+    `WITH prev AS (SELECT last_active_at FROM users WHERE user_id = $1)
+     UPDATE users SET last_active_at = now()
+      WHERE user_id = $1 AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute')
+     RETURNING (SELECT last_active_at FROM prev) AS prev, last_active_at AS now`,
     [userId]
   );
+  if (!rows[0]) return { firstToday: false };
+  return { firstToday: require('../sim/analytics').firstToday(rows[0].prev, rows[0].now) };
 }
 
 /** Источник игрока (GDD §12.1): один раз, не перезаписывает уже записанный. */

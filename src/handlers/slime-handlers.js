@@ -170,6 +170,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       username: ctx.from.username,
       firstName: ctx.from.first_name,
       language: ctx.lang,
+      platform: 'bot',
       // t.me/Gloopabot?start=site_<страница> → источник нового игрока (GDD §12.1)
       acquisition: parseStartPayload(typeof ctx.match === 'string' ? ctx.match : '')
     });
@@ -228,7 +229,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   bot.callbackQuery('tu:keep', async (ctx) => {
     await ctx.answerCallbackQuery();
     await awaitingRename.delete(ctx.from.id);
-    await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name' }));
+    await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name', platform: 'bot' }));
     await refreshTutorial(ctx);
     await showSection(ctx, 'slime');
   });
@@ -589,7 +590,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       return undefined;
     }
     await awaitingRename.delete(ctx.from.id);
-    await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name' })); // путь новичка, шаг 1
+    await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name', platform: 'bot' })); // путь новичка, шаг 1
     await refreshTutorial(ctx);
     await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return showSection(ctx, 'slime');

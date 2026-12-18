@@ -101,6 +101,7 @@ async function main() {
     clearInterval(cleanup);
     await scheduler.stop();
     await sender.stop();
+    await require('./src/services/analytics').analytics().flush(); // дослать события Amplitude (GDD §12.2)
     await database.close();
     process.exit(0);
   };

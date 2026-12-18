@@ -141,7 +141,7 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
 
   // ── Экран вдохновения ───────────────────────────────────────────────────────
   // Путь новичка (GDD §9.2, шаг 6): заглянул в ✨ Вдохновение — шаг закрыт.
-  const seen = (ctx) => database.transaction((db) => tutorial.complete(db, { userId: ctx.from.id, step: 'inspiration' }));
+  const seen = (ctx) => database.transaction((db) => tutorial.complete(db, { userId: ctx.from.id, step: 'inspiration', platform: 'bot' }));
 
   bot.callbackQuery('i:open', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -221,6 +221,8 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
       userId: ctx.from.id, typeKey, amount: p.total_amount, currency: p.currency, chargeId: p.telegram_payment_charge_id
     });
     if (!granted) return; // повтор апдейта — уже выдано
+    // Трата Stars — в аналитику (правило CLAUDE.md «Economy», GDD §12.2).
+    require('../services/analytics').analytics().track(ctx.from.id, require('../constants/analytics').EVENTS.starsSpent, { item: typeKey, stars: p.total_amount, platform: 'bot' });
     const kb = new InlineKeyboard().text(ctx.t('inspiration.btn_activate', { item: ctx.t(`item.${typeKey}`) }), `i:act:${typeKey}`)
       .row().text(ctx.t('inspiration.btn_open'), 'i:open');
     await ctx.reply(ctx.t('inspiration.bought', { item: ctx.t(`item.${typeKey}`) }), { parse_mode: 'HTML', reply_markup: kb });

@@ -3,6 +3,8 @@
 // Регистрация игрока: род и первый слайм в стартовой зоне (GDD §3.1, §9.2).
 
 const players = require('../repositories/players');
+const { firstToday } = require('../sim/analytics');
+const { dailyActive } = require('./analytics');
 const world = require('../repositories/world');
 const { SLIME_NAME } = require('../constants/sim');
 const { SLIME_NAME_PARTS, NAME_NUMBER } = require('../constants/slime-names');
@@ -34,10 +36,13 @@ async function uniqueRandomName(db, language, random) {
 /**
  * Найти или создать игрока, род и первого слайма.
  * acquisition — { source, slug } из параметра /start (acquisition.js); пишется только новому игроку.
+ * platform — 'bot' | 'web': откуда вход, для daily_active (GDD §12.2); без него — не считается.
  * @returns {{ user, house, slime, created: boolean }}
  */
-async function ensurePlayer(database, { userId, username, firstName, language, acquisition = null, random = Math.random }) {
+async function ensurePlayer(database, { userId, username, firstName, language, acquisition = null, random = Math.random, platform = null }) {
   const result = await createOrLoadPlayer(database, { userId, username, firstName, language, random });
+  // Первое действие за сутки МСК (новый игрок или /start, вход на сайт после перерыва) — daily_active (GDD §12.2).
+  if (platform && firstToday(result.user.prev_active_at, new Date())) dailyActive(result.user, platform);
   // Источник игрока — только при создании рода (GDD §12.1), после коммита и не роняя регистрацию:
   // сбой записи (например, миграция 0052 ещё не применена) — только в лог.
   if (result.created && acquisition) {

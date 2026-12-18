@@ -131,6 +131,7 @@ async function main() {
   const shutdown = async (signal) => {
     console.log(`[BOOT] ${signal}, останавливаемся…`);
     if (runner.isRunning()) await runner.stop();
+    await require('./src/services/analytics').analytics().flush(); // дослать события Amplitude (GDD §12.2)
     await database.close();
     process.exit(0);
   };

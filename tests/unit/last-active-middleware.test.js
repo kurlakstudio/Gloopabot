@@ -35,3 +35,18 @@ describe('lastActiveMiddleware', () => {
     expect(touch).not.toHaveBeenCalled();
   });
 });
+
+// Аналитика (GDD §12.2): первое действие за сутки МСК — daily_active с platform=bot, один раз.
+describe('lastActiveMiddleware: daily_active', () => {
+  const analytics = require('../../src/services/analytics');
+  afterEach(() => { analytics._set(null); jest.restoreAllMocks(); });
+  test('первое за сутки — событие и свойства игрока; не первое — ничего', async () => {
+    const tracked = [];
+    analytics._set({ track: (id, e, p) => tracked.push([id, e, p]), identify: () => {} });
+    jest.spyOn(players, 'getUser').mockResolvedValue({ user_id: 42, language: 'ru' });
+    jest.spyOn(players, 'touchActive').mockResolvedValueOnce({ firstToday: true }).mockResolvedValueOnce({ firstToday: false });
+    await run({}, { id: 42, is_bot: false, first_name: 'A' });
+    await run({}, { id: 42, is_bot: false, first_name: 'A' });
+    expect(tracked).toEqual([[42, 'daily_active', { platform: 'bot' }]]);
+  });
+});

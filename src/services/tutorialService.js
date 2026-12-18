@@ -6,6 +6,7 @@
 // шагов из обработчиков (еда, сценарий), и для шагов из воркера (сбор, сводка).
 
 const events = require('../repositories/events');
+const { EVENTS } = require('../constants/analytics');
 const players = require('../repositories/players');
 const sim = require('../sim/tutorial');
 
@@ -37,12 +38,14 @@ function nextButtons(next) {
  * следующий шаг с кнопкой; последний шаг — «путь пройден». Повтор, пропуск, пройденный путь — ничего.
  * @returns {boolean} закрылся ли шаг сейчас
  */
-async function complete(db, { userId, step, now = new Date(), notify = true, random = Math.random }) {
+async function complete(db, { userId, step, now = new Date(), notify = true, random = Math.random, platform = null }) {
   const current = await loadForUpdate(db, userId);
   if (current === null) return false;
   const r = sim.complete(current, step, now);
   if (!r.changed) return false;
   await save(db, userId, r.tutorial);
+  // Аналитика (GDD §12.2): шаг закрыт; клиент — если шаг закрыло нажатие в боте или на сайте.
+  require('./analytics').analytics().track(userId, EVENTS.tutorialStep, { step, n: sim.stepNumber(step), platform });
   const house = await players.getHouseByUser(db, userId);
   if (house) await events.addJournalEntry(db, { houseId: house.id, slimeId: null, type: 'tutorial.step', params: { step } });
   if (!notify) return true;

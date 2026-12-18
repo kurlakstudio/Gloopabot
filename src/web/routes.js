@@ -1,6 +1,8 @@
 'use strict';
 
 const express = require('express');
+const { analytics } = require('../services/analytics');
+const { EVENTS, PLATFORMS } = require('../constants/analytics');
 const players = require('../repositories/players');
 const { ensurePlayer } = require('../services/playerService');
 const { SUPPORTED_LANGUAGES, normalizeLanguage } = require('../locales');
@@ -81,7 +83,7 @@ async function loginAs(database, { id, firstName, username, acceptLanguage }) {
   const existing = await players.getUser(database, id);
   const language = existing ? existing.language : normalizeLanguage(String(acceptLanguage || '').split(',')[0]);
   return ensurePlayer(database, {
-    userId: id, username: username ?? existing?.username ?? null, firstName: firstName ?? existing?.first_name ?? null, language
+    userId: id, username: username ?? existing?.username ?? null, firstName: firstName ?? existing?.first_name ?? null, language, platform: PLATFORMS.web
   });
 }
 
@@ -106,7 +108,8 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
   api.post('/auth/telegram', wrap(async (req, res) => {
     const check = verifyWidgetData(req.body, process.env.BOT_TOKEN);
     if (!check.ok) return res.status(401).json({ error: check.reason });
-    await loginAs(database, { ...check.user, acceptLanguage: req.headers['accept-language'] });
+    const login = await loginAs(database, { ...check.user, acceptLanguage: req.headers['accept-language'] });
+    analytics().track(check.user.id, EVENTS.webLogin, { new_player: Boolean(login.created), lang: login.user.language }); // GDD §12.2
     session.setSessionCookie(res, check.user.id);
     const me = await loadMe(database, check.user.id);
     return res.json(meJson(me));
@@ -339,9 +342,12 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     if (!me) return res.status(401).json({ error: 'unauthorized' });
     if (!actions) return res.status(503).json({ error: 'no_actions' });
     try {
-      return res.json(await actions.perform(req.params.name, me, req.body || {}));
+      const out = await actions.perform(req.params.name, me, req.body || {});
+      analytics().track(me.user.user_id, EVENTS.webAction, { action: req.params.name, ok: true }); // GDD §12.2
+      return res.json(out);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
+      analytics().track(me.user.user_id, EVENTS.webAction, { action: req.params.name, ok: false, error: err.code });
       return res.status(err.status).json({ error: err.code, ...(err.key ? { key: err.key } : {}), ...err.details });
     }
   }));

@@ -7,6 +7,8 @@
 // починка) выключает АФК и сбрасывает простой — как manual-takeover в боте.
 
 const players = require('../repositories/players');
+const { dailyActive } = require('../services/analytics');
+const { PLATFORMS } = require('../constants/analytics');
 const items = require('../repositories/items');
 const world = require('../repositories/world');
 const hex = require('../sim/hex');
@@ -562,16 +564,16 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       return { autoRenew: on };
     },
     // Заглянул в «✨ Вдохновение» на сайте — шаг пути закрыт (как i:open у бота).
-    inspiration_seen: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'inspiration' })) }),
+    inspiration_seen: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'inspiration', platform: 'web' })) }),
     // Имя слайма — форма вместо текстового ввода бота; закрывает первый шаг пути (GDD §9.2).
     slime_rename: async (slime, body, me) => {
       const name = normalizeSlimeName(String(body.name ?? ''));
       if (!name) throw new ActionError('bad_name', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }, 400, 'slime.rename_invalid');
       if (!(await players.renameSlime(database, slime.id, name))) throw new ActionError('name_taken', { name }, 409, 'slime.rename_taken');
-      await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name' }));
+      await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name', platform: 'web' }));
       return { name };
     },
-    tutorial_keep_name: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name' })) }),
+    tutorial_keep_name: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name', platform: 'web' })) }),
     tutorial_skip: async (slime, body, me) => ({ skipped: await database.transaction((db) => tutorialService.skip(db, me.user.user_id)) }),
     // Сводка по запросу (GDD §8.1): собирается сейчас; текст — в ответе, следующая плановая — как обычно.
     digest_now: async (slime, body, me) => ({ text: await database.transaction((db) => need(digest, 'no_digest').sendDigest(db, me.user.user_id, { enqueue: false })) }),
@@ -631,7 +633,8 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     const slime = body.slimeId != null ? slimes.find((s) => Number(s.id) === Number(body.slimeId)) : slimes.find((s) => s.id === user.selected_slime_id) || slimes[0];
     if (!slime) throw new ActionError('not_found', {}, 404);
     // Игрок что-то нажал: last_active_at — не чаще раза в минуту (GDD §13.4), как у кнопок бота.
-    await players.touchActive(database, user.user_id);
+    const { firstToday } = await players.touchActive(database, user.user_id);
+    if (firstToday) dailyActive(user, PLATFORMS.web); // daily_active (GDD §12.2)
     if (MANUAL.has(name)) await takeover(slime);
     try {
       const result = await handler(slime, body, { user, house });

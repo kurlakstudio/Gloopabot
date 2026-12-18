@@ -161,12 +161,14 @@
   Повтор: `WEB_SESSION_SECRET=… DATABASE_URL=… node scripts/sse-load.js --url <адрес> --clients 1000 --events 20 --pid <pid>`.
 - **Heroku**: `app.json` знает переменные сайта (`WEB_SESSION_SECRET` генерируется, `BOT_USERNAME`,
   `SITE_HOST`); сборка фронта — уже в `heroku-postbuild`. Прода пока нет — выкладка на Heroku за владельцем.
-- **Amplitude**: в проекте нет ни одного события (ни у бота, ни у сайта), а GDD §12 был пуст — код по
-  правилам не пишется. Предложение событий — GDD §12.2 (`daily_active` с `platform`, `web_login`,
-  `web_action`, `stars_spent`, `tutorial_step`, отправка с сервера) — ждёт владельца.
+- **Amplitude** (GDD §12.2, утверждено 2026-12-18): `src/services/analytics.js` шлёт с сервера пять
+  событий — `daily_active` (`platform` bot/web, раз в сутки МСК: `players.touchActive` и `upsertUser`
+  возвращают прошлую отметку `last_active_at`), `web_login` (`new_player`, `lang`), `web_action` (каждое
+  `POST /api/action`, `ok`, код ошибки), `stars_spent` (оплата вдохновения), `tutorial_step`. Без
+  `AMPLITUDE_API_KEY` ничего не шлёт; при остановке бот и воркер досылают очередь.
 - **Отчёт тестерам** — черновик памятки [testers.md](testers.md): адрес, вход, что посмотреть, как
   сообщить о баге (куда — `TBD`, впишет владелец).
-- Осталось до ✅: утвердить §12.2 и сделать события; разослать памятку; Heroku — когда будет прод.
+- Осталось до ✅: разослать памятку (вписать, куда слать баги); Heroku — когда будет прод.
 
 ### Этап 1 — что сделано (2026-12-12)
 

@@ -149,7 +149,11 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 5, quality: 3 });
       await items.addToInventory(database, slime.id, { typeKey: 'wood', quantity: 6, quality: 3 });
       await items.addGear(database, slime.id, { typeKey: 'club', durability: 20, quality: 3 });
+      analytics._set({ track: (id, e, p) => tracked.push([Number(id), e, p]), identify: () => {} });
     });
+    const tracked = [];
+    const analytics = require('../../src/services/analytics');
+    afterAll(() => analytics._set(null));
 
     test('путь новичка на первом шаге: ремесло и снаряжение — too_early с номером шага; еда и сбор открыты', async () => {
       const craft = await post('craft', { recipe: 'club' });
@@ -190,6 +194,16 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await post('gather', { resource: 'DROP TABLE' })).status).toBe(400);
       expect((await post('gather', { resource: 'gold' })).body.error).toBe('not_here');
       expect((await request(app).post('/api/action/sleep')).status).toBe(401);
+    });
+
+    test('аналитика (GDD §12.2): каждое действие с сайта — web_action с кодом ошибки; первое за сутки — daily_active с platform=web, один раз', () => {
+      const mine = tracked.filter(([id]) => id === USER);
+      expect(mine).toEqual(expect.arrayContaining([
+        [USER, 'web_action', { action: 'craft', ok: false, error: 'too_early' }],
+        [USER, 'web_action', { action: 'sleep', ok: false, error: 'not_tired' }],
+        [USER, 'web_action', { action: 'dance', ok: false, error: 'unknown_action' }]
+      ]));
+      expect(mine.filter(([, e]) => e === 'daily_active')).toEqual([[USER, 'daily_active', { platform: 'web' }]]);
     });
 
     test('надеть и снять — мгновенно; починка — занятие; еда — съедена и слот занят', async () => {
