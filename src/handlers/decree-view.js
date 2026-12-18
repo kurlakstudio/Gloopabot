@@ -26,4 +26,26 @@ async function decreeLine(db, ctx, slime, now = new Date()) {
   return decreeLineOf(ctx, await decreeService.statusFor(db, slime, now));
 }
 
-module.exports = { decreeLine, decreeLineOf, decreeName };
+/**
+ * Описание действующего указа для экрана «📜 Указ» (GDD §3.15.4): что делают слаймы, по шагам,
+ * когда пропускают, и насколько род близок к цели (progress — decreeService.progressFor).
+ */
+function decreeAbout(ctx, kind, progress = null) {
+  const params = {
+    cells: DECREES.maxCells, food: DECREES.foodGoal, materials: DECREES.materialsGoal,
+    recheck: DECREES.rallyRecheckMinutes, skip: DECREES.skipMinutes
+  };
+  const lines = [ctx.t(`decree.about_${kind}`, params)];
+  if (progress?.goal && 'food' in progress) {
+    lines.push('', ctx.t('decree.progress_food', { n: progress.food, goal: progress.goal }));
+  } else if (progress?.stock) {
+    const list = Object.entries(progress.stock).map(([k, n]) => `${ctx.t(`item.${k}`)} ${n}/${progress.goal}`).join(' · ');
+    lines.push('', ctx.t('decree.progress_materials', { list }));
+  } else if (progress && 'sites' in progress) {
+    lines.push('', ctx.t('decree.progress_build', { n: progress.sites }));
+  }
+  if (kind !== 'rally') lines.push('', ctx.t('decree.about_skip', params));
+  return lines.join('\n');
+}
+
+module.exports = { decreeLine, decreeLineOf, decreeName, decreeAbout };

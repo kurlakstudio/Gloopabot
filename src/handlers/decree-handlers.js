@@ -12,7 +12,7 @@ const decreeService = require('../services/decreeService');
 const coords = require('../sim/coords');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
-const { decreeName } = require('./decree-view');
+const { decreeName, decreeAbout } = require('./decree-view');
 const { DECREES } = require('../constants/decrees');
 
 function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
@@ -43,6 +43,8 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     const lines = [ctx.t('decree.title'), ''];
     if (d) {
       lines.push(ctx.t(d.kind === 'rally' && d.point ? 'decree.current_rally' : 'decree.current', { name: decreeName(ctx, d.kind), ...(d.point ? coords.params(d.point) : {}) }));
+      // Что делает действующий указ и по какому алгоритму (GDD §3.15.4).
+      lines.push('', decreeAbout(ctx, d.kind, await decreeService.progressFor(database, house.id, d.kind)));
     } else lines.push(ctx.t('decree.none'));
     const wait = await decreeService.nextIssueAt(database, house.id, now);
     if (wait) lines.push(ctx.t('decree.cooldown', { left: untilText(wait, now) }));

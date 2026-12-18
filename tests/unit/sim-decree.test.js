@@ -4,7 +4,7 @@
 const behavior = require('../../src/sim/behavior');
 const autoplay = require('../../src/sim/autoplay');
 const digest = require('../../src/sim/digest');
-const { decreeLineOf } = require('../../src/handlers/decree-view');
+const { decreeLineOf, decreeAbout } = require('../../src/handlers/decree-view');
 const { translate } = require('../../src/locales');
 const { AFK } = require('../../src/constants/afk');
 const { DECREES } = require('../../src/constants/decrees');
@@ -143,6 +143,43 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
     expect(decreeLineOf(t, { kind: 'build', status: 'manual' })).toContain('АФК');
     expect(decreeLineOf(t, { kind: 'rally', point: { q: 2, r: -1 }, status: 'ready' })).toMatch(/^📜 Указ: 📍 Сбор \(клетка /);
     expect(decreeLineOf(ctx('en'), { kind: 'materials', status: 'busy' })).toBe('📜 Decree: 🪵 Building materials — carrying it out');
+  });
+
+  test('описание действующего указа: алгоритм по шагам, запас к цели, строка про пропуск (RU/EN)', () => {
+    const t = ctx('ru');
+    const build = decreeAbout(t, 'build', { sites: 2 });
+    expect(build).toContain('Что делают:');
+    expect(build).toContain(`не дальше ${DECREES.maxCells} клеток`);
+    expect(build).toContain('4. Иначе добывает недостающее сам');
+    expect(build).toContain('стройплощадок у рода — 2');
+    expect(build).toContain(`через ${DECREES.skipMinutes} мин`);
+    expect(decreeAbout(t, 'food', { food: 40, goal: 100 })).toContain('еды на складах рода — 40/100');
+    expect(decreeAbout(t, 'materials', { stock: { wood: 120, stone: 40, clay: 0 }, goal: 200 }))
+      .toContain('🪵 Древесина 120/200 · 🪨 Камень 40/200 · 🧱 Глина 0/200');
+    const rally = decreeAbout(t, 'rally', null);
+    expect(rally).toContain(`раз в ${DECREES.rallyRecheckMinutes} мин`);
+    expect(rally).not.toContain('Выше указа'); // у сбора нет пропуска
+    expect(decreeAbout(t, 'food')).not.toContain('Сейчас'); // без запаса — без строки
+    for (const kind of DECREES.kinds) {
+      expect(decreeAbout(ctx('en'), kind)).toContain('What they do:');
+      expect(decreeAbout(ctx('en'), kind)).not.toMatch(/decree\.[a-z_]|\{\{/);
+    }
+  });
+
+  test('перерыв между указами выключен на время теста: nextIssueAt — null без запроса к базе (GDD §3.15.1)', async () => {
+    const decreeService = require('../../src/services/decreeService');
+    const db = { query: jest.fn(async () => ({ rows: [{ decree_changed_at: NOW }] })) };
+    expect(DECREES.changeCooldownHours).toBe(0);
+    expect(await decreeService.nextIssueAt(db, 1, NOW)).toBeNull();
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  test('справочник «Страна»: без перерыва — ни «0 ч», ни пустого шаблона', () => {
+    const { guideView } = require('../../src/views/guideView');
+    for (const lang of ['ru', 'en']) {
+      const realm = guideView(lang).find((s) => s.key === 'realm').text;
+      expect(realm).not.toMatch(/\{\{|в 0 ч|every 0 h/);
+    }
   });
 
   test('у каждой причины пропуска есть текст на обоих языках', () => {

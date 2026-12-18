@@ -13,6 +13,7 @@ const { createAfkService } = require('../../src/services/afkService');
 const { createScheduler } = require('../../src/worker/scheduler');
 const { ensurePlayer } = require('../../src/services/playerService');
 const decreeService = require('../../src/services/decreeService');
+const { DECREES } = require('../../src/constants/decrees');
 const houseService = require('../../src/services/houseService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerRealmHandlers } = require('../../src/handlers/realm-handlers');
@@ -136,11 +137,21 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(await decreeService.getDecree(database, me.house_id)).toMatchObject({ kind: 'materials' });
     expect(ctx.out.edits.at(-1).text).toContain('🪵 Стройматериалы');
     expect(buttons(ctx.out.edits.at(-1).extra)).toContain('dc:x');
+    // Описание действующего указа: что делают, алгоритм, запас на складах (GDD §3.15.4).
+    expect(ctx.out.edits.at(-1).text).toContain('Что делают:');
+    expect(ctx.out.edits.at(-1).text).toContain('Сейчас на складах рода: 🪵 Древесина 0/200');
 
-    // Перерыв между указами — отказ, указ прежний.
-    await bot.sendCallback(ctx, 'dc:k:food');
-    expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true, text: expect.stringContaining('раза в час') });
-    expect((await decreeService.getDecree(database, me.house_id)).kind).toBe('materials');
+    if (DECREES.changeCooldownHours > 0) {
+      // Перерыв между указами — отказ, указ прежний.
+      await bot.sendCallback(ctx, 'dc:k:food');
+      expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true, text: expect.stringContaining('раза в час') });
+      expect((await decreeService.getDecree(database, me.house_id)).kind).toBe('materials');
+    } else {
+      // Перерыв выключен на время теста (GDD §3.15.1) — указ меняется сразу.
+      await bot.sendCallback(ctx, 'dc:k:food');
+      expect((await decreeService.getDecree(database, me.house_id)).kind).toBe('food');
+      expect(ctx.out.edits.at(-1).text).toContain('еды на складах рода — 0/100');
+    }
 
     // Отменить — всегда.
     await bot.sendCallback(ctx, 'dc:x');

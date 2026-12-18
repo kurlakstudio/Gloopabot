@@ -110,10 +110,10 @@ const SECTIONS = Object.freeze({
     sleepAt: AFK.sleepAtFatigue
   }),
   // Страна и титулы (GDD §3.8.3–3.8.5): числа — из констант налога, войны и науки.
-  realm: () => ({
+  realm: (t) => ({
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
     holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
-    decreeCells: DECREES.maxCells, decreeHours: DECREES.changeCooldownHours, decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
+    decreeCells: DECREES.maxCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes })

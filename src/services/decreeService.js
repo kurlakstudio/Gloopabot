@@ -46,6 +46,7 @@ async function isRuler(db, houseId) {
 
 /** Когда можно издать следующий указ (перерыв DECREES.changeCooldownHours) или null — можно сейчас. */
 async function nextIssueAt(db, houseId, now = new Date()) {
+  if (!(DECREES.changeCooldownHours > 0)) return null; // перерыв выключен (на время теста)
   const { rows: [h] } = await db.query('SELECT decree_changed_at FROM houses WHERE id = $1', [houseId]);
   if (!h?.decree_changed_at) return null;
   const at = new Date(new Date(h.decree_changed_at).getTime() + DECREES.changeCooldownHours * HOUR_MS);
@@ -358,7 +359,24 @@ async function toggleExempt(db, slimeId) {
   return Boolean(s?.decree_exempt);
 }
 
+/**
+ * Насколько род близок к цели указа (GDD §3.15.4) — для экрана «📜 Указ».
+ * @returns {null|{ food, goal }|{ stock: {wood,stone,clay}, goal }|{ sites }}
+ */
+async function progressFor(db, houseId, kind) {
+  if (kind === 'food') return { food: foodTotal(await houseStock(db, houseId)), goal: DECREES.foodGoal };
+  if (kind === 'materials') {
+    const stock = await houseStock(db, houseId);
+    return { stock: Object.fromEntries(DECREES.materials.map((r) => [r, Number(stock[r] || 0)])), goal: DECREES.materialsGoal };
+  }
+  if (kind === 'build') {
+    const { rows: [r] } = await db.query("SELECT count(*)::int AS n FROM buildings WHERE house_id = $1 AND status = 'site'", [houseId]);
+    return { sites: r.n };
+  }
+  return null;
+}
+
 module.exports = {
-  DecreeError, getDecree, activeDecree, isRuler, nextIssueAt, issue, cancel, rallyPoints, planFor, statusFor, busyByDecree, toggleExempt,
+  DecreeError, progressFor, getDecree, activeDecree, isRuler, nextIssueAt, issue, cancel, rallyPoints, planFor, statusFor, busyByDecree, toggleExempt,
   realmCells, houseStock
 };
