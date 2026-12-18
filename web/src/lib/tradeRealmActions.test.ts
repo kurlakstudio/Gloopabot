@@ -20,7 +20,7 @@ describe('действия торга и страны', () => {
     expect(actionLabel(t, { name: 'realm_release', houseId: 2, houseName: null })).toBe('🚪 Отпустить «безфамильный»');
     expect(actionLabel(t, { name: 'pvp_turn', action: 'melee' })).toBe('💥 Натиск');
     expect(actionLabel(t, { name: 'pvp_attack', targetId: 1, targetName: 'Враг', outlaw: true })).toBe('☠️ ⚔️ Враг');
-    expect(actionLabel(t, { name: 'banditry', buildingId: 1, kind: 'storage' })).toBe('🗡 Разграбить: Склад рода');
+    expect(actionLabel(t, { name: 'banditry', buildingId: 1, kind: 'storage' })).toBe('🗡 Разграбить: Склад');
   });
 
   test('тела запросов: лот с количеством, выставить, ставка днями, квест с целью, присяга с именем, ход', () => {
