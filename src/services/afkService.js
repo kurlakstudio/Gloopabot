@@ -415,7 +415,8 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       if (!err.code) throw err;
       const note = { key: 'afk.fail_start', params: { reason: err.code } };
       let kept = prevNote;
-      if (shouldNotify(note, prevNote, now, false)) {
+      // Указ не начался — молча (GDD §3.15.3): слайм просто вернётся к своим делам.
+      if (!decision.decree && shouldNotify(note, prevNote, now, false)) {
         await notifyOwner(database, slime, note);
         kept = { sig: noteSig(note), at: now.toISOString() };
       }

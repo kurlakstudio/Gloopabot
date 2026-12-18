@@ -15,6 +15,7 @@ const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
 const gathering = require('../sim/gathering');
 const { DECREES } = require('../constants/decrees');
+const { BUILDINGS } = require('../constants/buildings');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
@@ -258,6 +259,9 @@ async function buildPlan(db, slime, w) {
   const sites = rows.filter((b) => territories.has(Number(b.territory_id))).map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
   if (!sites.length) return { skip: 'no_sites' };
   let reason = 'too_far';
+  // Строить берётся только тот, у кого хватает практики для этой постройки (баг 2026-12-18:
+  // «не смог начать дело (builder_skill)» каждые 30 мин) — иначе он сносит и добывает нужное.
+  const practice = w.mastered.has('construction') ? (await items.getSkill(db, slime.id, 'construction')).practice : 0;
   for (const site of sites) {
     if (hex.distance(site, slime) > DECREES.maxCells) break;
     const stock = await land.siteStock(db, site.id);
@@ -268,11 +272,15 @@ async function buildPlan(db, slime, w) {
     if (carrying) {
       return scenario(`decree:build:d:${site.id}`, 'build', [{ type: 'go', to: site }, { type: 'deliver' }]);
     }
-    if (hasStock && w.mastered.has('construction')) {
+    const canBuild = w.mastered.has('construction') && practice >= BUILDINGS[site.kind].builder;
+    if (hasStock && canBuild) {
       return scenario(`decree:build:b:${site.id}`, 'build', [{ type: 'go', to: site }, { type: 'build' }]);
     }
     const needed = Object.entries(need).filter(([, n]) => n > 0);
-    if (!needed.length) { reason = hasStock ? 'not_mastered' : 'nothing_to_do'; continue; }
+    if (!needed.length) {
+      reason = !hasStock ? 'nothing_to_do' : w.mastered.has('construction') ? 'builder_skill' : 'not_mastered';
+      continue;
+    }
     // Со складов рода: ближайший склад, где есть хоть что-то нужное.
     const st = w.storages.filter((s) => needed.some(([k]) => s.counts[k] > 0)).sort(near(slime))[0];
     if (st && hex.distance(st, slime) <= DECREES.maxCells) {
@@ -303,7 +311,7 @@ async function buildPlan(db, slime, w) {
 /**
  * Что делать слайму по указу рода (GDD §3.15). @returns {null — указа нет |
  *   { kind, skip: reason } | { kind, rally: {q,r} } | { kind, scenario, targets }}
- * reason: exempt | not_mastered | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | nothing_to_do
+ * reason: exempt | not_mastered | builder_skill | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | nothing_to_do
  * canCarry(resource) — влезет ли в сумку ещё единица (иначе слайм ходил бы впустую туда-обратно).
  */
 async function planFor(db, slime, { mastered, counts = {}, afkState = null, now = new Date(), canCarry = () => true }) {

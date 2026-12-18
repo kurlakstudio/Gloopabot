@@ -34,6 +34,7 @@ const MIN = 60 * 1000;
 describeDb('указы правителя (PostgreSQL)', () => {
   let clock;
   let afk;
+  let activity;
   let scheduler;
   let bot;
   let territories; // [{ id, clay: {q,r}, other: {q,r} }] — ничьи территории с клетками глины
@@ -66,7 +67,7 @@ describeDb('указы правителя (PostgreSQL)', () => {
   beforeEach(() => {
     clock = createFakeClock(NEUTRAL_TIME);
     const movement = createMovementService({ database, clock });
-    const activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
+    activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
     const combat = createCombatService({ database, clock });
     afk = createAfkService({ database, clock, movement, activity, combat });
     scheduler = createScheduler({
@@ -236,5 +237,60 @@ describeDb('указы правителя (PostgreSQL)', () => {
     await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
     const plan = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction']), now: clock.now() });
     expect(plan).toEqual({ kind: 'build', skip: 'no_sites' });
+  });
+
+  /** Стройплощадка «Кожевни» (нужна практика «Строительства» 20) на клетке слайма; stock — снесённое. */
+  async function tannerySite(owner, stock) {
+    const b = await land.createBuilding(database, { territoryId: owner.territory.id, q: owner.q, r: owner.r, kind: 'tannery', houseId: owner.house_id });
+    for (const [k, n] of Object.entries(stock)) await land.addSiteStock(database, b.id, k, n);
+    return b;
+  }
+  const setConstruction = (slime, practice) =>
+    items.saveSkill(database, slime.id, 'construction', { practice, manual_successes: 5, mastered_at: clock.now() }, clock.now());
+
+  test('🏗 Стройка: мало практики «Строительства» для постройки — строить не берётся, пропуск с причиной (баг 2026-12-18)', async () => {
+    const me = await ruler(6);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    await tannerySite(me, { wood: 40, stone: 20, hide: 10 }); // всё снесено — осталось строить
+    await setConstruction(me, 5);
+    const mastered = new Set(['foraging', 'construction']);
+    expect(await decreeService.planFor(database, me, { mastered, now: clock.now() })).toEqual({ kind: 'build', skip: 'builder_skill' });
+    const st = await decreeService.statusFor(database, { ...(await players.getSlime(database, me.id)), afk: true }, clock.now());
+    expect(st).toMatchObject({ status: 'skip', reason: 'builder_skill' });
+    // Регрессия: практики хватает — строит.
+    await setConstruction(me, 25);
+    const plan = await decreeService.planFor(database, me, { mastered, now: clock.now() });
+    expect(plan.scenario.id).toMatch(/^decree:build:b:/);
+  });
+
+  test('🏗 Стройка в АФК слабым строителем — без «не смог начать дело (builder_skill)», слайм живёт своим сценарием', async () => {
+    const me = await ruler(0);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    // Как на стенде — /admin_build_site; повтор — та же стройка.
+    const r1 = await database.transaction((db) => require('../../src/services/adminBuildSiteService').placeFullSite(db, me.id));
+    const r2 = await database.transaction((db) => require('../../src/services/adminBuildSiteService').placeFullSite(db, me.id));
+    expect(r1).toMatchObject({ ok: true, created: true });
+    expect(r2).toMatchObject({ ok: true, created: false, siteId: r1.siteId });
+    expect(await land.siteStock(database, r1.siteId)).toEqual({ wood: 40, stone: 20, hide: 10 });
+    await setConstruction(me, 5);
+    await afkOn(me);
+    await run(3 * 60, 5);
+    expect((await outbox(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(0);
+    expect(String((await players.getSlime(database, me.id)).afk_state?.scenario_id || '')).not.toMatch(/^decree:/);
+  });
+
+  test('указ в АФК не начался — молча пропуск, без заметки игроку (GDD §3.15.3)', async () => {
+    const me = await ruler(3);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    await tannerySite(me, { wood: 40, stone: 20, hide: 10 });
+    await setConstruction(me, 25);
+    const err = Object.assign(new Error('nope'), { code: 'nothing_to_build' });
+    const spy = jest.spyOn(activity, 'startBuild').mockRejectedValue(err);
+    await afkOn(me);
+    await run(2 * 60, 5);
+    expect(spy).toHaveBeenCalled();
+    expect((await outbox(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(0);
+    expect((await players.getSlime(database, me.id)).afk_state?.decree_skip_until).toBeTruthy();
+    spy.mockRestore();
   });
 });
