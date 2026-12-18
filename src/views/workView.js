@@ -86,8 +86,9 @@ function fightOf(slime) {
   return {
     monster: a.monster, round: a.round, monsterHp: Math.max(0, a.monster_hp), monsterMax: a.monster_max || MONSTERS[a.monster]?.hp || a.monster_hp,
     boss: a.raid_boss_id ? Number(a.raid_boss_id) : null, afk: Boolean(a.afk), tactic: a.tactic || null,
-    last: a.last ? { me: a.last.slimeAction, it: a.last.monsterAction, dealt: a.last.damageToMonster, taken: a.last.damageToSlime } : null,
-    turnUntil: a.turn_until || null, turnSeconds: COMBAT.manualTurnSeconds
+    last: a.last ? { me: a.last.slimeAction, it: a.last.monsterAction, dealt: a.last.damageToMonster, taken: a.last.damageToSlime, wanted: a.last.wanted || null } : null,
+    turnUntil: a.turn_until || null, turnSeconds: COMBAT.manualTurnSeconds,
+    staminaCost: { ...COMBAT.staminaCost } // ход дороже остатка ⚡ заменяется блоком (GDD §3.12.2)
   };
 }
 

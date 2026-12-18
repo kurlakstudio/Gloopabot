@@ -227,6 +227,29 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(result.loot.length).toBeGreaterThan(0);
   });
 
+  test('баг-репорт 2026-12-15: кончилась выносливость — натиск заменён блоком, экран боя это говорит и показывает ⚡', async () => {
+    const { renderFight } = require('../../src/handlers/fight-view');
+    const { translate } = require('../../src/locales');
+    const slime = await slimeAt(meadow);
+    const started = await hunt(combat, slime.id);
+    expect(started.stamina).toBeGreaterThan(0);
+    expect(started.staminaMax).toBeGreaterThan(0);
+    await database.query('UPDATE slimes SET stamina = 1, stamina_at = $2, hp = 50, hp_at = $2 WHERE id = $1', [slime.id, clock.now()]);
+    const res = await combat.act(slime.id, 'melee');
+    expect(res.round.slimeAction).toBe('block');
+    expect(res.round.wanted).toBe('melee');
+    if (res.outcome === 'continue') {
+      expect(res.stamina).toBeLessThan(COMBAT.staminaCost.melee);
+      const s = await players.getSlime(database, slime.id);
+      expect(s.activity.last.wanted).toBe('melee'); // сайт берёт прошлый раунд из занятия
+      const t = (k, p) => translate('ru', k, p);
+      const { text } = renderFight(t, { ...res, monster: s.activity.monster, name: s.name });
+      expect(text).toContain(t('fight.no_stamina', { action: t('fight.act_melee') }));
+      expect(text).toContain('⚡ 0/');
+      expect(text).toContain(t('fight.low_stamina', { attack: COMBAT.staminaCost.melee, block: COMBAT.staminaCost.block }));
+    }
+  });
+
   test('освоил боевой навык в ручном бою — отдельное сообщение-поздравление (строку в экране боя стирает следующий раунд)', async () => {
     const slime = await slimeAt(meadow);
     await hunt(combat, slime.id);

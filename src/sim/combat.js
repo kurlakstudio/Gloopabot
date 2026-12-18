@@ -43,7 +43,8 @@ function affordableAction(action, stamina) {
  * @param {object} p
  * @param {{action, practice, weaponBonus, armor, stamina}} p.slime
  * @param {{key, action}} p.monster
- * @returns {{slimeAction, monsterAction, damageToMonster, damageToSlime, staminaSpent}}
+ * @returns {{slimeAction, monsterAction, damageToMonster, damageToSlime, staminaSpent, wanted?}}
+ *   wanted — выбранный ход, если на него не хватило выносливости и слайм ушёл в блок.
  */
 function resolveRound({ slime, monster }) {
   const m = MONSTERS[monster.key];
@@ -56,7 +57,8 @@ function resolveRound({ slime, monster }) {
     monsterAction: monster.action,
     damageToMonster: Math.max(1, Math.round(toMonster)),
     damageToSlime: m.damage > 0 ? Math.max(1, Math.round(toSlime)) : 0, // пень (урон 0) не бьёт вовсе
-    staminaSpent: COMBAT.staminaCost[slimeAction]
+    staminaSpent: COMBAT.staminaCost[slimeAction],
+    ...(slimeAction !== slime.action ? { wanted: slime.action } : {})
   };
 }
 

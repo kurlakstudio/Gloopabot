@@ -34,6 +34,18 @@ describe('бой (GDD §3.12)', () => {
       slime: { action: 'melee', practice: 0, stamina: 0 }, monster: { key: 'slug_beetle', action: 'ranged' }
     });
     expect(r.slimeAction).toBe('block');
+    expect(r.wanted).toBe('melee'); // экран боя скажет, что натиск заменён блоком
+  });
+
+  test('регрессия: хватает выносливости — ход как выбран, без пометки wanted', () => {
+    const r = combat.resolveRound({
+      slime: { action: 'ranged', practice: 0, stamina: COMBAT.staminaCost.ranged }, monster: { key: 'slug_beetle', action: 'melee' }
+    });
+    expect(r.slimeAction).toBe('ranged');
+    expect(r.staminaSpent).toBe(COMBAT.staminaCost.ranged);
+    expect(r).not.toHaveProperty('wanted');
+    const b = combat.resolveRound({ slime: { action: 'block', practice: 0, stamina: 0 }, monster: { key: 'slug_beetle', action: 'melee' } });
+    expect(b).not.toHaveProperty('wanted');
   });
 
   test('повадка: при броске ниже 60 % монстр выбирает любимое действие', () => {

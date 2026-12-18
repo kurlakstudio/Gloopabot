@@ -149,12 +149,14 @@ export type FightAction = 'melee' | 'ranged' | 'block' | 'flee';
 /** Бой с монстром (занятие fight) — из read-модели 🔨 Дела. */
 export interface FightBlock {
   monster: string; round: number; monsterHp: number; monsterMax: number; boss: number | null; afk: boolean; tactic: string | null;
-  last: { me: FightAction; it: FightAction; dealt: number; taken: number } | null; turnUntil: string | null; turnSeconds: number;
+  last: { me: FightAction; it: FightAction; dealt: number; taken: number; wanted: FightAction | null } | null; turnUntil: string | null; turnSeconds: number;
+  /** Цена ходов в ⚡: не хватает — слайм ставит блок (GDD §3.12.2). */
+  staminaCost: { melee: number; ranged: number; block: number };
 }
 
 /** Ответ действий hunt / raid / fight_turn: как сообщение боя у бота. */
 export interface FightResult {
-  found: boolean; outcome: 'start' | 'continue' | 'win' | 'fled' | 'dead' | 'raid_over'; monster: string | null; round: { slimeAction: FightAction; monsterAction: FightAction; damageToMonster: number; damageToSlime: number } | null;
+  found: boolean; outcome: 'start' | 'continue' | 'win' | 'fled' | 'dead' | 'raid_over'; monster: string | null; round: { slimeAction: FightAction; monsterAction: FightAction; damageToMonster: number; damageToSlime: number; wanted?: FightAction } | null;
   activity: { round: number; monsterHp: number; monsterMax: number | null; turnUntil: string | null } | null; hp: number | null; hpMax: number | null;
   loot: { typeKey: string; quantity: number }[]; lost: { typeKey: string; quantity: number }[]; worn: { typeKey: string; from: number; to: number }[]; mastered: string[];
   bossMet: boolean; sneaked: string | null; minutes: number | null;

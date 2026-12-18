@@ -203,6 +203,18 @@ function parseHpArgs(arg) {
 }
 
 /**
+ * Аргумент /admin_stamina: выносливость 0..ADMIN_HP_MAX, пусто — 0.
+ * @returns {number|null}
+ */
+function parseStaminaArgs(arg) {
+  const a = String(arg || '').trim();
+  if (!a) return 0;
+  if (!/^\d+$/.test(a)) return null;
+  const n = Number(a);
+  return n <= ADMIN_HP_MAX ? n : null;
+}
+
+/**
  * Аргумент /admin_slimes: сколько слаймов должно быть в роду, 2..NEXT_SLIME.maxSlimes (по умолчанию 2).
  * @returns {number|null} null — неверный аргумент
  */
@@ -659,6 +671,33 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t('admin.hp_done', { n: hp, max: needs.maxStats(slime.food_slots, now).hp }));
   }));
 
+  // /admin_stamina [n] — у выбранного (живого) слайма выносливость ровно n, не выше максимума (по умолчанию 0):
+  // проверить экран боя без сил — ⚡ в строке, «не хватило выносливости» и «только блок» (баг-репорт 2026-12-15).
+  // Можно и посреди боя: следующий ход считает выносливость от этой отметки.
+  bot.command('admin_stamina', adminOnly(async (ctx) => {
+    const n = parseStaminaArgs(ctx.match);
+    if (n === null) {
+      await ctx.reply(ctx.t('admin.stamina_usage', { max: ADMIN_HP_MAX }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id ? await players.getSlime(database, user.selected_slime_id) : null;
+    if (!slime) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    if (slime.state === 'dead') {
+      await ctx.reply(ctx.t('admin.hp_dead'));
+      return;
+    }
+    const now = new Date();
+    const max = needs.maxStats(slime.food_slots, now).stamina;
+    const stamina = Math.min(n, max);
+    await players.updateSlimeNeeds(database, slime.id, { stamina, stamina_at: now });
+    logAdminAction(ctx, 'stamina', { slimeId: slime.id, stamina });
+    await ctx.reply(ctx.t('admin.stamina_done', { n: stamina, max }));
+  }));
+
   // /admin_slimes [n] — в роду вызвавшего не меньше n слаймов (по умолчанию 2): недостающие рождаются
   // в случайной клетке стартовой зоны, выбранный не меняется; хватает — «уже». Проверить переключатель
   // слаймов и его отметки (GDD §8.6) без порога нового слайма.
@@ -958,4 +997,4 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   }));
 }
 
-module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseStacksArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly };
+module.exports = { registerAdminHandlers, parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseStacksArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseStaminaArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly };

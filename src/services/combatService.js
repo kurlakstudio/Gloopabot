@@ -122,7 +122,7 @@ function createCombatService({ database, clock, rng = null }) {
       round: 1, last: null, afk, tactic, started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(afk)).toISOString()
     };
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
-    return { activity, hp: v.hp, hpMax: v.max.hp };
+    return { activity, hp: v.hp, hpMax: v.max.hp, stamina: v.stamina, staminaMax: v.max.stamina };
   }
 
   /**
@@ -248,7 +248,7 @@ function createCombatService({ database, clock, rng = null }) {
       payload: {
         key: r.bossMet ? 'hunt.found_boss' : r.sneaked ? 'hunt.found_sneaked' : 'hunt.found', slimeId: slime.id,
         params: { name: slime.name }, keys: { monster: `monster.${monster}`, ...sneakKeys },
-        fight: { outcome: 'start', activity: r.activity, monster, hp: r.hp, hpMax: r.hpMax }
+        fight: { outcome: 'start', activity: r.activity, monster, hp: r.hp, hpMax: r.hpMax, stamina: r.stamina, staminaMax: r.staminaMax }
       }
     });
   }
@@ -280,7 +280,7 @@ function createCombatService({ database, clock, rng = null }) {
         started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(false)).toISOString()
       };
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
-      return { activity, hp: v.hp, hpMax: v.max.hp };
+      return { activity, hp: v.hp, hpMax: v.max.hp, stamina: v.stamina, staminaMax: v.max.stamina };
     });
   }
 
@@ -326,7 +326,7 @@ function createCombatService({ database, clock, rng = null }) {
       if (fled) {
         await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
         await journal(db, slime, 'fight.fled', { monster: act.monster });
-        return { outcome: 'fled', hp, hpMax: v.max.hp, mastered };
+        return { outcome: 'fled', hp, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
       }
       // Неудачное бегство — пропуск раунда: монстр бьёт без ответа.
       const dmg = m.damage > 0 ? Math.max(1, Math.round(m.damage - bonus.armor)) : 0; // пень не бьёт
@@ -361,7 +361,7 @@ function createCombatService({ database, clock, rng = null }) {
           loot = mine ? [{ typeKey: res === GAME.resource ? GAME.rewardItem : res, quantity: mine }] : [];
         }
         await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
-        return { outcome: boss ? 'win' : 'raid_over', round, loot, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
+        return { outcome: boss ? 'win' : 'raid_over', round, loot, hp: Math.max(1, hp), hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
       }
       monsterHp = boss.hp;
     }
@@ -402,19 +402,19 @@ function createCombatService({ database, clock, rng = null }) {
         houseId: owner.house_id, slimeId: slime.id, type: 'fight.win', params: { monster: act.monster, loot: taken }
       });
       await worldFeed.onMonsterKilled(db, slime, act.monster); // первая в мире победа над видом — в летопись
-      return { outcome: 'win', round, loot: taken, hp: Math.max(1, hp), hpMax: v.max.hp, mastered };
+      return { outcome: 'win', round, loot: taken, hp: Math.max(1, hp), hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
     }
 
     if (hp <= 0) {
       const penalty = await die(db, slime, { now, monster: act.monster });
-      return { outcome: 'dead', round, hp: 0, hpMax: v.max.hp, mastered, ...penalty };
+      return { outcome: 'dead', round, hp: 0, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered, ...penalty };
     }
 
     if (act.round >= (m.maxRounds || COMBAT.maxRounds)) { // пень — 10 раундов, «по очкам»
       // Затянувшийся бой: монстр уходит, слайм остаётся с тем, что есть.
       await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
       await journal(db, slime, 'fight.fled', { monster: act.monster });
-      return { outcome: 'fled', round, hp, hpMax: v.max.hp, mastered };
+      return { outcome: 'fled', round, hp, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
     }
 
     await events.cancelEvent(db, slime.activity_event_id);
@@ -425,7 +425,7 @@ function createCombatService({ database, clock, rng = null }) {
     };
     await players.updateSlimeNeeds(db, slime.id, { hp, hp_at: now, stamina, stamina_at: now });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: next, activityEventId: eventId });
-    return { outcome: 'continue', activity: next, round, hp, hpMax: v.max.hp, mastered };
+    return { outcome: 'continue', activity: next, round, hp, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
   }
 
   async function journal(db, slime, type, params) {

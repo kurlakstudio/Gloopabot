@@ -1221,6 +1221,43 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     process.env.ADMIN_IDS = prevAdmins ?? '';
   });
 
+  test('/admin_stamina: выносливость выбранного слайма ровно n (по умолчанию 0, не выше максимума), повтор — то же; мёртвому — отказ; плохой аргумент — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = '2005';
+    const admin = createCtx(2005);
+    const id = (await players.getUser(database, 2005)).selected_slime_id;
+    const before = await players.getSlime(database, id);
+    for (let i = 0; i < 2; i++) {
+      admin.match = '';
+      await bot.sendCommand(admin, 'admin_stamina');
+      expect(admin.out.replies.pop().text).toMatch(/^⚡ Выносливость выбранного слайма: 0\/\d+\.$/);
+      expect(Number((await players.getSlime(database, id)).stamina)).toBe(0);
+    }
+    admin.match = '999';
+    await bot.sendCommand(admin, 'admin_stamina');
+    const [, n, max] = admin.out.replies.pop().text.match(/: (\d+)\/(\d+)\./);
+    expect(n).toBe(max);
+    expect(Number((await players.getSlime(database, id)).stamina)).toBe(Number(max));
+    admin.match = 'x';
+    await bot.sendCommand(admin, 'admin_stamina');
+    expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_stamina');
+    await players.updateSlimeNeeds(database, id, { state: 'dead' });
+    admin.match = '5';
+    await bot.sendCommand(admin, 'admin_stamina');
+    expect(admin.out.replies.pop().text).toBe('Слайм погиб — дождись воскрешения.');
+    expect(Number((await players.getSlime(database, id)).stamina)).toBe(Number(max));
+    await players.updateSlimeNeeds(database, id, { state: before.state, stamina: before.stamina, stamina_at: before.stamina_at });
+
+    const stranger = createCtx(2001);
+    const sid = (await players.getUser(database, 2001)).selected_slime_id;
+    const strangerSt = Number((await players.getSlime(database, sid)).stamina);
+    stranger.match = '';
+    await bot.sendCommand(stranger, 'admin_stamina');
+    expect(stranger.out.replies).toHaveLength(0);
+    expect(Number((await players.getSlime(database, sid)).stamina)).toBe(strangerSt);
+    process.env.ADMIN_IDS = prevAdmins ?? '';
+  });
+
   test('/admin_shelter [off] и /admin_die: убежище в шалаше рода, повтор — «уже»; гибель — воскрешение через минуту; не админу — тишина', async () => {
     const prevAdmins = process.env.ADMIN_IDS;
     process.env.ADMIN_IDS = '2078';

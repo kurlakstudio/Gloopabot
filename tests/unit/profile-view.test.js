@@ -42,8 +42,12 @@ describe('workActions: охота и бой', () => {
     expect(names(workActions(slime, { resources, shelter: null, monsters: ['biter_hare'], bosses }, all))).toEqual(FIGHT_ACTIONS.map(() => 'fight_turn'));
     expect(fightOf(slime)).toEqual({
       monster: 'biter_hare', round: 3, monsterHp: 12, monsterMax: MONSTERS.biter_hare.hp, boss: null, afk: false, tactic: 'block',
-      last: { me: 'melee', it: 'block', dealt: 4, taken: 2 }, turnUntil: '2026-01-01T00:00:30.000Z', turnSeconds: COMBAT.manualTurnSeconds
+      last: { me: 'melee', it: 'block', dealt: 4, taken: 2, wanted: null }, turnUntil: '2026-01-01T00:00:30.000Z', turnSeconds: COMBAT.manualTurnSeconds,
+      staminaCost: COMBAT.staminaCost
     });
+    // Ход заменён блоком без сил (баг-репорт 2026-12-15) — сайт видит, что выбирал игрок.
+    const forced = { ...activity, last: { ...activity.last, slimeAction: 'block', wanted: 'melee' } };
+    expect(fightOf({ ...free, activity: forced }).last).toMatchObject({ me: 'block', wanted: 'melee' });
     expect(fightOf({ ...free, activity: { ...activity, raid_boss_id: '9', monster_max: 300, monster_hp: -1 } })).toMatchObject({ boss: 9, monsterMax: 300, monsterHp: 0 });
     expect(fightOf(free)).toBeNull();
   });

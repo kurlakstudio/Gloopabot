@@ -53,6 +53,7 @@ const SECTIONS = Object.freeze({
     search: HUNT_SEARCH.minutes, midFail: pct(SCARCITY.medium.fail * 2), lowFail: pct(SCARCITY.low.fail * 2),
     turn: COMBAT.manualTurnSeconds, habit: pct(COMBAT.habitChance), win: COMBAT.winMultiplier, lose: COMBAT.loseMultiplier,
     flee: pct(COMBAT.fleeChance), fleeStep: COMBAT.fleePracticePerPoint, fleeMax: pct(COMBAT.fleeChanceMax), rounds: COMBAT.maxRounds,
+    costAttack: COMBAT.staminaCost.melee, costBlock: COMBAT.staminaCost.block,
     revive: DEATH.reviveMinutes, lost: pct(DEATH.lostResourcesShare), wear: pct(DEATH.gearWearShare), reviveHp: pct(DEATH.reviveHpShare)
   }),
   // Звери и кочевья (GDD §3.11.3, §8.5): где кто водится и по каким сезонам — из MONSTERS и MIGRATIONS.

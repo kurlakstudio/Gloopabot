@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type FightBlock as Fight, type FightResult, type SlimeCore, type WorkView } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { PVP_EMOJI } from '../lib/actions';
+import { onlyBlock } from '../lib/fightStamina';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -24,8 +25,10 @@ function FightView({ fight, slime, actions, action }: { fight: Fight; slime: Sli
   return (
     <div className="scenario current">
       <Html text={t('fight.title', { name: slime.name, monster: t(`monster.${fight.monster}`), round: fight.round })} />
-      <p>{t('fight.bars', { hp: slime.status.hp, hpMax: slime.status.hpMax, mhp: fight.monsterHp, mhpMax: fight.monsterMax })}</p>
+      <p>{t('fight.bars_stamina', { hp: slime.status.hp, hpMax: slime.status.hpMax, stamina: Math.floor(slime.status.stamina), staminaMax: Math.round(slime.status.staminaMax), mhp: fight.monsterHp, mhpMax: fight.monsterMax })}</p>
       {fight.last && <p>{t('fight.round_line', { me: act(fight.last.me), it: act(fight.last.it), dealt: fight.last.dealt, taken: fight.last.taken })}</p>}
+      {fight.last?.wanted && <p>{t('fight.no_stamina', { action: t(`fight.act_${fight.last.wanted}`) })}</p>}
+      {onlyBlock(slime.status.stamina, fight.staminaCost) && <p className="muted">{t('fight.low_stamina', { attack: fight.staminaCost.melee, block: fight.staminaCost.block })}</p>}
       <Html className="hint" text={t('fight.habit_hint')} />
       {fight.afk ? <p className="muted">{t('web.fight_afk', { tactic: t(`afk.tactic_${fight.tactic ?? 'block'}`) })}</p>
         : <p>{t('fight.choose', { seconds: fight.turnSeconds })} {fight.turnUntil && <Timer endsAt={fight.turnUntil} />}</p>}
@@ -42,6 +45,7 @@ function FightOutcome({ r, name }: { r: FightResult; name: string }) {
   if (r.outcome === 'start' || r.outcome === 'continue') return r.bossMet ? <Html text={t('hunt.found_boss', { name, monster })} /> : null;
   const lines: string[] = [];
   if (r.round) lines.push(t('fight.round_line', { me: `${PVP_EMOJI[r.round.slimeAction]} ${t(`fight.act_${r.round.slimeAction}`)}`, it: `${PVP_EMOJI[r.round.monsterAction]} ${t(`fight.act_${r.round.monsterAction}`)}`, dealt: r.round.damageToMonster, taken: r.round.damageToSlime }));
+  if (r.round?.wanted) lines.push(t('fight.no_stamina', { action: t(`fight.act_${r.round.wanted}`) }));
   if (r.outcome === 'win') lines.push(t('fight.win', { name, monster, loot: stack(t, r.loot) }));
   else if (r.outcome === 'raid_over') lines.push(t('raid.over', { name, monster }));
   else if (r.outcome === 'fled') lines.push(t('fight.fled', { name, monster }));

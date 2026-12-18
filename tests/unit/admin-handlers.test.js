@@ -1,4 +1,4 @@
-const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseStacksArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly } = require('../../src/handlers/admin-handlers');
+const { parseHouseNameArgs, parseNameLanguage, parseLandArgs, parseBanditTargetArgs, parseHutsResetArgs, parseItemArgs, parseStacksArgs, parseTerrainArgs, parseSkillArgs, parsePracticeArgs, parseFatigueArgs, parseHpArgs, parseStaminaArgs, parseSlimesArgs, parseShelterArgs, parseNeglectArgs, adminOnly } = require('../../src/handlers/admin-handlers');
 
 describe('админ-команды: разбор аргументов и доступ', () => {
   test('язык имени: пусто — по клиенту Telegram, ru/en — явно, прочее — ошибка', () => {
@@ -76,6 +76,14 @@ describe('админ-команды: разбор аргументов и дос
     expect(parseHpArgs(' 5 ')).toBe(5);
     expect(parseHpArgs('999')).toBe(999);
     for (const bad of ['0', '1000', '-1', 'x', '1.5', '1 2']) expect(parseHpArgs(bad)).toBeNull();
+  });
+
+  test('/admin_stamina: пусто — 0, 0..999 — как есть; прочее — синтаксис', () => {
+    expect(parseStaminaArgs('')).toBe(0);
+    expect(parseStaminaArgs(undefined)).toBe(0);
+    expect(parseStaminaArgs(' 3 ')).toBe(3);
+    expect(parseStaminaArgs('999')).toBe(999);
+    for (const bad of ['1000', '-1', 'x', '1.5', '1 2']) expect(parseStaminaArgs(bad)).toBeNull();
   });
 
   test('/admin_shelter: пусто — заселить, off — снять; прочее — синтаксис', () => {

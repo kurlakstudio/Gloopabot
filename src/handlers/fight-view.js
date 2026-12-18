@@ -19,12 +19,19 @@ function fightKeyboard(t) {
 
 function roundLine(t, round) {
   if (!round) return null;
-  return t('fight.round_line', {
+  const line = t('fight.round_line', {
     me: `${ACTION_EMOJI[round.slimeAction]} ${t(`fight.act_${round.slimeAction}`)}`,
     it: `${ACTION_EMOJI[round.monsterAction]} ${t(`fight.act_${round.monsterAction}`)}`,
     dealt: round.damageToMonster,
     taken: round.damageToSlime
   });
+  // Выбранный ход заменён блоком — не хватило выносливости (GDD §3.12.2): говорим об этом прямо.
+  return round.wanted ? `${line}\n${t('fight.no_stamina', { action: t(`fight.act_${round.wanted}`) })}` : line;
+}
+
+/** Выносливости хватает только на блок (дешевле любой атаки). */
+function onlyBlock(stamina) {
+  return stamina != null && stamina < Math.min(COMBAT.staminaCost.melee, COMBAT.staminaCost.ranged);
 }
 
 /**
@@ -41,7 +48,7 @@ function outcomeJoke(t, keys, params, random = Math.random) {
 
 /**
  * @param {function} t перевод на языке игрока
- * @param {object} p { name, monster, outcome, activity, round, hp, hpMax, loot, mastered }
+ * @param {object} p { name, monster, outcome, activity, round, hp, hpMax, stamina?, staminaMax?, loot, mastered }
  * @returns {{ text: string, keyboard: InlineKeyboard|undefined }}
  */
 function renderFight(t, p, random = Math.random) {
@@ -53,10 +60,14 @@ function renderFight(t, p, random = Math.random) {
   if (p.outcome === 'continue' || p.outcome === 'start') {
     const act = p.activity;
     lines.push(t('fight.title', { name: escapeHtml(p.name), monster: monsterName, round: act.round }));
-    lines.push(t('fight.bars', {
+    const bars = {
       hp: Math.round(p.hp), hpMax: Math.round(p.hpMax), mhp: Math.max(0, act.monster_hp), mhpMax: act.monster_max || MONSTERS[p.monster].hp
-    }));
+    };
+    // Старые сообщения ленты — без выносливости: тогда прежняя строка.
+    lines.push(p.stamina == null ? t('fight.bars', bars)
+      : t('fight.bars_stamina', { ...bars, stamina: Math.floor(p.stamina), staminaMax: Math.round(p.staminaMax) }));
     if (rl) lines.push(rl);
+    if (onlyBlock(p.stamina)) lines.push(t('fight.low_stamina', { attack: COMBAT.staminaCost.melee, block: COMBAT.staminaCost.block }));
     lines.push(t('fight.habit_hint'));
     lines.push(t('fight.choose', { seconds: COMBAT.manualTurnSeconds }));
     return { text: lines.join('\n'), keyboard: fightKeyboard(t) };
@@ -89,4 +100,4 @@ function renderFight(t, p, random = Math.random) {
   return { text: lines.join('\n'), keyboard };
 }
 
-module.exports = { renderFight, fightKeyboard, outcomeJoke };
+module.exports = { renderFight, fightKeyboard, outcomeJoke, onlyBlock };
