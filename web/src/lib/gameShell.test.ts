@@ -16,3 +16,14 @@ describe('окна игры', () => {
     for (const m of MENU) expect(WINDOWS).toContain(m);
   });
 });
+
+// Этап F: телефон — одна граница в коде (голос свёрнут, окно во весь экран) и в styles.css.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { PHONE_QUERY } from '../pages/GamePage';
+describe('раскладка телефона', () => {
+  test('PHONE_QUERY совпадает с @media раскладки телефона в styles.css', () => {
+    const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
+    expect(css).toContain(`@media ${PHONE_QUERY} {\n  .hud-voice`);
+  });
+});

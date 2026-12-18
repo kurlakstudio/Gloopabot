@@ -13,6 +13,7 @@ import { SlimeHeader } from '../components/SlimeHeader';
 import { LangSwitch } from '../components/LangSwitch';
 import { Html } from '../components/Html';
 import { UiIcon } from '../components/UiIcon';
+import { TutorialVoice, tutorialWindow } from '../components/TutorialVoice';
 import { SlimePage } from './SlimePage';
 import { WorkPage } from './WorkPage';
 import { ItemsPage } from './ItemsPage';
@@ -63,6 +64,22 @@ function content(w: WindowKey, extra: { buildingId: number | null; slimeId: numb
     case 'more': return <MorePage />;
     default: return null;
   }
+}
+
+/** Ширина телефона — та же, что у раскладки в styles.css (@media max-width: 760px). */
+export const PHONE_QUERY = '(max-width: 760px)';
+
+/** Телефон ли сейчас (меняется при повороте и изменении окна). */
+export function usePhone(): boolean {
+  const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE_QUERY) : null;
+  const [phone, setPhone] = useState(() => Boolean(mq?.matches));
+  useEffect(() => {
+    if (!mq) return;
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return phone;
 }
 
 /** Сколько секунд висит всплывающее уведомление. */
@@ -118,6 +135,10 @@ export function GamePage({ me }: { me: Me }) {
   const logout = useMutation({ mutationFn: () => api('/auth/logout', { method: 'POST' }), onSuccess: () => qc.resetQueries({ queryKey: ['me'] }) });
   const [focus, setFocus] = useState<{ q: number; r: number; seq: number } | null>(null);
   const s = view.data?.slime ?? null;
+  const phone = usePhone();
+  const voiceAct = useAction(slimeId);
+  // Режим для незрячих (GDD §8.4): вместо карты — окрестность текстом с ходами, кнопки — словами.
+  const a11y = Boolean(profile.data?.accessible);
 
   // Режим стройки (этап D): выбранный вид, выбранная клетка, отложенная закладка «по приходу».
   const [building, setBuilding] = useState(false);
@@ -157,11 +178,17 @@ export function GamePage({ me }: { me: Me }) {
 
   const h = hud.data;
   const tu = profile.data?.tutorial ?? null;
+  // Куда ведёт шаг пути — кнопка этого окна в меню (или выбранный слайм) подсвечена.
+  const hint = tu ? tutorialWindow(tu) : null;
   return (
-    <main className="game">
+    <main className={`game ${a11y ? 'a11y-mode' : ''}`}>
       <Toasts onOpen={() => setOpen('more')} lang={lang} />
-      <WorldMap focus={focus} onOpenBuilding={(id) => setOpen('building', { b: String(id) })}
-        buildKind={building ? buildKind : null} onBuildPick={(p) => setPick(p)} onBuildInfo={setBuildInfo} />
+      {a11y ? (
+        <section className="a11y-main game-card" aria-label={t('web.map_a11y')}><MapPage inWindow /></section>
+      ) : (
+        <WorldMap focus={focus} onOpenBuilding={(id) => setOpen('building', { b: String(id) })}
+          buildKind={building ? buildKind : null} onBuildPick={(p) => setPick(p)} onBuildInfo={setBuildInfo} />
+      )}
       {building && (
         <BuildPanel slimeId={slimeId} kind={buildKind} setKind={(k) => { setBuildKind(k); setPick(null); }} pick={pick} info={buildInfo}
           busy={build.pendingKey != null} error={build.error ? actionErrorText(t, build.error.code, build.error.details) : null}
@@ -197,20 +224,19 @@ export function GamePage({ me }: { me: Me }) {
         </div>
       </header>
 
-      {tu && !building && (
-        <aside className="hud-voice game-card">
-          <p className="tutorial">{t('tutorial.line', { n: tu.n, total: tu.total, step: t(`tutorial.hint_${tu.step}`) }).replace(/<[^>]+>/g, '')}</p>
-          <button type="button" className="btn small" onClick={() => setOpen('slime')}>{t('web.game_voice_more')}</button>
-        </aside>
+      {tu && !building && !(phone && open) && profile.data && (
+        <TutorialVoice key={phone ? 'phone' : 'wide'} tutorial={tu} slime={s} actions={profile.data.actions} act={voiceAct.act}
+          busy={voiceAct.pendingKey != null} onOpen={(k) => setOpen(k)} collapsedDefault={phone} />
       )}
 
       <footer className="hud-bottom game-bar">
         <nav className="hud-menu" aria-label={t('web.sections')}>
-          <button type="button" className={`hud-btn ${building ? 'on' : ''}`} onClick={() => { setBuilding((b) => !b); setOpen(null); }} aria-pressed={building}>
+          <button type="button" className={`hud-btn ${building ? 'on' : ''}`} aria-pressed={building}
+            onClick={() => { if (a11y) { setOpen(open === 'house' ? null : 'house'); return; } setBuilding((b) => !b); setOpen(null); }}>
             <span className="hud-icon"><UiIcon group="menu" name="build" emoji="🏗" size={34} /></span><span className="hud-label">{t('web.build_btn')}</span>
           </button>
           {MENU.map((k) => (
-            <button key={k} type="button" className={`hud-btn ${open === k ? 'on' : ''}`} onClick={() => setOpen(open === k ? null : k)} aria-pressed={open === k}>
+            <button key={k} type="button" className={`hud-btn ${open === k ? 'on' : ''} ${hint === k && open !== k ? 'hint' : ''}`} onClick={() => setOpen(open === k ? null : k)} aria-pressed={open === k}>
               <span className="hud-icon"><UiIcon group={WINDOW_UI[k][0]} name={WINDOW_UI[k][1]} emoji={WINDOW_ICON[k]} size={34} /></span><span className="hud-label">{t(WINDOW_LABEL[k])}</span>
             </button>
           ))}
@@ -220,7 +246,8 @@ export function GamePage({ me }: { me: Me }) {
             const trouble = x.state === 'dead' || x.activityType === 'fight';
             return (
               <li key={x.id}>
-                <button type="button" className={`hud-slime ${x.id === s?.id ? 'on' : ''} ${trouble ? 'trouble' : ''}`}
+                <button type="button" className={`hud-slime ${x.id === s?.id ? 'on' : ''} ${trouble ? 'trouble' : ''} ${hint === 'slime' && x.id === s?.id && open !== 'slime' ? 'hint' : ''}`}
+                  aria-label={t('web.slime_chip', { name: x.name, hp: x.hp, max: x.hpMax }) + (x.state === 'dead' ? t('web.chip_dead') : '') + (x.activityType === 'fight' ? t('web.chip_fight') : '') + (x.afk ? t('web.chip_afk') : '')}
                   onClick={() => (x.id === s?.id ? setOpen(open === 'slime' ? null : 'slime') : pickSlime(x))}
                   title={x.name}>
                   <span className="hud-slime-face">

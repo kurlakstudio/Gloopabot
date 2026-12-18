@@ -321,3 +321,47 @@ button.hud-chip:hover { background: rgba(255, 244, 220, 0.28); }
 .world-a11y { position: absolute; left: 12px; right: 12px; top: 64px; bottom: 96px; overflow: auto; padding: 12px 16px; }
 @media (max-width: 760px) { .live-world .map-controls { top: 96px; } }
 .live-world .world-panel, .live-world .world-a11y { z-index: 4; }
+
+/* Этап F: голос слайма — советник пути новичка (TutorialVoice) */
+.hud-voice { width: min(340px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 170px); overflow: auto; }
+.voice-head { display: flex; gap: 10px; align-items: flex-start; }
+.voice-face { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, #fff8e6, #e9d4a8); border: 2px solid #8a6a48; font-size: 34px; }
+.voice-bubble { flex: 1; min-width: 0; }
+.voice-bubble .tutorial { margin: 2px 0 4px; }
+.voice-progress { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.voice-hide { padding: 0 8px; line-height: 1.4; }
+.voice-steps { margin: 6px 0; padding-left: 4px; list-style: none; font-size: 14px; }
+.hud-voice.collapsed { display: flex; align-items: center; gap: 6px; width: auto; padding: 4px 10px 4px 4px; font: inherit; cursor: pointer; overflow: visible; }
+.hud-voice.collapsed .voice-face { width: 40px; height: 40px; font-size: 22px; }
+.hud-voice.collapsed b { animation: voice-nudge 2.4s ease-in-out infinite; }
+@keyframes voice-nudge { 0%, 80%, 100% { transform: none; } 88% { transform: translateY(-3px); } }
+/* Кнопка окна, куда ведёт шаг пути, — мягко светится. */
+.hud-btn.hint, .hud-slime.hint { border-color: #ffd36e; animation: hint-glow 1.6s ease-in-out infinite; }
+@keyframes hint-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 211, 110, 0.0); } 50% { box-shadow: 0 0 0 4px rgba(255, 211, 110, 0.75); } }
+@media (prefers-reduced-motion: reduce) { .hud-btn.hint, .hud-slime.hint, .hud-voice.collapsed b { animation: none; box-shadow: 0 0 0 3px rgba(255, 211, 110, 0.75); } }
+
+/* Этап F: режим для незрячих — окрестность текстом с ходами вместо карты, кнопки со словами */
+.game.a11y-mode { background: #f3e7cc; }
+.a11y-main { position: absolute; left: 12px; right: 12px; top: 64px; bottom: 96px; overflow: auto; padding: 12px 16px; z-index: 2; }
+.game.a11y-mode .hud-label { display: block !important; font-size: 12px; }
+.game.a11y-mode .hud-voice { left: auto; right: 12px; }
+
+/* Этап F: телефон — та же раскладка: полосы прокручиваются, окна во весь экран, голос значком */
+@media (max-width: 760px) {
+  .hud-voice { display: block; left: 8px; top: auto; bottom: 128px; width: calc(100vw - 16px); max-height: 46vh; }
+  .hud-voice.collapsed { display: flex; width: auto; }
+  .hud-bottom { gap: 4px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); }
+  .hud-menu { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .hud-menu::-webkit-scrollbar, .hud-slimes::-webkit-scrollbar { display: none; }
+  .hud-slimes { scrollbar-width: none; }
+  .hud-btn { min-width: 46px; min-height: 44px; flex-shrink: 0; }
+  .hud-slime { min-width: 104px; min-height: 40px; flex-shrink: 0; }
+  .game-window { inset: 0; z-index: 9; padding-top: env(safe-area-inset-top); }
+  .game-window-head { border-radius: 0; }
+  .game-window-head .btn { min-width: 44px; min-height: 40px; }
+  .build-panel { left: 0; right: 0; top: auto; bottom: 120px; width: auto; max-height: 48vh; border-radius: 14px 14px 0 0; }
+  .toasts { top: 50px; }
+  .a11y-main { left: 0; right: 0; top: 48px; bottom: 118px; border-radius: 0; }
+  .game.a11y-mode .hud-label { font-size: 10px; }
+}
