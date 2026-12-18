@@ -270,7 +270,8 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     }
     await ctx.answerCallbackQuery(ctx.t('raid.started'));
     const view = fightView(ctx, slime, {
-      outcome: 'start', activity: started.activity, monster: started.activity.monster, hp: started.hp, hpMax: started.hpMax
+      outcome: 'start', activity: started.activity, monster: started.activity.monster, hp: started.hp, hpMax: started.hpMax,
+      stamina: started.stamina, staminaMax: started.staminaMax
     });
     return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
   }));
@@ -292,8 +293,10 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
     const now = new Date();
     const max = needs.maxStats(slime.food_slots, now);
     const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' });
+    const stamina = needs.currentStamina({ stamina: slime.stamina, staminaAt: slime.stamina_at, max: max.stamina, now });
     const view = fightView(ctx, slime, {
-      outcome: 'continue', activity: slime.activity, monster: slime.activity.monster, round: slime.activity.last, hp, hpMax: max.hp
+      outcome: 'continue', activity: slime.activity, monster: slime.activity.monster, round: slime.activity.last, hp, hpMax: max.hp,
+      stamina, staminaMax: max.stamina // ⚡ и «сил только на блок» — как на экране хода (баг-репорт 2026-12-15)
     });
     return ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
   }));

@@ -452,7 +452,14 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'f:view');
     const fight = ctx.out.replies.pop() || ctx.out.edits.pop();
     expect(fight.text).toContain('раунд 1');
+    expect(fight.text).toMatch(/⚡ \d+\/\d+/); // «Вернуться к бою» — с выносливостью (проверка стенда 2026-12-18)
     expect(buttons(fight.extra)).toEqual(['f:melee', 'f:ranged', 'f:block', 'f:flee']);
+    // Без сил — подсказка «только блок» и на этом экране.
+    await database.query('UPDATE slimes SET stamina = 0, stamina_at = now() WHERE id = $1', [user.selected_slime_id]);
+    await bot.sendCallback(ctx, 'f:view');
+    const tired = ctx.out.replies.pop() || ctx.out.edits.pop();
+    expect(tired.text).toContain('⚡ 0/');
+    expect(tired.text).toContain('Сил осталось только на блок');
     await bot.sendCallback(ctx, 'f:flee');
     expect(ctx.out.edits.length).toBeGreaterThan(0);
   });
