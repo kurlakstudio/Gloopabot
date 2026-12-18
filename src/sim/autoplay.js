@@ -208,7 +208,8 @@ const DECIDERS = Object.freeze({
 
 /**
  * Решение самоиграйки по характеру слайма (неизвестный — как «Обжора»). Нанятый слайм с
- * невыполненной нормой после сна и еды идёт на смену — до характера (GDD §3.14.6).
+ * невыполненной нормой после сна и еды идёт на смену — до характера (GDD §3.14.6); затем указ
+ * правителя (GDD §3.15.2), если он есть, — тоже до характера.
  */
 function decide(temperament, w) {
   if (w.work?.left > 0) {
@@ -218,6 +219,15 @@ function decide(temperament, w) {
     if (meal) return meal;
     const work = workAction(w.work, w.here);
     if (work) return { action: work, work: true };
+  }
+  // Указ правителя (GDD §3.15.2): после сна, еды и работы — до характера. Что делать по указу,
+  // решил движок АФК (w.decree.action) — самоиграйка лишь ставит его выше характера.
+  if (w.decree?.action) {
+    const b = basics(w);
+    if (b.action) return b;
+    const meal = eatIfHungry(b);
+    if (meal) return meal;
+    return { action: w.decree.action, decree: true };
   }
   return (DECIDERS[temperament] || decideGlutton)(w);
 }

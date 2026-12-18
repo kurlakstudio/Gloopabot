@@ -25,6 +25,7 @@ const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
 const { JOB_POSTS, JOBS, EXTRACTION, STEWARD } = require('../constants/jobs');
 const extractionSim = require('../sim/extraction');
+const { DECREES } = require('../constants/decrees');
 
 const pct = (x) => Math.round(x * 100);
 
@@ -111,7 +112,8 @@ const SECTIONS = Object.freeze({
   // Страна и титулы (GDD §3.8.3–3.8.5): числа — из констант налога, войны и науки.
   realm: () => ({
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
-    holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours
+    holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
+    decreeCells: DECREES.maxCells, decreeHours: DECREES.changeCooldownHours, decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes })

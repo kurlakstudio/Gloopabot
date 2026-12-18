@@ -20,6 +20,8 @@ const marketService = require('./marketService');
 const questService = require('./questService');
 const warService = require('./warService');
 const jobService = require('./jobService');
+const decreeService = require('./decreeService');
+const { DECREES } = require('../constants/decrees');
 const { practice } = require('./practice');
 const tutorial = require('./tutorialService');
 const land = require('../repositories/land');
@@ -68,6 +70,17 @@ function withNote(state, lastNote) {
     if (lastNote.worked) rest.last_note_worked = true;
   }
   return Object.keys(rest).length ? rest : null;
+}
+
+/**
+ * Пропуск указа (GDD §3.15.2): указ не вышел — не пробовать его DECREES.skipMinutes, а пока —
+ * к сценариям игрока. Действующий пропуск переносится из прежнего состояния.
+ */
+function withDecreeSkip(state, prev, decision, now) {
+  const prevSkip = prev?.decree_skip_until && new Date(prev.decree_skip_until) > now ? prev.decree_skip_until : null;
+  const skip = decision?.decreeFailed ? new Date(now.getTime() + DECREES.skipMinutes * 60 * 1000).toISOString() : prevSkip;
+  if (!skip) return state;
+  return { ...(state || {}), decree_skip_until: skip };
 }
 
 /**
@@ -206,10 +219,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   async function logistics(slime, a, now) {
     return database.transaction(async (db) => {
       const s = await players.getSlime(db, slime.id, { forUpdate: true });
+      const moved = {}; // что ушло на склад или стройку — для сводки указа (GDD §3.15.4)
       if (a.type === 'store') {
         for (const it of await items.listInventory(db, s.id)) {
           if (a.resource === 'all' ? FOODS[it.type_key] : it.type_key !== a.resource) continue;
-          await houseService.putToStorage(db, s, it.id, it.quantity);
+          const put = await houseService.putToStorage(db, s, it.id, it.quantity);
+          moved[put.typeKey] = (moved[put.typeKey] || 0) + put.quantity;
         }
       } else if (a.type === 'fetch') {
         const st = await houseService.storageHere(db, s);
@@ -238,11 +253,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         }
       } else if (a.type === 'deliver') {
         try {
-          await landService.deliver(db, s, a.buildingId);
+          Object.assign(moved, await landService.deliver(db, s, a.buildingId));
         } catch (err) {
           if (err.code !== 'nothing_needed') throw err; // снести нечего — шаг просто выполнен
         }
       }
+      return moved;
     });
   }
 
@@ -347,6 +363,11 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const max = needs.maxStats(slime.food_slots, now);
     const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until, sleeping: slime.activity?.type === 'sleep' });
 
+    const mastered = masteredSet(skills);
+    // Указ правителя (GDD §3.15): сценарий указа собирает сервис указов; не вышел недавно — пропуск.
+    const limits = await items.inventoryLimits(database, slime.id);
+    const canCarry = (r) => !gathering.inventoryFits(inventory, r, 1, limits);
+    const decree = await decreeFor(slime, { mastered, counts, afkState: slime.afk_state, now, canCarry });
     const decision = behaviorSim.decide({
       behavior,
       afkState: slime.afk_state,
@@ -355,14 +376,15 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       foodSlots: slime.food_slots,
       q: slime.q, r: slime.r,
       cell, inventory, counts, equipped,
-      mastered: masteredSet(skills),
-      targets: await resolveTargets(database, behavior, slime.afk_state, slime),
+      mastered,
+      targets: { ...(await resolveTargets(database, behavior, slime.afk_state, slime)), ...(decree?.targets || {}) },
       blocked: await blockedResources(cell, now, slime),
-      limits: await items.inventoryLimits(database, slime.id),
+      limits,
       here: await hereInfo(database, slime),
       shelter: await shelterCell(database, slime, clock.now()),
       stock: await stockOf(database, slime, behavior),
       work: await jobService.workPlan(database, slime.id, now),
+      decree,
       now
     });
 
@@ -376,38 +398,11 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     } else if (lastNote && !['wait', 'move', 'eat', 'sleep'].includes(decision.action.type)) {
       lastNote = { ...lastNote, worked: true }; // занялся делом после заметки
     }
-    await players.setAfkState(database, slime.id, withNote(decision.state, lastNote));
+    await players.setAfkState(database, slime.id, withDecreeSkip(withNote(decision.state, lastNote), slime.afk_state, decision, now));
 
     const a = decision.action;
     try {
-      if (a.type === 'sleep') await activity.startSleep(slime.id);
-      else if (a.type === 'gather') await activity.startGather(slime.id, a.resource);
-      else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe);
-      else if (a.type === 'move' && a.toShelter) {
-        // Не дошёл до убежища (нет пути) — спать где стоит, а не стоять без сна.
-        try {
-          await movement.startMove(slime.id, a.to);
-        } catch (err) {
-          if (!err.code) throw err;
-          await activity.startSleep(slime.id);
-        }
-      } else if (a.type === 'move') await movement.startMove(slime.id, a.to);
-      else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
-      else if (a.type === 'siege') await activity.startSiege(slime.id);
-      else if (a.type === 'research') await activity.startResearch(slime.id);
-      else if (a.type === 'city') await activity.startCityWork(slime.id, a.role);
-      else if (a.type === 'shift') await activity.startShift(slime.id);
-      else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
-        await logistics(slime, a, now);
-        await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
-      }
-      else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic }); // поиск зверя
-      else if (a.type === 'eat') {
-        await activity.eat(slime.id, a.itemId);
-        await scheduleThink(database, slime.id, now); // еда мгновенна — сразу думать дальше
-      } else {
-        await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(a.minutes)));
-      }
+      await execute(slime, a, now, { decree: decision.decree ? decree.kind : null });
     } catch (err) {
       // Занятие не началось (занят, нет пути, полный инвентарь…): сценарий сбрасываем,
       // причину — игроку, подумать снова позже. Мир не зацикливается.
@@ -418,11 +413,61 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         await notifyOwner(database, slime, note);
         kept = { sig: noteSig(note), at: now.toISOString() };
       }
-      await players.setAfkState(database, slime.id, withNote(null, kept));
+      // Указ не начался — тоже пропуск на время, иначе слайм бился бы в него каждые 15 мин.
+      await players.setAfkState(database, slime.id, withDecreeSkip(withNote(null, kept), slime.afk_state, { decreeFailed: Boolean(decision.decree) }, now));
       await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes)));
       return `failed:${err.code}`;
     }
     return a.type;
+  }
+
+  /** Указ для слайма, который он может выполнить сейчас ({kind, scenario, targets}|{kind, rally}), или null. */
+  async function decreeFor(slime, { mastered, counts, afkState, now, canCarry }) {
+    const skipUntil = afkState?.decree_skip_until;
+    if (skipUntil && new Date(skipUntil) > now) return null;
+    const plan = await decreeService.planFor(database, slime, { mastered, counts, afkState, now, canCarry });
+    return plan?.scenario || plan?.rally ? plan : null;
+  }
+
+  /**
+   * Запустить решение АФК (или указа в самоиграйке). Бросает ошибку с code, если занятие не
+   * началось. decree — вид указа, если действие по указу: в журнал для сводки (GDD §3.15.4).
+   */
+  async function execute(slime, a, now, { decree = null } = {}) {
+    const journalDecree = (moved = null) => (decree && a.type !== 'wait'
+      ? events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type: 'decree.acted', params: { kind: decree, action: a.type, ...(moved && Object.keys(moved).length ? { moved } : {}) } })
+      : null);
+    if (a.type === 'sleep') await activity.startSleep(slime.id);
+    else if (a.type === 'gather') await activity.startGather(slime.id, a.resource);
+    else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe);
+    else if (a.type === 'move' && a.toShelter) {
+      // Не дошёл до убежища (нет пути) — спать где стоит, а не стоять без сна.
+      try {
+        await movement.startMove(slime.id, a.to);
+      } catch (err) {
+        if (!err.code) throw err;
+        await activity.startSleep(slime.id);
+      }
+    } else if (a.type === 'move') await movement.startMove(slime.id, a.to);
+    else if (a.type === 'build') await activity.startBuild(slime.id, a.buildingId);
+    else if (a.type === 'siege') await activity.startSiege(slime.id);
+    else if (a.type === 'research') await activity.startResearch(slime.id);
+    else if (a.type === 'city') await activity.startCityWork(slime.id, a.role);
+    else if (a.type === 'shift') await activity.startShift(slime.id);
+    else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
+      const moved = await logistics(slime, a, now);
+      await journalDecree(['store', 'deliver'].includes(a.type) ? moved : null);
+      await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
+      return;
+    }
+    else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic }); // поиск зверя
+    else if (a.type === 'eat') {
+      await activity.eat(slime.id, a.itemId);
+      await scheduleThink(database, slime.id, now); // еда мгновенна — сразу думать дальше
+    } else {
+      await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(a.minutes)));
+    }
+    await journalDecree();
   }
 
   // ── Самоиграйка (GDD §3.5.7) ────────────────────────────────────────────────
@@ -478,17 +523,25 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     w.work = await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
     if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr) => GATHERABLES.fish.terrains.includes(tr), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
     if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
+    const decreePlan = await autoplayDecree(slime, state, { cell, inventory, counts, limits, blocked, reactions: w.reactions, now });
+    w.decree = decreePlan?.action ? decreePlan : null;
     const decision = autoplaySim.decide(kind, w);
     // На работе — прогулки от постройки, а не от места, где самоиграйка началась.
     const nextState = { ...state, origin: decision.work ? { q: w.work.q, r: w.work.r } : origin };
     if (decision.nextWanderAt) nextState.next_wander_at = decision.nextWanderAt;
     if (decision.lastNap !== undefined) nextState.last_nap = decision.lastNap;
     if (decision.braveAt) nextState.brave_at = decision.braveAt;
+    // Указ (GDD §3.15.2): ход сценария указа — свой; не по указу — сценарий указа начнётся заново.
+    nextState.decree = decision.decree ? decreePlan.state : null;
+    const skip = withDecreeSkip(null, state, { decreeFailed: Boolean(decreePlan?.failed) }, now);
+    if (skip) nextState.decree_skip_until = skip.decree_skip_until;
+    else delete nextState.decree_skip_until;
     await players.setAutoplay(database, slime.id, slime.autoplay_since, nextState);
     const a = decision.action;
     const journal = (type, params = {}) => events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type, params });
     try {
-      if (a.type === 'sleep') await activity.startSleep(slime.id);
+      if (decision.decree) await execute(slime, a, now, { decree: decreePlan.kind }); // по указу — как в АФК
+      else if (a.type === 'sleep') await activity.startSleep(slime.id);
       else if (a.type === 'shift') {
         await activity.startShift(slime.id);
         await journal('autoplay.work', { temperament: kind, kind: w.work.kind }); // шутка характера на смене
@@ -533,10 +586,46 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       else await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(a.minutes)));
     } catch (err) {
       if (!err.code) throw err;
+      if (decision.decree) {
+        // Указ не начался — пропуск на время и сценарий указа заново.
+        const skipped = withDecreeSkip(null, state, { decreeFailed: true }, now);
+        await players.setAutoplay(database, slime.id, slime.autoplay_since, { ...nextState, decree: null, decree_skip_until: skipped.decree_skip_until });
+      }
       await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AUTOPLAY.retryMinutes)));
       return `failed:${err.code}`;
     }
-    return `autoplay:${a.type}`;
+    return `autoplay:${decision.decree ? 'decree:' : ''}${a.type}`;
+  }
+
+  /**
+   * Указ в самоиграйке (GDD §3.15.2): что делать по указу, решает тот же движок АФК (только
+   * ступень «Указ», освоенными навыками). @returns {{ kind, action, state }|{ failed: true }|null}
+   */
+  async function autoplayDecree(slime, state, base) {
+    const { now } = base;
+    const skills = await items.listSkills(database, slime.id);
+    const mastered = masteredSet(skills);
+    const afkState = state.decree || null;
+    const canCarry = (r) => !gathering.inventoryFits(base.inventory, r, 1, base.limits);
+    const decree = await decreeFor(slime, { mastered, counts: base.counts, afkState: { ...(afkState || {}), decree_skip_until: state.decree_skip_until }, now, canCarry });
+    if (!decree) return null;
+    const d = behaviorSim.decide({
+      decreeOnly: true,
+      behavior: { scenarios: [], reactions: base.reactions },
+      afkState,
+      q: slime.q, r: slime.r,
+      cell: base.cell, inventory: base.inventory, counts: base.counts,
+      equipped: await items.listEquipped(database, slime.id),
+      mastered,
+      targets: decree.targets || {},
+      blocked: base.blocked,
+      limits: base.limits,
+      here: await hereInfo(database, slime),
+      decree,
+      now
+    });
+    if (d.decree) return { kind: decree.kind, action: d.action, state: d.state };
+    return d.decreeFailed ? { failed: true } : null;
   }
 
   /** Ближайшая клетка с ландшафтом match в радиусе (и не дальше радиуса прогулок от начала). */

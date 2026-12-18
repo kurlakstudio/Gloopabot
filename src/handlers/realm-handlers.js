@@ -20,6 +20,8 @@ const { SLIME_NAME } = require('../constants/sim');
 const { normalizeSlimeName } = require('../services/playerService');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const knowledgeService = require('../services/knowledgeService');
+const decreeService = require('../services/decreeService');
+const { decreeName } = require('./decree-view');
 
 const NAME_TTL_MS = 5 * 60 * 1000;
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
@@ -113,6 +115,12 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       const names = [];
       for (const a of allies.rows) names.push(escapeHtml(await realm.houseLabel(database, a.id, ctx.lang)));
       lines.splice(lines.length - 2, 0, '', ctx.t('realm.allies', { list: names.join(', ') }));
+    }
+    // Указ правителя (GDD §3.15.1): действующий — строкой, издать — «📜 Указ».
+    if (!h.liege_house_id) {
+      const d = await decreeService.activeDecree(database, house.id);
+      lines.splice(lines.length - 2, 0, '', d ? ctx.t('decree.realm_line', { name: decreeName(ctx, d.kind) }) : ctx.t('decree.realm_none'));
+      kb.text(ctx.t('decree.btn_open'), 'dc:o').row();
     }
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_country_name'), 'rl:rn').row();
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');

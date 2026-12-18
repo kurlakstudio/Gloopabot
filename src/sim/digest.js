@@ -9,6 +9,7 @@ const { escapeHtml } = require('../utils/html');
 const { BUILDINGS } = require('../constants/buildings');
 const { POISON_BY_KEY } = require('../constants/needs');
 const { RECIPES } = require('../constants/recipes');
+const { icons: DECREE_ICONS } = require('../constants/decrees').DECREES;
 
 const MINUTE = 60 * 1000;
 
@@ -221,12 +222,37 @@ function workersLine(t, entries) {
   return t('digest.workers', { list: parts.join('\n') });
 }
 
+/**
+ * Указ рода (GDD §3.15.4): «📜 по указу «🏗 Стройка»: слаймов — 4; сдано: дерево ×120». Записи
+ * `decree.acted` пишет движок АФК на каждое действие по указу (сдача — со списком сданного).
+ */
+function decreeLine(t, entries) {
+  const by = new Map();
+  for (const e of entries) {
+    if (e.type !== 'decree.acted') continue;
+    const kind = e.params?.kind;
+    const d = by.get(kind) || { slimes: new Set(), moved: {} };
+    d.slimes.add(e.slime_id);
+    for (const [k, n] of Object.entries(e.params?.moved || {})) d.moved[k] = (d.moved[k] || 0) + Number(n);
+    by.set(kind, d);
+  }
+  if (!by.size) return null;
+  const list = (o) => Object.entries(o).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+  return [...by].map(([kind, d]) => {
+    const parts = [t('digest.decree', { name: `${DECREE_ICONS[kind] || '📜'} ${t(`decree.kind_${kind}`)}`, n: d.slimes.size })];
+    if (Object.keys(d.moved).length) parts.push(t('digest.decree_moved', { list: list(d.moved) }));
+    return parts.join('; ');
+  }).join('\n');
+}
+
 function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, since, now, offsetMin, recent = {}, random = Math.random, houseName = null }) {
   const blocks = [];
   const workers = workersLine(t, entries);
   if (workers) blocks.push(workers);
+  const decree = decreeLine(t, entries);
+  if (decree) blocks.push(decree);
   for (const slime of slimes) {
-    const mine = entries.filter((e) => e.slime_id === slime.id && e.type !== 'job.worked');
+    const mine = entries.filter((e) => e.slime_id === slime.id && e.type !== 'job.worked' && e.type !== 'decree.acted');
     const growth = (skillsNow[slime.id] || [])
       .map((s) => ({ skill: s.skill, from: Math.floor(skillsBefore[slime.id]?.[s.skill] ?? 0), to: Math.floor(s.practice) }))
       .filter((g) => g.to > g.from);
@@ -341,5 +367,5 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
 }
 
 module.exports = {
-  buildJokeKind, monsterJokeKind, workersLine, normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
+  buildJokeKind, monsterJokeKind, workersLine, decreeLine, normalizeSettings, tzOffset, localTime, nextDigestAt, inQuietHours, alertCategory, buildDigest, fill, TEMPLATE_KEY, templateKey, entryParams
 };

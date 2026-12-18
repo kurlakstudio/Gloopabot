@@ -1,0 +1,167 @@
+// Указы правителя (GDD §3.15): ступень «Указ» в лестнице АФК и самоиграйки, строка на экранах,
+// строка в сводке. Решения — чистые функции.
+
+const behavior = require('../../src/sim/behavior');
+const autoplay = require('../../src/sim/autoplay');
+const digest = require('../../src/sim/digest');
+const { decreeLineOf } = require('../../src/handlers/decree-view');
+const { translate } = require('../../src/locales');
+const { AFK } = require('../../src/constants/afk');
+const { DECREES } = require('../../src/constants/decrees');
+
+const NOW = new Date('2026-12-18T12:00:00Z');
+const fed = ['berries', 'fried_fish', 'baked_mushrooms'].map((food) => ({ food, eaten_at: NOW.toISOString() }));
+
+/** Мир слайма для behavior.decide(): сыт, здоров, на лугу (0, 0). */
+function world(over = {}) {
+  return {
+    behavior: { scenarios: [] }, afkState: null, hpPct: 100, fatigue: 0, foodSlots: fed,
+    q: 0, r: 0, cell: { terrain: 'meadow', is_starter_zone: false, region_key: 'mid' },
+    inventory: [], counts: {}, equipped: [], mastered: new Set(['foraging']), targets: {}, now: NOW, ...over
+  };
+}
+
+const playerScenario = { id: 's1', name: 'Ягоды', enabled: true, steps: [{ type: 'gather', resource: 'berries', until: { kind: 'count', n: 10 } }], refine: { repeat: true } };
+
+/** Сценарий указа «Стройматериалы»: глина на клетке (2, 0), склад на (0, 0). */
+function clayDecree() {
+  const id = 'decree:materials:clay:2,0:5';
+  return {
+    kind: 'materials',
+    scenario: {
+      id, name: 'decree:materials', enabled: true, refine: { repeat: true },
+      steps: [{ type: 'go', target: { kind: 'decree' } }, { type: 'gather', resource: 'clay', until: { kind: 'full' } }, { type: 'go', target: { kind: 'decree' } }, { type: 'store', resource: 'clay' }]
+    },
+    targets: { [`${id}:0`]: { q: 2, r: 0 }, [`${id}:2`]: { q: 0, r: 0 } }
+  };
+}
+
+describe('ступень «Указ» в АФК (GDD §3.15.2)', () => {
+  test('указ выше сценариев игрока: слайм идёт на клетку указа, а не собирает ягоды', () => {
+    const decree = clayDecree();
+    const d = behavior.decide(world({ behavior: { scenarios: [playerScenario] }, decree, targets: decree.targets }));
+    expect(d.action).toEqual({ type: 'move', to: { q: 2, r: 0 } });
+    expect(d.decree).toBe(true);
+    expect(d.state.scenario_id).toBe(decree.scenario.id);
+  });
+
+  test('без указа — как раньше (регрессия): сценарий игрока', () => {
+    const d = behavior.decide(world({ behavior: { scenarios: [playerScenario] } }));
+    expect(d.action).toEqual({ type: 'gather', resource: 'berries' });
+    expect(d.decree).toBeUndefined();
+    expect(d.decreeFailed).toBeUndefined();
+  });
+
+  test('сценарий игрока, прерванный указом, начинается заново; снятый указ — сценарий игрока', () => {
+    const decree = clayDecree();
+    const midPlayer = { scenario_id: 's1', step: 0, started: 3, acted: true };
+    const d = behavior.decide(world({ behavior: { scenarios: [playerScenario] }, afkState: midPlayer, decree, targets: decree.targets }));
+    expect(d.decree).toBe(true);
+    // Указ отменили, а в состоянии — шаг указа: слайм возвращается к своему сценарию.
+    const back = behavior.decide(world({ behavior: { scenarios: [playerScenario] }, afkState: d.state }));
+    expect(back.action).toEqual({ type: 'gather', resource: 'berries' });
+    expect(back.state.scenario_id).toBe('s1');
+  });
+
+  test('неосвоенное — указ пропускается молча, слайм идёт к своим сценариям', () => {
+    const decree = clayDecree();
+    const d = behavior.decide(world({ behavior: { scenarios: [playerScenario] }, mastered: new Set(['woodcutting']), decree, targets: decree.targets }));
+    expect(d.decree).toBeUndefined();
+    expect(d.decreeFailed).toBe(true);
+    expect(d.note).toBeNull();
+  });
+
+  test('указ не вышел по дороге (нет пути) — молча к сценариям игрока, с пометкой «пропустить»', () => {
+    const decree = clayDecree();
+    const stuck = { scenario_id: decree.scenario.id, step: 0, started: 1, acted: true };
+    const d = behavior.decide(world({ behavior: { scenarios: [playerScenario] }, afkState: stuck, decree, targets: decree.targets }));
+    expect(d.action).toEqual({ type: 'gather', resource: 'berries' });
+    expect(d.decreeFailed).toBe(true);
+    expect(d.note).toBeNull(); // GDD §3.15.4: без уведомлений
+  });
+
+  test('сон, еда и смена — выше указа', () => {
+    const decree = clayDecree();
+    expect(behavior.decide(world({ decree, targets: decree.targets, fatigue: AFK.sleepAtFatigue })).action.type).toBe('sleep');
+    const hungry = world({ decree, targets: decree.targets, foodSlots: [], inventory: [{ id: 9, type_key: 'berries', quantity: 1 }] });
+    expect(behavior.decide(hungry).action).toEqual({ type: 'eat', itemId: 9 });
+    const worker = behavior.decide(world({ decree, targets: decree.targets, work: { q: 5, r: 5, left: 60 } }));
+    expect(worker.action).toMatchObject({ type: 'move', toWork: true });
+    expect(worker.decree).toBeUndefined();
+  });
+
+  test('«📍 Сбор»: идти к месту сбора, на месте — стоять и перепроверять', () => {
+    const go = behavior.decide(world({ decree: { kind: 'rally', rally: { q: 3, r: -1 } } }));
+    expect(go.action).toEqual({ type: 'move', to: { q: 3, r: -1 }, toRally: true });
+    expect(go.decree).toBe(true);
+    expect(behavior.isDecreeScenario(go.state.scenario_id)).toBe(true);
+    const stay = behavior.decide(world({ q: 3, r: -1, decree: { kind: 'rally', rally: { q: 3, r: -1 } }, behavior: { scenarios: [playerScenario] } }));
+    expect(stay.action).toEqual({ type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true });
+  });
+
+  test('decreeOnly (самоиграйка): сон и еду не решает — только указ', () => {
+    const decree = clayDecree();
+    const d = behavior.decide(world({ decreeOnly: true, fatigue: AFK.sleepAtFatigue, foodSlots: [], decree, targets: decree.targets }));
+    expect(d.action).toEqual({ type: 'move', to: { q: 2, r: 0 } });
+    expect(d.decree).toBe(true);
+  });
+});
+
+describe('указ в самоиграйке (GDD §3.15.2)', () => {
+  const aw = (over = {}) => ({
+    fatigue: 0, hpPct: 100, foodSlots: fed, inventory: [], counts: {}, gatherHere: ['berries'], steps: [{ q: 1, r: 0 }],
+    shelter: null, here: { q: 0, r: 0 }, reactions: undefined, now: NOW, nextWanderAt: null, rng: { next: () => 0 }, ...over
+  });
+
+  test('указ — до характера, после сна и еды', () => {
+    const decree = { action: { type: 'move', to: { q: 2, r: 0 } } };
+    expect(autoplay.decide('glutton', aw({ decree }))).toEqual({ action: { type: 'move', to: { q: 2, r: 0 } }, decree: true });
+    expect(autoplay.decide('glutton', aw({ decree, fatigue: AFK.sleepAtFatigue })).action.type).toBe('sleep');
+    const hungry = aw({ decree, foodSlots: [], inventory: [{ id: 3, type_key: 'berries', quantity: 1, quality: 3 }] });
+    expect(autoplay.decide('glutton', hungry).action).toEqual({ type: 'eat', itemId: 3 });
+  });
+
+  test('без указа — характер (регрессия)', () => {
+    expect(autoplay.decide('glutton', aw({ foodSlots: [] })).action).toEqual({ type: 'gather', resource: 'berries' });
+  });
+
+  test('смена — выше указа', () => {
+    const d = autoplay.decide('glutton', aw({ decree: { action: { type: 'wait', minutes: 30 } }, work: { q: 4, r: 4, left: 60 } }));
+    expect(d).toMatchObject({ action: { type: 'move', toWork: true }, work: true });
+  });
+});
+
+describe('строка указа на экранах (GDD §3.15.4)', () => {
+  const ctx = (lang) => ({ t: (k, p) => translate(lang, k, p) });
+
+  test('выполняет, пропускает с причиной, вне указов, ручная игра, место сбора', () => {
+    const t = ctx('ru');
+    expect(decreeLineOf(t, null)).toBeNull();
+    expect(decreeLineOf(t, { kind: 'build', status: 'busy' })).toBe('📜 Указ: 🏗 Стройка — выполняет');
+    expect(decreeLineOf(t, { kind: 'food', status: 'skip', reason: 'not_mastered' })).toBe('📜 Указ: 🍖 Еда — пропускает: ничего нужного не освоено');
+    expect(decreeLineOf(t, { kind: 'materials', status: 'exempt' })).toContain('🙉 вне указов');
+    expect(decreeLineOf(t, { kind: 'build', status: 'manual' })).toContain('АФК');
+    expect(decreeLineOf(t, { kind: 'rally', point: { q: 2, r: -1 }, status: 'ready' })).toMatch(/^📜 Указ: 📍 Сбор \(клетка /);
+    expect(decreeLineOf(ctx('en'), { kind: 'materials', status: 'busy' })).toBe('📜 Decree: 🪵 Building materials — carrying it out');
+  });
+
+  test('у каждой причины пропуска есть текст на обоих языках', () => {
+    for (const reason of ['not_mastered', 'bag_full', 'goal_reached', 'no_storage', 'no_place', 'too_far', 'no_sites', 'nothing_to_do']) {
+      for (const lang of ['ru', 'en']) expect(translate(lang, `decree.reason_${reason}`)).not.toBe(`decree.reason_${reason}`);
+    }
+  });
+});
+
+describe('сводка рода: строка указа (GDD §3.15.4)', () => {
+  const t = (k, p) => translate('ru', k, p);
+
+  test('слаймы по указу и сданное — одной строкой на вид указа', () => {
+    const entries = [
+      { slime_id: 1, type: 'decree.acted', params: { kind: 'build', action: 'move' } },
+      { slime_id: 1, type: 'decree.acted', params: { kind: 'build', action: 'deliver', moved: { wood: 20 } } },
+      { slime_id: 2, type: 'decree.acted', params: { kind: 'build', action: 'deliver', moved: { wood: 5, stone: 3 } } }
+    ];
+    expect(digest.decreeLine(t, entries)).toBe('📜 по указу «🏗 Стройка»: слаймов — 2; сдано: 🪵 Древесина ×25, 🪨 Камень ×3');
+    expect(digest.decreeLine(t, [{ slime_id: 1, type: 'gather.success', params: {} }])).toBeNull();
+  });
+});

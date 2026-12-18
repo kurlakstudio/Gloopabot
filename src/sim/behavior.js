@@ -18,6 +18,7 @@ const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
 const { MILESTONES } = require('../constants/skills');
 const { GAME } = require('../constants/world');
+const { DECREES } = require('../constants/decrees');
 
 const GATHER_SKILLS = new Set(Object.values(GATHERABLES).map((g) => g.skill));
 const CRAFT_SKILLS = new Set(Object.values(RECIPES).map((r) => r.skill));
@@ -272,21 +273,27 @@ function evalStep(step, i, state, w) {
  *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть,
  *   limits — лимиты сумки, shelter {q,r}|null — убежище,
  *   here { storage: {counts}|null, market: {money}|null, site: {id, hasStock}|null } — что на клетке,
- *   work {q, r, left}|null — должность слайма (GDD §3.14.6)
- * @returns {{ action: object, state: object|null, note: {key, params}|null }}
+ *   work {q, r, left}|null — должность слайма (GDD §3.14.6),
+ *   decree {kind, scenario}|{kind, rally:{q,r}}|null — указ правителя, который слайм может выполнить
+ *   (GDD §3.15); сценарий указа собирает сервис указов, его клетки «Идти» — в targets;
+ *   decreeOnly — только ступень «Указ» (для самоиграйки)
+ * @returns {{ action: object, state: object|null, note: {key, params}|null, decree?: true, decreeFailed?: true }}
+ *   decree — действие по указу; decreeFailed — указ не вышел (пропустить его на время)
  */
 function decide(w) {
   const behavior = normalizeBehavior(w.behavior);
   const world = { ...w, reactions: behavior.reactions };
   let state = w.afkState || null;
   let note = null;
+  // Только ступень «Указ» (самоиграйка: сон, еду и работу она решает сама, GDD §3.15.2).
+  const needsFirst = !w.decreeOnly;
 
   // 1. Реакция «мало здоровья»: прервать дело, поесть или отдохнуть — и отдыхать до
   // hpResumePct, а не до порога: иначе слайм, едва поднявшись над порогом, снова лез в бой,
   // снова падал и каждый раз писал «здоровье на исходе» (баг 2026-12-08).
   const hpThreshold = behavior.reactions.hpLow.threshold;
   const resting = Boolean(state?.resting);
-  if (hpThreshold > 0 && (w.hpPct < hpThreshold || (resting && w.hpPct < AFK.hpResumePct))) {
+  if (needsFirst && hpThreshold > 0 && (w.hpPct < hpThreshold || (resting && w.hpPct < AFK.hpResumePct))) {
     if (state?.scenario_id) note = { key: 'afk.stopped_hp', params: {} };
     const rest = { resting: true };
     const food = bestFood(w.inventory, w.foodSlots, w.now, behavior.reactions);
@@ -297,7 +304,7 @@ function decide(w) {
 
   // 2. Сон: в АФК — заранее, на пороге sleepAtFatigue. Убежище недалеко — сначала дойти до него
   // (сон там даёт отдых, слой 7c); без сил идти (усталость 100) — спать где стоит.
-  if (Number(w.fatigue) >= AFK.sleepAtFatigue) {
+  if (needsFirst && Number(w.fatigue) >= AFK.sleepAtFatigue) {
     const home = w.shelter;
     const away = home && (home.q !== w.q || home.r !== w.r);
     if (away && !needs.isExhausted(w.fatigue) && hex.distance({ q: w.q, r: w.r }, home) <= AFK.shelterMaxCells) {
@@ -307,31 +314,52 @@ function decide(w) {
   }
 
   // 3. Еда: пустой слот и есть что съесть.
-  if (needs.activeSlots(w.foodSlots, w.now).length < 3) {
+  if (needsFirst && needs.activeSlots(w.foodSlots, w.now).length < 3) {
     const food = bestFood(w.inventory, w.foodSlots, w.now, behavior.reactions);
     if (food) return { action: { type: 'eat', itemId: food.id }, state, note };
   }
 
   // 3½. Работа (GDD §3.14.6): потребность, как сон и еда — до сценариев. Сценарий начнётся
   // заново, когда норма суток выполнена.
-  const work = workAction(w.work, w);
+  const work = needsFirst ? workAction(w.work, w) : null;
   if (work) return { action: work, state: null, note };
+
+  // 3¾. Указ правителя (GDD §3.15.2): выше сценариев. «Сбор» — дойти и стоять; остальные —
+  // сценарий, который собрал сервис указов: он идёт первым в списке, прерванный им сценарий
+  // игрока начнётся заново.
+  const decree = w.decree || null;
+  if (decree?.rally) return { action: rallyAction(decree.rally, w), state: { scenario_id: DECREE_RALLY }, note, decree: true };
+  const decreeSc = decree?.scenario && !missingMastery(decree.scenario, w.mastered).length ? decree.scenario : null;
+  if (state?.scenario_id && isDecreeScenario(state.scenario_id) && state.scenario_id !== decreeSc?.id) state = null; // указ сменился или снят
+  if (decreeSc && state?.scenario_id !== decreeSc.id) state = null;
+  let decreeFailed = Boolean(decree?.scenario && !decreeSc);
 
   // 4. Сценарии по приоритету.
   const enabled = behavior.scenarios.filter((s) => s.enabled && !missingMastery(s, w.mastered).length);
+  if (decreeSc) enabled.unshift(decreeSc);
   const tried = new Set();
+  const out = (res) => {
+    const r = { ...res, note };
+    if (res.state?.scenario_id && res.state.scenario_id === decreeSc?.id) r.decree = true;
+    if (decreeFailed) r.decreeFailed = true;
+    return r;
+  };
+  const markTried = (id) => {
+    tried.add(id);
+    if (id === decreeSc?.id) decreeFailed = true;
+  };
   for (let loop = 0; loop < AFK.maxThinkLoops; loop++) {
     let sc = state && enabled.find((s) => s.id === state.scenario_id);
     if (!sc) {
       state = null;
       sc = enabled.find((s) => !tried.has(s.id) && allTrue(s.refine?.start_if, world));
-      if (!sc) return { action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, note };
+      if (!sc) return out({ action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null });
       state = { scenario_id: sc.id, step: 0, started: 0, origin: { q: w.q, r: w.r }, acted: false };
     }
 
     if (anyTrue(sc.refine?.stop_if, world)) {
       note = { key: 'afk.stopped_cond', params: { scenario: sc.name } };
-      tried.add(sc.id);
+      markTried(sc.id);
       state = null;
       continue;
     }
@@ -341,7 +369,7 @@ function decide(w) {
       if (sc.refine?.repeat && state.acted && allTrue(sc.refine?.start_if, world)) {
         state = { ...state, step: 0, started: 0, acted: false };
       } else {
-        tried.add(sc.id);
+        markTried(sc.id);
         state = null;
       }
       continue;
@@ -355,14 +383,15 @@ function decide(w) {
       continue;
     }
     if (res.fail) {
-      note = { key: `afk.fail_${res.fail}`, params: { scenario: sc.name, ...(res.params || {}) } };
-      tried.add(sc.id);
+      // Указ не вышел — молча (GDD §3.15.4: причину видно на экранах), к сценариям игрока.
+      if (sc.id !== decreeSc?.id) note = { key: `afk.fail_${res.fail}`, params: { scenario: sc.name, ...(res.params || {}) } };
+      markTried(sc.id);
       state = null;
       continue;
     }
-    return { action: res.action, state: { ...state, started: (state.started || 0) + 1, acted: true }, note };
+    return out({ action: res.action, state: { ...state, started: (state.started || 0) + 1, acted: true } });
   }
-  return { action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, note };
+  return out({ action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null });
 }
 
 /**
@@ -375,6 +404,23 @@ function workAction(work, here) {
   return { type: 'move', to: { q: Number(work.q), r: Number(work.r) }, toWork: true };
 }
 
+/** Состояние АФК «стоит на месте сбора» (GDD §3.15.3). */
+const DECREE_RALLY = 'decree:rally';
+
+/** Сценарий указа (его id начинается с «decree:») — не сценарий игрока. */
+function isDecreeScenario(id) {
+  return typeof id === 'string' && id.startsWith('decree:');
+}
+
+/**
+ * Указ «📍 Сбор» (GDD §3.15.3): не на месте сбора — идти туда, на месте — стоять и перепроверять
+ * указ раз в DECREES.rallyRecheckMinutes.
+ */
+function rallyAction(point, here) {
+  if (Number(point.q) === Number(here.q) && Number(point.r) === Number(here.r)) return { type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true };
+  return { type: 'move', to: { q: Number(point.q), r: Number(point.r) }, toRally: true };
+}
+
 /** Действие боя в АФК по тактике (GDD §3.12, техдизайн слоя 3, §6). */
 function tacticAction(tactic, monsterHabit, beats) {
   if (tactic === 'counter') return Object.keys(beats).find((a) => beats[a] === monsterHabit) || 'block';
@@ -382,5 +428,5 @@ function tacticAction(tactic, monsterHabit, beats) {
 }
 
 module.exports = {
-  decide, workAction, normalizeBehavior, missingMastery, behaviorLimits, stepSkill, checkCondition, tacticAction, bestFood
+  decide, workAction, rallyAction, isDecreeScenario, DECREE_RALLY, normalizeBehavior, missingMastery, behaviorLimits, stepSkill, checkCondition, tacticAction, bestFood
 };

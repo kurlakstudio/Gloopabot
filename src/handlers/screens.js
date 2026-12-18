@@ -40,6 +40,8 @@ const { statusOf } = require('../views/common');
 const { workModel, shelterOf } = require('../views/workView');
 const { arrowsOf } = require('../views/mapView');
 const { afkModel } = require('../views/afkView');
+const decreeService = require('../services/decreeService');
+const { decreeLine } = require('./decree-view');
 const { itemsModel } = require('../views/itemsView');
 
 /** Открыта ли возможность на пути новичка (GDD §9.4); без ctx.unlocked (тесты, воркер) — открыто. */
@@ -139,7 +141,7 @@ async function buildingsHereLine(db, ctx, slime) {
 }
 
 /** Значок отметки состояния в переключателе (GDD §8.6 п. 4); слова для незрячих — slimes.switch_<состояние>. */
-const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', shift: '💼', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
+const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
 
 /**
  * Отметка в кнопке переключателя — через разделитель «·», чтобы значок слайма не сливался с его
@@ -151,7 +153,7 @@ function switcherMark(state) {
 
 /**
  * Состояние слайма для переключателя (GDD §8.6 п. 4) — одна отметка по важности: в беде (гибель,
- * бой, здоровье < 30 %), иначе спит, иначе на смене (руками, в АФК или самоиграйке, 2026-12-16), иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
+ * бой, здоровье < 30 %), иначе спит, иначе на смене (руками, в АФК или самоиграйке, 2026-12-16), иначе занят по указу (GDD §3.15.4), иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
  * самоиграйке, иначе в пути (переход руками игрока, 2026-12-15), иначе без дела (нет занятия);
  * прочие дела руками игрока — null.
  */
@@ -161,6 +163,7 @@ function switcherState(s, now = new Date()) {
   if (s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3) return 'trouble';
   if (s.activity?.type === 'sleep') return 'sleep';
   if (s.activity?.type === 'shift') return 'shift';
+  if (s.activity && decreeService.busyByDecree(s)) return 'decree'; // занят по указу (GDD §3.15.4)
   if (s.afk) return s.activity ? 'afk' : 'idle';
   if (s.autoplay_since) return 'autoplay';
   if (s.activity?.type === 'move') return 'move';
@@ -170,7 +173,7 @@ function switcherState(s, now = new Date()) {
 
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
+ * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, 📜 по указу, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
  * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
  */
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
@@ -285,6 +288,12 @@ async function jobOfModel(db, slime) {
   return job ? { buildingId: job.building_id, post: job.post, kind: job.kind, q: job.q, r: job.r, dayStartedAt: new Date(job.day_started_at).toISOString(), dayMinutes: Number(job.day_minutes) } : null;
 }
 
+/** Строка указа рода (GDD §3.15.4) — или ничего, если указа нет. */
+async function decreeLines(db, ctx, slime, now = new Date()) {
+  const line = await decreeLine(db, ctx, slime, now);
+  return line ? [line] : [];
+}
+
 /** Можно ли остановить занятие кнопкой «Стоп» (бой и гибель — нельзя). */
 function stoppable(slime) {
   return Boolean(slime.activity) && !['fight', 'pvp', 'dead'].includes(slime.activity.type);
@@ -367,6 +376,7 @@ async function slimeSection(db, ctx, slime) {
     ...fleeLines(ctx, slime),
     temperamentLine(ctx, slime),
     ...(job ? [jobLine(ctx, job)] : []),
+    ...(await decreeLines(db, ctx, slime)),
     '',
     await activityLine(db, ctx, slime, cell)
   ];
@@ -379,6 +389,8 @@ async function slimeSection(db, ctx, slime) {
   tutorialButtons(kb, ctx, tl, 'slime');
   // Должность (GDD §3.14): к постройке и «Уволиться».
   if (job) kb.text(ctx.t('job.btn_my', { post: ctx.t(`job.post_${job.post}`) }), `j:o:${job.buildingId}`).text(ctx.t('job.btn_quit'), 'j:quit').row();
+  // «🙉 Вне указов» (GDD §3.15.2) — у слаймов рода-правителя.
+  if (await decreeService.isRuler(db, slime.house_id)) kb.text(ctx.t(slime.decree_exempt ? 'decree.btn_exempt_on' : 'decree.btn_exempt_off'), 'dc:ex').row();
   const row = rowBuilder(kb);
   row(can(ctx, 'skills') && [ctx.t('action.btn_skills'), 'a:skills'], [ctx.t('slime.btn_rename'), 's:rename']);
   row(can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open'], can(ctx, 'slimes') && [ctx.t('slimes.btn_list'), 's:list']);
@@ -573,6 +585,7 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     gearLine(ctx, m.gear),
     await shelterLine(db, ctx, slime, m), // где спать с отдыхом (GDD §3.5.1)
     ...(m.job ? [jobLine(ctx, m.job, now)] : []),
+    ...(await decreeLines(db, ctx, slime, now)),
     '',
     await activityLine(db, ctx, slime, cell)
   ];

@@ -9,7 +9,7 @@ describe('отметка состояния в переключателе сла
   const slime = (over = {}) => ({ state: 'alive', hp: 100, hp_at: now.toISOString(), food_slots: [], activity: null, afk: false, ...over });
 
   test('значки: ⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела', () => {
-    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', shift: '💼', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' });
+    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' });
   });
 
   test('регрессия: в беде — гибель, бой, ПК, здоровье < 30 % (как было)', () => {
