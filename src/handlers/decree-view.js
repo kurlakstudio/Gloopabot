@@ -36,16 +36,21 @@ function decreeAbout(ctx, kind, progress = null) {
     recheck: DECREES.rallyRecheckMinutes, skip: DECREES.skipMinutes
   };
   const lines = [ctx.t(`decree.about_${kind}`, params)];
-  if (progress?.goal && 'food' in progress) {
-    lines.push('', ctx.t('decree.progress_food', { n: progress.food, goal: progress.goal }));
-  } else if (progress?.stock) {
-    const list = Object.entries(progress.stock).map(([k, n]) => `${ctx.t(`item.${k}`)} ${n}/${progress.goal}`).join(' · ');
-    lines.push('', ctx.t('decree.progress_materials', { list }));
-  } else if (progress && 'sites' in progress) {
-    lines.push('', ctx.t('decree.progress_build', { n: progress.sites }));
-  }
+  const now = decreeProgress(ctx, progress);
+  if (now) lines.push('', now);
   if (kind !== 'rally') lines.push('', ctx.t('decree.about_skip', params));
   return lines.join('\n');
 }
 
-module.exports = { decreeLine, decreeLineOf, decreeName, decreeAbout };
+/** «Сейчас: еды на складах — 40/100» и т. п. (progress — decreeService.progressFor); нечего — null. */
+function decreeProgress(ctx, progress) {
+  if (progress?.goal && 'food' in progress) return ctx.t('decree.progress_food', { n: progress.food, goal: progress.goal });
+  if (progress?.stock) {
+    const list = Object.entries(progress.stock).map(([k, n]) => `${ctx.t(`item.${k}`)} ${n}/${progress.goal}`).join(' · ');
+    return ctx.t('decree.progress_materials', { list });
+  }
+  if (progress && 'sites' in progress) return ctx.t('decree.progress_build', { n: progress.sites });
+  return null;
+}
+
+module.exports = { decreeLine, decreeLineOf, decreeName, decreeAbout, decreeProgress };

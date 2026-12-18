@@ -85,7 +85,8 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     return { ...(await players.getSlime(database, slime.id)), userId: nextUser };
   }
   const give = (s, typeKey, quantity) => items.addToInventory(database, s.id, { typeKey, quantity });
-  const count = async (s, typeKey) => (await items.countByType(database, s.id))[typeKey] || 0;
+  // Сколько у слайма: вещи в сумке, монеты — в казне его рода (GDD §4.4.1).
+  const count = async (s, typeKey) => (await items.spendable(database, s.id))[typeKey] || 0;
   const strong = (s) => items.saveSkill(database, s.id, 'melee', { practice: 300, manual_successes: 0, mastered_at: null }, clock.now());
   const fightOf = async (s) => (await database.query('SELECT * FROM pvp_fights WHERE (a_slime_id = $1 OR b_slime_id = $1) ORDER BY id DESC LIMIT 1', [s.id])).rows[0];
   async function fightToEnd(attacker) {
@@ -113,7 +114,7 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(keys).toContain('pvp.attacked');
   });
 
-  test('руками против АФК: победитель забирает 30 % груза, проигравший гибнет', async () => {
+  test('руками против АФК: победитель забирает 30 % ресурсов, казну не трогает (GDD §4.4.1), проигравший гибнет', async () => {
     const a = await slimeAt(cell);
     const b = await slimeAt(cell, { afk: true });
     await strong(a);
@@ -122,7 +123,8 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await pvp.attack(a.id, b.id);
     const f = await fightToEnd(a);
     expect(f.outcome).toBe('a_won');
-    expect(await count(a, 'coin_copper')).toBe(6);
+    expect(await count(a, 'coin_copper')).toBe(0);
+    expect(await count(b, 'coin_copper')).toBe(20); // монеты — в казне рода, ПК их не берёт
     expect(await count(a, 'wood')).toBe(3);
     const loser = await players.getSlime(database, b.id);
     expect(loser.state).toBe('dead');
@@ -280,9 +282,9 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     clock.advance(31 * MIN);
     await scheduler.runOnce();
     expect(await count(thief, 'wood')).toBe(2);
-    expect(await count(thief, 'coin_copper')).toBe(2);
+    expect(await count(thief, 'coin_copper')).toBe(0); // монета — не вещь: старые монеты на складе не уносят (GDD §4.4.1)
     const left = (await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY type_key", [st.id])).rows;
-    expect(left.map((r) => Number(r.quantity))).toEqual([13, 18]);
+    expect(left.map((r) => Number(r.quantity))).toEqual([15, 18]);
   });
 
   test('чужие у построек (GDD §6.3.3): «👀 идёт» раз в час; ход разбоя в карточке и во Владениях; тревога с концом', async () => {

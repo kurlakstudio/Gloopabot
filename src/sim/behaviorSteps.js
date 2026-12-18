@@ -19,8 +19,8 @@ class StepError extends Error {
   }
 }
 
-/** Что возят и продают сценарии (слой 7c): ресурсы, еда и монеты — без снаряжения. */
-const TRADE_GOODS = Object.freeze(Object.keys(ITEM_TYPES).filter((k) => ITEM_TYPES[k].kind !== 'gear'));
+/** Что возят и продают сценарии (слой 7c): ресурсы и еда — без снаряжения и монет (монеты — в казне, GDD §4.4.1). */
+const TRADE_GOODS = Object.freeze(Object.keys(ITEM_TYPES).filter((k) => !['gear', 'coin'].includes(ITEM_TYPES[k].kind)));
 const GO_KINDS = new Set(['starter', 'origin', 'shelter', 'storage', 'building', 'waypoint', 'territory']);
 const CITY_ROLES = Object.keys(SETTLEMENT.roles);
 

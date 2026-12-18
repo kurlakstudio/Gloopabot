@@ -122,7 +122,8 @@ export type Action =
   | { name: 'auction_list'; kind?: 'territory' | 'slime'; id?: number; startDays?: number; buyoutMul?: number; days?: number }
   | { name: 'trade_open'; targetId: number; targetName: string } | { name: 'trade_open_remote'; targetName?: string }
   | { name: 'trade_put'; tradeId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
-  | { name: 'trade_put_inspiration'; tradeId: number; typeKey: string; quantity: number } | { name: 'trade_take_back'; tradeId: number; itemId: number; typeKey: string; quality: number | null }
+  | { name: 'trade_put_inspiration'; tradeId: number; typeKey: string; quantity: number }
+  | { name: 'trade_put_coins'; tradeId: number; typeKey: string; quantity: number } | { name: 'trade_take_back'; tradeId: number; itemId: number; typeKey: string; quality: number | null }
   | { name: 'trade_confirm'; tradeId: number } | { name: 'trade_cancel'; tradeId: number }
   | { name: 'quest_take'; id: number } | { name: 'quest_hand_in'; id: number } | { name: 'quest_cancel'; id: number } | { name: 'quest_pickup' }
   | { name: 'quest_post'; template?: string; target?: string | number; n?: number; quality?: number; coin?: string; amount?: number; days?: number; repeats?: number }
@@ -450,7 +451,7 @@ export interface AuctionView {
   rules: { feePct: number; days: number[]; starts: number[]; buyouts: number[]; steps: number[] };
 }
 export interface TradeCurrent { id: number; remote: boolean; status: string; me: { id: number; name: string }; other: { id: number; name: string }; mine: TradeStack[]; theirs: TradeStack[]; myOk: boolean; theirOk: boolean }
-export interface TradeBlock { current: TradeCurrent | null; nearby: { id: number; name: string; houseName: string | null }[]; inventory: TradeStack[]; inspiration: { typeKey: string; quantity: number }[] }
+export interface TradeBlock { current: TradeCurrent | null; nearby: { id: number; name: string; houseName: string | null }[]; inventory: TradeStack[]; inspiration: { typeKey: string; quantity: number }[]; coins?: { typeKey: string; quantity: number }[] }
 export interface QuestItem { id: number; template: string; params: Record<string, unknown>; title: Named; status: string; boardId: number; reward: { coin: string; amount: number }; repeatLeft: number; deadline: string | null; giverHouseId: number; progress?: { done: number; n: number } | null }
 export interface QuestWizard {
   templates: string[]; targets: Record<string, string[]>; bountyTargets: { id: number; name: string }[]; escortTerritories: { id: number; name: Named }[];

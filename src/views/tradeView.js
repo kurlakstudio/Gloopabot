@@ -101,7 +101,11 @@ async function tradeOf(db, slime, { trade, user }) {
     current,
     nearby: nearby.map((s) => ({ id: Number(s.id), name: s.name, houseName: s.house_name || null })),
     inventory: current && !current.remote && current.status === 'open' ? (await items.listInventory(db, slime.id)).filter(tradable).map(stackOf) : [],
-    inspiration: (await inspirationRepo.listStock(db, slime.house_id)).map((s) => ({ typeKey: s.type_key, quantity: Number(s.quantity) }))
+    // Казна (GDD §4.4.1): вдохновение — отдельно от монет; монеты кладут только на одной клетке.
+    inspiration: (await inspirationRepo.listStock(db, slime.house_id)).filter((s) => s.type_key.startsWith('inspiration_')).map((s) => ({ typeKey: s.type_key, quantity: Number(s.quantity) })),
+    coins: current && !current.remote && current.status === 'open'
+      ? Object.entries(await require('../repositories/treasury').coins(db, slime.house_id)).map(([typeKey, quantity]) => ({ typeKey, quantity }))
+      : []
   };
 }
 
@@ -183,6 +187,7 @@ function tradeActions(slime, m, unlocked) {
     } else {
       if (!cur.remote) for (const it of tr.inventory) a.push({ name: 'trade_put', tradeId: cur.id, itemId: it.id, typeKey: it.typeKey, quality: it.quality, max: it.quantity });
       for (const s of tr.inspiration) a.push({ name: 'trade_put_inspiration', tradeId: cur.id, typeKey: s.typeKey, quantity: s.quantity });
+      for (const c of tr.coins || []) for (const n of [...new Set([1, 10, 100].filter((x) => x < c.quantity).concat(c.quantity))]) a.push({ name: 'trade_put_coins', tradeId: cur.id, typeKey: c.typeKey, quantity: n });
       for (const it of cur.mine) a.push({ name: 'trade_take_back', tradeId: cur.id, itemId: it.id, typeKey: it.typeKey, quality: it.quality });
       if (!cur.myOk) a.push({ name: 'trade_confirm', tradeId: cur.id });
       a.push({ name: 'trade_cancel', tradeId: cur.id });

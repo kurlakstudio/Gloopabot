@@ -764,27 +764,26 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await items.countByType(database, slime.id)).wood).toBe(6);
     });
 
-    test('квесты: у доски — мастер; повесить (эскроу из сумки), моё объявление, снять — монеты в ящик, забрать из ящика; сбор доски из списка', async () => {
+    test('квесты: у доски — мастер; повесить (эскроу из казны), моё объявление, снять — монеты в казну (GDD §4.4.1); сбор доски из списка', async () => {
       await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, boardCell.q, boardCell.r]);
       const first = (await get('/api/trade')).body;
       expect(first.quests.board).toMatchObject({ id: boardId, own: true, fee: { coin: 'coin_copper', amount: 2 }, open: [], posted: [], box: [] });
       expect(first.quests.board.wizard.targets.gather).toContain('berries');
       expect(first.market).toBeNull();
       expect(first.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['quest_post', 'quest_fee']));
-      const before = (await items.countByType(database, slime.id)).coin_copper;
+      const before = (await items.spendable(database, slime.id)).coin_copper;
       const posted = await post('quest_post', { template: 'gather', target: 'berries', n: 5, coin: 'coin_copper', amount: 2, days: 1, repeats: 1 });
       expect(posted.body.result).toMatchObject({ fee: 0 });
       const qid = posted.body.result.id;
-      expect((await items.countByType(database, slime.id)).coin_copper).toBe(before - 2);
+      expect((await items.spendable(database, slime.id)).coin_copper).toBe(before - 2);
       let m = (await get('/api/trade')).body;
       expect(m.quests.board.posted).toEqual([expect.objectContaining({ id: qid, template: 'gather', status: 'open', reward: { coin: 'coin_copper', amount: 2 }, title: expect.objectContaining({ ru: expect.stringMatching(/Ягоды.*×5/) }) })]);
       expect(m.actions.find((a) => a.name === 'quest_cancel')).toEqual({ name: 'quest_cancel', id: qid });
       expect((await post('quest_post', { template: 'gather', target: 'nope', n: 5, coin: 'coin_copper', amount: 2, days: 1 })).body.key).toBe('quest.error_bad_params');
       expect((await post('quest_cancel', { id: qid })).body.result).toEqual({ cancelled: true });
       m = (await get('/api/trade')).body;
-      expect(m.quests.board.box).toEqual([{ typeKey: 'coin_copper', quantity: 2 }]);
-      expect((await post('quest_pickup')).body.result).toEqual({ picked: true });
-      expect((await items.countByType(database, slime.id)).coin_copper).toBe(before);
+      expect(m.quests.board.box).toEqual([]);
+      expect((await items.spendable(database, slime.id)).coin_copper).toBe(before);
       expect((await post('quest_fee', { coin: 'coin_copper', amount: 7 })).status).toBe(400);
       expect((await post('quest_fee', { coin: 'coin_copper', amount: 5 })).body.result).toEqual({ coin: 'coin_copper', amount: 5 });
       expect((await get('/api/trade')).body.quests.board.fee.amount).toBe(5);

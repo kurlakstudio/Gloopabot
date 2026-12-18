@@ -253,7 +253,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     const b = await land.getBuilding(database, id);
     if (!b || b.status !== 'site') return showLand(ctx, slime);
     const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(database, b.id));
-    const have = await items.countByType(database, slime.id);
+    const have = await items.spendable(database, slime.id);
     // Чья стройка — и здесь: после «помочь» легко забыть, что сдаёшь чужому роду (пожелание игрока 2026-12-12).
     const lines = [
       ctx.t('land.deliver_title', { kind: ctx.t(`building.${b.kind}`) }),

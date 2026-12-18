@@ -169,7 +169,7 @@ async function storageOf(db, slime, b, mine) {
 async function siteOf(db, slime, b) {
   if (b.status !== 'site') return null;
   const stock = await land.siteStock(db, b.id);
-  const have = await items.countByType(db, slime.id);
+  const have = await items.spendable(db, slime.id);
   const def = BUILDINGS[b.kind];
   return {
     pct: Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100), builder: def.builder,

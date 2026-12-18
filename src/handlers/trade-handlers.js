@@ -14,6 +14,7 @@ const { stackName, qualityMark } = require('./item-view');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const inspirationRepo = require('../repositories/inspiration');
+const treasury = require('../repositories/treasury');
 const { TradeError, tradable } = require('../services/tradeService');
 const { escapeHtml } = require('../utils/html');
 const { GEAR } = require('../constants/equipment');
@@ -47,6 +48,7 @@ function tradeScreen(ctx, v) {
   const kb = new InlineKeyboard();
   if (!v.trade.remote) kb.text(ctx.t('trade.btn_add'), `t:add:${id}`);
   kb.text(ctx.t('trade.btn_add_insp'), `t:ai:${id}`).row();
+  if (!v.trade.remote) kb.text(ctx.t('trade.btn_add_coins'), `t:ac:${id}`).row(); // монеты — из казны (GDD §4.4.1)
   for (const it of v.mine) kb.text(ctx.t('trade.btn_remove', { item: stackName(ctx, it) }), `t:rm:${id}:${it.id}`).row();
   if (!v.myOk) kb.text(ctx.t('trade.btn_confirm'), `t:ok:${id}`);
   kb.text(ctx.t('trade.btn_refresh'), `t:v:${id}`).row().text(ctx.t('trade.btn_cancel'), `t:x:${id}`);
@@ -173,13 +175,36 @@ function registerTradeHandlers(bot, { database, trade, currentSlime }) {
   bot.callbackQuery(/^t:ai:(\d+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     const house = await players.getHouseByUser(database, ctx.from.id);
-    const stock = house ? await inspirationRepo.listStock(database, house.id) : [];
+    // Только вдохновение: монеты казны кладут отдельной кнопкой (GDD §4.4.1).
+    const stock = house ? (await inspirationRepo.listStock(database, house.id)).filter((s) => s.type_key.startsWith('inspiration_')) : [];
     const id = ctx.match[1];
     const kb = new InlineKeyboard();
     for (const s of stock) kb.text(ctx.t('trade.insp_item', { item: ctx.t(`item.${s.type_key}`), n: s.quantity }), `t:pi:${id}:${s.type_key}`).row();
     kb.text(ctx.t('common.back'), `t:v:${id}`);
     return edit(ctx, { text: ctx.t(stock.length ? 'trade.insp_title' : 'trade.insp_empty'), keyboard: kb });
   });
+
+  // Монеты из казны (GDD §4.4.1): сколько положить — 1, 5, 10, 50, 100 или все.
+  bot.callbackQuery(/^t:ac:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    const coins = house ? await treasury.coins(database, house.id) : {};
+    const id = ctx.match[1];
+    const kb = new InlineKeyboard();
+    for (const [coin, have] of Object.entries(coins)) {
+      const amounts = [...new Set([1, 5, 10, 50, 100].filter((n) => n < have).concat(have))];
+      amounts.forEach((n, i) => {
+        kb.text(ctx.t('trade.coin_amount', { item: ctx.t(`item.${coin}`), n }), `t:pc:${id}:${coin}:${n}`);
+        if (i % 3 === 2) kb.row();
+      });
+      kb.row();
+    }
+    kb.text(ctx.t('common.back'), `t:v:${id}`);
+    return edit(ctx, { text: ctx.t(Object.keys(coins).length ? 'trade.coins_title' : 'trade.coins_empty'), keyboard: kb });
+  });
+
+  bot.callbackQuery(/^t:pc:(\d+):(coin_[a-z]+):(\d+)$/, (ctx) => act(ctx, Number(ctx.match[1]),
+    () => trade.putCoins(ctx.from.id, Number(ctx.match[1]), ctx.match[2], Number(ctx.match[3]))));
 
   bot.callbackQuery(/^t:pi:(\d+):([a-z0-9_]+)$/, (ctx) => act(ctx, Number(ctx.match[1]),
     () => trade.putInspiration(ctx.from.id, Number(ctx.match[1]), ctx.match[2])));

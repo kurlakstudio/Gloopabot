@@ -132,14 +132,22 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(buttons(realmScreen.extra)).toContain('dc:o');
 
     await bot.sendCallback(ctx, 'dc:o');
-    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual(expect.arrayContaining(['dc:k:build', 'dc:k:food', 'dc:k:materials', 'dc:r']));
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual(expect.arrayContaining(['dc:v:build', 'dc:v:food', 'dc:v:materials', 'dc:v:rally']));
+    // Клик по указу — сначала описание (GDD §3.15.4), указ ещё не издан.
+    await bot.sendCallback(ctx, 'dc:v:materials');
+    expect(ctx.out.edits.at(-1).text).toContain('Что делают:');
+    expect(ctx.out.edits.at(-1).text).toContain('Сейчас на складах: 🪵 Древесина 0/200');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('dc:k:materials');
+    expect(await decreeService.getDecree(database, me.house_id)).toBeNull();
+    await bot.sendCallback(ctx, 'dc:v:rally');
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain('dc:r');
     await bot.sendCallback(ctx, 'dc:k:materials');
     expect(await decreeService.getDecree(database, me.house_id)).toMatchObject({ kind: 'materials' });
     expect(ctx.out.edits.at(-1).text).toContain('🪵 Стройматериалы');
     expect(buttons(ctx.out.edits.at(-1).extra)).toContain('dc:x');
-    // Описание действующего указа: что делают, алгоритм, запас на складах (GDD §3.15.4).
-    expect(ctx.out.edits.at(-1).text).toContain('Что делают:');
-    expect(ctx.out.edits.at(-1).text).toContain('Сейчас на складах рода: 🪵 Древесина 0/200');
+    // На экране указа — запас к цели; описание — по кнопке (GDD §3.15.4).
+    expect(ctx.out.edits.at(-1).text).toContain('Древесина 0/200');
+    expect(ctx.out.edits.at(-1).text).not.toContain('Что делают:');
 
     if (DECREES.changeCooldownHours > 0) {
       // Перерыв между указами — отказ, указ прежний.
@@ -150,7 +158,7 @@ describeDb('указы правителя (PostgreSQL)', () => {
       // Перерыв выключен на время теста (GDD §3.15.1) — указ меняется сразу.
       await bot.sendCallback(ctx, 'dc:k:food');
       expect((await decreeService.getDecree(database, me.house_id)).kind).toBe('food');
-      expect(ctx.out.edits.at(-1).text).toContain('еды на складах рода — 0/100');
+      expect(ctx.out.edits.at(-1).text).toContain('0/100');
     }
 
     // Отменить — всегда.

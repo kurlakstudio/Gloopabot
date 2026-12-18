@@ -87,6 +87,7 @@ export function actionLabel(t: T, a: Action): string {
     case 'trade_open_remote': return t('trade.btn_remote');
     case 'trade_put': return `${stackName(t, a.typeKey, a.quality)} ×${a.quantity ?? a.max}`;
     case 'trade_put_inspiration': return t('trade.insp_item', { item: t(`item.${a.typeKey}`), n: a.quantity });
+    case 'trade_put_coins': return t('trade.coin_amount', { item: t(`item.${a.typeKey}`), n: a.quantity });
     case 'trade_take_back': return t('trade.btn_remove', { item: stackName(t, a.typeKey, a.quality) });
     case 'trade_confirm': return t('trade.btn_confirm');
     case 'trade_cancel': return t('trade.btn_cancel');
@@ -209,6 +210,7 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'trade_open_remote': body.name = a.targetName ?? ''; break;
     case 'trade_put': body.tradeId = a.tradeId; body.itemId = a.itemId; body.quantity = a.quantity ?? null; break;
     case 'trade_put_inspiration': body.tradeId = a.tradeId; body.typeKey = a.typeKey; break;
+    case 'trade_put_coins': body.tradeId = a.tradeId; body.typeKey = a.typeKey; body.quantity = a.quantity; break;
     case 'trade_take_back': body.tradeId = a.tradeId; body.itemId = a.itemId; break;
     case 'trade_confirm': case 'trade_cancel': body.tradeId = a.tradeId; break;
     case 'quest_take': case 'quest_hand_in': case 'quest_cancel': body.id = a.id; break;
@@ -273,6 +275,7 @@ export function actionKey(a: Action): string {
     case 'trade_open': case 'pvp_attack': return `${a.name}:${a.targetId}`;
     case 'trade_put': case 'trade_take_back': return `${a.name}:${a.itemId}`;
     case 'trade_put_inspiration': return `trade_put_inspiration:${a.typeKey}`;
+    case 'trade_put_coins': return `trade_put_coins:${a.typeKey}:${a.quantity}`;
     case 'realm_propose': return `realm_propose:${a.kind}`;
     case 'realm_respond': case 'party_respond': return `${a.name}:${a.id}:${a.accept !== false}`;
     case 'realm_release': case 'realm_tax': return `${a.name}:${a.houseId}`;

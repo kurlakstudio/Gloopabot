@@ -175,7 +175,7 @@ describeDb('слой 5: вдохновение (PostgreSQL)', () => {
     ctx.message = { successful_payment: { invoice_payload: 'insp:inspiration_7d', total_amount: 75, currency: 'XTR', telegram_payment_charge_id: 'ch-bot' } };
     await bot.sendUpdate(ctx, 'message:successful_payment');
     await bot.sendUpdate(ctx, 'message:successful_payment');
-    expect(ctx.out.replies.filter((r) => r.text.includes('в запасе рода'))).toHaveLength(1);
+    expect(ctx.out.replies.filter((r) => r.text.includes('в казне рода'))).toHaveLength(1);
 
     // /refund: не-админу — тишина; админу — возврат и сообщение игроку.
     const stranger = createCtx(USER);

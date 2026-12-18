@@ -171,7 +171,8 @@ async function notifyOwner(db, hall, key, params = {}) {
 async function theft(db, hall, random) {
   const { rows: stacks } = await db.query(
     `SELECT i.* FROM items i JOIN buildings b ON b.id = i.container_id
-      WHERE i.container_type = 'storage' AND b.territory_id = $1 AND b.status IN ('active', 'neglected') ORDER BY i.id`,
+      WHERE i.container_type = 'storage' AND b.territory_id = $1 AND b.status IN ('active', 'neglected')
+        AND i.type_key NOT LIKE 'coin\\_%' ORDER BY i.id`, // монет на складах нет (GDD §4.4.1)
     [hall.territory_id]
   );
   if (!stacks.length) return null;

@@ -6,6 +6,7 @@
 
 const players = require('../repositories/players');
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const events = require('../repositories/events');
 const repo = require('../repositories/trades');
 const gathering = require('../sim/gathering');
@@ -110,7 +111,26 @@ function createTradeService({ database, clock }) {
     });
   }
 
-  /** Вернуть вещь владельцу (в инвентарь или запас рода). */
+  /**
+   * Положить монеты из казны рода (GDD §4.4.1): только на одной клетке, как вещи; получатель —
+   * в свою казну. Монеты одного металла в сделке — одной строкой.
+   */
+  async function putCoins(userId, tradeId, coin, n) {
+    if (!treasury.isCoin(coin) || !(n > 0)) throw new TradeError('no_item');
+    return database.transaction(async (db) => {
+      const { trade, side, house } = await editable(db, tradeId, userId);
+      if (trade.remote) throw new TradeError('remote_only');
+      if (!(await treasury.take(db, house.id, coin, n))) throw new TradeError('no_coins');
+      const container = repo.SIDE_CONTAINER[side];
+      const { rows: [row] } = await db.query('SELECT id FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 FOR UPDATE', [container, trade.id, coin]);
+      if (row) await db.query('UPDATE items SET quantity = quantity + $2 WHERE id = $1', [row.id, n]);
+      else await db.query('INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)', [coin, n, container, trade.id]);
+      await repo.setOk(db, trade.id, { a: false, b: false });
+      return trade;
+    });
+  }
+
+  /** Вернуть вещь владельцу (в инвентарь; вдохновение и монеты — в казну рода). */
   async function returnItem(db, item, slime) {
     await repo.deliver(db, item, { slimeId: slime.id, houseId: slime.house_id });
   }
@@ -130,7 +150,7 @@ function createTradeService({ database, clock }) {
   /** Вещи помещаются в инвентарь получателя? */
   function fits(inventory, incoming, limits) {
     const inv = inventory.map((i) => ({ type_key: i.type_key, quantity: i.quantity }));
-    for (const it of incoming.filter((i) => !i.type_key.startsWith('inspiration_'))) {
+    for (const it of incoming.filter((i) => !i.type_key.startsWith('inspiration_') && !treasury.isCoin(i.type_key))) {
       if (gathering.inventoryFits(inv, it.type_key, it.quantity, limits)) return false;
       inv.push({ type_key: it.type_key, quantity: it.quantity });
     }
@@ -229,15 +249,15 @@ function createTradeService({ database, clock }) {
   }
 
   return {
-    open, put, putInspiration, takeBack, confirm, cancel, view, findSlimeByName, handleExpireEvent,
+    open, put, putInspiration, putCoins, takeBack, confirm, cancel, view, findSlimeByName, handleExpireEvent,
     openTradeOf: (slimeId) => repo.openTradeOf(database, slimeId),
     EXPIRE_EVENT
   };
 }
 
-/** Может ли предмет идти в обмен (снаряжение, ресурсы, еда, монеты). */
+/** Может ли вещь из сумки идти в обмен (снаряжение, ресурсы, еда); монеты — из казны (GDD §4.4.1). */
 function tradable(item) {
-  return Boolean(ITEM_TYPES[item.type_key]) && !item.equipped_slot;
+  return Boolean(ITEM_TYPES[item.type_key]) && !item.equipped_slot && !treasury.isCoin(item.type_key);
 }
 
 module.exports = { createTradeService, TradeError, EXPIRE_EVENT, tradable };

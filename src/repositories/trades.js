@@ -85,9 +85,9 @@ async function moveItem(db, item, quantity, containerType, containerId) {
   return rows[0].id;
 }
 
-/** Строку из эскроу — в инвентарь слайма (стопка сливается с такой же) или в запас рода. */
+/** Строку из эскроу — в инвентарь слайма (стопка сливается с такой же) или в казну рода (вдохновение и монеты, GDD §4.4). */
 async function deliver(db, item, { slimeId, houseId }) {
-  if (item.type_key.startsWith('inspiration_')) {
+  if (item.type_key.startsWith('inspiration_') || require('./treasury').isCoin(item.type_key)) {
     await db.query(
       `INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, $3, $4)
        ON CONFLICT (container_id, type_key) WHERE container_type = '${INSPIRATION.stockContainer}'

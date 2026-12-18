@@ -116,11 +116,11 @@ async function realmCells(db, houseId) {
   return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) }));
 }
 
-/** Склады рода на земле страны (склад и усадьба) с содержимым: [{ id, q, r, counts }]. */
+/** Склады рода на земле страны («Склад», усадьба, шалаш — GDD §4.4.2) с содержимым: [{ id, q, r, counts }]. */
 async function realmStorages(db, houseId, territoryIds) {
   const { rows } = await db.query(
     `SELECT b.id, b.q, b.r FROM buildings b
-      WHERE b.house_id = $1 AND b.kind IN ('storage', 'manor') AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected')
+      WHERE b.house_id = $1 AND b.kind IN ('storage', 'manor', 'hut') AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected')
         AND b.territory_id = ANY($2::int[]) ORDER BY b.id`,
     [houseId, territoryIds]
   );

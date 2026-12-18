@@ -6,6 +6,7 @@
 
 const { SETTLEMENT } = require('../constants/settlement');
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
 const trades = require('../repositories/trades');
@@ -84,16 +85,16 @@ async function listLot(db, slime, { itemId, quantity, coin, price, afk = false, 
     [itemId, slime.id]
   );
   const item = rows[0];
-  if (!item || !ITEM_TYPES[item.type_key]) throw new MarketError('no_item');
+  // Монета — не товар (GDD §4.4.1): «монеты за монеты» не выставляют.
+  if (!item || !ITEM_TYPES[item.type_key] || treasury.isCoin(item.type_key)) throw new MarketError('no_item');
   if (item.equipped_slot) throw new MarketError('equipped');
   const lots = await houseLots(db, here.building.id, slime.house_id);
   if (lots.length >= MARKET.lotsPerHouse) throw new MarketError('limit', { max: MARKET.lotsPerHouse });
   const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
   const fee = listingFee(q, price, await require('./settlementService').sizeOf(db, here.building.territory_id));
-  // Сбор берём до того, как вещь уйдёт на рынок: монеты могут быть и самим товаром.
-  const have = (await items.countByType(db, slime.id))[coin] || 0;
-  const coinsInLot = item.type_key === coin ? q : 0;
-  if (have - coinsInLot < fee) throw new MarketError('no_coins', { coin, amount: fee });
+  // Сбор — из казны рода (GDD §4.4.1).
+  const have = (await items.spendable(db, slime.id))[coin] || 0;
+  if (have < fee) throw new MarketError('no_coins', { coin, amount: fee });
   if (here.toll) await landService.payToll(db, slime, here.toll);
   await items.takeFromInventory(db, slime.id, coin, fee);
   const fresh = (await db.query('SELECT * FROM items WHERE id = $1', [item.id])).rows[0];
@@ -118,7 +119,7 @@ async function toInventory(db, slime, row, quantity) {
   await trades.deliver(db, { ...moved, quantity: Number(moved.quantity) }, { slimeId: slime.id, houseId: slime.house_id });
 }
 
-/** Купить quantity штук из лота. Монеты — из сумки; продавцу — на счёт за вычетом комиссии. */
+/** Купить quantity штук из лота. Монеты — из казны покупателя; продавцу — сразу в казну за вычетом комиссии (GDD §4.4.1). */
 async function buy(db, slime, lotId, quantity, now) {
   const here = await marketHere(db, slime);
   const { rows: [lot] } = await db.query('SELECT * FROM market_lots WHERE id = $1 AND market_id = $2 FOR UPDATE', [lotId, here.building.id]);
@@ -128,18 +129,14 @@ async function buy(db, slime, lotId, quantity, now) {
   const { rows: [row] } = await db.query('SELECT * FROM items WHERE container_type = $1 AND container_id = $2 FOR UPDATE', [LOT, lot.id]);
   const q = Math.max(1, Math.min(Number(row.quantity), Number(quantity) || Number(row.quantity)));
   const total = q * lot.price;
-  if (((await items.countByType(db, slime.id))[lot.coin] || 0) < total) throw new MarketError('no_coins', { coin: lot.coin, amount: total });
+  if (((await items.spendable(db, slime.id))[lot.coin] || 0) < total) throw new MarketError('no_coins', { coin: lot.coin, amount: total });
   if (here.toll) await landService.payToll(db, slime, here.toll);
   await items.takeFromInventory(db, slime.id, lot.coin, total);
   await toInventory(db, slime, row, q);
 
   const fee = Math.floor((total * commission(here.building)) / 100);
   if (fee > 0) await houseService.income(db, here.building.house_id, here.building.territory_id, lot.coin, fee);
-  await db.query(
-    `INSERT INTO market_accounts (market_id, house_id, coin, amount) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (market_id, house_id, coin) DO UPDATE SET amount = market_accounts.amount + EXCLUDED.amount`,
-    [here.building.id, lot.seller_house_id, lot.coin, total - fee]
-  );
+  await treasury.add(db, lot.seller_house_id, lot.coin, total - fee);
   if (q >= Number(row.quantity)) await db.query('UPDATE market_lots SET closed_at = $2 WHERE id = $1', [lot.id, now]);
 
   // Торговля растёт у обоих; освоение — только от ручных сделок.
@@ -167,18 +164,17 @@ async function takeBack(db, slime, lotId, now) {
   return { typeKey: lot.type_key, quantity: Number(row.quantity) };
 }
 
-/** Забрать выручку рода с рынка в сумку. */
+/**
+ * Забрать выручку рода с рынка — в казну (GDD §4.4.1). Новая выручка и так сразу в казне; здесь —
+ * только то, что накопилось на счёте до казны.
+ */
 async function collect(db, slime) {
   const here = await marketHere(db, slime);
   const acc = await account(db, here.building.id, slime.house_id);
   if (!acc.length) throw new MarketError('empty');
-  const limits = await items.inventoryLimits(db, slime.id);
-  const inv = await items.listInventory(db, slime.id);
   const got = [];
   for (const a of acc) {
-    if (gathering.inventoryFits(inv, a.coin, a.amount, limits)) throw new MarketError('no_room');
-    await items.addToInventory(db, slime.id, { typeKey: a.coin, quantity: a.amount });
-    inv.push({ type_key: a.coin, quantity: a.amount });
+    await treasury.add(db, slime.house_id, a.coin, a.amount);
     await db.query('UPDATE market_accounts SET amount = 0 WHERE market_id = $1 AND house_id = $2 AND coin = $3', [here.building.id, slime.house_id, a.coin]);
     got.push({ coin: a.coin, amount: a.amount });
   }

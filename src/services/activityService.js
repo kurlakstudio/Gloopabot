@@ -7,6 +7,7 @@ const digestSim = require('../sim/digest');
 const coords = require('../sim/coords');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const events = require('../repositories/events');
 const world = require('../repositories/world');
 const needs = require('../sim/needs');
@@ -148,7 +149,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const recipe = RECIPES[recipeKey];
       if (!recipe) throw new ActivityError('no_inputs');
       const slime = await lockFreeSlime(db, slimeId);
-      const counts = await items.countByType(db, slime.id);
+      const counts = await items.spendable(db, slime.id);
       const missing = crafting.missingInputs(recipeKey, counts);
       if (missing.length) throw new ActivityError('no_inputs', { missing });
       // Мастерские (слой 7b): станок обязателен для чеканки и ткачества; мастерская навыка
@@ -521,10 +522,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   }
 
   /**
-   * Положить на склад самой постройки (добытое, монета смотрителя); не влезло — склад рода /
-   * запас рода (houseService.income).
+   * Положить на склад самой постройки (добытое); монета смотрителя — в казну рода (GDD §4.4.1);
+   * не влезло — houseService.income (свой склад территории или слайму сверх сумки).
    */
   async function depositHere(db, b, typeKey, quantity, quality) {
+    if (treasury.isCoin(typeKey)) return houseService.income(db, b.house_id, b.territory_id, typeKey, quantity, quality);
     const content = await houseService.listStorage(db, b.id);
     const fits = content.some((i) => i.type_key === typeKey)
       || new Set(content.map((i) => i.type_key)).size < (await houseService.storageSlots(db, b));
@@ -941,7 +943,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Готовка — «приготовил», остальное ремесло — «смастерил». Хватает материалов на ещё
       // одну порцию — кнопка повтора (пожелание игрока; станок и знание проверит startCraft).
       const cookingDone = recipe.skill === 'cooking';
-      const canRepeat = !crafting.missingInputs(act.recipe, await items.countByType(db, slime.id)).length;
+      const canRepeat = !crafting.missingInputs(act.recipe, await items.spendable(db, slime.id)).length;
       await notify(db, slime, cookingDone ? 'craft.done' : 'craft.made', {}, {
         keys: { item: `item.${recipe.output}`, quality: `quality.${quality}` },
         ...(canRepeat ? { buttons: [{ key: cookingDone ? 'craft.btn_again_cook' : 'craft.btn_again_make', data: `a:c:${act.recipe}` }] } : {})
@@ -1094,6 +1096,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         const inv = await items.listInventory(db, slime.id);
         const limits = await items.inventoryLimits(db, slime.id);
         for (const row of rows) {
+          if (treasury.isCoin(row.type_key)) continue; // монеты, сданные на стройку, не уносят: монета — не вещь (GDD §4.4.1)
           let q = Math.ceil(Number(row.quantity) * BANDITRY.share);
           while (q > 0 && gathering.inventoryFits(inv, row.type_key, q, limits)) q -= 1;
           if (q <= 0) continue;

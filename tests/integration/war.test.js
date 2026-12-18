@@ -23,6 +23,7 @@ const land = require('../../src/repositories/land');
 const realm = require('../../src/repositories/realm');
 const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
+const treasury = require('../../src/repositories/treasury');
 const world = require('../../src/repositories/world');
 const { BUILDINGS } = require('../../src/constants/buildings');
 const { translate } = require('../../src/locales');
@@ -102,9 +103,10 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     await land.setStatus(database, b.id, 'active', { completedAt: clock.now(), durability: BUILDINGS[kind].durability });
     return land.getBuilding(database, b.id);
   }
+  // Война платится из казны рода (GDD §4.4.1); склад строится, как раньше, — для остальных проверок.
   async function fundWar(houseId, cell, coins) {
     const st = await built('storage', cell, houseId);
-    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('coin_copper', $2, 'storage', $1)", [st.id, coins]);
+    await treasury.add(database, houseId, 'coin_copper', coins);
     return st;
   }
 
@@ -226,14 +228,14 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     while (await scheduler.runOnce()) { /* тики */ }
     expect((await war.getWar(database, w.id)).outcome).toBe('knocked_out');
 
-    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) SELECT 'coin_copper', 10, 'storage', id FROM buildings WHERE house_id = $1 AND kind = 'storage'", [atk.houseId]);
+    await treasury.add(database, atk.houseId, 'coin_copper', 10);
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [atk.slime.id, cells[1].q, cells[1].r]);
     w = await tx((db) => war.declare(db, atk.houseId, { casus: 'banditry', defenderId: def.houseId, territoryId: target }, clock.now()));
     clock.advance(DAY + HOUR);
     while (await scheduler.runOnce()) { /* тики */ }
     expect((await war.getWar(database, w.id)).outcome).toBe('exhausted');
 
-    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) SELECT 'coin_copper', 10, 'storage', id FROM buildings WHERE house_id = $1 AND kind = 'storage'", [atk.houseId]);
+    await treasury.add(database, atk.houseId, 'coin_copper', 10);
     w = await tx((db) => war.declare(db, atk.houseId, { casus: 'banditry', defenderId: def.houseId, territoryId: target }, clock.now()));
     expect(await tx((db) => war.proposePeace(db, atk.houseId, w.id, clock.now()))).toBe(false);
     expect(await tx((db) => war.proposePeace(db, def.houseId, w.id, clock.now()))).toBe(true);
@@ -281,7 +283,7 @@ describeDb('слой 9b: отряды и война (PostgreSQL)', () => {
     await tx((db) => party.respond(db, guard.houseId, inv.id, true));
     expect(cells.some((c) => c.q === cells[1].q && c.territory_id === target)).toBe(true);
     await tx((db) => questService.handIn(db, gs, quest.id, clock.now()));
-    expect((await items.countByType(database, gs.id)).coin_copper).toBe(5);
+    expect((await items.spendable(database, gs.id)).coin_copper).toBe(5); // награда — в казну рода (GDD §4.4.1)
     expect(b.id).toBeTruthy();
   });
 

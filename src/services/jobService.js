@@ -13,7 +13,7 @@ const realm = require('../repositories/realm');
 const { escapeHtml } = require('../utils/html');
 const inspirationSim = require('../sim/inspiration');
 const { JOB_POSTS, JOBS } = require('../constants/jobs');
-const { INSPIRATION } = require('../constants/inspiration');
+const treasury = require('../repositories/treasury');
 
 const HOUR = 60 * 60 * 1000;
 const CHECK_EVENT = 'world.jobs_check';
@@ -369,18 +369,10 @@ async function credit(db, job, minutes, now = new Date()) {
 
 // ── Оклад и долг (GDD §3.14.4) ─────────────────────────────────────────────────
 
-/** Взять n монет у рода: со складов рода (сначала склада территории), иначе из запаса рода. */
-async function takeCoins(db, houseId, territoryId, coin, n) {
+/** Взять n монет у рода — из казны (GDD §4.4.1). Оклад работника идёт в казну его рода. */
+async function takeCoins(db, houseId, _territoryId, coin, n) {
   if (n <= 0) return true;
-  if (await require('./houseService').takeFromStorages(db, houseId, territoryId, { [coin]: n })) return true;
-  const { rows: [st] } = await db.query(
-    'SELECT id, quantity FROM items WHERE container_type = $1 AND container_id = $2 AND type_key = $3 FOR UPDATE',
-    [INSPIRATION.stockContainer, houseId, coin]
-  );
-  if (!st || Number(st.quantity) < n) return false;
-  if (Number(st.quantity) === n) await db.query('DELETE FROM items WHERE id = $1', [st.id]);
-  else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [st.id, n]);
-  return true;
+  return treasury.take(db, houseId, coin, n);
 }
 
 /**
@@ -475,13 +467,18 @@ async function setOrder(db, owner, jobId, { recipe, count }, now = new Date()) {
   return { ...job, order_recipe: key, order_left: left };
 }
 
-/** Склады рода (постройки «склад»): склад территории — первым. */
-async function houseStorages(db, houseId, territoryId) {
+/**
+ * Склады рода (GDD §4.4.2): любые свои склады, этой территории — первыми; «Склад» → усадьба →
+ * шалаш → добывающие. typeKey — только те, что примут этот вид (добывающая — свой ресурс).
+ */
+async function houseStorages(db, houseId, territoryId, typeKey = null) {
+  const { STORAGE_KINDS, storageOnly } = require('./houseService');
   const { rows } = await db.query(
-    `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active' ORDER BY (territory_id = $2) DESC, id`,
-    [houseId, territoryId]
+    `SELECT id, kind FROM buildings WHERE house_id = $1 AND kind = ANY($3::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
+      ORDER BY (territory_id = $2) DESC, kind = 'storage' DESC, kind = 'manor' DESC, kind = 'hut' DESC, id`,
+    [houseId, territoryId, STORAGE_KINDS]
   );
-  return rows.map((r) => r.id);
+  return rows.filter((b) => !typeKey || !storageOnly(b) || storageOnly(b) === typeKey).map((r) => r.id);
 }
 
 /** Сколько предметов типа на складах рода. */
@@ -496,12 +493,20 @@ async function storagesCount(db, houseId, territoryId, typeKey) {
 }
 
 /**
- * Изделие работника — на склад рода (склад территории первым). Снаряжение — поштучно, с классом и
+ * Изделие работника — на свой склад рода (этой территории первым; GDD §4.4.2). Снаряжение — поштучно, с классом и
  * подписью мастера; еда и материалы — в стопку того же вида и качества (GDD §3.13.3).
  */
 async function deposit(db, houseId, territoryId, product) {
-  const [storageId] = await houseStorages(db, houseId, territoryId);
-  if (!storageId) return false;
+  const [storageId] = await houseStorages(db, houseId, territoryId, product.typeKey);
+  if (!storageId) {
+    // Складов нет — выбранному слайму сверх сумки (GDD §4.4.2), а не пропадает.
+    const houseService = require('./houseService');
+    if (product.durability == null) return Boolean(await houseService.income(db, houseId, territoryId, product.typeKey, product.quantity || 1, product.quality ?? 3));
+    const slimeId = await houseService.fallbackSlime(db, houseId);
+    if (!slimeId) return false;
+    await items.addGear(db, slimeId, { typeKey: product.typeKey, durability: product.durability, quality: product.quality ?? 3, rarity: product.rarity || 1, makerSlimeId: product.makerSlimeId || null, makerName: product.makerName || null });
+    return true;
+  }
   if (product.durability == null) {
     await require('./houseService').addToContainer(db, 'storage', storageId, product.typeKey, product.quantity || 1, product.quality ?? 3);
     return true;

@@ -153,7 +153,7 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
     expect(build).toContain('4. Иначе добывает недостающее сам');
     expect(build).toContain('стройплощадок у рода — 2');
     expect(build).toContain(`через ${DECREES.skipMinutes} мин`);
-    expect(decreeAbout(t, 'food', { food: 40, goal: 100 })).toContain('еды на складах рода — 40/100');
+    expect(decreeAbout(t, 'food', { food: 40, goal: 100 })).toContain('еды на складах — 40/100');
     expect(decreeAbout(t, 'materials', { stock: { wood: 120, stone: 40, clay: 0 }, goal: 200 }))
       .toContain('🪵 Древесина 120/200 · 🪨 Камень 40/200 · 🧱 Глина 0/200');
     const rally = decreeAbout(t, 'rally', null);

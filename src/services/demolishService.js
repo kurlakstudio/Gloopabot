@@ -65,7 +65,7 @@ async function demolish(db, owner, buildingId, now = new Date()) {
     if (q.live || q.box) throw new DemolishError('busy_board', { live: q.live, box: q.box });
   }
 
-  // Сначала постройка исчезает — склад рода для вещей ищется уже без неё.
+  // Сначала постройка исчезает — свой склад для вещей ищется уже без неё (GDD §4.4.2).
   await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
   // Дела слаймов в этой постройке (смена, ферма, разбой) прерываются.
   const { rows: busy } = await db.query("SELECT id, q, r, activity_event_id FROM slimes WHERE (activity->>'buildingId')::bigint = $1", [b.id]);
@@ -73,7 +73,7 @@ async function demolish(db, owner, buildingId, now = new Date()) {
     if (s.activity_event_id) await events.cancelEvent(db, s.activity_event_id);
     await players.updateSlimeState(db, s.id, { q: s.q, r: s.r, activity: null, activityEventId: null });
   }
-  // Склад постройки — роду (склад территории, иначе любой склад рода, иначе запас рода).
+  // Склад постройки — роду: монеты в казну, вещи на свой склад территории, нет — слайму сверх сумки (GDD §4.4).
   const content = await houseService.listStorage(db, b.id);
   for (const it of content) await houseService.income(db, b.house_id, b.territory_id, it.type_key, Number(it.quantity), it.quality);
   await db.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [b.id]);

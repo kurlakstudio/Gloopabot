@@ -10,7 +10,7 @@ const events = require('../repositories/events');
 const land = require('../repositories/land');
 const realm = require('../repositories/realm');
 const realmService = require('./realmService');
-const houseService = require('./houseService');
+const treasury = require('../repositories/treasury');
 const worldFeed = require('./worldFeedService');
 const { WAR } = require('../constants/war');
 const { SCIENCE } = require('../constants/science');
@@ -116,8 +116,8 @@ async function declare(db, attackerId, { casus, defenderId, territoryId }, now) 
   const t = await land.getTerritory(db, territoryId, { forUpdate: true });
   if (!t || t.owner_house_id !== defenderId || t.is_starter_zone) throw new WarError('bad_target');
   if (await atWar(db, attackerId, defenderId)) throw new WarError('at_war');
-  const { rows: [st] } = await db.query("SELECT territory_id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active' LIMIT 1", [attackerId]);
-  if (!(await houseService.takeFromStorages(db, attackerId, st?.territory_id ?? 0, { [WAR.cost.coin]: dayCost(1) }))) {
+  // Война платится из казны нападающего (GDD §4.4.1; раньше — только с постройки «Склад»).
+  if (!(await treasury.take(db, attackerId, WAR.cost.coin, dayCost(1)))) {
     throw new WarError('no_money', { coin: WAR.cost.coin, amount: dayCost(1) });
   }
   const { rows: [war] } = await db.query(
@@ -287,8 +287,7 @@ async function handleTickEvent(db, event, now) {
   }
   const dueDay = Math.floor((now.getTime() - new Date(war.started_at).getTime()) / DAY) + 1;
   for (let d = war.day + 1; d <= dueDay; d++) {
-    const { rows: [st] } = await db.query("SELECT territory_id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active' LIMIT 1", [war.attacker_house_id]);
-    if (!(await houseService.takeFromStorages(db, war.attacker_house_id, st?.territory_id ?? 0, { [WAR.cost.coin]: dayCost(d) }))) {
+    if (!(await treasury.take(db, war.attacker_house_id, WAR.cost.coin, dayCost(d)))) {
       await end(db, war, 'exhausted', now);
       return 'exhausted';
     }

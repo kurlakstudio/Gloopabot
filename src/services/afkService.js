@@ -105,9 +105,15 @@ async function shelterCell(db, slime, now) {
   return { q: s.q, r: s.r };
 }
 
-/** Ближайший свой склад рода. */
+/**
+ * Ближайший свой склад (GDD §4.4.2): «Склад», усадьба или шалаш — любой, где можно сложить всё
+ * (склад добывающей — только для своего ресурса, поэтому не цель «Мой склад»).
+ */
 async function nearestStorage(db, slime) {
-  const { rows } = await db.query("SELECT q, r FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'", [slime.house_id]);
+  const { rows } = await db.query(
+    "SELECT q, r FROM buildings WHERE house_id = $1 AND kind IN ('storage', 'manor', 'hut') AND status IN ('active', 'neglected') AND upgrade_of IS NULL",
+    [slime.house_id]
+  );
   rows.sort((a, b) => hex.distance(a, slime) - hex.distance(b, slime));
   return rows[0] || null;
 }
@@ -312,7 +318,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     if (!uses) return {};
     const { rows } = await db.query(
       `SELECT i.type_key, sum(i.quantity)::int AS n FROM items i JOIN buildings b ON b.id = i.container_id
-        WHERE i.container_type = 'storage' AND b.house_id = $1 AND b.kind = 'storage' AND b.status IN ('active', 'neglected')
+        WHERE i.container_type = 'storage' AND b.house_id = $1 AND b.status IN ('active', 'neglected') -- все свои склады (GDD §4.4.2)
         GROUP BY i.type_key`,
       [slime.house_id]
     );

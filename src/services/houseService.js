@@ -9,14 +9,15 @@ const items = require('../repositories/items');
 const events = require('../repositories/events');
 const land = require('../repositories/land');
 const trades = require('../repositories/trades');
+const treasury = require('../repositories/treasury');
 const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
 const worldFeed = require('./worldFeedService');
 const { BUILDINGS, TAVERN, UPKEEP, REST, LAND } = require('../constants/buildings');
-const { INSPIRATION } = require('../constants/inspiration');
 
 const STORAGE = 'storage';
-// Постройки со складом: склад рода, усадьба, шалаш, добывающие (их склад — только свой ресурс).
+// Постройки со складом: «Склад», усадьба, шалаш, добывающие (их склад — только свой ресурс).
+// Отдельного «склада рода» нет (GDD §4.4.2): склады рода — склады его построек.
 const STORAGE_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].storage));
 const EXTRACTION_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].extract));
 const UPKEEP_EVENT = 'world.upkeep';
@@ -31,15 +32,15 @@ class HouseError extends Error {
   }
 }
 
-// ── Склад рода ────────────────────────────────────────────────────────────────
+// ── Склады построек ───────────────────────────────────────────────────────────
 
 /**
  * Склад, которым слайм пользуется здесь: свой шалаш или своя усадьба на этой клетке (их склады —
- * только на клетке, GDD §3.9), иначе свой склад рода на территории.
+ * только на клетке, GDD §3.9), иначе постройка «Склад» на территории.
  */
 /**
  * Все склады рода, доступные слайму здесь (GDD §3.9.4): свой шалаш и усадьба на этой клетке
- * (шалаш клетку не занимает — может стоять на клетке усадьбы), затем склад рода территории.
+ * (шалаш клетку не занимает — может стоять на клетке усадьбы), затем постройка «Склад» территории.
  */
 async function storagesHere(db, slime) {
   const { rows: huts } = await db.query(
@@ -72,7 +73,7 @@ function storageOnly(b) {
 
 /**
  * Склад здесь: с storageId — именно он, если доступен отсюда; без — главный (шалаш, усадьба,
- * склад рода — в таком порядке; его же берёт АФК).
+ * «Склад» — в таком порядке; его же берёт АФК).
  */
 async function storageHere(db, slime, storageId = null) {
   const list = await storagesHere(db, slime);
@@ -110,7 +111,7 @@ async function putToStorage(db, slime, itemId, quantity, storageId = null) {
     [itemId, slime.id]
   );
   const item = rows[0];
-  if (!item) throw new HouseError('no_item');
+  if (!item || treasury.isCoin(item.type_key)) throw new HouseError('no_item'); // монет на складах нет (GDD §4.4.1)
   // Склад добывающей постройки — «готовая продукция»: только свой ресурс (GDD §3.9.4).
   if (storageOnly(st) && storageOnly(st) !== item.type_key) throw new HouseError('only_kind', { only: storageOnly(st) });
   const content = await listStorage(db, st.id);
@@ -172,20 +173,54 @@ async function addToContainer(db, containerType, containerId, typeKey, quantity,
   }
 }
 
-/** Есть ли у рода действующий склад рода (постройка «склад»). */
+// Порядок складов рода (GDD §4.4.2): «Склад» → усадьба → шалаш → добывающие.
+const KIND_ORDER_SQL = "kind = 'storage' DESC, kind = 'manor' DESC, kind = 'hut' DESC";
+
+/**
+ * Свой склад на территории, куда можно положить typeKey (GDD §4.4.2): любой вид, в запустении
+ * тоже; склад добывающей — только для своего ресурса. Нет — null.
+ */
+async function storageOn(db, houseId, territoryId, typeKey) {
+  if (!territoryId) return null;
+  const { rows } = await db.query(
+    `SELECT * FROM buildings WHERE house_id = $1 AND territory_id = $2 AND kind = ANY($3::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
+      ORDER BY status = 'active' DESC, ${KIND_ORDER_SQL}, id`,
+    [houseId, territoryId, STORAGE_KINDS]
+  );
+  return rows.find((b) => !storageOnly(b) || storageOnly(b) === typeKey) || null;
+}
+
+/** Есть ли у рода хоть один действующий склад (любой постройки, GDD §4.4.2). */
 async function hasStorage(db, houseId) {
-  const { rows } = await db.query("SELECT 1 FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active' LIMIT 1", [houseId]);
+  const { rows } = await db.query("SELECT 1 FROM buildings WHERE house_id = $1 AND kind = ANY($2::text[]) AND status = 'active' LIMIT 1", [houseId, STORAGE_KINDS]);
   return rows.length > 0;
 }
 
+/** Слайм рода для вещей «без места» (GDD §4.4.2): выбранный игроком, иначе первый. */
+async function fallbackSlime(db, houseId) {
+  const { rows: [r] } = await db.query(
+    `SELECT COALESCE(
+       (SELECT s.id FROM slimes s JOIN houses h ON h.id = s.house_id JOIN users u ON u.user_id = h.user_id
+         WHERE s.house_id = $1 AND s.id = u.selected_slime_id),
+       (SELECT s.id FROM slimes s WHERE s.house_id = $1 ORDER BY s.ordinal LIMIT 1)) AS id`,
+    [houseId]
+  );
+  return r?.id ? Number(r.id) : null;
+}
+
 /**
- * Не влезло в сумку (награда рейда, лут руин): есть склад рода — туда; нет — слайму сверх
- * сумки, он с перегрузом (GDD §3.13.2). parts — [{ quality, quantity }].
- * @returns {'storage'|'bag'} куда ушло
+ * Не влезло в сумку (награда рейда, лут руин, GDD §3.13.2, §4.4.2): монеты — в казну; вещи — на
+ * свой склад этой территории; нет — слайму сверх сумки (перегруз). parts — [{ quality, quantity }].
+ * @returns {'storage'|'bag'|'treasury'} куда ушло
  */
 async function overflow(db, slime, territoryId, typeKey, parts) {
-  if (await hasStorage(db, slime.house_id)) {
-    for (const p of parts) await income(db, slime.house_id, territoryId, typeKey, p.quantity, p.quality ?? 3);
+  if (treasury.isCoin(typeKey)) {
+    for (const p of parts) await treasury.add(db, slime.house_id, typeKey, p.quantity);
+    return 'treasury';
+  }
+  const st = await storageOn(db, slime.house_id, territoryId, typeKey);
+  if (st) {
+    for (const p of parts) await addToContainer(db, STORAGE, st.id, typeKey, p.quantity, p.quality ?? 3);
     return 'storage';
   }
   for (const p of parts) await items.addToInventory(db, slime.id, { typeKey, quantity: p.quantity, quality: p.quality ?? 3 });
@@ -194,7 +229,7 @@ async function overflow(db, slime, territoryId, typeKey, parts) {
 
 /**
  * Шалаш — временный (GDD §3.9.4): через LAND.hutDays реальных дней после постройки сносится сам.
- * Содержимое склада — на склад рода (или в запас рода), жильцы теряют ночлег, владельцу — одно
+ * Содержимое склада — на свой склад территории (нет — слайму сверх сумки, GDD §4.4.2), жильцы теряют ночлег, владельцу — одно
  * сообщение. Стройки шалашей не трогаем. @returns {number} снесено
  */
 async function expireHuts(db, now) {
@@ -204,11 +239,12 @@ async function expireHuts(db, now) {
     [new Date(now.getTime() - LAND.hutDays * DAY)]
   );
   for (const b of rows) {
-    const content = await listStorage(db, b.id);
-    for (const it of content) await income(db, b.house_id, b.territory_id, it.type_key, Number(it.quantity), it.quality);
-    await db.query("DELETE FROM items WHERE container_type = $1 AND container_id = $2", [STORAGE, b.id]);
-    await db.query('DELETE FROM shelters WHERE building_id = $1', [b.id]);
+    // Сначала шалаш рушится, потом раздаёт вещи: иначе income выбрал бы его же склад (GDD §4.4.2).
     await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
+    const content = await listStorage(db, b.id);
+    await db.query("DELETE FROM items WHERE container_type = $1 AND container_id = $2", [STORAGE, b.id]);
+    for (const it of content) await income(db, b.house_id, b.territory_id, it.type_key, Number(it.quantity), it.quality);
+    await db.query('DELETE FROM shelters WHERE building_id = $1', [b.id]);
     const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
     const t = await land.getTerritory(db, b.territory_id);
     await events.enqueueMessage(db, {
@@ -224,41 +260,48 @@ async function expireHuts(db, now) {
 }
 
 /**
- * Доход рода (пошлина, аренда комнаты): на склад этой территории, иначе — на любой склад рода,
- * иначе — в запас рода.
+ * Доход рода (GDD §4.4): монеты и вдохновение — в казну; вещи (урожай, снос, налог ресурсом) —
+ * на свой склад этой территории, нет — выбранному слайму сверх сумки. В казну вещи не идут.
+ * @returns {'treasury'|'storage'|'bag'|null}
  */
 async function income(db, houseId, territoryId, typeKey, quantity, quality = 3) {
-  const { rows } = await db.query(
-    `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'
-      ORDER BY (territory_id = $2) DESC, id LIMIT 1`,
-    [houseId, territoryId]
-  );
-  if (rows[0]) return addToContainer(db, STORAGE, rows[0].id, typeKey, quantity, quality);
-  await db.query(
-    `INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, $5, $3, $4)
-     ON CONFLICT (container_id, type_key) WHERE container_type = '${INSPIRATION.stockContainer}'
-     DO UPDATE SET quantity = items.quantity + EXCLUDED.quantity, quality = LEAST(items.quality, EXCLUDED.quality)`,
-    [typeKey, quantity, INSPIRATION.stockContainer, houseId, quality]
-  );
+  if (!(quantity > 0)) return null;
+  if (treasury.isCoin(typeKey) || typeKey.startsWith('inspiration_')) {
+    await treasury.add(db, houseId, typeKey, quantity);
+    return 'treasury';
+  }
+  const st = await storageOn(db, houseId, territoryId, typeKey);
+  if (st) {
+    await addToContainer(db, STORAGE, st.id, typeKey, quantity, quality);
+    return 'storage';
+  }
+  const slimeId = await fallbackSlime(db, houseId);
+  if (!slimeId) return null;
+  await items.addToInventory(db, slimeId, { typeKey, quantity, quality });
+  return 'bag';
 }
 
 /**
- * Списать need = {type: n} со складов рода (сначала со склада территории). allKinds — со всех
- * складов рода, и в запустении тоже: склад рода, затем усадьба, шалаши, добывающие (содержание,
- * GDD §3.9.5). @returns {boolean}
+ * Списать need = {type: n} (GDD §4.4): монеты — из казны рода, вещи — со всех своих складов, и в
+ * запустении тоже, сначала этой территории: «Склад», усадьба, шалаши, добывающие (содержание
+ * §3.9.5, материалы работника §3.14). Не хватило хоть чего-то — ничего не списано.
+ * Опция allKinds оставлена для совместимости: склады теперь всегда любые. @returns {boolean}
  */
-async function takeFromStorages(db, houseId, territoryId, need, { allKinds = false } = {}) {
-  const { rows: stores } = allKinds
-    ? await db.query(
-      `SELECT id FROM buildings WHERE house_id = $1 AND kind = ANY($3::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
-        ORDER BY kind = 'storage' DESC, kind = 'manor' DESC, kind = 'hut' DESC, (territory_id = $2) DESC, id`,
-      [houseId, territoryId, STORAGE_KINDS]
-    )
-    : await db.query(
-      `SELECT id FROM buildings WHERE house_id = $1 AND kind = 'storage' AND status = 'active'
-        ORDER BY (territory_id = $2) DESC, id`,
-      [houseId, territoryId]
-    );
+async function takeFromStorages(db, houseId, territoryId, need, _opts = {}) {
+  const coinNeed = Object.entries(need).filter(([type, n]) => treasury.isCoin(type) && n > 0);
+  for (const [type, n] of coinNeed) if ((await treasury.count(db, houseId, type)) < n) return false;
+  const itemNeed = Object.fromEntries(Object.entries(need).filter(([type, n]) => !treasury.isCoin(type) && n > 0));
+  if (Object.keys(itemNeed).length && !(await takeItemsFromStorages(db, houseId, territoryId, itemNeed))) return false;
+  for (const [type, n] of coinNeed) await treasury.take(db, houseId, type, n);
+  return true;
+}
+
+async function takeItemsFromStorages(db, houseId, territoryId, need) {
+  const { rows: stores } = await db.query(
+    `SELECT id FROM buildings WHERE house_id = $1 AND kind = ANY($3::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
+      ORDER BY (territory_id = $2) DESC, ${KIND_ORDER_SQL}, id`,
+    [houseId, territoryId, STORAGE_KINDS]
+  );
   const ids = stores.map((s) => s.id);
   if (!ids.length) return false;
   const { rows: have } = await db.query(
@@ -458,7 +501,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   storageSlots, dropItem,
-  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

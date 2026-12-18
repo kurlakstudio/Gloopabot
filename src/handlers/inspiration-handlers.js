@@ -27,7 +27,13 @@ const { INSPIRATION_ITEMS } = require('../constants/inspiration');
 const ITEM_KEYS = Object.keys(INSPIRATION_ITEMS).sort((a, b) => INSPIRATION_ITEMS[b].days - INSPIRATION_ITEMS[a].days);
 const PAYLOAD_PREFIX = 'insp:';
 
-/** Экран «✨ Вдохновение»: срок выбранного слайма, автопродление, запас рода. */
+/** «🪙 Медная монета ×12, …» или «нет». */
+function coinList(ctx, coins) {
+  const list = Object.entries(coins).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+  return list || ctx.t('inspiration.stock_coins_none');
+}
+
+/** Экран «✨ Вдохновение»: срок выбранного слайма, автопродление, казна рода (монеты и вдохновение). */
 async function inspirationScreen(db, ctx, slime, house) {
   const stock = await repo.listStock(db, house.id);
   const have = ITEM_KEYS.map((k) => ({ key: k, n: stock.find((s) => s.type_key === k)?.quantity || 0 }));
@@ -37,6 +43,8 @@ async function inspirationScreen(db, ctx, slime, house) {
     ctx.t(slime.auto_renew ? 'inspiration.auto_on' : 'inspiration.auto_off'),
     '',
     ctx.t('inspiration.stock_title'),
+    // Монеты — тоже в казне (GDD §4.4.1): одной строкой над вдохновением.
+    ctx.t('inspiration.stock_coins', { list: coinList(ctx, await require('../repositories/treasury').coins(db, house.id)) }),
     have.some((h) => h.n)
       ? have.filter((h) => h.n).map((h) => ctx.t('inspiration.stock_line', { item: ctx.t(`item.${h.key}`), n: h.n })).join('\n')
       : ctx.t('inspiration.stock_empty'),

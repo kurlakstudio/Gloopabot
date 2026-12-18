@@ -2,7 +2,8 @@
 
 // Указы правителя (GDD §3.15): экран «📜 Указ» из «👑 Страны», выбор места сбора, «🙉 Вне указов».
 //
-// Callback-данные: dc:o — экран указа; dc:k:<kind> — издать (build | food | materials);
+// Callback-данные: dc:o — экран указа; dc:v:<kind> — описание указа до издания (все четыре вида);
+//   dc:k:<kind> — издать (build | food | materials);
 //   dc:r — выбрать место сбора; dc:rm:<manorId> / dc:rw:<waypointId> — «📍 Сбор» в усадьбу / к метке;
 //   dc:x — отменить указ; dc:ex — «🙉 Вне указов» у выбранного слайма (экран 🟢 Слайм).
 
@@ -12,7 +13,7 @@ const decreeService = require('../services/decreeService');
 const coords = require('../sim/coords');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
-const { decreeName, decreeAbout } = require('./decree-view');
+const { decreeName, decreeAbout, decreeProgress } = require('./decree-view');
 const { DECREES } = require('../constants/decrees');
 
 function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
@@ -43,8 +44,9 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     const lines = [ctx.t('decree.title'), ''];
     if (d) {
       lines.push(ctx.t(d.kind === 'rally' && d.point ? 'decree.current_rally' : 'decree.current', { name: decreeName(ctx, d.kind), ...(d.point ? coords.params(d.point) : {}) }));
-      // Что делает действующий указ и по какому алгоритму (GDD §3.15.4).
-      lines.push('', decreeAbout(ctx, d.kind, await decreeService.progressFor(database, house.id, d.kind)));
+      // Насколько род близок к цели; полное описание — по кнопке указа (GDD §3.15.4).
+      const progress = decreeProgress(ctx, await decreeService.progressFor(database, house.id, d.kind));
+      if (progress) lines.push(progress);
     } else lines.push(ctx.t('decree.none'));
     const wait = await decreeService.nextIssueAt(database, house.id, now);
     if (wait) lines.push(ctx.t('decree.cooldown', { left: untilText(wait, now) }));
@@ -52,10 +54,28 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     const kb = new InlineKeyboard();
     for (const kind of DECREES.kinds) {
       const mark = d?.kind === kind ? '✅ ' : '';
-      kb.text(`${mark}${decreeName(ctx, kind)}`, kind === 'rally' ? 'dc:r' : `dc:k:${kind}`).row();
+      kb.text(`${mark}${decreeName(ctx, kind)}`, `dc:v:${kind}`).row();
     }
     if (d) kb.text(ctx.t('decree.btn_cancel'), 'dc:x').row();
     kb.text(ctx.t('common.back'), 'rl:o');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  // Описание указа до издания (GDD §3.15.4): что делают слаймы, алгоритм, запас к цели — и «Издать».
+  async function view(ctx, house, kind) {
+    const now = new Date();
+    const d = await decreeService.activeDecree(database, house.id);
+    const active = d?.kind === kind;
+    const lines = [`📜 <b>${decreeName(ctx, kind)}</b>`];
+    if (active) lines.push(ctx.t('decree.view_active'));
+    lines.push('', decreeAbout(ctx, kind, await decreeService.progressFor(database, house.id, kind)));
+    const wait = active ? null : await decreeService.nextIssueAt(database, house.id, now);
+    if (wait) lines.push('', ctx.t('decree.cooldown', { left: untilText(wait, now) }));
+    const kb = new InlineKeyboard();
+    // Сбор: место выбирают при издании; действующий сбор можно перенести в другое место.
+    if (kind === 'rally') kb.text(ctx.t('decree.btn_rally_pick'), 'dc:r').row();
+    else if (!active) kb.text(ctx.t('decree.btn_issue'), `dc:k:${kind}`).row();
+    kb.text(ctx.t('common.back'), 'dc:o');
     return edit(ctx, lines.join('\n'), kb);
   }
 
@@ -77,6 +97,13 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     return show(ctx, house);
   });
 
+  bot.callbackQuery(/^dc:v:(build|food|materials|rally)$/, async (ctx) => {
+    const house = await rulerHouse(ctx);
+    if (!house) return undefined;
+    await ctx.answerCallbackQuery();
+    return view(ctx, house, ctx.match[1]);
+  });
+
   bot.callbackQuery(/^dc:k:(build|food|materials)$/, async (ctx) => {
     const house = await rulerHouse(ctx);
     return house ? issue(ctx, house, ctx.match[1]) : undefined;
@@ -95,7 +122,7 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     for (const w of waypoints) {
       kb.text(ctx.t('decree.btn_point_waypoint', { name: w.name || pick(ctx.lang, w.name_ru, w.name_en) || '—', ...coords.params(w) }), `dc:rw:${w.id}`).row();
     }
-    kb.text(ctx.t('common.back'), 'dc:o');
+    kb.text(ctx.t('common.back'), 'dc:v:rally');
     const text = manors.length || waypoints.length ? ctx.t('decree.rally_pick') : ctx.t('decree.rally_none');
     return edit(ctx, escapeHtml(text), kb);
   });

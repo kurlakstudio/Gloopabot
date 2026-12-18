@@ -20,6 +20,7 @@ const houseService = require('../../src/services/houseService');
 const land = require('../../src/repositories/land');
 const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
+const treasury = require('../../src/repositories/treasury');
 const world = require('../../src/repositories/world');
 const { BUILDINGS } = require('../../src/constants/buildings');
 const { BACKGROUND_NOOP } = require('../utils/background-events');
@@ -88,7 +89,8 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     return { ...(await players.getSlime(database, s.id)), userId: s.userId };
   };
   const give = (s, typeKey, quantity) => items.addToInventory(database, s.id, { typeKey, quantity });
-  const count = async (s, typeKey) => (await items.countByType(database, s.id))[typeKey] || 0;
+  // Сколько у слайма: вещи в сумке, монеты — в казне его рода (GDD §4.4.1).
+  const count = async (s, typeKey) => (await items.spendable(database, s.id))[typeKey] || 0;
   async function finishActivity() { clock.advance(HOUR); await scheduler.runOnce(); }
   /** Готовая постройка без стройки (стройка проверена в land.test.js). */
   async function built(kind, cell, houseId) {
@@ -116,7 +118,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await database.transaction((db) => landService.cancelSite(db, site, clock.now()));
   });
 
-  test('склад рода: положить, взять; пошлина ложится на склад', async () => {
+  test('склад: положить, взять; пошлина — в казну рода, не на склад (GDD §4.4.1)', async () => {
     owner = await moveTo(owner, cells[1]);
     await give(owner, 'wood', 30);
     const wood = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'wood');
@@ -127,9 +129,10 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await database.transaction((db) => houseService.takeFromStorage(db, owner, stored.id, 5));
     expect(await count(owner, 'wood')).toBe(15);
 
-    await database.transaction((db) => houseService.income(db, owner.house_id, cells[1].territory_id, 'coin_copper', 3));
+    expect(await database.transaction((db) => houseService.income(db, owner.house_id, cells[1].territory_id, 'coin_copper', 3))).toBe('treasury');
     const content = await houseService.listStorage(database, B.storage.id);
-    expect(content.find((i) => i.type_key === 'coin_copper').quantity).toBe(3);
+    expect(content.find((i) => i.type_key === 'coin_copper')).toBeUndefined();
+    expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(3);
     expect(content.find((i) => i.type_key === 'wood').quantity).toBe(15);
   });
 
@@ -156,7 +159,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await database.query('UPDATE items SET durability = 100 WHERE id = $1', [pick.id]);
     await give(owner, 'coin_copper', 10);
     await activity.startRepair(owner.id, pick.id);
-    expect(await count(owner, 'coin_copper')).toBe(4); // 7 × 0.75 → 6
+    expect(await count(owner, 'coin_copper')).toBe(3 + 4); // 3 пошлины в казне + 10 − 6 (7 × 0.75 → 6); монеты — казна (GDD §4.4.1)
     await finishActivity();
   });
 
@@ -184,8 +187,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const until = await database.transaction((db) => houseService.rentRoom(db, guest, B.tavern.id, clock.now()));
     expect(until.getTime()).toBe(clock.now().getTime() + 24 * HOUR);
     expect(await count(guest, 'coin_copper')).toBe(3);
-    const store = await houseService.listStorage(database, B.storage.id);
-    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(3 + 2); // 3 пошлины ранее + 2 за комнату
+    expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(7 + 2); // в казне 7 после починки + 2 за комнату
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(true);
     clock.advance(25 * HOUR);
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(false);
@@ -203,7 +205,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await expect(database.transaction((db) => houseService.rentRoom(db, owner, B.manor.id, clock.now()))).rejects.toMatchObject({ code: 'no_access' });
 
     // Странник снимает свободное место; монеты — роду владельца. Мест — 4 на всех.
-    await database.query("DELETE FROM items WHERE container_type = 'storage' AND type_key = 'coin_copper'");
+    await database.query("DELETE FROM items WHERE container_type = 'house_stock' AND type_key = 'coin_copper' AND container_id = $1", [owner.house_id]);
     const guests = [];
     for (let i = 0; i < 3; i++) {
       const g = await slimeAt(cells[0]);
@@ -212,8 +214,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
       expect(await count(g, 'coin_copper')).toBe(3);
       guests.push(g);
     }
-    const store = await houseService.listStorage(database, B.storage.id);
-    expect(store.find((i) => i.type_key === 'coin_copper').quantity).toBe(6);
+    expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(6); // в казну владельца
     const late = await slimeAt(cells[0]);
     await give(late, 'coin_copper', 5);
     await expect(database.transaction((db) => houseService.rentRoom(db, late, B.manor.id, clock.now()))).rejects.toMatchObject({ code: 'capacity' });
@@ -600,6 +601,51 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(stone).toEqual([expect.objectContaining({ quantity: 6, quality: 1 })]); // слилось в одну стопку
     const { rows } = await database.query("SELECT type_key, quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1", [s.house_id]);
     expect(rows).toEqual([{ type_key: 'coin_copper', quantity: 3 }]);
+  });
+
+  test('склады — любые свои (GDD §4.4.2): без склада вещь — слайму сверх сумки; шалаш принимает доход; монеты и вещи списываются вместе', async () => {
+    const s = await slimeAt(cells[3]);
+    const terr = cells[3].territory_id;
+    // Складов нет — доход вещью уходит выбранному (первому) слайму рода.
+    expect(await database.transaction((db) => houseService.income(db, s.house_id, terr, 'wood', 4))).toBe('bag');
+    expect(await count(s, 'wood')).toBe(4);
+    // Свой шалаш на территории — теперь доход туда (раньше годилась только постройка «Склад»).
+    const hut = await built('hut', cells[3], s.house_id);
+    expect(await database.transaction((db) => houseService.income(db, s.house_id, terr, 'wood', 3))).toBe('storage');
+    expect((await houseService.listStorage(database, hut.id)).find((i) => i.type_key === 'wood').quantity).toBe(3);
+    // Списать вещь со склада и монету из казны — вместе: нет монеты — не списано ничего.
+    expect(await database.transaction((db) => houseService.takeFromStorages(db, s.house_id, terr, { wood: 2, coin_copper: 1 }))).toBe(false);
+    expect((await houseService.listStorage(database, hut.id)).find((i) => i.type_key === 'wood').quantity).toBe(3);
+    await treasury.add(database, s.house_id, 'coin_copper', 1);
+    expect(await database.transaction((db) => houseService.takeFromStorages(db, s.house_id, terr, { wood: 2, coin_copper: 1 }))).toBe(true);
+    expect((await houseService.listStorage(database, hut.id)).find((i) => i.type_key === 'wood').quantity).toBe(1);
+    expect(await treasury.count(database, s.house_id, 'coin_copper')).toBe(0);
+    // Монету на склад не положить.
+    await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ('coin_copper', 2, 3, 'slime', $1)", [s.id]);
+    const coin = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'coin_copper');
+    await expect(database.transaction(async (db) => houseService.putToStorage(db, await players.getSlime(db, s.id), coin.id, 2))).rejects.toMatchObject({ code: 'no_item' });
+    await database.query('DELETE FROM items WHERE id = $1', [coin.id]);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [hut.id]);
+  });
+
+  test('миграция 0054: монеты из сумки и со склада — в казну рода; прочее из казны — выбранному слайму (GDD §4.4.3)', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const s = await slimeAt(cells[1]);
+    await database.query('UPDATE users SET selected_slime_id = $1 WHERE user_id = $2', [s.id, s.userId]);
+    const st = await built('storage', cells[1], s.house_id);
+    // Монеты «по-старому» — прямыми строками (addToInventory уже кладёт их в казну).
+    await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ('coin_copper', 5, 3, 'slime', $1)", [s.id]);
+    await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ('coin_copper', 7, 3, 'storage', $1)", [st.id]);
+    await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ('coin_copper', 2, 3, 'house_stock', $1), ('wood', 4, 3, 'house_stock', $1)", [s.house_id]);
+    await database.query(fs.readFileSync(path.join(__dirname, '../../sql/migrations/0054_coins_to_treasury.sql'), 'utf8'));
+    expect(await treasury.count(database, s.house_id, 'coin_copper')).toBe(2 + 5 + 7);
+    const { rows: left } = await database.query("SELECT container_type FROM items WHERE type_key = 'coin_copper' AND container_type IN ('slime', 'storage') AND container_id = ANY($1::bigint[])", [[s.id, st.id]]);
+    expect(left).toEqual([]);
+    expect((await items.listInventory(database, s.id)).find((i) => i.type_key === 'wood')).toMatchObject({ quantity: 4 });
+    const { rows } = await database.query("SELECT type_key FROM items WHERE container_type = 'house_stock' AND container_id = $1", [s.house_id]);
+    expect(rows).toEqual([{ type_key: 'coin_copper' }]);
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [st.id]);
   });
 
   test('миграция 0046: оловянная руда — медной 1:1 (сумка, запас рода, стройка, сценарий, занятие); запас и босс олова убраны', async () => {

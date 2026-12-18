@@ -18,6 +18,7 @@ const { ensurePlayer } = require('../../src/services/playerService');
 const jobService = require('../../src/services/jobService');
 const jobsRepo = require('../../src/repositories/jobs');
 const inspirationRepo = require('../../src/repositories/inspiration');
+const items = require('../../src/repositories/items');
 const land = require('../../src/repositories/land');
 const players = require('../../src/repositories/players');
 const world = require('../../src/repositories/world');
@@ -175,7 +176,7 @@ describeDb('владения рода (PostgreSQL)', () => {
 
   // Снос постройки (GDD §3.9.7): «🧱 Снести» в карточке → подтверждение → снесено; склад и половина
   // цены — роду; жильцы без ночлега; усадьбу не снести; чужое — нельзя.
-  test('снос: склад с вещами — вещи и 50 % цены в запас рода, ночлег снят; усадьба без кнопки; чужому — отказ', async () => {
+  test('снос: склад с вещами — вещи и 50 % цены на свой склад территории, нет — слайму в сумку (GDD §4.4.2); ночлег снят; усадьба без кнопки; чужому — отказ', async () => {
     const owner = await newSlime(cells[0]);
     const manor = await building(owner, 'manor', cells[0]);
     const hut = await building(owner, 'hut', cells[1]);
@@ -192,7 +193,7 @@ describeDb('владения рода (PostgreSQL)', () => {
     const confirm = ctx.out.edits.at(-1);
     expect(confirm.text).toContain('нельзя отменить');
     expect(confirm.text).toContain('Травы ×15'); // шалаш — 30 трав, вернётся половина
-    expect(confirm.text).toContain('склад рода');
+    expect(confirm.text).toContain('уйдут на твой склад');
     expect(buttons(confirm.extra)).toEqual([`h:dmok:${hut.id}`, `h:bd:${hut.id}`]);
 
     const stranger = await newSlime(cells[1]);
@@ -203,8 +204,10 @@ describeDb('владения рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `h:dmok:${hut.id}`);
     expect(ctx.out.edits.at(-1).text).toContain('Снесено: Шалаш. Роду вернулось: 🌿 Травы ×15');
     expect((await land.getBuilding(database, hut.id)).status).toBe('ruined');
-    const stock = Object.fromEntries((await inspirationRepo.listStock(database, owner.house_id)).map((x) => [x.type_key, x.quantity]));
-    expect(stock).toMatchObject({ berries: 4, herbs: 15 });
+    // Другого своего склада на территории шалаша нет — вещи выбранному (первому) слайму; в казну вещи не идут.
+    const bag = await items.countByType(database, owner.id);
+    expect(bag).toMatchObject({ berries: 4, herbs: 15 });
+    expect((await inspirationRepo.listStock(database, owner.house_id)).filter((x) => ['berries', 'herbs'].includes(x.type_key))).toEqual([]);
     expect((await database.query('SELECT 1 FROM shelters WHERE building_id = $1', [hut.id])).rows).toHaveLength(0);
     expect((await database.query("SELECT 1 FROM items WHERE container_type = 'storage' AND container_id = $1", [hut.id])).rows).toHaveLength(0);
     const { rows: journal } = await database.query("SELECT params FROM journal_entries WHERE type = 'build.demolished' AND house_id = $1", [owner.house_id]);

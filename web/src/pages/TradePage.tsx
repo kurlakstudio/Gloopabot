@@ -161,7 +161,7 @@ function TradeBlockView({ tr, actions, action }: { tr: TradeBlock; actions: Acti
                   ))}
                 </ul>
               )}
-              <ActionButtons actions={actions} only={['trade_put_inspiration', 'trade_take_back', 'trade_confirm', 'trade_cancel']} onAct={action.act} pendingKey={action.pendingKey} />
+              <ActionButtons actions={actions} only={['trade_put_inspiration', 'trade_put_coins', 'trade_take_back', 'trade_confirm', 'trade_cancel']} onAct={action.act} pendingKey={action.pendingKey} />
             </>
           )}
         </div>

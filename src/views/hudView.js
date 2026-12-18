@@ -1,27 +1,17 @@
 'use strict';
 
 // Верхняя полоса сайта (docs/tech/web-client-v2.md §4): род, монеты, запас вдохновения, слаймы n из
-// предела, сезон и погода. Монеты — все монеты рода: сумки слаймов, склады рода и запас рода
-// (GDD: каждая валюта видна игроку).
+// предела, сезон и погода. Монеты — казна рода: других монет у рода нет (GDD §4.4.1; каждая валюта
+// видна игроку).
 
 const players = require('../repositories/players');
 const worldSim = require('../sim/world');
 const inspirationSim = require('../sim/inspiration');
 const { INSPIRATION, INSPIRATION_ITEMS, NEXT_SLIME } = require('../constants/inspiration');
 
-/** Монеты рода по видам: { coin_copper: n }. */
+/** Монеты рода по видам — казна (GDD §4.4.1): { coin_copper: n }. */
 async function coinsOf(db, houseId) {
-  const { rows } = await db.query(
-    `SELECT i.type_key, sum(i.quantity)::int AS n FROM items i
-      WHERE i.type_key LIKE 'coin\\_%'
-        AND ((i.container_type = $2 AND i.container_id = $1)
-          OR (i.container_type = 'storage' AND i.container_id IN (
-                SELECT id FROM buildings WHERE house_id = $1 AND status IN ('active', 'neglected')))
-          OR (i.container_type = 'slime' AND i.container_id IN (SELECT id FROM slimes WHERE house_id = $1)))
-      GROUP BY i.type_key ORDER BY i.type_key`,
-    [houseId, INSPIRATION.stockContainer]
-  );
-  return Object.fromEntries(rows.map((r) => [r.type_key, r.n]));
+  return require('../repositories/treasury').coins(db, houseId);
 }
 
 /** Запас вдохновения рода: штук и дней всего. */

@@ -126,7 +126,7 @@ async function deliver(db, slime, buildingId, only = null) {
   if (!b || b.status !== 'site') throw new LandError('not_site');
   if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
   const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(db, b.id));
-  const have = await items.countByType(db, slime.id);
+  const have = await items.spendable(db, slime.id);
   const moved = {};
   for (const [type, n] of Object.entries(need)) {
     if (only && only.type !== type) continue;
@@ -160,7 +160,7 @@ async function restore(db, slime, buildingId) {
   const r = b && buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
   if (!r) throw new LandError('nothing_to_restore');
   if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
-  const have = await items.countByType(db, slime.id);
+  const have = await items.spendable(db, slime.id);
   const moved = {};
   for (const [type, n] of Object.entries(r.need)) {
     const q = Math.min(n, have[type] || 0);
@@ -264,11 +264,11 @@ async function gatherAccess(db, cell, slime) {
   if (await knowledge.rulerOf(db, t.owner_house_id) === await knowledge.rulerOf(db, slime.house_id)) return { blocker: null, toll: null };
   if (t.access === 'closed') return { blocker: 'land_closed', toll: null };
   const toll = { coin: t.toll_coin, amount: t.toll_amount, houseId: t.owner_house_id, territoryId: t.id };
-  const have = (await items.countByType(db, slime.id))[toll.coin] || 0;
+  const have = (await items.spendable(db, slime.id))[toll.coin] || 0;
   return { blocker: have >= toll.amount ? null : 'toll_unpaid', toll };
 }
 
-/** Заплатить пошлину: монеты из сумки — владельцу (на склад рода, иначе в запас рода). */
+/** Заплатить пошлину: монеты из казны рода добытчика — в казну владельца земли (GDD §4.4.1). */
 async function payToll(db, slime, toll) {
   if (!(await items.takeFromInventory(db, slime.id, toll.coin, toll.amount))) throw new LandError('toll_unpaid');
   await houseService.income(db, toll.houseId, toll.territoryId, toll.coin, toll.amount);

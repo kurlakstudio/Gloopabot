@@ -4,6 +4,8 @@
 // тип + качество в одном контейнере. Подпись мастера и класс — только у поштучных вещей
 // (снаряжение, addGear), у стопок их нет (GDD §3.13.3, решение владельца 2026-12-16).
 
+const treasury = require('./treasury');
+
 const SLIME = 'slime';
 
 async function listInventory(db, slimeId) {
@@ -20,6 +22,11 @@ async function listInventory(db, slimeId) {
  * мастера у стопки не хранятся (GDD §3.13.3): еда разных поваров — одна стопка.
  */
 async function addToInventory(db, slimeId, { typeKey, quantity, quality = 3 }) {
+  // Монета — не вещь (GDD §4.4.1): «слайм получил монеты» = монеты в казну его рода.
+  if (treasury.isCoin(typeKey)) {
+    await treasury.add(db, await treasury.houseOfSlime(db, slimeId), typeKey, quantity);
+    return null;
+  }
   const rarity = 1;
   const makerSlimeId = null;
   const makerName = null;
@@ -48,6 +55,11 @@ async function addToInventory(db, slimeId, { typeKey, quantity, quality = 3 }) {
  * @returns {false|{quality, rarity, quantity}[]} не хватило — false; иначе что списано (по качеству)
  */
 async function takeFromInventory(db, slimeId, typeKey, quantity) {
+  // Монеты платит казна рода слайма (GDD §4.4.1), где бы он ни был.
+  if (treasury.isCoin(typeKey)) {
+    const ok = await treasury.take(db, await treasury.houseOfSlime(db, slimeId), typeKey, quantity);
+    return ok ? [{ quality: 3, rarity: 1, quantity }] : false;
+  }
   const { rows } = await db.query(
     `SELECT id, quantity, quality, rarity FROM items
       WHERE container_type = $1 AND container_id = $2 AND equipped_slot IS NULL AND type_key = $3
@@ -103,6 +115,17 @@ async function countByType(db, slimeId) {
     [SLIME, slimeId]
   );
   return Object.fromEntries(rows.map((r) => [r.type_key, r.quantity]));
+}
+
+/**
+ * Чем слайм может заплатить (GDD §4.4.1): вещи из сумки и монеты казны его рода. Для проверок
+ * «хватает ли» перед takeFromInventory (монеты он списывает из казны).
+ */
+async function spendable(db, slimeId) {
+  const counts = await countByType(db, slimeId);
+  const houseId = await treasury.houseOfSlime(db, slimeId);
+  if (houseId) for (const [k, n] of Object.entries(await treasury.coins(db, houseId))) counts[k] = (counts[k] || 0) + n;
+  return counts;
 }
 
 /** Новый предмет снаряжения (не стакается: у каждого своя прочность). */
@@ -242,6 +265,7 @@ async function listSkills(db, slimeId) {
 }
 
 module.exports = {
+  spendable,
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
   addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
   getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack, overloadOf, stepFactorOf

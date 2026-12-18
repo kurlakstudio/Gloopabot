@@ -12,6 +12,7 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const events = require('../repositories/events');
 const world = require('../repositories/world');
 const needs = require('../sim/needs');
@@ -373,7 +374,8 @@ function createCombatService({ database, clock, rng = null }) {
       const taken = [];
       for (const l of loot) {
         let q = l.quantity;
-        while (q > 0 && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1;
+        // Монеты — сразу в казну рода (GDD §4.4.1): место в сумке им не нужно.
+        while (q > 0 && !treasury.isCoin(l.typeKey) && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1;
         if (q > 0) {
           // Лут — природный ресурс: качество по единице (GDD §3.13.3); монеты — без качества.
           const parts = gathering.hasNaturalQuality(l.typeKey) ? gathering.rollNaturalQuality(r, q) : [{ quality: 3, quantity: q }];

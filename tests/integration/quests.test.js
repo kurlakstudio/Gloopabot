@@ -86,7 +86,8 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
   }
   const reload = async (s) => ({ ...(await players.getSlime(database, s.id)), userId: s.userId });
   const give = (s, typeKey, quantity, extra = {}) => items.addToInventory(database, s.id, { typeKey, quantity, ...extra });
-  const count = async (s, typeKey) => (await items.countByType(database, s.id))[typeKey] || 0;
+  // Сколько у слайма: вещи в сумке, монеты — в казне его рода (GDD §4.4.1).
+  const count = async (s, typeKey) => (await items.spendable(database, s.id))[typeKey] || 0;
   const tx = (fn) => database.transaction(fn);
   const post = (s, o) => tx((db) => questService.post(db, s, { days: 3, repeats: 1, rewardCoin: 'coin_copper', now: clock.now(), ...o }));
 
@@ -159,14 +160,15 @@ describeDb('слой 8b: квесты (PostgreSQL)', () => {
     expect((await questService.getQuest(database, r.id)).status).toBe('open');
 
     const { quest: x } = await post(giver, { template: 'deliver', params: { item: 'clay', n: 1 }, rewardAmount: 4 });
+    const before = await count(giver, 'coin_copper');
     await tx((db) => questService.cancel(db, giver, x.id));
     clock.advance(3 * DAY + MIN);
     await scheduler.runOnce();
     while (await scheduler.runOnce()) { /* все сроки */ }
     expect((await questService.getQuest(database, r.id)).status).toBe('expired');
-    const coins = (await questService.boxOf(database, giver.house_id, board.id)).filter((i) => i.type_key === 'coin_copper')
-      .reduce((s, i) => s + i.quantity, 0);
-    expect(coins).toBe(4 + 2 * 2); // снятый + два невыполненных повтора
+    // Возврат награды — в казну заказчика (GDD §4.4.1), в ящике монет нет.
+    expect((await questService.boxOf(database, giver.house_id, board.id)).filter((i) => i.type_key === 'coin_copper')).toEqual([]);
+    expect(await count(giver, 'coin_copper')).toBe(before + 4 + 2 * 2); // снятый + два невыполненных повтора
   });
 
   test('АФК: освоенный квест — шаг «Квест» берёт и сдаёт его сам', async () => {

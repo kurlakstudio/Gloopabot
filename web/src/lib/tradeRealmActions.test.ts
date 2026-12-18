@@ -13,7 +13,7 @@ describe('действия торга и страны', () => {
     expect(actionLabel(t, { name: 'auction_bid', lotId: 1, minBid: 8, buyoutDays: 20, days: 20 })).toBe('💰 Выкупить за 20 дн.');
     expect(actionLabel(t, { name: 'auction_bid', lotId: 1, minBid: 8, buyoutDays: 20 })).toBe('Ставка 8 дн.');
     expect(actionLabel(t, { name: 'trade_open', targetId: 3, targetName: 'Сосед' })).toBe('🤝 Обмен: Сосед');
-    expect(actionLabel(t, { name: 'trade_put_inspiration', tradeId: 1, typeKey: 'inspiration_1d', quantity: 2 })).toBe('✨ 1 день (в запасе ×2)');
+    expect(actionLabel(t, { name: 'trade_put_inspiration', tradeId: 1, typeKey: 'inspiration_1d', quantity: 2 })).toBe('✨ 1 день (в казне ×2)');
     expect(actionLabel(t, { name: 'quest_take', id: 7 })).toBe('✋ Взять №7');
     expect(actionLabel(t, { name: 'realm_propose', kind: 'oath' })).toBe('🤝 Присягнуть роду');
     expect(actionLabel(t, { name: 'realm_tax', houseId: 2, houseName: 'Соседи', rate: 10 })).toBe('Налог «Соседи»: 10 %');

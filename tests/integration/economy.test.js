@@ -70,7 +70,8 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, cell.q, cell.r]);
     return { ...(await players.getSlime(database, slime.id)), userId: nextUser };
   }
-  const count = async (slimeId, typeKey) => (await items.countByType(database, slimeId))[typeKey] || 0;
+  // Сколько у слайма: вещи в сумке, монеты — в казне его рода (GDD §4.4.1).
+  const count = async (slimeId, typeKey) => (await items.spendable(database, slimeId))[typeKey] || 0;
   const gear = async (slimeId, typeKey) => (await items.listInventory(database, slimeId)).find((i) => i.type_key === typeKey);
   const finishActivity = async () => { clock.advance(HOUR); await scheduler.runOnce(); };
 
@@ -114,16 +115,19 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
     const berries = (await items.listInventory(database, a.id)).find((i) => i.type_key === 'berries');
     await trade.put(a.userId, t.id, berries.id, 3);
     expect(await count(a.id, 'berries')).toBe(2); // 3 ягоды у системы
-    const coins = (await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_copper');
-    await trade.put(b.userId, t.id, coins.id, Infinity);
+    // Монеты — из казны рода (GDD §4.4.1), не из сумки.
+    expect((await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_copper')).toBeUndefined();
+    await expect(trade.putCoins(b.userId, t.id, 'coin_copper', 13)).rejects.toMatchObject({ code: 'no_coins' });
+    await trade.putCoins(b.userId, t.id, 'coin_copper', 12);
+    expect(await count(b.id, 'coin_copper')).toBe(0);
 
     await trade.confirm(a.userId, t.id);
     // b забрал и вернул монеты — подтверждение a снято.
     const v = await trade.view(b.userId, t.id);
     await trade.takeBack(b.userId, t.id, v.mine[0].id);
     expect((await trade.view(a.userId, t.id)).myOk).toBe(false);
-    const coins2 = (await items.listInventory(database, b.id)).find((i) => i.type_key === 'coin_copper');
-    await trade.put(b.userId, t.id, coins2.id, 10);
+    expect(await count(b.id, 'coin_copper')).toBe(12); // вернулись в казну
+    await trade.putCoins(b.userId, t.id, 'coin_copper', 10);
 
     await trade.confirm(a.userId, t.id);
     expect((await trade.confirm(b.userId, t.id)).done).toBe(true);

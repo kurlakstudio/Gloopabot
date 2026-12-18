@@ -5,6 +5,7 @@
 // raid_bosses с resource = 'ruins'), общее здоровье, лут — склады руин + монеты, по доле урона.
 
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
 const reserves = require('../repositories/reserves');
@@ -108,14 +109,14 @@ async function defeat(db, boss, now) {
     const inv = await items.listInventory(db, slimeId);
     const limits = await items.inventoryLimits(db, slimeId);
     for (const l of loot) {
-      // Что не влезло в сумку — на склад рода (или в запас рода).
+      // Монеты — сразу в казну (GDD §4.4.1); вещи, что не влезли в сумку, — на свой склад территории.
       let q = l.quantity;
-      while (q > 0 && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1; // вернёт причину, пока не влезает
+      while (q > 0 && !treasury.isCoin(l.typeKey) && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1; // вернёт причину, пока не влезает
       if (q > 0) {
         await items.addToInventory(db, slimeId, { typeKey: l.typeKey, quantity: q });
         inv.push({ type_key: l.typeKey, quantity: q });
       }
-      // Не влезло: есть склад рода — туда, нет — слайму сверх сумки (перегруз, GDD §3.13.2).
+      // Не влезло: свой склад — туда, нет — слайму сверх сумки (перегруз, GDD §3.13.2, §4.4.2).
       if (l.quantity > q) await houseService.overflow(db, { id: slimeId, house_id: owner.house_id }, null, l.typeKey, [{ quantity: l.quantity - q, quality: 3 }]);
     }
     const slime = await players.getSlime(db, slimeId);

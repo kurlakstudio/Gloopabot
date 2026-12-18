@@ -176,7 +176,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     await expect(activity.startGather(stranger.id, 'berries')).rejects.toMatchObject({ code: 'toll_unpaid' });
     await give(stranger, 'coin_copper', 3);
     await activity.startGather(stranger.id, 'berries');
-    expect((await items.countByType(database, stranger.id)).coin_copper).toBe(1);
+    expect((await items.spendable(database, stranger.id)).coin_copper).toBe(1); // пошлина — из казны рода добытчика (GDD §4.4.1)
     const stock = await inspirationRepo.listStock(database, t.owner_house_id);
     expect(stock).toEqual([{ type_key: 'coin_copper', quantity: 2 }]);
     // Владелец видит пошлины на экране земли.
@@ -186,7 +186,7 @@ describeDb('слой 7a: земля и стройка (PostgreSQL)', () => {
     registerLandHandlers(bot, { database, activity, ...screen });
     const ctx = createCtx(Number(owner));
     await bot.sendCallback(ctx, 'l:open');
-    expect(ctx.out.edits[0].text).toContain('Пошлины в запасе рода: 🪙 Медная монета ×2');
+    expect(ctx.out.edits[0].text).toContain('Пошлины в казне рода: 🪙 Медная монета ×2');
     await land.setAccess(database, t.id, { access: 'open' });
   });
 

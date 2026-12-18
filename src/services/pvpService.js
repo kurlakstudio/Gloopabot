@@ -275,7 +275,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     }
   }
 
-  /** 30 % переносимых ресурсов и монет проигравшего — победителю (что влезет в сумку). */
+  /** 30 % переносимых ресурсов проигравшего — победителю (что влезет в сумку). Казну ПК не трогает (GDD §4.4.1, §4.4.4). */
   async function takeLoot(db, loser, winner) {
     const inv = await items.listInventory(db, loser.id);
     const winInv = await items.listInventory(db, winner.id);
@@ -283,7 +283,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     const loot = [];
     for (const it of inv) {
       const kind = ITEM_TYPES[it.type_key]?.kind;
-      if (!['resource', 'coin'].includes(kind)) continue;
+      if (kind !== 'resource') continue;
       let q = Math.floor(it.quantity * pvp.LOOT_SHARE);
       while (q > 0 && gathering.inventoryFits(winInv, it.type_key, q, limits)) q -= 1;
       if (q <= 0) continue;

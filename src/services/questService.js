@@ -5,6 +5,7 @@
 // вещи и возвращённая награда — в ящике заказчика при доске. Функции — в транзакции вызывающего.
 
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
 const trades = require('../repositories/trades');
@@ -33,7 +34,7 @@ class QuestError extends Error {
 
 /** Что можно заказать по шаблону. */
 const TARGETS = Object.freeze({
-  deliver: Object.keys(ITEM_TYPES).filter((k) => !['gear', 'book'].includes(ITEM_TYPES[k].kind)),
+  deliver: Object.keys(ITEM_TYPES).filter((k) => !['gear', 'book', 'coin'].includes(ITEM_TYPES[k].kind)), // монета — не вещь (GDD §4.4.1)
   gather: Object.keys(GATHERABLES),
   hunt: Object.keys(MONSTERS).filter((k) => !MONSTERS[k].raid),
   craft: [...new Set(Object.values(RECIPES).map((r) => r.output))]
@@ -86,7 +87,7 @@ async function post(db, slime, { template, params: rawParams, rewardCoin, reward
   }
   const fee = here.building.house_id === slime.house_id ? { coin: rewardCoin, amount: 0 } : boardFee(here.building);
   const escrow = rewardAmount * repeats;
-  const counts = await items.countByType(db, slime.id);
+  const counts = await items.spendable(db, slime.id);
   const needSame = fee.coin === rewardCoin ? fee.amount + escrow : escrow;
   if ((counts[rewardCoin] || 0) < needSame || (fee.coin !== rewardCoin && (counts[fee.coin] || 0) < fee.amount)) {
     throw new QuestError('no_coins', { coin: rewardCoin, amount: escrow, fee: fee.amount, feeCoin: fee.coin });
@@ -233,9 +234,7 @@ async function handIn(db, slime, questId, now) {
       left -= n;
     }
   }
-  // Награда за одно выполнение.
-  const limits = await items.inventoryLimits(db, slime.id);
-  if (gathering.inventoryFits(await items.listInventory(db, slime.id), q.reward_coin, q.reward_amount, limits)) throw new QuestError('no_room');
+  // Награда за одно выполнение — в казну рода исполнителя (GDD §4.4.1), место в сумке не нужно.
   // Из эскроу — ровно одна награда (строка с остатком 0 удаляется: в items quantity > 0).
   const { rows: [esc] } = await db.query('SELECT id, quantity FROM items WHERE container_type = $1 AND container_id = $2 FOR UPDATE', [ESCROW, q.id]);
   if (Number(esc.quantity) <= q.reward_amount) await db.query('DELETE FROM items WHERE id = $1', [esc.id]);
@@ -262,9 +261,15 @@ async function handIn(db, slime, questId, now) {
   return { reward: q.reward_amount, coin: q.reward_coin, left };
 }
 
-/** Вернуть остаток награды из эскроу в ящик заказчика. */
+/** Вернуть остаток награды из эскроу: монеты — в казну заказчика (GDD §4.4.1), прочее — в его ящик. */
 async function refundEscrow(db, q) {
-  await db.query('UPDATE items SET container_type = $3 WHERE container_type = $1 AND container_id = $2', [ESCROW, q.id, BOX]);
+  const { rows } = await db.query('SELECT * FROM items WHERE container_type = $1 AND container_id = $2 FOR UPDATE', [ESCROW, q.id]);
+  for (const it of rows) {
+    if (treasury.isCoin(it.type_key)) {
+      await treasury.add(db, q.giver_house_id, it.type_key, Number(it.quantity));
+      await db.query('DELETE FROM items WHERE id = $1', [it.id]);
+    } else await db.query('UPDATE items SET container_type = $2 WHERE id = $1', [it.id, BOX]);
+  }
 }
 
 /** Снять своё объявление (пока его никто не взял). */
@@ -295,7 +300,8 @@ async function pickup(db, slime) {
   const inv = await items.listInventory(db, slime.id);
   let got = 0;
   for (const it of box) {
-    if (gathering.inventoryFits(inv, it.type_key, it.quantity, limits)) continue;
+    // Монеты (из старых возвратов) — в казну, место в сумке не нужно (GDD §4.4.1).
+    if (!treasury.isCoin(it.type_key) && gathering.inventoryFits(inv, it.type_key, it.quantity, limits)) continue;
     await trades.deliver(db, it, { slimeId: slime.id, houseId: slime.house_id });
     inv.push({ type_key: it.type_key, quantity: it.quantity });
     got++;
