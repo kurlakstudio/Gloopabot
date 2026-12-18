@@ -258,7 +258,11 @@ async function buildPlan(db, slime, w) {
   );
   const sites = rows.filter((b) => territories.has(Number(b.territory_id))).map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
   if (!sites.length) return { skip: 'no_sites' };
+  // Причина пропуска по всем стройкам — самая полезная игроку, а не последней в списке
+  // (проверка стенда 2026-12-18: у рода три стройки).
+  const RANK = ['too_far', 'nothing_to_do', 'not_mastered', 'builder_skill'];
   let reason = 'too_far';
+  const why = (r) => { if (RANK.indexOf(r) > RANK.indexOf(reason)) reason = r; };
   // Строить берётся только тот, у кого хватает практики для этой постройки (баг 2026-12-18:
   // «не смог начать дело (builder_skill)» каждые 30 мин) — иначе он сносит и добывает нужное.
   const practice = w.mastered.has('construction') ? (await items.getSkill(db, slime.id, 'construction')).practice : 0;
@@ -278,7 +282,7 @@ async function buildPlan(db, slime, w) {
     }
     const needed = Object.entries(need).filter(([, n]) => n > 0);
     if (!needed.length) {
-      reason = !hasStock ? 'nothing_to_do' : w.mastered.has('construction') ? 'builder_skill' : 'not_mastered';
+      why(!hasStock ? 'nothing_to_do' : w.mastered.has('construction') ? 'builder_skill' : 'not_mastered');
       continue;
     }
     // Со складов рода: ближайший склад, где есть хоть что-то нужное.
@@ -303,7 +307,7 @@ async function buildPlan(db, slime, w) {
         { type: 'deliver' }
       ]);
     }
-    reason = 'not_mastered';
+    why('not_mastered'); // нужное не забрать и не добыть
   }
   return { skip: reason };
 }

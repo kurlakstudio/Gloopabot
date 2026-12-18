@@ -197,11 +197,16 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   /** Что на клетке слайма для логистики: свой склад на территории, рынок, стройка. */
   async function hereInfo(db, slime) {
     const out = { storage: null, market: null, site: null };
-    const st = await houseService.storageHere(db, slime);
-    if (st) {
+    // Склад здесь — главный (в него кладут); забирать можно из любого своего склада клетки
+    // (шалаш, усадьба, «Склад» — GDD §4.4.2), поэтому запас — по всем: иначе камень в усадьбе под
+    // пустым шалашом был «невидим» и указ водил слайма кругами (проверка стенда 2026-12-18).
+    const all = (await houseService.storagesHere(db, slime)).filter((b) => !houseService.storageOnly(b));
+    if (all.length) {
       const counts = {};
-      for (const i of await houseService.listStorage(db, st.id)) counts[i.type_key] = (counts[i.type_key] || 0) + i.quantity;
-      out.storage = { id: st.id, counts };
+      for (const st of all) {
+        for (const i of await houseService.listStorage(db, st.id)) counts[i.type_key] = (counts[i.type_key] || 0) + i.quantity;
+      }
+      out.storage = { id: all[0].id, counts };
     }
     // На клетке может быть несколько построек (кварталы ратуши, шалаш, стройка улучшения).
     for (const b of await land.buildingsAt(db, slime.q, slime.r)) {
@@ -233,14 +238,16 @@ function createAfkService({ database, clock, movement, activity, combat, random 
           moved[put.typeKey] = (moved[put.typeKey] || 0) + put.quantity;
         }
       } else if (a.type === 'fetch') {
-        const st = await houseService.storageHere(db, s);
         let need = a.n - ((await items.countByType(db, s.id))[a.resource] || 0);
-        for (const it of (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource)) {
-          if (need <= 0) break;
-          const q = Math.min(need, it.quantity);
-          const got = await houseService.takeFromStorage(db, s, it.id, q);
-          need -= got.quantity;
-          if (got.quantity < q) break; // сумка полна — больше не унести
+        let full = false;
+        for (const st of (await houseService.storagesHere(db, s)).filter((b) => !houseService.storageOnly(b))) {
+          for (const it of (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource)) {
+            if (need <= 0 || full) break;
+            const q = Math.min(need, it.quantity);
+            const got = await houseService.takeFromStorage(db, s, it.id, q, st.id);
+            need -= got.quantity;
+            if (got.quantity < q) full = true; // сумка полна — больше не унести
+          }
         }
       } else if (a.type === 'sell') {
         const it = (await items.listInventory(db, s.id)).find((i) => i.type_key === a.resource);

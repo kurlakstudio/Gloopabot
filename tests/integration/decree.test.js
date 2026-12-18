@@ -293,4 +293,37 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect((await players.getSlime(database, me.id)).afk_state?.decree_skip_until).toBeTruthy();
     spy.mockRestore();
   });
+
+  test('🏗 Стройка: камень в усадьбе, на её клетке пустой шалаш — слайм берёт из усадьбы и сносит, а не ходит кругами (проверка стенда 2026-12-18)', async () => {
+    const me = await ruler(5);
+    const t = me.territory;
+    const siteCell = t.clay; // слайм уже здесь
+    const manor = await land.createBuilding(database, { territoryId: t.id, q: t.other.q, r: t.other.r, kind: 'manor', houseId: me.house_id });
+    await land.setStatus(database, manor.id, 'active', { completedAt: clock.now(), durability: 500 });
+    const hut = await land.createBuilding(database, { territoryId: t.id, q: t.other.q, r: t.other.r, kind: 'hut', houseId: me.house_id });
+    await land.setStatus(database, hut.id, 'active', { completedAt: clock.now(), durability: 100 });
+    await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('stone', 50, 'storage', $1)", [manor.id]);
+    // Стройка, где строить не дорос (строитель от 20): остаётся носить камень.
+    const site = await land.createBuilding(database, { territoryId: t.id, q: siteCell.q, r: siteCell.r, kind: 'tannery', houseId: me.house_id });
+    await land.addSiteStock(database, site.id, 'wood', 40);
+    await land.addSiteStock(database, site.id, 'hide', 10);
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, siteCell.q, siteCell.r]);
+    await setConstruction(me, 5);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    await afkOn(me);
+    await run(3 * 60, 5);
+    expect((await land.siteStock(database, site.id)).stone).toBe(20);
+  });
+
+  test('🏗 Стройка: у рода несколько строек — причина пропуска «мало практики», а не последней стройки', async () => {
+    const me = await ruler(4);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    await tannerySite(me, { wood: 40, stone: 20, hide: 10 }); // ближняя: осталось строить
+    // Дальняя: нужны камень и медь — со складов не взять, добыть нечем.
+    const far = me.territory.other;
+    await land.createBuilding(database, { territoryId: me.territory.id, q: far.q, r: far.r, kind: 'town_hall', houseId: me.house_id });
+    await setConstruction(me, 5);
+    const plan = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction']), now: clock.now() });
+    expect(plan).toEqual({ kind: 'build', skip: 'builder_skill' });
+  });
 });
