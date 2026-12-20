@@ -290,7 +290,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'l:open');
     expect(buttons(ctx.out.edits[0].extra)).toContain(`h:bd:${st.id}`);
     await bot.sendCallback(ctx, `h:bd:${st.id}`);
-    expect(ctx.out.edits[1].text).toContain('Склад рода');
+    expect(ctx.out.edits[1].text).toContain('<b>Склад</b>'); // «Склад рода» переименован в «Склад» (коммит «казна»)
     expect(buttons(ctx.out.edits[1].extra)).toContain(`h:st:${st.id}`);
     await bot.sendCallback(ctx, 'm:items');
     expect(buttons(ctx.out.edits[2].extra)).toContain(`h:st:${st.id}`);
@@ -398,6 +398,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `h:pt:${st.id}`);
     const clay = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'clay');
     expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`h:pn:${clay.id}:${st.id}`);
+    expect(ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().map((b) => b.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^(\S+ )?×20 .*Глина/), '✏️']));
     await bot.sendCallback(ctx, `h:pn:${clay.id}:${st.id}`);
     expect(ctx.out.replies.at(-1).text).toContain('Сколько положить');
     expect(ctx.out.replies.at(-1).text).toContain('×20');
@@ -414,6 +415,9 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const [stack] = await houseService.listStorage(database, st.id);
     const kb = buttons(ctx.out.edits.at(-1).extra);
     expect(kb).toEqual(expect.arrayContaining([`h:tk:${stack.id}:1:${st.id}`, `h:tk:${stack.id}:all:${st.id}`, `h:tn:${stack.id}:${st.id}`]));
+    // Подписи: число в начале, название в конце, ввод числа — «✏️» (пожелание игрока 2026-12-20).
+    const labels = ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
+    expect(labels).toEqual(expect.arrayContaining([expect.stringMatching(/^(\S+ )?×1 .*Глина/), expect.stringMatching(/^(\S+ )?×15 .*Глина/), '✏️']));
     await bot.sendCallback(ctx, `h:tn:${stack.id}:${st.id}`);
     expect(ctx.out.replies.at(-1).text).toContain('Сколько взять');
     await bot.sendText(ctx, '6');

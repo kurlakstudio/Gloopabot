@@ -12,7 +12,7 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
-const { stackName, qualityMark, parseQuantity } = require('./item-view');
+const { stackName, stackButton, qualityMark, parseQuantity } = require('./item-view');
 const { pageOf, pageSuffix } = require('./paging');
 const { pendingInput } = require('../services/pendingInput');
 const land = require('../repositories/land');
@@ -370,10 +370,11 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     for (const it of p.items) {
       const name = stackName(ctx, it);
       lines.push(`• ${name} ×${it.quantity}`);
-      kb.text(ctx.t('house.btn_take', { item: name, n: 1 }), `h:tk:${it.id}:1:${st.id}${tail}`);
+      // Качество и число — в начале подписи: Telegram обрезает её с конца (пожелание игрока 2026-12-20).
+      kb.text(stackButton(ctx, it, 1), `h:tk:${it.id}:1:${st.id}${tail}`);
       if (it.quantity > 1) {
-        kb.text(ctx.t('house.btn_take', { item: name, n: it.quantity }), `h:tk:${it.id}:all:${st.id}${tail}`)
-          .text(ctx.t('house.btn_qty'), `h:tn:${it.id}:${st.id}${tail}`);
+        kb.text(stackButton(ctx, it, it.quantity), `h:tk:${it.id}:all:${st.id}${tail}`)
+          .text(ctx.t('house.btn_qty_short'), `h:tn:${it.id}:${st.id}${tail}`);
       }
       kb.row();
     }
@@ -401,9 +402,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (inv.length) kb.text(ctx.t('house.btn_put_all'), `h:pa:all:${st.id}`).text(ctx.t('house.btn_put_all_but_food'), `h:pa:nofood:${st.id}`).row();
     const p = pageOf(inv, ctx.match[2], STORAGE_PAGE);
     for (const it of p.items) {
-      const name = stackName(ctx, it);
-      kb.text(`${name} ×1`, `h:p:${it.id}:1:${st.id}`);
-      if (it.quantity > 1) kb.text(`${name} ×${it.quantity}`, `h:p:${it.id}:all:${st.id}`).text(ctx.t('house.btn_qty'), `h:pn:${it.id}:${st.id}`);
+      kb.text(stackButton(ctx, it, 1), `h:p:${it.id}:1:${st.id}`);
+      if (it.quantity > 1) kb.text(stackButton(ctx, it, it.quantity), `h:p:${it.id}:all:${st.id}`).text(ctx.t('house.btn_qty_short'), `h:pn:${it.id}:${st.id}`);
       kb.row();
     }
     pagerRow(ctx, kb, p, inv.length, (n) => `h:pt:${st.id}${pageSuffix(n)}`);

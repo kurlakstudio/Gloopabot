@@ -18,6 +18,16 @@ function stackName(ctx, it) {
   return mark ? `${ctx.t(`item.${it.type_key}`)} ${mark}` : ctx.t(`item.${it.type_key}`);
 }
 
+/**
+ * Подпись кнопки стопки на складе: качество и число — в начале, название — в конце
+ * («🟢 ×58 🍄 Печёные грибы»). Telegram обрезает длинную подпись с конца, и раньше пропадали
+ * как раз качество и число (пожелание игрока 2026-12-20).
+ */
+function stackButton(ctx, it, n) {
+  const mark = qualityMark(ctx, it.quality);
+  return ctx.t('house.btn_stack', { mark: mark ? `${mark} ` : '', n, item: ctx.t(`item.${it.type_key}`) });
+}
+
 /** Эффект отравления вида poisonKey (diarrhea, vomit…) словами, с числами из констант (GDD §3.5.2). */
 function poisonEffect(t, poisonKey) {
   const { POISON_BY_KEY } = require('../constants/needs');
@@ -55,4 +65,4 @@ function parseQuantity(text) {
   return n > 0 ? n : null;
 }
 
-module.exports = { qualityMark, stackName, poisonEffect, gearBonus, parseQuantity };
+module.exports = { qualityMark, stackName, stackButton, poisonEffect, gearBonus, parseQuantity };
