@@ -27,3 +27,16 @@ describe('GuestPage: вход через виджет Telegram', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('GuestPage: первый экран — сплеш-арт входа', () => {
+  test('широкий и высокий арт, кнопка Telegram в пульсирующем кольце, направляющие с двух сторон', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({ error: 'not_found' }) })));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(<QueryClientProvider client={qc}><GuestPage /></QueryClientProvider>);
+    expect(container.querySelector('.login-art img')?.getAttribute('src')).toMatch(/^\/login\/slime-wide\.jpg/);
+    expect(container.querySelector('.login-art source')?.getAttribute('srcset')).toMatch(/^\/login\/slime-tall\.jpg/);
+    expect(container.querySelector('.tg-ring .tg-widget')).not.toBeNull();
+    expect(container.querySelectorAll('.login-guide')).toHaveLength(2);
+    vi.unstubAllGlobals();
+  });
+});

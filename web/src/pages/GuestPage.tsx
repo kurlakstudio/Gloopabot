@@ -1,8 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Config, type GuestBiome, type Me } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { LangSwitch } from '../components/LangSwitch';
+
+/** Арт первого экрана гостя (web/public/login): широкий — компьютер, высокий — телефон. */
+export const LOGIN_ART = { wide: '/login/slime-wide.jpg?v=1', tall: '/login/slime-tall.jpg?v=1' };
+/** Светлячки над поляной: у каждого своя задержка и место (--m). */
+const MOTES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 declare global {
   interface Window { onTelegramAuth?: (user: Record<string, unknown>) => void }
@@ -47,21 +52,34 @@ export function GuestPage() {
 
   return (
     <main className="page guest">
-      <header className="top">
-        <div className="brand"><img src="/slime.png" alt="" /><h1>{t('web.title')}</h1></div>
-        <LangSwitch />
-      </header>
-      <section className="panel">
-        <h2>{t('web.guest_title')}</h2>
-        <p className="tagline">{t('web.tagline')}</p>
-        <p>{t('web.guest_text')}</p>
-        <div ref={widgetRef} className="tg-widget" />
-        <p className="hint">{t('web.login_hint')}</p>
-        {config.data?.devLogin && (
-          <button type="button" className="btn" onClick={() => login.mutate({ path: '/auth/dev' })} disabled={login.isPending}>{t('web.login_dev')}</button>
-        )}
-        {login.isError && <p className="err">{t('web.error', { code: (login.error as Error).message })}</p>}
-      </section>
+      {/* Первый экран — сплеш-арт: слаймы по краям указывают на кнопку входа в центре. */}
+      <div className="login-stage">
+        <picture className="login-art" aria-hidden="true">
+          <source media="(max-aspect-ratio: 4/5)" srcSet={LOGIN_ART.tall} />
+          <img src={LOGIN_ART.wide} alt="" />
+        </picture>
+        <div className="login-glow" aria-hidden="true" />
+        <div className="login-motes" aria-hidden="true">{MOTES.map((m) => <i key={m} style={{ '--m': m } as CSSProperties} />)}</div>
+        <header className="top login-top">
+          <div className="brand"><img src="/slime.png" alt="" /><h1>{t('web.title')}</h1></div>
+          <LangSwitch />
+        </header>
+        <div className="login-center">
+          <span className="login-guide left" aria-hidden="true"><b /><b /><b /></span>
+          <section className="panel login-card">
+            <h2>{t('web.guest_title')}</h2>
+            <p className="tagline">{t('web.tagline')}</p>
+            <p>{t('web.guest_text')}</p>
+            <div className="tg-ring"><div ref={widgetRef} className="tg-widget" /></div>
+            <p className="hint">{t('web.login_hint')}</p>
+            {config.data?.devLogin && (
+              <button type="button" className="btn" onClick={() => login.mutate({ path: '/auth/dev' })} disabled={login.isPending}>{t('web.login_dev')}</button>
+            )}
+            {login.isError && <p className="err">{t('web.error', { code: (login.error as Error).message })}</p>}
+          </section>
+          <span className="login-guide right" aria-hidden="true"><b /><b /><b /></span>
+        </div>
+      </div>
       {/* Гостю — карта мира (биома) со странами (GDD §1.5): лендинг для новых игроков. */}
       <section className="panel guest-map">
         <h2>{t('map.biome_title', { biome: (lang === 'en' ? biome.data?.biome.en || biome.data?.biome.ru : biome.data?.biome.ru || biome.data?.biome.en) || '…' })}</h2>
