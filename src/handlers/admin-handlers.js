@@ -17,6 +17,8 @@ const adminPvp = require('../services/adminPvpService');
 const adminHut = require('../services/adminHutService');
 const adminManorHut = require('../services/adminManorHutService');
 const adminBuildSite = require('../services/adminBuildSiteService');
+const adminManorSite = require('../services/adminManorSiteService');
+const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
 const adminApplicant = require('../services/adminApplicantService');
 const adminShelter = require('../services/adminShelterService');
@@ -447,6 +449,31 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     }
     await ctx.reply(ctx.t('admin.build_site_done', {
       ...coords.params(r.cell), min: adminBuildSite.ADMIN_SITE_BUILDER,
+      territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
+    }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_manor_site — роду выбранного слайма стройка усадьбы со всеми материалами на ближайшей
+  // ничьей территории; слайм остаётся на месте: проверить, что указ «🏗 Стройка» ведёт туда
+  // (баг 2026-12-21). Аргументов нет; повтор — та же стройка.
+  bot.command('admin_manor_site', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.manor_site_usage', { cells: DECREES.maxCells }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminManorSite.placeManorSite(db, user.selected_slime_id));
+    logAdminAction(ctx, 'manor_site', { slimeId: user.selected_slime_id, ...r, territory: r.territory?.id });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.manor_site_${r.reason}`, { cells: DECREES.maxCells }));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.manor_site_done', {
+      ...coords.params(r.cell), d: r.distance,
       territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
     }), { parse_mode: 'HTML' });
   }));

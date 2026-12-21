@@ -326,4 +326,49 @@ describeDb('указы правителя (PostgreSQL)', () => {
     const plan = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction']), now: clock.now() });
     expect(plan).toEqual({ kind: 'build', skip: 'builder_skill' });
   });
+
+  test('🏗 Стройка: усадьба рода на ничьей земле — цель указа, слайм идёт туда и строит (баг владельца 2026-12-21)', async () => {
+    const me = await ruler(1);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    const mastered = new Set(['foraging', 'construction']);
+    await setConstruction(me, 5); // усадьбе строитель от 0
+    expect(await decreeService.planFor(database, me, { mastered, now: clock.now() })).toEqual({ kind: 'build', skip: 'no_sites' });
+    // Как на стенде — /admin_manor_site; повтор — та же стройка.
+    const svc = require('../../src/services/adminManorSiteService');
+    const r1 = await database.transaction((db) => svc.placeManorSite(db, me.id));
+    const r2 = await database.transaction((db) => svc.placeManorSite(db, me.id));
+    expect(r1).toMatchObject({ ok: true, created: true });
+    expect(r2).toMatchObject({ ok: true, created: false, siteId: r1.siteId });
+    expect(r1.distance).toBeGreaterThan(0);
+    expect(r1.distance).toBeLessThanOrEqual(DECREES.maxCells);
+    const t = await land.getTerritory(database, r1.territory.id);
+    expect(t.owner_house_id).toBeNull();
+    const plan = await decreeService.planFor(database, me, { mastered, now: clock.now() });
+    expect(plan.scenario.id).toBe(`decree:build:b:${r1.siteId}`);
+    expect(plan.targets[`decree:build:b:${r1.siteId}:0`]).toEqual(r1.cell);
+    // В АФК слайм доходит до чужой ещё земли и строит усадьбу.
+    await afkOn(me);
+    await run(4 * 60, 5);
+    expect(Object.values((await land.getBuilding(database, r1.siteId)).used || {}).some((n) => n > 0)).toBe(true);
+    expect((await outbox(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(0);
+    await afk.setAfk(me.id, false);
+
+    // Пустая стройка: недостающее добывается и на территории самой стройки.
+    await database.query("DELETE FROM items WHERE container_type = 'site' AND container_id = $1", [r1.siteId]);
+    const siteCells = (await database.query('SELECT q, r FROM cells WHERE territory_id = $1', [t.id])).rows.map((c) => `${c.q},${c.r}`);
+    const realm = (await decreeService.realmCells(database, me.house_id)).map((c) => `${c.q},${c.r}`);
+    const gather = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction', 'woodcutting', 'mining', 'digging']), now: clock.now() });
+    expect(gather.scenario.id).toMatch(new RegExp(`^decree:build:g:${r1.siteId}:`));
+    const [, , , , , cell] = gather.scenario.id.split(':');
+    expect(siteCells.includes(cell) || realm.includes(cell)).toBe(true);
+  });
+
+  test('🏗 Стройка: стройка рода на чужой земле — не цель указа (регрессия)', async () => {
+    const me = await ruler(2);
+    const other = await ruler(6);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    await land.createBuilding(database, { territoryId: other.territory.id, q: other.territory.other.q, r: other.territory.other.r, kind: 'manor', houseId: me.house_id });
+    const plan = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction']), now: clock.now() });
+    expect(plan).toEqual({ kind: 'build', skip: 'no_sites' });
+  });
 });

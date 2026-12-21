@@ -117,6 +117,12 @@ async function realmCells(db, houseId) {
   return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) }));
 }
 
+/** Клетки одной территории в формате realmCells (для стройки усадьбы на ничьей земле). */
+async function territoryCells(db, territoryId) {
+  const { rows } = await db.query('SELECT q, r, terrain, territory_id FROM cells WHERE territory_id = $1', [territoryId]);
+  return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) }));
+}
+
 /** Склады рода на земле страны («Склад», усадьба, шалаш — GDD §4.4.2) с содержимым: [{ id, q, r, counts }]. */
 async function realmStorages(db, houseId, territoryIds) {
   const { rows } = await db.query(
@@ -254,9 +260,14 @@ async function foodPlan(db, slime, w) {
 async function buildPlan(db, slime, w) {
   const territories = new Set(w.cells.map((c) => c.territory_id));
   const { rows } = await db.query(
-    "SELECT * FROM buildings WHERE house_id = $1 AND status = 'site' ORDER BY id", [slime.house_id]
+    `SELECT b.*, t.owner_house_id AS territory_owner FROM buildings b JOIN territories t ON t.id = b.territory_id
+      WHERE b.house_id = $1 AND b.status = 'site' ORDER BY b.id`, [slime.house_id]
   );
-  const sites = rows.filter((b) => territories.has(Number(b.territory_id))).map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
+  // Стройка усадьбы на ничьей земле — расширение страны: указ берёт и её (баг владельца
+  // 2026-12-21 «указы по строительству игнорируют усадьбы вне территории страны», GDD §3.15.2).
+  const expands = (b) => BUILDINGS[b.kind]?.claims && b.territory_owner == null;
+  const sites = rows.filter((b) => territories.has(Number(b.territory_id)) || expands(b))
+    .map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
   if (!sites.length) return { skip: 'no_sites' };
   // Причина пропуска по всем стройкам — самая полезная игроку, а не последней в списке
   // (проверка стенда 2026-12-18: у рода три стройки).
@@ -295,10 +306,11 @@ async function buildPlan(db, slime, w) {
         { type: 'deliver' }
       ]);
     }
-    // Добыть самому — то, что освоено.
+    // Добыть самому — то, что освоено: на земле страны, а для усадьбы на ничьей земле — и там.
+    const cells = territories.has(Number(site.territory_id)) ? w.cells : w.cells.concat(await territoryCells(db, site.territory_id));
     for (const [resource, n] of needed) {
       if (!GATHERABLES[resource] || !masteredSkill(w.mastered, resource) || !w.canCarry(resource)) continue;
-      const found = await gatherCell(db, w.cells, resource, slime, w.now);
+      const found = await gatherCell(db, cells, resource, slime, w.now);
       if (!found.cell) continue;
       return scenario(`decree:build:g:${site.id}:${resource}:${found.cell.q},${found.cell.r}`, 'build', [
         { type: 'go', to: found.cell },
