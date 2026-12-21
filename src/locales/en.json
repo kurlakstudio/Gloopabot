@@ -7045,7 +7045,13 @@
     "raid_boss_veteran": "⚔️ The slime is recorded as having fought this boss — the “🐉 Bosses” decree will take it.",
     "raid_boss_off": "🏁 Territory bosses removed: {{n}}.",
     "raid_boss_off_already": "No living bosses on the slime’s territory — nothing to remove.",
-    "raid_boss_no_territory": "The selected slime’s cell is not a territory — no boss can live here."
+    "raid_boss_no_territory": "The selected slime’s cell is not a territory — no boss can live here.",
+    "finish_usage": "Usage: /admin_finish — no arguments. The selected slime’s current activity (crafting, gathering, building, sleep…) ends right away, as if its time were up. For a path use /admin_arrive; fights are not touched.",
+    "finish_done": "⏩ The slime’s activity is ending — the result will arrive in a few seconds.",
+    "finish_idle": "The selected slime is not busy — nothing to finish.",
+    "finish_move": "The slime is on the move — use /admin_arrive.",
+    "finish_fight": "The slime is fighting — a fight can’t be finished this way.",
+    "finish_dead": "The slime is dead — wait for it to revive."
   },
   "bot": {
     "description": "🟢 Gloopabot — a sandbox MMO in Telegram about a house of slimes.\n\nTeach your slime by hand: gathering, cooking, hunting, building. What it has mastered it does on its own, even while you are offline — and sends you funny digests about its day.\n\nA shared world with other players: trade, land and buildings, hiring, realms and wars. No NPCs — everything is done by players.\n\nPress “Start” and your first slime will be born.",

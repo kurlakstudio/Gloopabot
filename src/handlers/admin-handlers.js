@@ -20,6 +20,7 @@ const adminBuildSite = require('../services/adminBuildSiteService');
 const adminManorSite = require('../services/adminManorSiteService');
 const adminArrive = require('../services/adminArriveService');
 const adminRaidBoss = require('../services/adminRaidBossService');
+const adminFinish = require('../services/adminFinishService');
 const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
 const adminApplicant = require('../services/adminApplicantService');
@@ -529,6 +530,27 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     const lines = [ctx.t(r.created ? 'admin.raid_boss_done' : 'admin.raid_boss_already', { boss: ctx.t(`monster.${r.bossKey}`), hp: r.hp, max: r.maxHp })];
     if (r.veteran) lines.push(ctx.t('admin.raid_boss_veteran'));
     await ctx.reply(lines.join('\n'));
+  }));
+
+  // /admin_finish — текущее занятие выбранного слайма (ремесло, сбор, стройка, сон…) кончается сразу:
+  // проверить указ «🐉 Боссы», не дожидаясь 30 мин ремесла (2026-12-21). Аргументов нет.
+  bot.command('admin_finish', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.finish_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminFinish.finishActivity(db, user.selected_slime_id, new Date()));
+    logAdminAction(ctx, 'finish', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.finish_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.finish_done'));
   }));
 
   // /admin_shift — выбранный слайм встаёт на смену (GDD §3.14.2): нанят — у своей постройки, нет —

@@ -485,4 +485,34 @@ describeDb('указы правителя (PostgreSQL)', () => {
       process.env.ADMIN_IDS = prevAdmins ?? '';
     }
   });
+
+  test('/admin_finish: ремесло по указу кончается сразу — дубина в сумке без 10 мин ожидания; свободному — отказ', async () => {
+    const me = await ruler(5);
+    const finish = require('../../src/services/adminFinishService');
+    expect(await database.transaction((db) => finish.finishActivity(db, me.id, clock.now()))).toEqual({ ok: false, reason: 'idle' });
+    await items.addToInventory(database, me.id, { typeKey: 'wood', quantity: 4 });
+    await activity.startCraft(me.id, 'club');
+    expect(await database.transaction((db) => finish.finishActivity(db, me.id, clock.now()))).toEqual({ ok: true, type: 'craft' });
+    while (await scheduler.runOnce()) { /* созревшее окончание ремесла */ }
+    const s = await players.getSlime(database, me.id);
+    expect(s.activity).toBeNull();
+    expect((await items.listInventory(database, me.id)).some((i) => i.type_key === 'club')).toBe(true);
+
+    // Команда: синтаксис и ответ.
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    try {
+      registerAdminHandlers(bot, { database });
+      const ctx = createCtx(me.userId);
+      ctx.match = 'x';
+      await bot.sendCommand(ctx, 'admin_finish', '/admin_finish x');
+      expect(ctx.out.replies.at(-1).text).toContain('Синтаксис: /admin_finish');
+      ctx.match = '';
+      await bot.sendCommand(ctx, 'admin_finish');
+      expect(ctx.out.replies.at(-1).text).toContain('ничем не занят');
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
+  });
 });
