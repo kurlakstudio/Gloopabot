@@ -37,7 +37,8 @@ function normalizeBehavior(behavior) {
 /** Навык, который нужно освоить для шага (null — не нужен). */
 function stepSkill(step) {
   if (step.type === 'gather') return GATHERABLES[step.resource]?.skill || null;
-  if (step.type === 'craft') return RECIPES[step.recipe]?.skill || null;
+  // Простое снаряжение по указу «🐉 Боссы» — без освоения (решение владельца 2026-12-21, GDD §3.15.3).
+  if (step.type === 'craft') return step.anySkill ? null : RECIPES[step.recipe]?.skill || null;
   if (step.type === 'hunt') return 'hunting';
   if (step.type === 'sell') return 'trading';
   if (step.type === 'build') return 'construction';
@@ -254,6 +255,22 @@ function evalStep(step, i, state, w) {
     if (!w.here?.board) return { fail: 'no_board' };
     if (started >= 1) return { done: true };
     return { action: { type: 'quest', questId: step.questId } };
+  }
+
+  // Надеть снаряжение слота из сумки (указ «🐉 Боссы», GDD §3.15.3) — рабочее, лучшее по прочности.
+  if (step.type === 'equip') {
+    if (started >= 1) return { done: true };
+    const gear = w.inventory
+      .filter((i) => GEAR[i.type_key]?.slot === step.slot && Number(i.durability) > 0)
+      .sort((a, b) => Number(b.durability) - Number(a.durability))[0];
+    return gear ? { action: { type: 'equip', itemId: gear.id, slot: step.slot } } : { done: true };
+  }
+
+  // Бой с боссом территории (указ «🐉 Боссы»): один бой за проход; босса здесь уже нет — шаг выполнен.
+  if (step.type === 'raid') {
+    if (started >= 1) return { done: true };
+    if (!(w.here?.bosses || []).includes(Number(step.bossId))) return { done: true };
+    return { action: { type: 'raid', bossId: Number(step.bossId), tactic: step.tactic || 'counter' } };
   }
 
   if (step.type === 'eat') {

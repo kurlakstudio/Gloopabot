@@ -257,8 +257,9 @@ function createCombatService({ database, clock, rng = null }) {
   /**
    * Вступить в бой с рейд-боссом своей территории (GDD §3.6.1; техдизайн слоя 6, §2).
    * Здоровье босса общее (raid_bosses); бой — обычные раунды, урон копится в raid_damage.
+   * afk — бой ведёт тактика, раунд в игровую минуту (указ «🐉 Боссы», GDD §3.15.3); иначе — вручную.
    */
-  async function startRaid(slimeId, bossId) {
+  async function startRaid(slimeId, bossId, { afk = false, tactic = 'block' } = {}) {
     return database.transaction(async (db) => {
       const now = clock.now();
       const slime = await players.getSlime(db, slimeId, { forUpdate: true });
@@ -274,11 +275,11 @@ function createCombatService({ database, clock, rng = null }) {
 
       const v = vitals(slime, now);
       await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
-      const eventId = await scheduleTurn(db, slime.id, false);
+      const eventId = await scheduleTurn(db, slime.id, afk);
       const activity = {
         type: 'fight', monster: boss.boss_key, monster_hp: boss.hp, monster_max: boss.max_hp, raid_boss_id: Number(boss.id),
-        round: 1, last: null, afk: false, tactic: 'block',
-        started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(false)).toISOString()
+        round: 1, last: null, afk, tactic,
+        started_at: now.toISOString(), turn_until: new Date(now.getTime() + turnDelayMs(afk)).toISOString()
       };
       await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity, activityEventId: eventId });
       return { activity, hp: v.hp, hpMax: v.max.hp, stamina: v.stamina, staminaMax: v.max.stamina };

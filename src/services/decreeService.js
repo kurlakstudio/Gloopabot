@@ -19,6 +19,9 @@ const { BUILDINGS } = require('../constants/buildings');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
+const { GEAR } = require('../constants/equipment');
+const needs = require('../sim/needs');
+const { isPassable } = require('../sim/terrain');
 
 class DecreeError extends Error {
   constructor(code) {
@@ -324,10 +327,103 @@ async function buildPlan(db, slime, w) {
   return { skip: reason };
 }
 
+/** Бился ли слайм с боссом хоть раз (освоенный рейд, GDD §3.6.1). */
+async function raidVeteran(db, slimeId) {
+  const { rows } = await db.query('SELECT 1 FROM raid_damage WHERE slime_id = $1 LIMIT 1', [slimeId]);
+  return rows.length > 0;
+}
+
+/** Живые боссы на земле страны: [{ id, territory_id, boss_key }]. */
+async function realmBosses(db, territoryIds) {
+  if (!territoryIds.length) return [];
+  const { rows } = await db.query(
+    'SELECT id, territory_id, boss_key FROM raid_bosses WHERE territory_id = ANY($1::int[]) AND defeated_at IS NULL ORDER BY id', [territoryIds]
+  );
+  return rows.map((b) => ({ ...b, id: Number(b.id), territory_id: Number(b.territory_id) }));
+}
+
+const workingGear = (list, slot) => list.find((i) => GEAR[i.type_key]?.slot === slot && Number(i.durability) > 0);
+
+/**
+ * Снаряжение для боя (указ «🐉 Боссы»): слотов без рабочего оружия / доспеха нет — null; иначе шаги,
+ * чтобы его получить (надеть из сумки, сделать из сумки или со склада), или { skip: 'no_gear' }.
+ */
+function gearSteps(slot, w) {
+  if (workingGear(w.equipped, slot)) return null;
+  if (workingGear(w.inventory, slot)) return { id: `e${slot}`, steps: [{ type: 'equip', slot }] };
+  const recipe = DECREES.bossGear[slot];
+  const inputs = Object.entries(RECIPES[recipe].inputs);
+  const craft = [{ type: 'craft', recipe, until: { kind: 'times', n: 1 }, anySkill: true }, { type: 'equip', slot }];
+  if (inputs.every(([k, n]) => (w.counts[k] || 0) >= n)) return { id: `c${slot}`, steps: craft };
+  // Со склада страны: ближайший, где хватает материалов (с тем, что уже в сумке).
+  const st = w.storages.filter((x) => inputs.every(([k, n]) => (x.counts[k] || 0) + (w.counts[k] || 0) >= n)).sort(near(w.slime))[0];
+  if (!st || hex.distance(st, w.slime) > DECREES.maxCells) return { skip: 'no_gear' };
+  return {
+    id: `s${slot}:${st.id}`,
+    steps: [{ type: 'go', to: st }, ...inputs.map(([resource, n]) => ({ type: 'fetch', resource, n })), ...craft]
+  };
+}
+
+/**
+ * Еда перед боем (указ «🐉 Боссы»): все слоты заняты — null; в сумке есть что съесть — съесть;
+ * иначе разная еда с ближайшего склада страны; нигде нет — { skip: 'no_food' }.
+ */
+function foodSteps(w) {
+  const missing = 3 - needs.activeSlots(w.foodSlots, w.now).length;
+  if (missing <= 0) return null;
+  const edible = (k) => FOODS[k] && !FOODS[k].junk && !needs.eatRefusal(w.foodSlots, k, w.now) && !needs.poisonedBy(w.foodSlots, k, w.now);
+  const inBag = Object.keys(w.counts).filter((k) => w.counts[k] > 0 && edible(k));
+  if (inBag.length) return { id: 'eat', steps: inBag.slice(0, missing).map(() => ({ type: 'eat' })) };
+  const kinds = (st) => Object.keys(st.counts).filter((k) => st.counts[k] > 0 && edible(k));
+  const st = w.storages.filter((x) => kinds(x).length).sort(near(w.slime))[0];
+  if (!st || hex.distance(st, w.slime) > DECREES.maxCells) return { skip: 'no_food' };
+  const take = kinds(st).slice(0, missing);
+  return {
+    id: `f:${st.id}`,
+    steps: [{ type: 'go', to: st }, ...take.map((resource) => ({ type: 'fetch', resource, n: 1 })), ...take.map(() => ({ type: 'eat' }))]
+  };
+}
+
+/**
+ * 🐉 Боссы (GDD §3.15.3): ближайший живой босс на земле страны — только подготовленным: бился с
+ * боссом вручную, в рабочих оружии и доспехе (нет — сделать простое), все слоты еды заняты.
+ */
+async function bossPlan(db, slime, w) {
+  const territories = [...new Set(w.cells.map((c) => c.territory_id))];
+  const bosses = await realmBosses(db, territories);
+  if (!bosses.length) return { skip: 'no_bosses' };
+  if (!(await raidVeteran(db, slime.id))) return { skip: 'raid_novice' };
+  // Клетка боя — ближайшая проходимая клетка территории босса (на ней — уже здесь).
+  const here = w.cells.find((c) => c.q === Number(slime.q) && c.r === Number(slime.r));
+  let target = null;
+  for (const b of bosses) {
+    const cell = here && here.territory_id === b.territory_id ? here
+      : w.cells.filter((c) => c.territory_id === b.territory_id && isPassable(c.terrain)).sort(near(slime))[0];
+    if (cell && (!target || hex.distance(cell, slime) < hex.distance(target.cell, slime))) target = { boss: b, cell };
+  }
+  if (!target || hex.distance(target.cell, slime) > DECREES.maxCells) return { skip: 'too_far' };
+  const [equipped, inventory] = await Promise.all([items.listEquipped(db, slime.id), items.listInventory(db, slime.id)]);
+  const ctx = { ...w, slime, equipped, inventory, foodSlots: slime.food_slots };
+  // По порядку: снаряжение, еда (последней — чтобы не выдохлась), бой.
+  for (const slot of Object.keys(DECREES.bossGear)) {
+    const g = gearSteps(slot, ctx);
+    if (g?.skip) return g;
+    if (g) return scenario(`decree:boss:g:${g.id}`, 'boss', g.steps);
+  }
+  const f = foodSteps(ctx);
+  if (f?.skip) return f;
+  if (f) return scenario(`decree:boss:f:${f.id}`, 'boss', f.steps);
+  return scenario(`decree:boss:r:${target.boss.id}:${target.cell.q},${target.cell.r}`, 'boss', [
+    { type: 'go', to: target.cell },
+    { type: 'raid', bossId: target.boss.id, tactic: DECREES.bossTactic }
+  ]);
+}
+
 /**
  * Что делать слайму по указу рода (GDD §3.15). @returns {null — указа нет |
  *   { kind, skip: reason } | { kind, rally: {q,r} } | { kind, scenario, targets }}
  * reason: exempt | not_mastered | builder_skill | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | nothing_to_do
+ *   | no_bosses | raid_novice | no_gear | no_food («🐉 Боссы»)
  * canCarry(resource) — влезет ли в сумку ещё единица (иначе слайм ходил бы впустую туда-обратно).
  */
 async function planFor(db, slime, { mastered, counts = {}, afkState = null, now = new Date(), canCarry = () => true }) {
@@ -342,7 +438,8 @@ async function planFor(db, slime, { mastered, counts = {}, afkState = null, now 
     storages: await realmStorages(db, slime.house_id, [...new Set(cells.map((c) => c.territory_id))]),
     stock: await houseStock(db, slime.house_id)
   };
-  const plan = d.kind === 'build' ? await buildPlan(db, slime, w) : d.kind === 'food' ? await foodPlan(db, slime, w) : await materialsPlan(db, slime, w);
+  const plans = { build: buildPlan, food: foodPlan, materials: materialsPlan, boss: bossPlan };
+  const plan = await (plans[d.kind] || materialsPlan)(db, slime, w);
   return { ...plan, kind: d.kind };
 }
 
@@ -385,7 +482,7 @@ async function toggleExempt(db, slimeId) {
 
 /**
  * Насколько род близок к цели указа (GDD §3.15.4) — для экрана «📜 Указ».
- * @returns {null|{ food, goal }|{ stock: {wood,stone,clay}, goal }|{ sites }}
+ * @returns {null|{ food, goal }|{ stock: {wood,stone,clay}, goal }|{ sites }|{ bosses }}
  */
 async function progressFor(db, houseId, kind) {
   if (kind === 'food') return { food: foodTotal(await houseStock(db, houseId)), goal: DECREES.foodGoal };
@@ -393,6 +490,7 @@ async function progressFor(db, houseId, kind) {
     const stock = await houseStock(db, houseId);
     return { stock: Object.fromEntries(DECREES.materials.map((r) => [r, Number(stock[r] || 0)])), goal: DECREES.materialsGoal };
   }
+  if (kind === 'boss') return { bosses: (await realmBosses(db, [...new Set((await realmCells(db, houseId)).map((c) => c.territory_id))])).length };
   if (kind === 'build') {
     const { rows: [r] } = await db.query("SELECT count(*)::int AS n FROM buildings WHERE house_id = $1 AND status = 'site'", [houseId]);
     return { sites: r.n };

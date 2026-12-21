@@ -3,7 +3,7 @@
 // Указы правителя (GDD §3.15): экран «📜 Указ» из «👑 Страны», выбор места сбора, «🙉 Вне указов».
 //
 // Callback-данные: dc:o — экран указа; dc:v:<kind> — описание указа до издания (все четыре вида);
-//   dc:k:<kind> — издать (build | food | materials);
+//   dc:k:<kind> — издать (build | food | materials | boss);
 //   dc:r — выбрать место сбора; dc:rm:<manorId> / dc:rw:<waypointId> — «📍 Сбор» в усадьбу / к метке;
 //   dc:x — отменить указ; dc:ex — «🙉 Вне указов» у выбранного слайма (экран 🟢 Слайм).
 
@@ -97,14 +97,14 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     return show(ctx, house);
   });
 
-  bot.callbackQuery(/^dc:v:(build|food|materials|rally)$/, async (ctx) => {
+  bot.callbackQuery(/^dc:v:(build|food|materials|boss|rally)$/, async (ctx) => {
     const house = await rulerHouse(ctx);
     if (!house) return undefined;
     await ctx.answerCallbackQuery();
     return view(ctx, house, ctx.match[1]);
   });
 
-  bot.callbackQuery(/^dc:k:(build|food|materials)$/, async (ctx) => {
+  bot.callbackQuery(/^dc:k:(build|food|materials|boss)$/, async (ctx) => {
     const house = await rulerHouse(ctx);
     return house ? issue(ctx, house, ctx.match[1]) : undefined;
   });

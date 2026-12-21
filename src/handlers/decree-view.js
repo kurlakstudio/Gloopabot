@@ -33,7 +33,8 @@ async function decreeLine(db, ctx, slime, now = new Date()) {
 function decreeAbout(ctx, kind, progress = null) {
   const params = {
     cells: DECREES.maxCells, food: DECREES.foodGoal, materials: DECREES.materialsGoal,
-    recheck: DECREES.rallyRecheckMinutes, skip: DECREES.skipMinutes
+    recheck: DECREES.rallyRecheckMinutes, skip: DECREES.skipMinutes,
+    weapon: ctx.t(`item.${DECREES.bossGear.weapon}`), armor: ctx.t(`item.${DECREES.bossGear.armor}`)
   };
   const lines = [ctx.t(`decree.about_${kind}`, params)];
   const now = decreeProgress(ctx, progress);
@@ -50,6 +51,7 @@ function decreeProgress(ctx, progress) {
     return ctx.t('decree.progress_materials', { list });
   }
   if (progress && 'sites' in progress) return ctx.t('decree.progress_build', { n: progress.sites });
+  if (progress && 'bosses' in progress) return ctx.t('decree.progress_boss', { n: progress.bosses });
   return null;
 }
 

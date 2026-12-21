@@ -221,6 +221,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         out.market = { id: Number(b.id), money: (await marketService.account(db, b.id, slime.house_id)).length > 0 };
       }
     }
+    // Живые боссы территории клетки (указ «🐉 Боссы», GDD §3.15.3).
+    const { rows: bosses } = await db.query(
+      `SELECT rb.id FROM raid_bosses rb JOIN cells c ON c.territory_id = rb.territory_id
+        WHERE c.q = $1 AND c.r = $2 AND rb.defeated_at IS NULL ORDER BY rb.id`, [slime.q, slime.r]
+    );
+    out.bosses = bosses.map((b) => Number(b.id));
     const war = await warService.siegeWarAt(db, slime);
     if (war && await warService.targetManor(db, war)) out.siege = { warId: Number(war.id) };
     return out;
@@ -475,7 +481,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       return;
     }
     else if (a.type === 'hunt') await combat.startHunt(slime.id, { afk: true, tactic: a.tactic }); // поиск зверя
-    else if (a.type === 'eat') {
+    else if (a.type === 'raid') await combat.startRaid(slime.id, a.bossId, { afk: true, tactic: a.tactic }); // указ «🐉 Боссы»
+    else if (a.type === 'equip') {
+      // Надеть из сумки (указ «🐉 Боссы»): мгновенно — сразу думать дальше.
+      await database.transaction((db) => items.equip(db, slime.id, a.itemId, a.slot));
+      await scheduleThink(database, slime.id, now);
+    } else if (a.type === 'eat') {
       await activity.eat(slime.id, a.itemId);
       await scheduleThink(database, slime.id, now); // еда мгновенна — сразу думать дальше
     } else {

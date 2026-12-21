@@ -381,4 +381,108 @@ describeDb('указы правителя (PostgreSQL)', () => {
     const plan = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction']), now: clock.now() });
     expect(plan).toEqual({ kind: 'build', skip: 'no_sites' });
   });
+
+  test('🐉 Боссы: только подготовленным — бился вручную, оружие и доспех сделал сам со склада, наелся, затем бой (решение владельца 2026-12-21)', async () => {
+    const me = await ruler(2);
+    const ctx = createCtx(me.userId);
+    const raidBoss = require('../../src/services/adminRaidBossService');
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'boss', { now: clock.now() }));
+    const plan = () => decreeService.planFor(database, me, { mastered: new Set(['foraging']), now: clock.now() });
+    expect(await plan()).toEqual({ kind: 'boss', skip: 'no_bosses' });
+    // Экран указа: описание и сколько боссов.
+    await bot.sendCallback(ctx, 'dc:v:boss');
+    expect(ctx.out.edits.at(-1).text).toContain('Что делают:');
+    expect(ctx.out.edits.at(-1).text).toContain('живых боссов на земле страны — 0');
+
+    // Как на стенде — /admin_raid_boss 30: босс на территории слайма; повтор — тот же.
+    const r1 = await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: 30, veteran: false }, clock.now()));
+    expect(r1).toMatchObject({ ok: true, created: true, bossKey: 'pack_leader', hp: 30 });
+    expect(await plan()).toEqual({ kind: 'boss', skip: 'raid_novice' });
+    // /admin_raid_boss veteran — слайм бился с боссом; без снаряжения и материалов — пропуск.
+    const r2 = await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: null, veteran: true }, clock.now()));
+    expect(r2).toMatchObject({ ok: true, created: false, hp: 30, veteran: true });
+    expect(await plan()).toEqual({ kind: 'boss', skip: 'no_gear' });
+
+    // Склад страны: древесина и кожа на дубину и доспех, три разные еды.
+    const st = await storage(me);
+    for (const [k, n] of [['wood', 4], ['hide', 3], ['berries', 2], ['baked_mushrooms', 2], ['fried_meat', 2]]) {
+      await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, 3, 'storage', $3)", [k, n, st.id]);
+    }
+    expect((await plan()).scenario.id).toBe(`decree:boss:g:sweapon:${st.id}`);
+    await bot.sendCallback(ctx, 'dc:v:boss');
+    expect(ctx.out.edits.at(-1).text).toContain('живых боссов на земле страны — 1');
+
+    await afkOn(me);
+    await run(8 * 60, 5);
+    const equipped = (await items.listEquipped(database, me.id)).map((i) => i.type_key).sort();
+    expect(equipped).toEqual(['club', 'hide_armor']);
+    const { rows: [boss] } = await database.query('SELECT defeated_at FROM raid_bosses WHERE territory_id = $1 ORDER BY id DESC LIMIT 1', [me.territory.id]);
+    expect(boss.defeated_at).toBeTruthy();
+    const { rows: [dmg] } = await database.query('SELECT sum(damage)::int AS n FROM raid_damage WHERE slime_id = $1', [me.id]);
+    expect(dmg.n).toBeGreaterThan(0);
+    const { rows: acted } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'decree.acted'", [me.id]);
+    expect(acted.some((e) => e.params.kind === 'boss' && e.params.action === 'raid')).toBe(true);
+    // В бой шёл сытым: забрал со склада три разные еды (съел — по лестнице, ступень «Еда»).
+    const left = Object.fromEntries((await houseService.listStorage(database, st.id)).map((i) => [i.type_key, i.quantity]));
+    for (const k of ['berries', 'baked_mushrooms', 'fried_meat']) expect(left[k] || 0).toBeLessThan(2);
+    expect(left.wood || 0).toBe(0);
+    expect(left.hide || 0).toBe(0);
+    expect((await outbox(me.userId)).filter((p) => String(p.key).startsWith('afk.fail'))).toHaveLength(0);
+    // Боссов не осталось — указ пропускается, слайм к своим делам.
+    expect(await plan()).toEqual({ kind: 'boss', skip: 'no_bosses' });
+    // /admin_raid_boss off — живых нет, «уже».
+    expect(await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { off: true }, clock.now()))).toEqual({ ok: true, off: true, removed: 0 });
+  });
+
+  test('🐉 Боссы: в АФК бой с боссом — по тактике, раунд в игровую минуту; вручную — по-прежнему 30 с (регрессия startRaid)', async () => {
+    const me = await ruler(3);
+    const raidBoss = require('../../src/services/adminRaidBossService');
+    const r = await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: 400, veteran: false }, clock.now()));
+    const { rows: [b] } = await database.query('SELECT id FROM raid_bosses WHERE territory_id = $1 AND defeated_at IS NULL', [me.territory.id]);
+    expect(r.ok).toBe(true);
+    const combat = createCombatService({ database, clock });
+    const manual = await combat.startRaid(me.id, b.id);
+    expect(manual.activity).toMatchObject({ afk: false, tactic: 'block', raid_boss_id: Number(b.id) });
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [me.id]);
+    const auto = await combat.startRaid(me.id, b.id, { afk: true, tactic: 'counter' });
+    expect(auto.activity).toMatchObject({ afk: true, tactic: 'counter' });
+  });
+
+  test('/admin_raid_boss: синтаксис, босс на территории слайма, veteran, повтор — то же, off; не админу — тишина', async () => {
+    const me = await ruler(4);
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    try {
+      registerAdminHandlers(bot, { database });
+      const ctx = createCtx(me.userId);
+      ctx.match = 'abc';
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss abc');
+      expect(ctx.out.replies.at(-1).text).toContain('Синтаксис: /admin_raid_boss');
+      ctx.match = '50 veteran';
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss 50 veteran');
+      expect(ctx.out.replies.at(-1).text).toContain('проснулся Вожак стаи');
+      expect(ctx.out.replies.at(-1).text).toContain('50/50');
+      expect(ctx.out.replies.at(-1).text).toContain('бившимся с этим боссом');
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss 50 veteran');
+      expect(ctx.out.replies.at(-1).text).toContain('уже живёт');
+      const { rows } = await database.query('SELECT id FROM raid_bosses WHERE territory_id = $1 AND defeated_at IS NULL', [me.territory.id]);
+      expect(rows).toHaveLength(1);
+      expect((await database.query('SELECT damage FROM raid_damage WHERE slime_id = $1', [me.id])).rows).toEqual([{ damage: 0 }]);
+      ctx.match = 'off';
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss off');
+      expect(ctx.out.replies.at(-1).text).toContain('сняты: 1');
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss off');
+      expect(ctx.out.replies.at(-1).text).toContain('снимать нечего');
+
+      const { slime: other } = await ensurePlayer(database, { userId: ++nextUser, firstName: 'O', language: 'ru' });
+      expect(other).toBeTruthy();
+      const octx = createCtx(nextUser);
+      octx.match = '';
+      await bot.sendCommand(octx, 'admin_raid_boss');
+      expect(octx.out.replies).toHaveLength(0);
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
+  });
 });
