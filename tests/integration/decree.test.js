@@ -348,6 +348,16 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(plan.targets[`decree:build:b:${r1.siteId}:0`]).toEqual(r1.cell);
     // В АФК слайм доходит до чужой ещё земли и строит усадьбу.
     await afkOn(me);
+    await run(1);
+    const walking = await players.getSlime(database, me.id);
+    expect(walking.activity).toMatchObject({ type: 'move', target: r1.cell });
+    // Как на стенде — /admin_arrive: путь завершён сразу, АФК думает дальше и берётся строить.
+    const arrived = await database.transaction((db) => require('../../src/services/adminArriveService').finishMove(db, me.id, clock.now()));
+    expect(arrived).toMatchObject({ ok: true, cell: r1.cell, auto: true });
+    expect(await database.transaction((db) => require('../../src/services/adminArriveService').finishMove(db, me.id, clock.now())))
+      .toMatchObject({ ok: false });
+    await run(1);
+    expect((await players.getSlime(database, me.id)).activity).toMatchObject({ type: 'build' });
     await run(4 * 60, 5);
     expect(Object.values((await land.getBuilding(database, r1.siteId)).used || {}).some((n) => n > 0)).toBe(true);
     expect((await outbox(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(0);

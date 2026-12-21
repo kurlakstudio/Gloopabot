@@ -18,6 +18,7 @@ const adminHut = require('../services/adminHutService');
 const adminManorHut = require('../services/adminManorHutService');
 const adminBuildSite = require('../services/adminBuildSiteService');
 const adminManorSite = require('../services/adminManorSiteService');
+const adminArrive = require('../services/adminArriveService');
 const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
 const adminApplicant = require('../services/adminApplicantService');
@@ -476,6 +477,28 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       ...coords.params(r.cell), d: r.distance,
       territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
     }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_arrive — текущий путь выбранного слайма завершён сразу: он на клетке цели, в АФК сразу
+  // думает дальше. Проверить, что делает слайм по приходу (указ «🏗 Стройка», 2026-12-21), не
+  // дожидаясь шагов реального времени. Аргументов нет; не в пути — ничего не меняет.
+  bot.command('admin_arrive', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.arrive_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminArrive.finishMove(db, user.selected_slime_id, new Date()));
+    logAdminAction(ctx, 'arrive', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.arrive_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t(r.auto ? 'admin.arrive_done_auto' : 'admin.arrive_done', coords.params(r.cell)));
   }));
 
   // /admin_shift — выбранный слайм встаёт на смену (GDD §3.14.2): нанят — у своей постройки, нет —
