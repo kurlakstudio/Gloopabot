@@ -51,6 +51,7 @@ export const T = {
         finalText: 'Нажми «Старт» в боте — и первый слайм уже твой. Дальше он справится сам.',
         finalAlt: 'Слайм радостно машет',
         footer: 'Игра про слаймов в Telegram',
+        madeBy: 'Сайт сделан', studioUrl: 'https://kurlak.cy/',
         imgAlt: { alpha: 'Слайм с флажком' }
     },
     en: {
@@ -98,6 +99,7 @@ export const T = {
         finalText: 'Press Start in the bot and your first slime is yours. After that, it manages on its own.',
         finalAlt: 'A slime waving happily',
         footer: 'A slime game in Telegram',
+        madeBy: 'Website by', studioUrl: 'https://kurlak.cy/en/',
         imgAlt: { alpha: 'A slime with a flag' }
     }
 } as const;

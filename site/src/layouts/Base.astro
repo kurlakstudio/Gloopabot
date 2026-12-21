@@ -110,6 +110,7 @@ const jsonLd = {
         footer.site a { color: var(--muted); text-decoration: none; font-weight: 700; }
         footer.site a:hover { color: var(--fg); }
         footer.site .copy { margin-right: auto; }
+        footer.site .copy a { color: inherit; }
         @media (min-width: 760px) { footer.site { padding-bottom: 30px; } }
 
         .sticky-play { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30; transform: translateY(160%); transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
@@ -145,7 +146,7 @@ const jsonLd = {
     </main>
     <footer class="site">
         <div class="wrap">
-            <span class="copy">{SITE_NAME} — {t.footer}</span>
+            <span class="copy">{SITE_NAME} — {t.footer} · {t.madeBy} <a href={t.studioUrl}>kurlak</a></span>
             <slot name="footer" />
         </div>
     </footer>
