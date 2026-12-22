@@ -1,0 +1,61 @@
+---
+/**
+ * Последние новости на главной. Новости публикуются без деплоя (src/services/siteNews.js),
+ * поэтому блок подтягивает их в браузере из /api/site-news. Нет новостей или API — блока не видно.
+ * Поисковики находят сами новости через /novosti/, меню и news-sitemap.xml.
+ */
+import { T, type Lang } from '../i18n';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const ui = { ...T[lang], newsNav: T[lang].nav.news };
+---
+<section class="news-teaser" data-news-teaser={lang} data-locale={ui.dateLocale} hidden>
+    <div class="nt-head">
+        <h2>{ui.newsTitle}</h2>
+        <a href={ui.newsPath}>{ui.newsAll} →</a>
+    </div>
+    <ul class="nt-list"></ul>
+</section>
+
+<script>
+    for (const box of document.querySelectorAll<HTMLElement>('[data-news-teaser]')) {
+        const lang = box.dataset.newsTeaser!;
+        const locale = box.dataset.locale!;
+        fetch(`/api/site-news?lang=${lang}&limit=3`).then(r => (r.ok ? r.json() : [])).then((items: any[]) => {
+            if (!Array.isArray(items) || !items.length) return;
+            const list = box.querySelector('.nt-list')!;
+            for (const n of items) {
+                const li = document.createElement('li');
+                const a = document.createElement('a');
+                a.href = n.url;
+                if (n.image) {
+                    const img = document.createElement('img');
+                    img.src = n.image; img.alt = n.image_alt || ''; img.loading = 'lazy';
+                    a.append(img);
+                }
+                const t = document.createElement('time');
+                t.textContent = new Date(n.published_at).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+                const b = document.createElement('b');
+                b.textContent = n.title;
+                a.append(t, b);
+                li.append(a);
+                list.append(li);
+            }
+            box.hidden = false;
+        }).catch(() => {});
+    }
+</script>
+
+<style>
+    .news-teaser { padding-block: clamp(40px, 7vw, 80px) 0; }
+    .nt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .nt-head h2 { margin: 0 0 10px; font-size: clamp(24px, 5.6vw, 36px); }
+    .nt-head a { font-weight: 700; text-decoration: none; white-space: nowrap; }
+    .nt-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+    .nt-list :global(a) { display: grid; gap: 4px; padding: 10px; background: var(--card); border: 2px solid var(--line); border-radius: 18px; text-decoration: none; color: var(--fg); height: 100%; box-sizing: border-box; }
+    .nt-list :global(a:hover) { border-color: var(--slime); }
+    .nt-list :global(img) { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; }
+    .nt-list :global(time) { font-size: 13px; color: var(--muted); }
+    .nt-list :global(b) { color: var(--deep); line-height: 1.35; }
+</style>

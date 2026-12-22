@@ -1,0 +1,44 @@
+---
+/**
+ * Оболочка страниц новостей. Сервер (src/services/siteNews.js) читает собранный HTML и подставляет
+ * %%NEWS_TITLE%%, %%NEWS_DESC%% и %%NEWS_SLOT%%; canonical и og:url переписывает на адрес новости.
+ * Сама оболочка не страница: исключена из sitemap, на её адресе сервер отвечает 404.
+ */
+import Base from '../layouts/Base.astro';
+import { T, type Lang } from '../i18n';
+import { botLink } from '../config';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = T[lang];
+---
+<Base lang={lang} title="%%NEWS_TITLE%% | AFK Slime" description="%%NEWS_DESC%%" news>
+    <article class="wrap news">%%NEWS_SLOT%%</article>
+    <section class="wrap news-cta" data-cta-block>
+        <a class="btn btn-play" href={botLink(`${lang}_news`)} rel="noopener" data-cta="news">{t.playTg}</a>
+    </section>
+</Base>
+
+<style is:global>
+    .news { max-width: 760px; padding-block: clamp(28px, 5vw, 56px) 12px; }
+    .news h1 { font-size: clamp(30px, 6vw, 46px); line-height: 1.1; margin: 8px 0 12px; }
+    .news .lead { font-size: 19px; color: var(--muted); }
+    .news .news-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; color: var(--muted); }
+    .news .news-crumbs a { font-weight: 800; text-decoration: none; padding: 4px 12px; border-radius: 999px; background: var(--goo); color: var(--deep); }
+    .news .news-cover { margin: 0 0 22px; border-radius: 22px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 16 / 9; background: var(--goo); }
+    .news .news-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .news .news-body { font-size: 18px; line-height: 1.6; }
+    .news .news-body a { color: var(--deep); }
+    .news .news-more a { display: inline-block; font-weight: 800; text-decoration: none; padding: 10px 18px; border-radius: 999px; background: var(--goo); color: var(--deep); }
+    .news .news-list { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 12px; }
+    .news .news-card { display: block; padding: 14px 16px; background: var(--card); border: 2px solid var(--line); border-radius: 18px; text-decoration: none; color: var(--fg); }
+    .news .news-card:hover { border-color: var(--slime); }
+    .news .news-card.has-img { display: flex; gap: 14px; align-items: center; padding: 10px; }
+    .news .news-card img { flex: none; width: 132px; height: 88px; object-fit: cover; border-radius: 12px; }
+    .news .news-card div { min-width: 0; }
+    .news .news-card time { display: block; font-size: 14px; color: var(--muted); }
+    .news .news-card b { display: block; color: var(--deep); font-size: 18px; line-height: 1.3; margin-top: 2px; }
+    .news .news-card span { display: block; margin-top: 4px; font-size: 15px; color: var(--muted); }
+    .news .news-empty { color: var(--muted); }
+    .news-cta { max-width: 760px; padding-block: 12px clamp(40px, 7vw, 80px); }
+</style>

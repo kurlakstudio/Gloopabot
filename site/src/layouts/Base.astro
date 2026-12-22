@@ -7,8 +7,10 @@ import { SITE_NAME, BOT_URL, CHAT_URL, botLink } from '../config';
 import { T, HOME, type Lang } from '../i18n';
 import { goatcounterScript } from '../lib/analytics';
 
-interface Props { lang: Lang; title: string; description: string }
-const { lang, title, description } = Astro.props;
+/** news — оболочка новостей (siteNews.js): без hreflang на главные и без разметки VideoGame, меню — на главную. */
+interface Props { lang: Lang; title: string; description: string; news?: boolean }
+const { lang, title, description, news = false } = Astro.props;
+const anchor = (id: string) => (news ? `${HOME[lang]}#${id}` : `#${id}`);
 const t = T[lang];
 const other: Lang = lang === 'ru' ? 'en' : 'ru';
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
@@ -29,9 +31,9 @@ const jsonLd = {
     <title>{title}</title>
     <meta name="description" content={description}>
     <link rel="canonical" href={canonical}>
-    <link rel="alternate" hreflang="ru" href={new URL(HOME.ru, Astro.site).href}>
-    <link rel="alternate" hreflang="en" href={new URL(HOME.en, Astro.site).href}>
-    <link rel="alternate" hreflang="x-default" href={new URL(HOME.ru, Astro.site).href}>
+    {!news && <link rel="alternate" hreflang="ru" href={new URL(HOME.ru, Astro.site).href}>}
+    {!news && <link rel="alternate" hreflang="en" href={new URL(HOME.en, Astro.site).href}>}
+    {!news && <link rel="alternate" hreflang="x-default" href={new URL(HOME.ru, Astro.site).href}>}
     <meta property="og:type" content="website">
     <meta property="og:site_name" content={SITE_NAME}>
     <meta property="og:title" content={title}>
@@ -42,7 +44,7 @@ const jsonLd = {
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    {!news && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
     <link rel="icon" href="/favicon.png">
     <meta name="theme-color" content="#f4fbe9" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0f1a12" media="(prefers-color-scheme: dark)">
@@ -132,10 +134,11 @@ const jsonLd = {
         <div class="wrap bar">
             <a class="logo" href={HOME[lang]}><img src="/favicon.png" alt="" width="36" height="36">{SITE_NAME}</a>
             <nav aria-label="Sections">
-                <a href="#how">{t.nav.how}</a>
-                <a href="#world">{t.nav.world}</a>
-                <a href="#alpha">{t.nav.alpha}</a>
-                <a href="#reports">{t.nav.reports}</a>
+                <a href={anchor('how')}>{t.nav.how}</a>
+                <a href={anchor('world')}>{t.nav.world}</a>
+                <a href={anchor('alpha')}>{t.nav.alpha}</a>
+                <a href={anchor('reports')}>{t.nav.reports}</a>
+                <a href={t.newsPath} aria-current={news ? 'page' : undefined}>{t.nav.news}</a>
             </nav>
             <a class="lang" href={HOME[other]} hreflang={other} lang={other} title={t.langTitle}>{t.langSwitch}</a>
             <a class="btn btn-play" href={botLink(`${lang}_header`)} rel="noopener" data-cta="header">{t.playTg}</a>
@@ -146,7 +149,7 @@ const jsonLd = {
     </main>
     <footer class="site">
         <div class="wrap">
-            <span class="copy">{SITE_NAME} — {t.footer} · {t.madeBy} <a href={t.studioUrl}>kurlak</a></span>
+            <span class="copy">{SITE_NAME} — {t.footer} · <a href={t.newsPath}>{t.nav.news}</a> · {t.madeBy} <a href={t.studioUrl}>kurlak</a></span>
             <slot name="footer" />
         </div>
     </footer>

@@ -6,6 +6,7 @@
  */
 import { Image } from 'astro:assets';
 import Base from '../layouts/Base.astro';
+import NewsTeaser from './NewsTeaser.astro';
 import { T, type Lang } from '../i18n';
 import { CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME, botLink } from '../config';
 import { loadReports, formatDate } from '../lib/reports';
@@ -127,6 +128,8 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
             </div>
         </section>
     )}
+
+    <div class="wrap"><NewsTeaser lang={lang} /></div>
 
     <section class="wrap block final" data-cta-block>
         <div class="final-card reveal">
