@@ -23,7 +23,7 @@ const reports = loadReports();
 const latest = reports[0];
 const stepImgs = [train, journey, digest];
 // Отчёты — на русском; на /en/ подписи цифр переводим по словарю, незнакомые оставляем как есть
-const KPI_EN: Record<string, string> = { 'игроков': 'players', 'игрока': 'players', 'запись в журналах': 'journal entries', 'освоенных навыка': 'skills mastered', 'освоенных навыков': 'skills mastered', 'слаймов': 'slimes', 'записей в журналах': 'journal entries', 'медных монет': 'copper coins', 'родов': 'clans', 'построек': 'buildings' };
+const KPI_EN: Record<string, string> = { 'игроков': 'players', 'игрока': 'players', 'запись в журналах': 'journal entries', 'освоенных навыка': 'skills mastered', 'освоенных навыков': 'skills mastered', 'слаймов': 'slimes', 'записей в журналах': 'journal entries', 'медных монет': 'copper coins', 'родов': 'clans', 'построек': 'buildings', 'медные монеты': 'copper coins', 'шагов по указам': 'decree actions' };
 const kpiLabel = (label: string) => (lang === 'en' && KPI_EN[label]) || label;
 const tones = ['goo', 'sun', 'sky', 'pink', 'goo'];
 const featureIcons = ['', '🪓', '🏗️', '⚖️', '📜', '🖥️'];

@@ -51,7 +51,8 @@ export const ARTIFACT_DATES: Record<string, string> = {
     TGUWpfHhXgszVfc2Jz8W1p: '2026-12-12',
     '6pg6buqtMmLgUzcYMhHkyz': '2026-12-13',
     CQqwHoMcRGf2u9gYZHm1Zz: '2026-12-14',
-    TE7BBBCJ2ZD9H6KuT6cFUh: '2026-12-15'
+    TE7BBBCJ2ZD9H6KuT6cFUh: '2026-12-15',
+    '5dUDCQzzY4VGGtRzUnJzGc': '2026-12-17'
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
