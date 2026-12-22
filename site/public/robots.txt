@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /novosti/admin/
 
 Sitemap: https://afkslime.com/sitemap-index.xml
+Sitemap: https://afkslime.com/news-sitemap.xml

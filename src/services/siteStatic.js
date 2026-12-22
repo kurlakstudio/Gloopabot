@@ -31,9 +31,11 @@ function parseHosts(value) {
  * @param {Object} [opts]
  * @param {string} [opts.distDir]
  * @param {string} [opts.hosts] — по умолчанию process.env.SITE_HOST
+ * @param {Function} [opts.news] — роутер новостей (siteNews.js): на хосте лендинга идёт первым,
+ *   в том числе для /api/site-news — раньше, чем /api уходит в API игры
  * @returns {{ enabled: boolean, hosts: Set<string>, middleware: Function }}
  */
-function createSiteStatic({ distDir = DEFAULT_DIST, hosts = process.env.SITE_HOST } = {}) {
+function createSiteStatic({ distDir = DEFAULT_DIST, hosts = process.env.SITE_HOST, news = null } = {}) {
   const hostSet = parseHosts(hosts);
   const enabled = hostSet.size > 0 && fs.existsSync(path.join(distDir, 'index.html'));
   const isSiteHost = (req) => hostSet.has(String(req.hostname || '').toLowerCase());
@@ -54,14 +56,19 @@ function createSiteStatic({ distDir = DEFAULT_DIST, hosts = process.env.SITE_HOS
     }
   });
 
-  function middleware(req, res, next) {
-    if (!isSiteHost(req)) return noindexOthers(req, res, next);
+  function site(req, res, next) {
     if (req.path === '/health' || req.path.startsWith('/api/')) return next();
     serveStatic(req, res, () => {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();
       if (fs.existsSync(notFoundPage)) return res.status(404).sendFile(notFoundPage);
       res.status(404).type('text').send('Not found');
     });
+  }
+
+  function middleware(req, res, next) {
+    if (!isSiteHost(req)) return noindexOthers(req, res, next);
+    if (!news) return site(req, res, next);
+    news(req, res, (err) => (err ? next(err) : site(req, res, next)));
   }
 
   return { enabled, hosts: hostSet, middleware };

@@ -19,5 +19,6 @@ export default defineConfig({
     site: SITE,
     trailingSlash: 'always',
     build: { format: 'directory' },
-    integrations: [sitemap({ customPages: reportPages })]
+    // Оболочки новостей (/novosti/shell/) — не страницы: их заполняет сервер (src/services/siteNews.js)
+    integrations: [sitemap({ customPages: reportPages, filter: page => !page.includes('/shell/') })]
 });

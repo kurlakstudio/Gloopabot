@@ -68,9 +68,28 @@ function createApp({ db = database, houseEvents = createHouseEvents({ database: 
   return app;
 }
 
+/** Новости лендинга без деплоя (siteNews.js): /novosti/, /en/news/, админка /novosti/admin/, API /api/site-news. */
+function createSiteNews() {
+  const { createNewsStore, createSiteNewsRouter } = require('./siteNews');
+  const { DEFAULT_DIST } = require('./siteStatic');
+  const news = createSiteNewsRouter({
+    store: createNewsStore({ query: (text, params) => database.query(text, params), get pgAvailable() { return database.isEnabled(); } }, { autoSchema: false }),
+    distDir: DEFAULT_DIST,
+    siteUrl: 'https://afkslime.com',
+    siteName: 'AFK Slime',
+    langs: { ru: { base: '/novosti/', shell: '/novosti/shell/' }, en: { base: '/en/news/', shell: '/en/news/shell/' } },
+    ui: {
+      ru: { listTitle: 'Новости AFK Slime', pageTitle: 'Новости AFK Slime', listDescription: 'Новости AFK Slime — MMO-песочницы про слаймов в Telegram: обновления альфы, новые механики и события мира.' },
+      en: { listTitle: 'AFK Slime news', pageTitle: 'AFK Slime news', listDescription: 'AFK Slime news: alpha updates, new mechanics and world events in the slime sandbox MMO on Telegram.' }
+    }
+  });
+  console.log(`[WEB] Новости лендинга: ${news.enabled ? 'подключены' : 'нет оболочек в site/dist'}, публикация ${news.writable ? 'включена' : 'выключена (нет SITE_NEWS_TOKEN)'}`);
+  return news;
+}
+
 function startWebServer({ services, maps } = {}) {
   const houseEvents = createHouseEvents({ database });
-  const site = createSiteStatic();
+  const site = createSiteStatic({ news: createSiteNews().router });
   const app = createApp({ houseEvents, site, ...(services ? { services } : {}), ...(maps ? { maps } : {}) });
   if (database.isEnabled()) {
     houseEvents.start().then(() => console.log('[WEB] LISTEN house_events'));
