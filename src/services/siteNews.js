@@ -33,7 +33,7 @@ const express = require('express');
 
 const LOG = '[SITE_NEWS]';
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-const RESERVED_SLUGS = new Set(['shell', 'admin', 'img']);
+const RESERVED_SLUGS = new Set(['shell', 'list-shell', 'admin', 'img']);
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const LIMITS = { title: 120, description: 300, body: 20000, slug: 80, linkText: 80, imageAlt: 200, url: 500 };
 
@@ -295,17 +295,19 @@ function fillShell(shell, { title, description, path: pagePath, shellPath, siteU
     return html;
 }
 
-function listSlot(items, cfg, ui) {
-    if (!items.length) return `<h1>${escapeHtml(ui.listTitle)}</h1><p class="news-empty">${escapeHtml(ui.empty)}</p>`;
-    const cards = items.map(n => {
+/** heading: false — у оболочки списка свой первый экран с <h1> (listShell). */
+function listSlot(items, cfg, ui, { heading = true } = {}) {
+    const h1 = heading ? `<h1>${escapeHtml(ui.listTitle)}</h1>` : '';
+    if (!items.length) return `${h1}<p class="news-empty">${escapeHtml(ui.empty)}</p>`;
+    const cards = items.map((n, i) => {
         const url = `${cfg.base}${n.slug}/`;
         const img = imagePath(n);
-        return `<li><a class="news-card${img ? ' has-img' : ''}" href="${url}">` +
+        return `<li class="reveal" style="--i:${i % 3}"><a class="news-card${img ? ' has-img' : ''}" href="${url}">` +
             (img ? `<img src="${img}" alt="${escapeHtml(n.image_alt || '')}" loading="lazy" width="240" height="150">` : '') +
             `<div><time datetime="${new Date(n.published_at).toISOString().slice(0, 10)}">${formatDate(n.published_at, ui.dateLocale)}</time>` +
             `<b>${escapeHtml(n.title)}</b>${n.description ? `<span>${escapeHtml(n.description)}</span>` : ''}</div></a></li>`;
     }).join('');
-    return `<h1>${escapeHtml(ui.listTitle)}</h1><ul class="news-list">${cards}</ul>`;
+    return `${h1}<ul class="news-list">${cards}</ul>`;
 }
 
 function itemSlot(n, cfg, ui) {
@@ -342,7 +344,8 @@ function findIndexNowKey(distDir) {
  * @param {ReturnType<typeof createNewsStore>} opts.store
  * @param {string} opts.distDir — сборка сайта (оболочки, ключ IndexNow)
  * @param {string} opts.siteUrl — https://farmfun.games
- * @param {Record<string, { base: string, shell: string }>} opts.langs — { ru: { base: '/novosti/', shell: '/novosti/shell/' }, … }
+ * @param {Record<string, { base: string, shell: string, listShell?: string }>} opts.langs — { ru: { base: '/novosti/', shell: '/novosti/shell/' }, … };
+ *   listShell — своя оболочка для списка (с первым экраном и <h1>), иначе список идёт в shell
  * @param {string} opts.siteName
  * @param {string} [opts.token] — по умолчанию env SITE_NEWS_TOKEN
  * @param {boolean} [opts.pingIndexNow] — по умолчанию есть env SITE_HOST (прод)
@@ -354,9 +357,15 @@ function createSiteNewsRouter({ store, distDir, siteUrl, langs, siteName, ui: ui
     const langCodes = Object.keys(langs);
     const ui = Object.fromEntries(langCodes.map(l => [l, { ...(DEFAULT_UI[l] || DEFAULT_UI.en), ...(uiOverride[l] || {}) }]));
     const shells = {};
+    const listShells = {};
+    const readShell = p => {
+        if (!p) return null;
+        const file = path.join(distDir, p.replace(/^\/|\/$/g, ''), 'index.html');
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    };
     for (const [lang, cfg] of Object.entries(langs)) {
-        const file = path.join(distDir, cfg.shell.replace(/^\/|\/$/g, ''), 'index.html');
-        shells[lang] = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+        shells[lang] = readShell(cfg.shell);
+        listShells[lang] = readShell(cfg.listShell);
     }
     const enabled = langCodes.some(l => shells[l]);
     const indexNowKey = findIndexNowKey(distDir);
@@ -380,9 +389,10 @@ function createSiteNewsRouter({ store, distDir, siteUrl, langs, siteName, ui: ui
         try {
             const items = await store.list(lang);
             const u = ui[lang] || DEFAULT_UI.ru;
-            const html = fillShell(shells[lang], {
-                title: u.pageTitle || u.listTitle, description: u.listDescription, path: cfg.base, shellPath: cfg.shell, siteUrl: site,
-                slotHtml: listSlot(items, cfg, u),
+            const own = listShells[lang];
+            const html = fillShell(own || shells[lang], {
+                title: u.pageTitle || u.listTitle, description: u.listDescription, path: cfg.base, shellPath: own ? cfg.listShell : cfg.shell, siteUrl: site,
+                slotHtml: listSlot(items, cfg, u, { heading: !own }),
                 jsonLd: { '@context': 'https://schema.org', '@type': 'CollectionPage', name: u.listTitle, url: `${site}${cfg.base}`, inLanguage: lang }
             });
             sendPage(res, html);
@@ -429,7 +439,7 @@ function createSiteNewsRouter({ store, distDir, siteUrl, langs, siteName, ui: ui
             router.get(`${base}:slug`, (req, res, next) => {
                 const s = req.params.slug;
                 if (s === 'admin' || s === 'img') return next();
-                if (s === 'shell') return send404(res, next);           // оболочка — не страница
+                if (s === 'shell' || s === 'list-shell') return send404(res, next); // оболочки — не страницы
                 if (!req.path.endsWith('/')) return res.redirect(301, `${base}${s}/${qs(req)}`);
                 itemPage(lang, s, req, res, next);
             });
