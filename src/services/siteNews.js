@@ -261,9 +261,49 @@ function validateInput(input, langs, { partial = false } = {}) {
 // ─── страницы ─────────────────────────────────────────────────────────────────
 
 const DEFAULT_UI = {
-    ru: { listTitle: 'Новости', listDescription: 'Новости игры: обновления, события и новые гайды.', back: '← Новости', empty: 'Новостей пока нет.', more: 'Подробнее', dateLocale: 'ru-RU' },
-    en: { listTitle: 'News', listDescription: 'Game news: updates, events and new guides.', back: '← News', empty: 'No news yet.', more: 'Read more', dateLocale: 'en-US' }
+    ru: { listTitle: 'Новости', listDescription: 'Новости игры: обновления, события и новые гайды.', back: '← Новости', empty: 'Новостей пока нет.', more: 'Подробнее', dateLocale: 'ru-RU',
+        share: 'Поделиться', copy: 'Ссылка', copied: 'Скопировано', shareNets: ['telegram', 'vk', 'whatsapp', 'x'] },
+    en: { listTitle: 'News', listDescription: 'Game news: updates, events and new guides.', back: '← News', empty: 'No news yet.', more: 'Read more', dateLocale: 'en-US',
+        share: 'Share', copy: 'Link', copied: 'Copied', shareNets: ['telegram', 'whatsapp', 'x', 'facebook', 'reddit'] }
 };
+
+/**
+ * Кнопки «Поделиться» (22.12.2026): обычные ссылки на страницы шеринга сетей — работают без JS
+ * и без сторонних скриптов (никаких виджетов и трекеров соцсетей). Плюс кнопка «Ссылка»:
+ * системное меню «Поделиться» на телефоне (navigator.share), иначе копирование в буфер.
+ */
+const SHARE_NETS = {
+    telegram: { label: 'Telegram', url: (u, t) => `https://t.me/share/url?url=${u}&text=${t}`,
+        icon: 'M21.4 4.2 2.9 11.3c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.1.9.8.9.5 0 .7-.2 1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.2-14.9c.3-1.3-.5-1.9-1.6-1.4zM8.6 14l9.2-5.8c.4-.3.8-.1.5.2l-7.6 6.9-.3 3.2z' },
+    vk: { label: 'VK', url: (u, t) => `https://vk.com/share.php?url=${u}&title=${t}`,
+        icon: 'M12.8 17.5C6.3 17.5 2.6 13 2.4 5.6h3.3c.1 5.4 2.5 7.7 4.4 8.2V5.6h3.1v4.7c1.9-.2 3.9-2.3 4.5-4.7h3.1c-.5 2.9-2.6 5-4.1 5.9 1.5.7 3.9 2.6 4.8 6h-3.4c-.7-2.3-2.6-4.1-4.9-4.3v4.3z' },
+    whatsapp: { label: 'WhatsApp', url: (u, t) => `https://wa.me/?text=${t}%20${u}`,
+        icon: 'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z' },
+    x: { label: 'X', url: (u, t) => `https://x.com/intent/post?url=${u}&text=${t}`,
+        icon: 'M17.8 3h3.1l-6.7 7.6L22 21h-6.2l-4.8-6.3L5.5 21H2.4l7.2-8.2L2 3h6.3l4.4 5.8zm-1.1 16.2h1.7L7.4 4.7H5.6z' },
+    facebook: { label: 'Facebook', url: u => `https://www.facebook.com/sharer/sharer.php?u=${u}`,
+        icon: 'M13.5 21v-7.6h2.6l.4-3h-3V8.5c0-.9.2-1.5 1.5-1.5h1.6V4.3c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21z' },
+    reddit: { label: 'Reddit', url: (u, t) => `https://www.reddit.com/submit?url=${u}&title=${t}`,
+        icon: 'M22 12.1a2.2 2.2 0 0 0-3.7-1.6 10.7 10.7 0 0 0-5.8-1.8l1-4.6 3.2.7a1.6 1.6 0 1 0 .2-1l-3.6-.8a.5.5 0 0 0-.6.4l-1.1 5.2a10.8 10.8 0 0 0-5.9 1.8A2.2 2.2 0 1 0 3.3 14a4 4 0 0 0 0 .7c0 3.6 3.9 6.4 8.7 6.4s8.7-2.9 8.7-6.4a4 4 0 0 0 0-.7 2.2 2.2 0 0 0 1.3-1.9zM7 13.7a1.6 1.6 0 1 1 1.6 1.6A1.6 1.6 0 0 1 7 13.7zm8.9 4.2a5.8 5.8 0 0 1-3.9 1.2 5.8 5.8 0 0 1-3.9-1.2.4.4 0 0 1 .6-.6 4.9 4.9 0 0 0 3.3 1 4.9 4.9 0 0 0 3.3-1 .4.4 0 1 1 .6.6zm-.4-2.6a1.6 1.6 0 1 1 1.6-1.6 1.6 1.6 0 0 1-1.6 1.6z' }
+};
+const LINK_ICON = 'M10.6 13.4a1 1 0 0 1 0-1.4l3-3a1 1 0 1 1 1.4 1.4l-3 3a1 1 0 0 1-1.4 0zm-1.9 5.4a4 4 0 0 1-2.8-6.8l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a2 2 0 1 0 2.8 2.8l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a4 4 0 0 1-2.8 1.2zm7.3-5.1a1 1 0 0 1-.7-1.7l2.1-2.1a2 2 0 1 0-2.8-2.8l-2.1 2.1a1 1 0 1 1-1.4-1.4l2.1-2.1a4 4 0 1 1 5.6 5.6l-2.1 2.1a1 1 0 0 1-.7.3z';
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+
+function shareSlot(absUrl, title, ui) {
+    const u = encodeURIComponent(absUrl);
+    const t = encodeURIComponent(title);
+    const nets = (ui.shareNets || []).filter(k => SHARE_NETS[k]);
+    if (!nets.length) return '';
+    const links = nets.map(k => {
+        const n = SHARE_NETS[k];
+        return `<a class="share-${k}" href="${escapeHtml(n.url(u, t))}" target="_blank" rel="noopener nofollow" aria-label="${escapeHtml(`${ui.share}: ${n.label}`)}">${svg(n.icon)}<span>${n.label}</span></a>`;
+    }).join('');
+    const copy = `<button type="button" class="share-copy" data-url="${escapeHtml(absUrl)}" data-title="${escapeHtml(title)}" data-done="${escapeHtml(ui.copied)}">${svg(LINK_ICON)}<span>${escapeHtml(ui.copy)}</span></button>`;
+    const js = '<script>document.querySelectorAll(".news-share .share-copy").forEach(function(b){b.addEventListener("click",function(){var u=b.dataset.url,l=b.querySelector("span");' +
+        'if(navigator.share&&matchMedia("(pointer:coarse)").matches){navigator.share({title:b.dataset.title,url:u}).catch(function(){});return}' +
+        'if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){var o=l.textContent;l.textContent=b.dataset.done;setTimeout(function(){l.textContent=o},1800)})})})</script>';
+    return `<div class="news-share"><span class="news-share-label">${escapeHtml(ui.share)}</span>${links}${copy}</div>${js}`;
+}
 
 function formatDate(d, locale) {
     return new Date(d).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -310,7 +350,7 @@ function listSlot(items, cfg, ui, { heading = true } = {}) {
     return `${h1}<ul class="news-list">${cards}</ul>`;
 }
 
-function itemSlot(n, cfg, ui) {
+function itemSlot(n, cfg, ui, absUrl) {
     const img = imagePath(n);
     const link = n.link_url && safeUrl(n.link_url);
     return `<p class="meta crumbs news-crumbs"><a href="${cfg.base}">${escapeHtml(ui.back)}</a>` +
@@ -319,7 +359,8 @@ function itemSlot(n, cfg, ui) {
         `<h1>${escapeHtml(n.title)}</h1>` +
         (n.description ? `<p class="lead">${escapeHtml(n.description)}</p>` : '') +
         `<div class="news-body">${renderBody(n.body)}</div>` +
-        (link ? `<p class="news-more"><a class="news-link" href="${escapeHtml(link)}">${escapeHtml(n.link_text || ui.more)} →</a></p>` : '');
+        (link ? `<p class="news-more"><a class="news-link" href="${escapeHtml(link)}">${escapeHtml(n.link_text || ui.more)} →</a></p>` : '') +
+        (absUrl ? shareSlot(absUrl, n.title, ui) : '');
 }
 
 function tokenOk(req, expected) {
@@ -410,7 +451,7 @@ function createSiteNewsRouter({ store, distDir, siteUrl, langs, siteName, ui: ui
             const pagePath = `${cfg.base}${n.slug}/`;
             const html = fillShell(shells[lang], {
                 title: n.title, description: n.description || n.title, path: pagePath, shellPath: cfg.shell, siteUrl: site, image: img,
-                slotHtml: itemSlot(n, cfg, u),
+                slotHtml: itemSlot(n, cfg, u, `${site}${pagePath}`),
                 jsonLd: {
                     '@context': 'https://schema.org', '@type': 'NewsArticle', headline: n.title, description: n.description || undefined,
                     datePublished: new Date(n.published_at).toISOString(), dateModified: new Date(n.updated_at).toISOString(),
@@ -635,6 +676,7 @@ load()})();
 }
 
 module.exports = {
+    shareSlot,
     createNewsStore, createSiteNewsRouter, renderBody, renderInline, slugify, isValidSlug, sniffImage,
     validateInput, fillShell, escapeHtml, safeUrl, imagePath, tokenOk, LIMITS
 };

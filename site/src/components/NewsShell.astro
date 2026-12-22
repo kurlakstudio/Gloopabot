@@ -40,5 +40,14 @@ const t = T[lang];
     .news .news-card b { display: block; color: var(--deep); font-size: 18px; line-height: 1.3; margin-top: 2px; }
     .news .news-card span { display: block; margin-top: 4px; font-size: 15px; color: var(--muted); }
     .news .news-empty { color: var(--muted); }
+    /* «Поделиться» под новостью (shareSlot в siteNews.js) */
+    .news .news-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 26px 0 6px; padding-top: 18px; border-top: 2px solid var(--line); }
+    .news .news-share-label { font-weight: 800; margin-right: 4px; }
+    .news .news-share a, .news .news-share button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 700; line-height: 1; color: var(--fg); text-decoration: none; background: var(--card); border: 2px solid var(--line); cursor: pointer; transition: border-color .15s, transform .15s; }
+    .news .news-share a:hover, .news .news-share button:hover { transform: translateY(-1px); border-color: var(--slime); }
+    .news .news-share svg { width: 17px; height: 17px; fill: currentColor; flex: none; color: var(--net, currentColor); }
+    .news .share-telegram { --net: #2aabee; } .news .share-vk { --net: #0077ff; } .news .share-whatsapp { --net: #25d366; }
+    .news .share-facebook { --net: #1877f2; } .news .share-reddit { --net: #ff4500; }
+    @media (max-width: 480px) { .news .news-share span:not(.news-share-label) { display: none; } .news .news-share a, .news .news-share button { padding: 9px; } .news .news-share-label { width: 100%; } }
     .news-cta { max-width: 760px; padding-block: 12px clamp(40px, 7vw, 80px); }
 </style>
