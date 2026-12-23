@@ -37,6 +37,8 @@ const adminHunt = require('../services/adminHuntService');
 const adminDigest = require('../services/adminDigestService');
 const adminIntruder = require('../services/adminIntruderService');
 const adminChronicle = require('../services/adminChronicleService');
+const adminAlly = require('../services/adminAllyService');
+const realm = require('../repositories/realm');
 const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
@@ -257,6 +259,25 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     logAdminAction(ctx, 'land_on', { houseId: house.id, territoryId: r.territory?.id ?? args.territoryId, status: r.status });
     const name = r.territory ? escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en)) : '';
     await ctx.reply(ctx.t(`admin.land_on_${r.status}`, { name, id: r.territory?.id ?? args.territoryId }), { parse_mode: 'HTML' });
+  }));
+
+  // /admin_ally [offer|off] — союз со служебным родом «🎯 Мишень» (ему даётся страна): offer — мишень
+  // предлагает союз твоему роду; off — снять союз и предложения, чтобы предложить самому (GDD §3.8).
+  bot.command('admin_ally', adminOnly(async (ctx) => {
+    const mode = adminAlly.parseAllyArgs(ctx.match);
+    if (!mode) {
+      await ctx.reply(ctx.t('admin.ally_usage'));
+      return;
+    }
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminAlly.setupAlly(db, ctx.from.id, house.id, mode, new Date()));
+    logAdminAction(ctx, 'ally', { houseId: house.id, mode, targetHouseId: r.targetHouseId, status: r.status });
+    const target = r.targetHouseId ? escapeHtml(await realm.houseLabel(database, r.targetHouseId, ctx.lang)) : '';
+    await ctx.reply(ctx.t(`admin.ally_${r.status}`, { house: target }), { parse_mode: 'HTML' });
   }));
 
   // /admin_bandit_target [site] — чужой шалаш (или его стройка) с травой ×10 на клетке выбранного

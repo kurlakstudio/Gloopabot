@@ -28,8 +28,12 @@ async function notifyHouse(db, houseId, key, params = {}) {
 async function propose(db, fromHouseId, toHouseId, kind) {
   if (!toHouseId) throw new RealmError('not_found');
   if (fromHouseId === toHouseId) throw new RealmError('self');
-  const vassal = kind === 'oath' ? fromHouseId : toHouseId;
-  const liege = kind === 'oath' ? toHouseId : fromHouseId;
+  // Союз хранится как присяга: предложивший — в vassal_house_id, адресат (кто отвечает) — в
+  // liege_house_id; так его читают respond, pendingFor и экран страны. Баг 2026-12-23: союз
+  // записывался как приглашение — «Принять» видел сам предложивший и заключал союз за другого.
+  const asks = kind === 'oath' || kind === 'alliance';
+  const vassal = asks ? fromHouseId : toHouseId;
+  const liege = asks ? toHouseId : fromHouseId;
   // Союз (слой 9b) — не вассалитет: проверки пирамиды не нужны.
   if (kind !== 'alliance') await check(db, vassal, liege);
   // Страна начинается с земли (GDD §3.8.4): союз — только со страной у обоих.

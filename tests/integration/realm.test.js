@@ -416,4 +416,91 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
       "SELECT 1 FROM realm_invites WHERE vassal_house_id = $1 AND liege_house_id = $2", [asker.houseId, named.houseId]);
     expect(rows).toHaveLength(1);
   });
+
+  test('союз (баг 2026-12-23): «Принять» видит адресат, не предложивший; уведомления — по адресу', async () => {
+    const bot = createFakeBot();
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const from = await newHouse(); const to = await newHouse();
+    const { rows: free } = await database.query(
+      'SELECT id FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id DESC LIMIT 2');
+    await own(free[0].id, from.houseId);
+    await own(free[1].id, to.houseId);
+    await database.query('UPDATE houses SET name = $2 WHERE id = $1', [to.houseId, 'Род Адресата']);
+    await database.query('DELETE FROM outbox');
+
+    const f = createCtx(from.userId);
+    await bot.sendCallback(f, 'rl:al');
+    await bot.sendText(f, 'Род Адресата');
+    expect(f.out.replies.map((r) => r.text).join('\n')).toContain('Предложение отправлено');
+    // Экран предложившего: ни строки «предлагает союз», ни кнопок ответа.
+    const fScreen = f.out.replies.at(-1);
+    expect(fScreen.text).not.toContain('предлагает союз');
+    expect(buttons(fScreen.extra).some((b) => /^rl:[yn]:/.test(b))).toBe(false);
+    const { rows: [inv] } = await database.query("SELECT * FROM realm_invites WHERE kind = 'alliance' AND status = 'pending'");
+    await expect(tx((db) => realmService.respond(db, from.houseId, Number(inv.id), true))).rejects.toMatchObject({ code: 'not_yours' });
+    // Предложение пришло адресату, а не предложившему.
+    const offers = (await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'realm.alliance_offer'")).rows;
+    expect(offers.map((o) => Number(o.chat_id))).toEqual([to.userId]);
+
+    const t = createCtx(to.userId);
+    await bot.sendCallback(t, 'rl:o');
+    expect(t.out.edits.at(-1).text).toContain('предлагает союз');
+    const yes = buttons(t.out.edits.at(-1).extra).find((b) => b.startsWith('rl:y:'));
+    expect(yes).toBe(`rl:y:${inv.id}`);
+    await bot.sendCallback(t, yes);
+    const { rows: allied } = await database.query(
+      'SELECT 1 FROM alliances WHERE (a_house_id = $1 AND b_house_id = $2) OR (a_house_id = $2 AND b_house_id = $1)', [from.houseId, to.houseId]);
+    expect(allied).toHaveLength(1);
+    // «Союз заключён» — предложившему.
+    const made = (await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'realm.alliance_made'")).rows;
+    expect(made.map((o) => Number(o.chat_id))).toEqual([from.userId]);
+  });
+
+  test('/admin_ally: мишень со страной предлагает союз; off — снять; идемпотентно; без страны — подсказка; не админу — тишина', async () => {
+    const bot = createFakeBot();
+    registerAdminHandlers(bot, { database });
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const prevAdmins = process.env.ADMIN_IDS;
+    const me = await newHouse(); const stranger = await newHouse();
+    process.env.ADMIN_IDS = String(me.userId);
+    try {
+      const c = createCtx(me.userId);
+      const send = async (arg) => { c.match = arg; await bot.sendCommand(c, 'admin_ally'); return c.out.replies.at(-1).text; };
+      expect(await send('nonsense')).toContain('/admin_ally off');
+      expect(await send('')).toContain('/admin_land on');
+      const { rows: [free] } = await database.query(
+        'SELECT id FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id DESC LIMIT 1');
+      await own(free.id, me.houseId);
+
+      expect(await send('')).toContain('предложил союз');
+      expect(await send('')).toContain('предложил союз'); // повтор — одно висящее предложение
+      const pending = await realmService.pendingFor(database, me.houseId);
+      expect(pending).toHaveLength(1);
+      const targetId = pending[0].vassal_house_id;
+      expect(await realm.hasRealm(database, targetId)).toBe(true);
+      await bot.sendCallback(c, 'rl:o');
+      const yes = buttons(c.out.edits.at(-1).extra).find((b) => b.startsWith('rl:y:'));
+      await bot.sendCallback(c, yes);
+      await bot.sendCallback(c, 'rl:o');
+      expect(c.out.edits.at(-1).text).toContain('Союзники: 🎯 Мишень');
+
+      expect(await send('off')).toContain('Союза с родом «🎯 Мишень» нет');
+      expect((await database.query('SELECT 1 FROM alliances WHERE $1 IN (a_house_id, b_house_id)', [me.houseId])).rows).toHaveLength(0);
+      expect(await realmService.pendingFor(database, me.houseId)).toHaveLength(0);
+      expect(await send('off')).toContain('нет'); // идемпотентно
+      // Теперь админ сам предлагает союз мишени: кнопки ответа у него нет.
+      await bot.sendCallback(c, 'rl:al');
+      await bot.sendText(c, '🎯 Мишень');
+      expect(c.out.replies.map((r) => r.text).join('\n')).toContain('Предложение отправлено');
+      expect(buttons(c.out.replies.at(-1).extra).some((b) => /^rl:[yn]:/.test(b))).toBe(false);
+      expect(await realmService.pendingFor(database, targetId)).toHaveLength(1);
+
+      const s = createCtx(stranger.userId);
+      s.match = '';
+      await bot.sendCommand(s, 'admin_ally');
+      expect(s.out.replies).toHaveLength(0);
+    } finally {
+      if (prevAdmins === undefined) delete process.env.ADMIN_IDS; else process.env.ADMIN_IDS = prevAdmins;
+    }
+  });
 });
