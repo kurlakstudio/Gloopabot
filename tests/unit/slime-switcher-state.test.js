@@ -9,7 +9,7 @@ describe('отметка состояния в переключателе сла
   const slime = (over = {}) => ({ state: 'alive', hp: 100, hp_at: now.toISOString(), food_slots: [], activity: null, afk: false, ...over });
 
   test('значки: ⚠️ в беде, 💤 спит, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела', () => {
-    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' });
+    expect(SWITCHER_MARKS).toEqual({ trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌', hold: '⚓' });
   });
 
   test('регрессия: в беде — гибель, бой, ПК, здоровье < 30 % (как было)', () => {
@@ -44,6 +44,15 @@ describe('отметка состояния в переключателе сла
     expect(switcherState(slime({ autoplay_since: since }), now)).toBe('autoplay');
     expect(switcherState(slime({ autoplay_since: since, activity: { type: 'sleep' } }), now)).toBe('sleep');
     expect(switcherState(slime({ autoplay_since: since, hp: 1 }), now)).toBe('trouble');
+  });
+
+  test('стоит здесь — ⚓ (GDD §3.5.9); беда, сон и смена важнее', () => {
+    const hold = (over) => switcherState(slime({ hold: true, autoplay_since: now.toISOString(), ...over }), now);
+    expect(hold()).toBe('hold');
+    expect(hold({ activity: { type: 'move' } })).toBe('hold');
+    expect(hold({ activity: { type: 'sleep' } })).toBe('sleep');
+    expect(hold({ activity: { type: 'shift' } })).toBe('shift');
+    expect(hold({ hp: 1 })).toBe('trouble');
   });
 
   test('регрессия: занят делом руками игрока — без отметки', () => {

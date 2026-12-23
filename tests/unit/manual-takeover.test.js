@@ -11,6 +11,6 @@ describe('isManualAction', () => {
 
   test('регрессия: «Вернуться к бою», экраны и пустые данные — не ручное действие', () => {
     for (const d of ['f:view', 'f:fleex', 'm:work', 'p:v', '', undefined]) expect(isManualAction(d)).toBe(false);
-    for (const d of ['s:mv:se', 'a:hunt', 'r:5', 'l:b:1']) expect(isManualAction(d)).toBe(true);
+    for (const d of ['s:mv:se', 'a:hunt', 'r:5', 'l:b:1', 'a:bed:home', 'a:bed:near']) expect(isManualAction(d)).toBe(true);
   });
 });

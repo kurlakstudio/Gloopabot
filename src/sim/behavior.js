@@ -11,6 +11,7 @@ const crafting = require('./crafting');
 const combatSim = require('./combat');
 const hex = require('./hex');
 const worldSim = require('./world');
+const { bedAction } = require('./bed');
 const { AFK, LIMITS, DEFAULT_REACTIONS, BAD_FOOD } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
@@ -319,16 +320,9 @@ function decide(w) {
   }
   if (resting) state = null; // отдохнул — к делам
 
-  // 2. Сон: в АФК — заранее, на пороге sleepAtFatigue. Убежище недалеко — сначала дойти до него
-  // (сон там даёт отдых, слой 7c); без сил идти (усталость 100) — спать где стоит.
-  if (needsFirst && Number(w.fatigue) >= AFK.sleepAtFatigue) {
-    const home = w.shelter;
-    const away = home && (home.q !== w.q || home.r !== w.r);
-    if (away && !needs.isExhausted(w.fatigue) && hex.distance({ q: w.q, r: w.r }, home) <= AFK.shelterMaxCells) {
-      return { action: { type: 'move', to: { q: home.q, r: home.r }, toShelter: true }, state, note };
-    }
-    return { action: { type: 'sleep' }, state, note };
-  }
+  // 2. Сон: в АФК — заранее, на пороге с учётом дороги домой, по настройке «Где спать» (GDD §3.5.8).
+  const bed = needsFirst ? bedAction({ fatigue: w.fatigue, here: { q: w.q, r: w.r }, shelter: w.shelter, reactions: behavior.reactions }) : null;
+  if (bed) return { action: bed, state, note };
 
   // 3. Еда: пустой слот и есть что съесть.
   if (needsFirst && needs.activeSlots(w.foodSlots, w.now).length < 3) {

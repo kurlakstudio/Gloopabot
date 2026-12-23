@@ -78,7 +78,7 @@ const FEATURE_OF = Object.freeze({
   step: 'map_move', move: 'map_move', goto: 'goto', waypoint_add: 'waypoints', waypoint_remove: 'waypoints', waypoint_rename: 'waypoints',
   afk_on: 'afk_on', scenario_add: 'scenarios', scenario_toggle: 'scenarios', scenario_up: 'scenarios', scenario_delete: 'scenarios',
   scenario_rename: 'scenarios', scenario_repeat: 'scenarios', step_add: 'scenarios', step_delete: 'scenarios',
-  scenario_stop_hp: 'scenario_extras', scenario_seasons: 'scenario_extras', scenario_stock: 'scenario_extras', reaction: 'reactions',
+  scenario_stop_hp: 'scenario_extras', scenario_seasons: 'scenario_extras', scenario_stock: 'scenario_extras', reaction: 'reactions', hold: 'hold',
   house_rename: 'slimes', slime_emoji: 'slimes', slime_new: 'slimes',
   site_new: 'land', site_deliver: 'land', site_cancel: 'land', build: 'land', land_access: 'land', land_pk: 'land',
   storage_take: 'storage', storage_put: 'storage', storage_put_all: 'storage',
@@ -98,7 +98,7 @@ const FEATURE_OF = Object.freeze({
 });
 
 /** Ручные действия: выключают АФК и самоиграйку (те же, что MANUAL_ACTIONS бота: s:mv, s:goto, a:g, a:sleep, a:c, a:rp). */
-const MANUAL = new Set(['gather', 'sleep', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
+const MANUAL = new Set(['gather', 'sleep', 'bed', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
 
 const ALL_SLOTS = new Set([...SLOTS.combat, ...SLOTS.civil]);
 
@@ -124,6 +124,11 @@ const DIRS = new Set(['nw', 'ne', 'w', 'e', 'sw', 'se']);
 function createActions({ database, activity, movement, afk, inspiration = null, trade = null, pvp = null, combat = null, digest = null }) {
   const handlers = {
     sleep: (slime) => activity.startSleep(slime.id),
+    // «Идти и спать» (GDD §3.5.8): home — своё убежище, near — ближайшее место у рода.
+    bed: (slime, body) => {
+      if (!['home', 'near'].includes(body.where)) throw new ActionError('bad_request', { param: 'where' }, 400);
+      return movement.goToBed(slime.id, body.where);
+    },
     // «Стоп» из любого раздела: путь останавливает movementService, занятие — activityService.
     stop: async (slime) => {
       if (slime.activity?.type === 'move') { await movement.stop(slime.id); return { stopped: true }; }
@@ -192,6 +197,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
   Object.assign(handlers, {
     afk_on: (slime) => afk.setAfk(slime.id, true),
     afk_off: (slime) => afk.setAfk(slime.id, false),
+    hold: (slime, body) => afk.setHold(slime.id, bool(body.on, 'on')), // «⚓ Стоять здесь» (GDD §3.5.9)
     scenario_add: async (slime, body) => {
       const preset = body.preset == null ? null : str(body.preset, 'preset');
       if (preset !== null && !PRESETS[preset]) throw new ActionError('bad_request', { param: 'preset' }, 400);
@@ -229,7 +235,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     },
     step_delete: (slime, body) => afk.deleteStep(slime.id, scenarioId(body), int(body.index, 'index')),
     reaction: (slime, body) => {
-      if (!['hpLow', 'toolBroken', 'attacked', 'badFood'].includes(body.key)) throw new ActionError('bad_request', { param: 'key' }, 400);
+      if (!['hpLow', 'toolBroken', 'attacked', 'badFood', 'sleepPlace'].includes(body.key)) throw new ActionError('bad_request', { param: 'key' }, 400);
       return afk.setReaction(slime.id, body.key, typeof body.value === 'number' ? body.value : str(body.value, 'value'));
     }
   });

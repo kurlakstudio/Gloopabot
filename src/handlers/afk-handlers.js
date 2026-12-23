@@ -18,11 +18,12 @@ const world = require('../repositories/world');
 const waypoints = require('../services/waypointService');
 const { gotoTargets, placeName, wayTo } = require('./goto-targets');
 const behaviorSim = require('../sim/behavior');
+const { sleepPlace } = require('../sim/bed');
 const { AfkError } = require('../services/afkService');
 const { pendingInput } = require('../services/pendingInput');
 const { stepText, scenarioMark } = require('./afk-view');
 const { escapeHtml } = require('../utils/html');
-const { SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
+const { AFK, SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const gatheringSim = require('../sim/gathering');
 const { RECIPES } = require('../constants/recipes');
@@ -68,9 +69,16 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
   // ── Включение ───────────────────────────────────────────────────────────────
   bot.callbackQuery(/^k:(on|off)$/, (ctx) => withSlime(ctx, async (slime) => {
     const on = ctx.match[1] === 'on';
-    if (await attempt(ctx, () => afk.setAfk(slime.id, on), on ? 'afk.turned_on' : 'afk.turned_off')) {
+    if (await attempt(ctx, () => afk.setAfk(slime.id, on), on ? (slime.hold ? 'afk.turned_on_hold' : 'afk.turned_on') : 'afk.turned_off')) {
       await showSection(ctx, 'afk', { edit: true });
     }
+  }));
+
+  // «⚓ Стоять здесь» (GDD §3.5.9): включает и выключает; АФК при этом выключается.
+  bot.callbackQuery('s:hold', (ctx) => withSlime(ctx, async (slime) => {
+    const { hold, afkOff } = await afk.setHold(slime.id, !slime.hold);
+    await ctx.answerCallbackQuery(ctx.t(hold ? (afkOff ? 'slime.hold_on_afk' : 'slime.hold_on') : 'slime.hold_off'));
+    await showSection(ctx, 'slime', { edit: true });
   }));
 
   // ── Заготовки ───────────────────────────────────────────────────────────────
@@ -636,13 +644,15 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       ctx.t(r.toolBroken.action === 'skip' ? 'afk.reaction_tool_skip' : 'afk.reaction_tool_continue'),
       ctx.t(r.attacked?.action === 'flee' ? 'afk.reaction_attacked_flee' : 'afk.reaction_attacked_fight'),
       ctx.t(`afk.reaction_food_${r.badFood?.action || 'eat'}`),
-      ctx.t('afk.reaction_sleep')
+      ctx.t('afk.reaction_sleep'),
+      ctx.t(`afk.reaction_bed_${sleepPlace(r)}`, { n: AFK.shelterMaxCells })
     ];
     const kb = new InlineKeyboard()
       .text(ctx.t('afk.btn_reaction_hp', { n: r.hpLow.threshold || '—' }), 'k:rh').row()
       .text(ctx.t('afk.btn_reaction_tool'), 'k:rt').row()
       .text(ctx.t('afk.btn_reaction_attacked'), 'k:ra').row()
       .text(ctx.t('afk.btn_reaction_food'), 'k:rf').row()
+      .text(ctx.t('afk.btn_reaction_bed'), 'k:rs').row()
       .text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
@@ -652,8 +662,8 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     await showReactions(ctx, slime.id);
   }));
 
-  bot.callbackQuery(/^k:(rh|rt|ra|rf)$/, (ctx) => withSlime(ctx, async (slime) => {
-    const fn = { rh: afk.cycleHpReaction, rt: afk.toggleToolReaction, ra: afk.toggleAttackedReaction, rf: afk.cycleBadFoodReaction }[ctx.match[1]];
+  bot.callbackQuery(/^k:(rh|rt|ra|rf|rs)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const fn = { rh: afk.cycleHpReaction, rt: afk.toggleToolReaction, ra: afk.toggleAttackedReaction, rf: afk.cycleBadFoodReaction, rs: afk.cycleSleepPlace }[ctx.match[1]];
     if (await attempt(ctx, () => fn(slime.id))) await showReactions(ctx, slime.id);
   }));
 

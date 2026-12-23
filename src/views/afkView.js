@@ -15,7 +15,8 @@ const waypoints = require('../services/waypointService');
 const knowledgeService = require('../services/knowledgeService');
 const { questTitle } = require('../handlers/quest-view');
 const { translate } = require('../locales');
-const { PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD } = require('../constants/afk');
+const { PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, BED } = require('../constants/afk');
+const { sleepPlace } = require('../sim/bed');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
@@ -129,7 +130,7 @@ async function editorOf(db, slime, cell, mastered) {
     sites: sites.map((b) => ({ id: b.id, kind: b.kind, q: b.q, r: b.r, xy: coords.display(b.q, b.r) })),
     quests: questRows.map((q) => ({ id: q.id, template: q.template, title: { ru: questTitle((k, p) => translate('ru', k, p), q), en: questTitle((k, p) => translate('en', k, p), q) } })),
     types: Object.fromEntries(Object.entries(TYPE_SKILLS).map(([type, skills]) => [type, skills.some((s) => mastered.has(s))])),
-    choices: { ...STEP_CHOICES, stock: STOCK_CHOICES, tactics: [...TACTICS], stopHp: [...STOP_HP_CHOICES], hpThresholds: [...HP_THRESHOLDS], badFood: [...BAD_FOOD.order], seasons: [...SEASONS], coins: [...MARKET.coins], prices: [...MARKET.prices], cityRoles: Object.keys(SETTLEMENT.roles) }
+    choices: { ...STEP_CHOICES, stock: STOCK_CHOICES, tactics: [...TACTICS], stopHp: [...STOP_HP_CHOICES], hpThresholds: [...HP_THRESHOLDS], badFood: [...BAD_FOOD.order], sleepPlace: [...BED.places], seasons: [...SEASONS], coins: [...MARKET.coins], prices: [...MARKET.prices], cityRoles: Object.keys(SETTLEMENT.roles) }
   };
 }
 
@@ -190,7 +191,7 @@ async function afkModel(db, slime, { now = new Date(), unlocked = () => true, us
     limits,
     mastered: [...mastered],
     scenarios,
-    reactions: { hpLow: r.hpLow.threshold, toolBroken: r.toolBroken.action, attacked: r.attacked?.action || 'fight', badFood: r.badFood?.action || 'eat' },
+    reactions: { hpLow: r.hpLow.threshold, toolBroken: r.toolBroken.action, attacked: r.attacked?.action || 'fight', badFood: r.badFood?.action || 'eat', sleepPlace: sleepPlace(r) },
     presets,
     editor: editor ? await editorOf(db, slime, cell, mastered) : null,
     actions: afkActions(slime, { scenarios, limits, presets }, unlocked)

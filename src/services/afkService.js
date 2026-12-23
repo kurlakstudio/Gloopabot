@@ -32,10 +32,13 @@ const { SEASONS, GAME } = require('../constants/world');
 const reserves = require('../repositories/reserves');
 const { minutesToMs } = require('../sim/time');
 const autoplaySim = require('../sim/autoplay');
+const { isAuto } = autoplaySim;
+const bedSim = require('../sim/bed');
+const bedService = require('./bedService');
 const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 const combatSim = require('../sim/combat');
 const { isPassable } = require('../sim/terrain');
-const { AFK, SCENARIO_NAME_MAX, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, FAIL_REASONS } = require('../constants/afk');
+const { AFK, BED, SCENARIO_NAME_MAX, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, FAIL_REASONS } = require('../constants/afk');
 
 const THINK_EVENT = 'slime.think';
 const AUTOPLAY_TICK = 'slime.autoplay_tick'; // поиск простаивающих — самоиграйка (GDD §3.5.7)
@@ -418,7 +421,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       blocked: await blockedResources(cell, now, slime),
       limits,
       here: await hereInfo(database, slime),
-      shelter: await shelterCell(database, slime, clock.now()),
+      shelter: await bedService.shelterForBed(database, slime, behavior.reactions, now),
       stock: await stockOf(database, slime, behavior),
       work: await jobService.workPlan(database, slime.id, now),
       decree,
@@ -478,7 +481,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     else if (a.type === 'move' && a.toShelter) {
       // Не дошёл до убежища (нет пути) — спать где стоит, а не стоять без сна.
       try {
-        await movement.startMove(slime.id, a.to);
+        await movement.startMove(slime.id, a.to, { bed: {} }); // дошёл — сразу спит (GDD §3.5.8)
       } catch (err) {
         if (!err.code) throw err;
         await activity.startSleep(slime.id);
@@ -522,6 +525,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       await players.setAutoplay(database, slime.id, null);
       return 'no_inspiration';
     }
+    if (slime.hold) return holdThink(slime, now);
     const kind = TEMPERAMENTS[slime.temperament] ? slime.temperament : 'glutton';
     const state = slime.autoplay_state || {};
     const origin = state.origin || { q: slime.q, r: slime.r };
@@ -547,12 +551,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     }
     const max = needs.maxStats(slime.food_slots, now);
     const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
-    const home = await shelterCell(database, slime, now);
-    const shelter = home && hex.distance(home, slime) <= AFK.shelterMaxCells ? home : null;
+    const reactions = behaviorSim.normalizeBehavior(slime.behavior).reactions;
+    const shelter = await bedService.shelterForBed(database, slime, reactions, now);
     const w = {
       fatigue: Number(slime.fatigue), hpPct: (hp / max.hp) * 100, foodSlots: slime.food_slots, inventory, counts,
       gatherHere, gatherAll, steps, shelter, here: { q: slime.q, r: slime.r },
-      reactions: behaviorSim.normalizeBehavior(slime.behavior).reactions,
+      reactions,
       now, nextWanderAt: state.next_wander_at || null, rng: { next: random }, lastNap: Boolean(state.last_nap), braveAt: state.brave_at || null,
       loadRatio: gathering.inventoryLoad(inventory).weight / limits.baseWeightKg,
       // Дичь выбита — зверей нет (как в АФК, GDD §3.6.1): иначе Задира/Трус искал бы по кругу,
@@ -611,7 +615,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         await scheduleThink(database, slime.id, now);
       } else if (a.type === 'move') {
         try {
-          await movement.startMove(slime.id, a.to);
+          await movement.startMove(slime.id, a.to, a.toShelter ? { bed: {} } : {});
           if (decision.wander) await journal('autoplay.wander', { q: a.to.q, r: a.to.r });
           // Турист: шаг «не туда» — мозоли.
           if (decision.wander && kind === 'tourist' && random() < TEMPERAMENTS.tourist.lostChance) {
@@ -635,6 +639,56 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       return `failed:${err.code}`;
     }
     return `autoplay:${decision.decree ? 'decree:' : ''}${a.type}`;
+  }
+
+  /**
+   * «⚓ Стоять здесь» (GDD §3.5.9): тот же ход самоиграйки, но без характера и указов — ест, спит и
+   * отдыхает на месте; нанятый ходит на смену и возвращается (autoplay_state.hold_back).
+   */
+  async function holdThink(slime, now) {
+    const max = needs.maxStats(slime.food_slots, now);
+    const hp = needs.currentHp({ hp: slime.hp, hpAt: slime.hp_at, max: max.hp, now, sickUntil: slime.sick_until });
+    const { action: a, back } = autoplaySim.decideHold({
+      fatigue: Number(slime.fatigue), hpPct: (hp / max.hp) * 100, foodSlots: slime.food_slots,
+      inventory: await items.listInventory(database, slime.id), here: { q: slime.q, r: slime.r }, shelter: null,
+      reactions: behaviorSim.normalizeBehavior(slime.behavior).reactions,
+      work: await jobService.workPlan(database, slime.id, now), back: slime.autoplay_state?.hold_back || null, now
+    });
+    await players.setAutoplay(database, slime.id, slime.autoplay_since, back ? { hold_back: back } : null);
+    try {
+      await execute(slime, a, now);
+    } catch (err) {
+      if (!err.code) throw err;
+      await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AUTOPLAY.retryMinutes)));
+      return `failed:${err.code}`;
+    }
+    return `hold:${a.type}`;
+  }
+
+  /** Включить или выключить «⚓ Стоять здесь». АФК выключается; начатое дело слайм доделает. */
+  async function setHold(slimeId, on) {
+    const now = clock.now();
+    return database.transaction(async (db) => {
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new AfkError('not_found');
+      if (Boolean(slime.hold) === Boolean(on)) return { hold: Boolean(on), afkOff: false };
+      const auto = isAuto(slime);
+      await players.setHold(db, slime.id, on);
+      if (slime.afk) await players.setAfk(db, slime.id, false);
+      await players.setAutoplay(db, slime.id, null);
+      if (!on) return { hold: false, afkOff: false };
+      // Шёл сам (сценарий, прогулка) — останавливается; путь, заданный игроком, доходит.
+      if (auto && slime.activity?.type === 'move') {
+        await events.cancelEvent(db, slime.activity_event_id);
+        await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
+        slime.activity = null;
+      }
+      if (inspirationActive(slime, now) && slime.state !== 'dead' && (auto || !slime.activity)) {
+        await players.setAutoplay(db, slime.id, now);
+        if (!slime.activity) await scheduleThink(db, slime.id, now);
+      }
+      return { hold: true, afkOff: Boolean(slime.afk) };
+    });
   }
 
   /**
@@ -732,12 +786,19 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   async function autoplayTick(now = clock.now()) {
     const { rows } = await database.query(
       `SELECT * FROM slimes WHERE NOT afk AND autoplay_since IS NULL AND activity IS NULL AND state <> 'dead'
-         AND last_busy_at <= $1`,
-      [new Date(now.getTime() - AUTOPLAY.idleMinutes * 60000)]
+         AND last_busy_at <= CASE WHEN hold THEN $2::timestamptz ELSE $1::timestamptz END`,
+      [new Date(now.getTime() - AUTOPLAY.idleMinutes * 60000), new Date(now.getTime() - AUTOPLAY.holdIdleMinutes * 60000)]
     );
     let started = 0;
     for (const s of rows) {
       if (!inspirationActive(s, now)) continue;
+      if (s.hold) { // «⚓ Стоять здесь» (GDD §3.5.9): забота о себе, без самоиграйки
+        await database.transaction(async (db) => {
+          await players.setAutoplay(db, s.id, now);
+          await scheduleThink(db, s.id, now);
+        });
+        continue;
+      }
       await database.transaction(async (db) => {
         await players.setAutoplay(db, s.id, now, { origin: { q: s.q, r: s.r }, next_wander_at: null });
         await events.addJournalEntry(db, { houseId: s.house_id, slimeId: s.id, type: 'autoplay.on', params: { temperament: s.temperament } });
@@ -821,6 +882,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         if (!ready.length) throw new AfkError('no_scenarios');
         await players.setAfk(db, slime.id, true);
         await players.setAutoplay(db, slime.id, null); // АФК вместо самоиграйки
+        await players.setHold(db, slime.id, false);    // и вместо «Стоять здесь» (GDD §3.5.9)
         // Отметка в журнале: мини-сводка «здоровье на исходе» считает только сделанное в АФК.
         await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'afk.on', params: {} });
         await scheduleThink(db, slime.id, now);
@@ -1015,6 +1077,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         b.reactions.hpLow = { threshold: Number(value) };
       } else if (key === 'toolBroken' && ['skip', 'continue'].includes(value)) b.reactions.toolBroken = { action: value };
       else if (key === 'attacked' && ['fight', 'flee'].includes(value)) b.reactions.attacked = { action: value };
+      else if (key === 'sleepPlace' && BED.places.includes(value)) b.reactions.sleepPlace = { action: value };
       else if (key === 'badFood' && BAD_FOOD.order.includes(value)) b.reactions.badFood = { action: value };
       else throw new AfkError('not_found');
     });
@@ -1042,6 +1105,13 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     });
   }
 
+  /** «Где спать» (GDD §3.5.8) — по кругу. */
+  function cycleSleepPlace(slimeId) {
+    return editBehavior(slimeId, (b) => {
+      b.reactions.sleepPlace = { action: BED.places[(BED.places.indexOf(bedSim.sleepPlace(b.reactions)) + 1) % BED.places.length] };
+    });
+  }
+
   function toggleToolReaction(slimeId) {
     return editBehavior(slimeId, (b) => {
       b.reactions.toolBroken = { action: b.reactions.toolBroken.action === 'skip' ? 'continue' : 'skip' };
@@ -1051,7 +1121,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   return {
     think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
     addStep, deleteStep, toggleRepeat, toggleSeason, setSeasons, setStockCondition, cycleStopHp, setStopHp, renameScenario, setReaction,
-    cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction,
+    cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction, cycleSleepPlace, setHold,
     autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, sing, THINK_EVENT, AUTOPLAY_TICK
   };
 }

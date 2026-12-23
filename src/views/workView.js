@@ -15,6 +15,8 @@ const equipment = require('../sim/equipment');
 const hex = require('../sim/hex');
 const houseService = require('../services/houseService');
 const jobService = require('../services/jobService');
+const bedService = require('../services/bedService');
+const { AFK } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { REST } = require('../constants/buildings');
 const { OVERLOAD } = require('../constants/recipes');
@@ -98,7 +100,7 @@ function fightOf(slime) {
  * ресурса клетки, охота (есть звери; с конца пути), бой с боссом или стражем руин территории
  * (с конца пути) и сон (где заснёт — по убежищу). Сбор и сон открыты с рождения.
  */
-function workActions(slime, { resources, shelter, monsters = [], bosses = [] }, unlocked = () => true) {
+function workActions(slime, { resources, shelter, monsters = [], bosses = [], beds = [] }, unlocked = () => true) {
   const actions = [];
   if (slime.activity?.type === 'fight') return FIGHT_ACTIONS.map((action) => ({ name: 'fight_turn', action }));
   if (stoppable(slime)) actions.push({ name: 'stop' });
@@ -106,6 +108,8 @@ function workActions(slime, { resources, shelter, monsters = [], bosses = [] }, 
   for (const r of resources) actions.push({ name: 'gather', resource: r.resource, minutes: r.minutes, inSeason: r.inSeason, depleted: r.depleted });
   if (monsters.length && unlocked('hunt')) actions.push({ name: 'hunt', monsters });
   for (const b of bosses) actions.push({ name: 'raid', bossId: b.id, bossKey: b.bossKey, ruins: b.ruins });
+  // «Идти и спать» (GDD §3.5.8): домой или в ближайшее место у рода; дома — просто «Поспать».
+  for (const b of beds) actions.push({ name: 'bed', where: b.where, kind: b.kind, steps: b.steps, time: bedService.hoursText(b.minutes) });
   actions.push({ name: 'sleep', shelter: Boolean(shelter?.here), kind: shelter?.kind || null, hasShelter: Boolean(shelter) });
   return actions;
 }
@@ -123,6 +127,8 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
   const jobView = jobOf(job);
   if (jobView) jobView.here = Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r);
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? new Date(slime.sick_until).toISOString() : null;
+  const tired = !slime.activity && slime.state !== 'dead' && Number(slime.fatigue) >= AFK.sleepAtFatigue && !shelter?.here;
+  const beds = tired ? await bedService.bedOptions(db, slime, now) : [];
   const shownBosses = unlocked('bosses') ? bosses : [];
   return {
     now: now.toISOString(),
@@ -139,7 +145,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
     overload: load.over ? { weight: Math.round(load.weight * 10) / 10, max: load.max, multiplier: OVERLOAD.stepMultiplier } : null,
     fleeSeconds: pvpSim.fleeProtectionLeft(slime.fled_until, now) || 0,
     job: jobView,
-    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses }, unlocked)
+    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses, beds }, unlocked)
   };
 }
 

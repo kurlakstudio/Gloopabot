@@ -91,6 +91,7 @@ async function slimesScreen(db, ctx, user, house, status, { page = null } = {}) 
     const builtHere = await buildingsHereLine(db, ctx, s);
     if (builtHere) lines.push(`   ${builtHere}`);
     lines.push(`   ${await activityLine(db, ctx, s, cell)}`);
+    if (s.hold) lines.push(`   ${ctx.t('slime.hold_line')}`); // GDD §3.5.9
     lines.push(`   ${inspirationText(ctx.t, s)}`, '');
     kb.text(`${mark} ${icon}${s.name}`, `s:sel:${s.id}`).text(ctx.t('slimes.btn_emoji'), `s:em:${s.id}`).row();
   }

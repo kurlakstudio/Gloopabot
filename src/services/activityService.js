@@ -20,6 +20,7 @@ const reserves = require('../repositories/reserves');
 const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
+const bedService = require('./bedService');
 const realmService = require('./realmService');
 const warService = require('./warService');
 const knowledgeService = require('./knowledgeService');
@@ -662,6 +663,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const v = vitalsAt(slime, now);
       await players.updateSlimeNeeds(db, slime.id, { hp: over ? slime.hp : v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
       await schedule(db, slime, { type: 'sleep', shelter: false }, needs.sleepMinutes(fatigue));
+      await players.setWearyAt(db, slime.id, null);
       return 'done';
     }
     if (next.round + 1 < next.rounds) {
@@ -680,13 +682,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
       if (Number(slime.fatigue) <= 0 && !napMinutes) throw new ActivityError('not_tired');
       // В своём убежище (стоя на его клетке) сон быстрее и даёт отдых (GDD §3.5.1; слой 7b).
-      const shelter = await houseService.sleepsInShelter(db, slime, clock.now());
-      const home = shelter ? BUILDINGS[(await houseService.shelterOf(db, slime.id)).kind].shelter : null;
-      // Здоровье и выносливость — на момент засыпания: дальше во сне они растут вдвое быстрее.
-      const now = clock.now();
-      const v = vitalsAt(slime, now);
-      await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
-      return schedule(db, slime, { type: 'sleep', shelter }, Math.max(needs.sleepMinutes(slime.fatigue, home), napMinutes));
+      return bedService.beginSleep(db, slime, clock.now(), { napMinutes });
     });
   }
 
@@ -1193,8 +1189,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Отдых в убежище; в поселении — сильнее, при болезнях ≥ 50 — нет (слой 9d).
       let rested = {};
       if (act.shelter) {
-        const sh = await houseService.shelterOf(db, slime.id);
-        const b = sh && await land.getBuilding(db, sh.building_id);
+        const at = act.guest ?? (await houseService.shelterOf(db, slime.id))?.building_id; // гость — не в своём (GDD §3.5.8)
+        const b = at && await land.getBuilding(db, at);
         // Шалаш — отдых меньше (+10 %), дом и таверна — +20 %; в поселении — сильнее.
         const base = (b && BUILDINGS[b.kind]?.shelter?.restBonus) ?? REST.bonus;
         const bonus = b ? await settlementService.restBonus(db, b, base) : REST.bonus;
@@ -1215,6 +1211,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   async function finish(db, slime) {
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
     if (isAuto(slime)) await scheduleThink(db, slime.id, clock.now());
+    else await bedService.noteWeary(db, slime.id, clock.now());
   }
 
   /** Дополнительные сообщения: освоение, упор в веху, полный инвентарь. */

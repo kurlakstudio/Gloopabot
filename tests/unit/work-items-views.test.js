@@ -84,8 +84,11 @@ describe('itemsActions', () => {
 
 describe('slimeActions', () => {
   test('«Стоп» занятому; бой, ПК и гибель не прерываются', () => {
-    expect(slimeActions(free)).toEqual([]);
-    expect(slimeActions(busy)).toEqual([{ name: 'stop' }]);
-    for (const type of ['fight', 'pvp', 'dead']) expect(slimeActions({ ...free, activity: { type } })).toEqual([]);
+    const hold = { name: 'hold', on: true }; // «⚓ Стоять здесь» (GDD §3.5.9)
+    expect(slimeActions(free)).toEqual([hold]);
+    expect(slimeActions({ ...free, hold: true })).toEqual([{ name: 'hold', on: false }]);
+    expect(slimeActions(free, () => false)).toEqual([]);
+    expect(slimeActions(busy)).toEqual([{ name: 'stop' }, hold]);
+    for (const type of ['fight', 'pvp', 'dead']) expect(slimeActions({ ...free, activity: { type } })).toEqual([hold]);
   });
 });

@@ -15,6 +15,7 @@ const { ActivityError } = require('../services/activityService');
 const { RECIPES } = require('../constants/recipes');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { CombatError } = require('../services/combatService');
+const { MovementError } = require('../services/movementService');
 const { renderFight } = require('./fight-view');
 const { GEAR, SLOTS } = require('../constants/equipment');
 const needs = require('../sim/needs');
@@ -22,7 +23,7 @@ const { fmt1, forecastScreen, repairLabel } = require('./screens');
 const equipment = require('../sim/equipment');
 const landService = require('../services/landService');
 
-function registerLifeHandlers(bot, { database, activity, combat, showScreen, showSection, currentSlime }) {
+function registerLifeHandlers(bot, { database, activity, movement, combat, showScreen, showSection, currentSlime }) {
   async function withSlime(ctx, fn) {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
@@ -67,6 +68,18 @@ function registerLifeHandlers(bot, { database, activity, combat, showScreen, sho
   bot.callbackQuery('a:sleep', (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.startSleep(slime.id), 'action.sleep_started');
     if (ok) await showSection(ctx, 'work', { edit: true });
+  }));
+
+  // «Идти и спать» (GDD §3.5.8): в своё убежище или в ближайшее место у рода.
+  bot.callbackQuery(/^a:bed:(home|near)$/, (ctx) => withSlime(ctx, async (slime) => {
+    try {
+      const { sleeping } = await movement.goToBed(slime.id, ctx.match[1]);
+      await ctx.answerCallbackQuery(ctx.t(sleeping ? 'action.sleep_started' : 'bed.started'));
+    } catch (err) {
+      if (!(err instanceof MovementError)) throw err;
+      await ctx.answerCallbackQuery({ text: ctx.t(`move.error_${err.code}`), show_alert: true });
+    }
+    await showSection(ctx, 'work', { edit: true });
   }));
 
   // Раздел «Вещи» (инвентарь) — screens.js; совместимость со старой кнопкой a:inv.

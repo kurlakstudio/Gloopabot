@@ -347,8 +347,10 @@ async function activeShelter(db, slimeId, now) {
 }
 
 async function occupants(db, buildingId, now) {
+  // Жильцы и гости на один сон (GDD §3.5.8).
   const { rows } = await db.query(
-    'SELECT count(*)::int AS n FROM shelters WHERE building_id = $1 AND (paid_until IS NULL OR paid_until > $2)',
+    `SELECT (SELECT count(*) FROM shelters WHERE building_id = $1 AND (paid_until IS NULL OR paid_until > $2))::int
+          + (SELECT count(*) FROM slimes WHERE activity->>'type' = 'sleep' AND activity->>'guest' = $1::text)::int AS n`,
     [buildingId, now]
   );
   return rows[0].n;

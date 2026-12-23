@@ -62,7 +62,7 @@ export interface Activity {
 
 export interface SlimeCore {
   id: number; name: string; emoji: string | null; state: string; q: number; r: number; xy: XY;
-  afk: boolean; autoplay: boolean; temperament: string | null; status: Status; activity: Activity | null;
+  afk: boolean; autoplay: boolean; hold?: boolean; temperament: string | null; status: Status; activity: Activity | null;
 }
 
 export interface SlimeBrief { id: number; name: string; emoji: string | null; temperament?: string | null; state: string; afk: boolean; activityType: string | null; hp: number; hpMax: number }
@@ -71,6 +71,8 @@ export interface SlimeBrief { id: number; name: string; emoji: string | null; te
 export type Action =
   | { name: 'stop' }
   | { name: 'sleep'; shelter: boolean; kind: string | null; hasShelter: boolean }
+  | { name: 'bed'; where: 'home' | 'near'; kind: string; steps: number; time: string }
+  | { name: 'hold'; on: boolean }
   | { name: 'gather'; resource: string; minutes: number; inSeason: boolean; depleted: boolean }
   | { name: 'eat'; itemId: number; typeKey: string; quality: number | null }
   | { name: 'equip'; itemId: number; typeKey: string; slot: string }
@@ -90,7 +92,7 @@ export type Action =
   | { name: 'scenario_stop_hp'; id: string; n?: number } | { name: 'scenario_seasons'; id: string; seasons?: string[] }
   | { name: 'scenario_stock'; id: string; item?: string | null; op?: '>=' | '<'; n?: number }
   | { name: 'step_add'; id: string; steps?: AfkStep[] } | { name: 'step_delete'; id: string; index: number }
-  | { name: 'reaction'; key?: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood'; value?: string | number }
+  | { name: 'reaction'; key?: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood' | 'sleepPlace'; value?: string | number }
   // 👪 Род (этап 5)
   | { name: 'house_rename'; newName?: string }
   | { name: 'slime_emoji'; slimeId: number; emoji?: string | null }
@@ -360,7 +362,7 @@ export interface AfkEditor {
   types: Record<string, boolean>;
   choices: {
     gatherCount: number[]; gatherTimes: number[]; craftTimes: number[]; huntWins: number[]; huntHpAbove: number[]; sellQty: number[];
-    stock: { ge: number[]; lt: number[] }; tactics: string[]; stopHp: number[]; hpThresholds: number[]; badFood: string[];
+    stock: { ge: number[]; lt: number[] }; tactics: string[]; stopHp: number[]; hpThresholds: number[]; badFood: string[]; sleepPlace: string[];
     seasons: string[]; coins: string[]; prices: number[]; cityRoles: string[];
   };
 }
@@ -369,7 +371,7 @@ export interface AfkView {
   afk?: boolean; inspiration?: { mode: 'test' | 'trial' | 'active' | 'none'; until: string | null };
   limits?: { scenarios: number; steps: number }; mastered?: string[];
   scenarios?: AfkScenario[];
-  reactions?: { hpLow: number; toolBroken: 'skip' | 'continue'; attacked: 'fight' | 'flee'; badFood: 'eat' | 'no_poor' | 'no_bad' };
+  reactions?: { hpLow: number; toolBroken: 'skip' | 'continue'; attacked: 'fight' | 'flee'; badFood: 'eat' | 'no_poor' | 'no_bad'; sleepPlace: 'near' | 'home' | 'here' };
   presets?: { key: string; resource: string | null; missing: string[] }[];
   editor?: AfkEditor | null;
   actions: Action[];

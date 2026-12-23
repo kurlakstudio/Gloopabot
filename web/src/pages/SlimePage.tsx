@@ -32,6 +32,7 @@ export function SlimePage() {
   return (
     <>
       <p className="muted">{t('slime.temperament', { t: t(`temperament.${s.temperament ?? 'glutton'}`) })}</p>
+      {s.hold && <p>{t('slime.hold_line')}</p>}
       <p className="muted">{t('web.position', { x: s.xy.x, y: s.xy.y })}</p>
       <ActionButtons actions={view.data!.actions} onAct={action.act} pendingKey={action.pendingKey} error={null} />
       {p && <TutorialBlock p={p} action={action} />}

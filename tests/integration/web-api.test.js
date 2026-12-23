@@ -252,8 +252,14 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       const c = await post('craft', { recipe: 'club' });
       expect(c.body.ok).toBe(true);
       expect((await players.getSlime(database, slime.id)).activity).toMatchObject({ type: 'craft', recipe: 'club' });
-      expect((await get('/api/slime')).body.actions).toEqual([{ name: 'stop' }]);
+      expect((await get('/api/slime')).body.actions).toEqual([{ name: 'stop' }, { name: 'hold', on: true }]);
       await post('stop');
+      // «⚓ Стоять здесь» и «Идти и спать» (GDD §3.5.8–3.5.9) с сайта; идти некуда — причина словами.
+      expect((await post('hold', { on: true })).body.result).toMatchObject({ hold: true });
+      expect((await get('/api/slime')).body.slime).toMatchObject({ hold: true, autoplay: false });
+      expect((await post('hold', { on: false })).body.result).toMatchObject({ hold: false });
+      expect((await post('bed', { where: 'home' })).body).toMatchObject({ key: 'move.error_no_bed' });
+      expect((await post('bed', { where: 'moon' })).status).toBe(400);
     });
 
     test('локаль: сжата при gzip; с текущей версией — кэш на год, без неё — no-cache; версия в /api/config', async () => {
@@ -517,7 +523,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       const rawRes = await post('reaction', { key: 'badFood', value: 'raw' });
       expect(rawRes.body).toEqual({ error: 'not_found', key: 'afk.error_not_found' });
       let m = (await get('/api/afk')).body;
-      expect(m.reactions).toEqual({ hpLow: 70, toolBroken: 'skip', attacked: 'flee', badFood: 'no_bad' });
+      expect(m.reactions).toEqual({ hpLow: 70, toolBroken: 'skip', attacked: 'flee', badFood: 'no_bad', sleepPlace: 'near' });
       const second = (await post('scenario_add', { preset: null, lang: 'en' })).body.result.id;
       m = (await get('/api/afk')).body;
       expect(m.scenarios.map((s) => s.id)).toEqual([scId, second]);

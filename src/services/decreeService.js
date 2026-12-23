@@ -462,6 +462,7 @@ async function statusFor(db, slime, now = new Date()) {
   if (!d) return null;
   const base = { kind: d.kind, point: d.point };
   if (slime.decree_exempt) return { ...base, status: 'exempt' };
+  if (slime.hold) return { ...base, status: 'hold' }; // «⚓ Стоять здесь» (GDD §3.5.9)
   if (!slime.afk && !slime.autoplay_since) return { ...base, status: 'manual' };
   if (busyByDecree(slime)) return { ...base, status: 'busy' };
   const mastered = new Set((await items.listSkills(db, slime.id)).filter((x) => x.mastered_at).map((x) => x.skill));

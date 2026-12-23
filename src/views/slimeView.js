@@ -14,8 +14,10 @@ function brief(slime, now) {
  * Действия экрана слайма: «Стоп» для занятого (бой и гибель не прерываются) — доступны всегда,
  * путь новичка их не скрывает (sim/tutorial.js: безопасность слайма).
  */
-function slimeActions(slime) {
-  return stoppable(slime) ? [{ name: 'stop' }] : [];
+function slimeActions(slime, unlocked = () => true) {
+  const actions = stoppable(slime) ? [{ name: 'stop' }] : [];
+  if (unlocked('hold')) actions.push({ name: 'hold', on: !slime.hold }); // «⚓ Стоять здесь» (GDD §3.5.9)
+  return actions;
 }
 
 /**
@@ -31,7 +33,7 @@ async function slimeView(db, { user, house }, slimeId, now = new Date()) {
     slime: slimeCore(slime, now),
     slimes: slimes.map((s) => brief(s, now)),
     tutorial: tutorialOf(user),
-    actions: slimeActions(slime)
+    actions: slimeActions(slime, unlockedFor(user))
   };
 }
 

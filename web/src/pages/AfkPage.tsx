@@ -134,7 +134,7 @@ function Reactions({ m, action }: { m: AfkView; action: Act }) {
   const r = m.reactions!;
   const ch = m.editor!.choices;
   const busy = action.pendingKey != null;
-  const set = (key: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood', value: string | number) => action.act({ name: 'reaction', key, value });
+  const set = (key: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood' | 'sleepPlace', value: string | number) => action.act({ name: 'reaction', key, value });
   return (
     <>
       <h3>{t('afk.reactions_title')}</h3>
@@ -157,6 +157,11 @@ function Reactions({ m, action }: { m: AfkView; action: Act }) {
         <label>{t('web.afk_reaction_food')}
           <select value={r.badFood} disabled={busy} onChange={(e) => set('badFood', e.target.value)}>
             {ch.badFood.map((v) => <option key={v} value={v}>{t(`afk.reaction_food_${v}`)}</option>)}
+          </select>
+        </label>
+        <label>{t('web.afk_reaction_bed')}
+          <select value={r.sleepPlace} disabled={busy} onChange={(e) => set('sleepPlace', e.target.value)}>
+            {ch.sleepPlace.map((v) => <option key={v} value={v}>{t(`afk.reaction_bed_${v}`, { n: 6 })}</option>)}
           </select>
         </label>
       </div>

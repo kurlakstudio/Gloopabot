@@ -33,6 +33,7 @@ const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
 const { scheduleThink } = require('./afkService');
 const { isAuto } = require('../sim/autoplay');
+const bedService = require('./bedService');
 const { TEMPERAMENTS } = require('../constants/autoplay');
 const worldFeed = require('./worldFeedService');
 const { ITEM_TYPES } = require('../constants/items');
@@ -446,6 +447,7 @@ function createCombatService({ database, clock, rng = null }) {
     });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: null, activityEventId: null });
     if (isAuto(slime)) await scheduleThink(db, slime.id, now);
+    else await bedService.noteWeary(db, slime.id, now);
   }
 
   /** Гибель: штраф и воскрешение через 30 игровых минут (GDD §3.3). */

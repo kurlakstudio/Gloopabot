@@ -23,7 +23,7 @@ const UNLOCK = Object.freeze({
   map_move: 'eat', forecast: DONE, biome: DONE, trade: DONE, market: DONE, quest_board: DONE, siege: DONE,
   // 🔨 Дела
   // Ремесло — вместе с шагом «Съешь»: злаки, грибы и рыбу едят только приготовленными (2026-12-14).
-  cook: 'eat', hunt: DONE, pvp: DONE, bosses: DONE, land: DONE, build_foreign: DONE, shift: DONE,
+  cook: 'eat', hunt: DONE, pvp: DONE, bosses: DONE, land: DONE, build_foreign: DONE, shift: DONE, hold: DONE,
   // 🎒 Вещи
   drop: 'master', equip: DONE, repair: DONE, gear: DONE, storage: DONE,
   // 🧠 АФК
@@ -38,7 +38,7 @@ const CALLBACKS = Object.freeze([
   [/^m:map$/, 'menu.map'], [/^m:afk$/, 'menu.afk'],
   [/^a:skills$/, 'skills'], [/^s:goto/, 'goto'], [/^s:mv:/, 'map_move'],
   [/^i:/, 'inspiration'], [/^n:digest$/, 'digest'], [/^n:acc/, null], [/^n:/, 'notify'],
-  [/^s:(list|sel|new)/, 'slimes'], [/^bk:/, 'books'], [/^qb:my/, 'quests'], [/^qb:/, 'quest_board'],
+  [/^s:hold$/, 'hold'], [/^s:(list|sel|new)/, 'slimes'], [/^bk:/, 'books'], [/^qb:my/, 'quests'], [/^qb:/, 'quest_board'],
   [/^rl:/, 'realm'], [/^ho:/, 'holdings'], [/^au:/, 'auction'], [/^pt:/, 'party'], [/^s:wp/, 'waypoints'],
   [/^w:fc/, 'forecast'], [/^bm:/, 'biome'], [/^t:/, 'trade'], [/^mk:/, 'market'], [/^wr:/, 'siege'],
   [/^a:cook/, 'cook'], [/^a:hunt/, 'hunt'], [/^p:(list|a:)/, 'pvp'], [/^r:\d/, 'bosses'], [/^l:/, 'land'], [/^j:/, 'shift'],

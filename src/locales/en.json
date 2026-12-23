@@ -1,4 +1,12 @@
 {
+  "bed": {
+    "weary": "🥱 {{name}} is worn out.\n<i>“One more step and I am a puddle.”</i>",
+    "btn_home": "🏠 Go home and sleep: {{kind}} · {{steps}} cells · ~{{time}} h",
+    "btn_near": "🛏 Nearest bed and sleep: {{kind}} · {{steps}} cells · ~{{time}} h",
+    "btn_here": "💤 Sleep here",
+    "started": "Crawling to bed…",
+    "no_room": "💤 {{name}} got there, but the bed is gone — fell asleep nearby, without rest."
+  },
   "common": {
     "back": "← Back",
     "house_nameless": "nameless",
@@ -12,6 +20,12 @@
     "how_to": "\n\nThis is your first slime, and you are the head of its <b>house</b>. Slimes live in a shared world with other players: they gather, trade, build and fight — and there are no NPCs.\n\n<b>How to start:</b>\n1. Three buttons below: 🟢 Slime · 🔨 Work · 🎒 Items. The rest unlock as you go.\n2. 🔨 <b>Work</b> shows what you can do on this cell. Start with gathering.\n3. Food is in 🎒 <b>Items</b>: a fed slime is stronger and faster.\n4. Do everything by hand until the skill is <b>mastered</b>. Mastered skills the slime uses on its own in AFK while you are away — and then sends you a digest.\n5. On the 🟢 screen there is a line “🪄 Step …”: what to do next. You can skip it — then everything opens at once.\n\nYou are in the starter zone — nobody can attack here. All the rules — /help."
   },
   "slime": {
+    "btn_hold_on": "⚓ Stay here",
+    "btn_hold_off": "⚓ Stop staying here",
+    "hold_line": "⚓ Staying here: never leaves on its own — only for a shift and back.",
+    "hold_on": "⚓ Not moving an inch!",
+    "hold_on_afk": "⚓ Not moving an inch! AFK is off.",
+    "hold_off": "Free to roam again.",
     "title": "🟢 <b>{{name}}</b>",
     "address": "📍 {{region}} › {{district}} › {{territory}}",
     "terrain": "🌿 {{terrain}} · ({{x}}, {{y}})",
@@ -91,6 +105,8 @@
     "sleeping_rough": "💤 Sleeping rough — {{left}} left"
   },
   "move": {
+    "error_no_bed": "Can't reach a bed: no room nearby or it's too far.",
+    "error_too_far": "Too far to walk without strength.",
     "started": "Let's go!",
     "stopped": "Stopped.",
     "already_here": "We're already here.",
@@ -453,6 +469,11 @@
     "rested": "✨ Rested: +{{pct}}% skill practice growth · {{left}} left\n   (slept in a shelter — everything the slime does trains skills faster)"
   },
   "afk": {
+    "turned_on_hold": "🧠 AFK is on, “⚓ Stay here” is off.",
+    "reaction_bed_near": "🛏 Sleep — at home if it is within {{n}} cells, otherwise on the spot",
+    "reaction_bed_home": "🛏 Sleep — always at home if there is strength to get there",
+    "reaction_bed_here": "🛏 Sleep — on the spot",
+    "btn_reaction_bed": "🛏 Where to sleep: change",
     "title": "🧠 <b>AFK: {{name}}</b>",
     "status_on": "Now: <b>living on its own</b> ▶️",
     "status_off": "Now: <b>waiting for orders</b> ⏸",
@@ -5623,6 +5644,7 @@
     "error_full": "The house already has 20 slimes — the limit for the test."
   },
   "slimes": {
+    "switch_hold": "⚓ staying here",
     "btn_list": "🔁 Slimes",
     "title": "🔁 <b>House slimes</b>",
     "next_title": "🥚 <b>New slime</b>",
@@ -6638,7 +6660,7 @@
     "title_start": "🟢 Getting started",
     "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK. For a newcomer they and the buttons inside unlock <b>step by step</b> ({{steps}} steps: name, gathering, food, mastery, scenario, inspiration, AFK, digest) — the “🪄 Step …” line on 🟢 says what is next; “⏭ Skip” opens everything at once.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills; during the test a house holds at most {{maxSlimes}} slimes. The house list comes in pages of {{page}}; the header of each screen shows the badges of all the house's slimes, 5 per row. {{emoji}} badges to choose from, in two sets. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes, after the dot — what it is doing: “🪵·💤” (▸ — selected, ⚠️ — in trouble, 💤 — asleep, 💼 — on shift, 🧠 — in AFK, 🌀 — autoplay, 🚶 — on the way, 😌 — idle, including standing still in AFK); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there. A new slime appears at a random cell of it where food grows: berries (eaten raw) or grain, mushrooms, fish (cook them first in 🔨 Crafting).",
     "title_needs": "😴 Sleep, food, rest",
-    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour ({{sleepHut}} in a hut, {{sleepShelter}} in a manor or other shelter) and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.\n• <b>How to sleep in a shelter</b>: the slime must stand on its cell — then Work shows “🛏 Sleep in the shelter”, otherwise “💤 Sleep rough” (no rest) and “🧭 Go to the shelter”. The “🛏 Shelter” line shows where it is and how many steps away. While asleep, the screen says where.",
+    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour ({{sleepHut}} in a hut, {{sleepShelter}} in a manor or other shelter) and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.\n• <b>How to sleep in a shelter</b>: the slime must stand on its cell — then Work shows “🛏 Sleep in the shelter”, otherwise “💤 Sleep rough” (no rest) and “🧭 Go to the shelter”. The “🛏 Shelter” line shows where it is and how many steps away. While asleep, the screen says where.\n• <b>Way home</b>: in AFK the slime leaves for bed early enough to get there. Where to sleep — “🧠 AFK” → “⚙️ Reactions”: at home if it is close (up to {{bedCells}} cells), always at home, or on the spot. At {{fatigueMax}} it can only walk to a bed — up to {{bedLast}} cells and twice as slow; the “Go home and sleep” buttons are in “🔨 Work”.",
     "title_work": "🧺 Gathering and crafting",
     "text_work": "• 🔨 Work shows what can be gathered on the cell, plus the «🏰 Land» button: buildings and sites on this cell (how many more on the territory — in one line; all of yours — in 🏘 Holdings), new construction, access. If the cell has a construction site your slime can work on right now (enough skill and delivered materials), a «🔨 Build» button is right in Work. Every building and site shows whose it is: “your house”, “house “name”” or “a nameless house” — you may help build others’ too: the bot asks “help house …?” first, and the site owner gets “… helped you” (at most once per {{helpHours}} h per helper slime). Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. If there are materials for one more, the “cooked” / “made” message has a “🍳 Cook again” / “🔨 Make again” button. Product quality grows with the maker’s practice. Items of the same kind and quality always form one stack, whoever cooked them; only gear carries the maker’s mark.\n• The <b>bag</b> is limited by weight and slots. Without storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of. The hat and the shirt speed up foraging, the copper pick and axe — ore and wood, chitin booties (Tanning, chitin from beetles) — map steps (−{{shoes}}% time; they wear with every step). What an item gives is written next to it in 🎒 Items and 🛡 Gear.",
     "title_hunt": "🏹 Hunting and fights",
@@ -6648,7 +6670,7 @@
     "title_bosses": "👹 Bosses and stealth",
     "text_bosses": "• When a resource reserve runs out, the territory’s <b>raid boss</b> wakes up. Game wiped out — the <b>pack leader</b> ({{packHp}} health). Bosses in the starter zone are weaker (×{{starter}}).\n• Boss health is <b>shared</b>: anyone can fight it. Victory restores the reserve; the reward is {{reward}}% of the restored amount by damage share. What does not fit in the bag goes to storage.\n• Boss fights are in 🔨 Work.\n• Hunting on a territory with a living boss may lead right to it: {{chance}}% chance. The <b>Stealth</b> skill lowers it to {{minChance}}% and grows every time the slime sneaks past.\n• In AFK only slimes that have fought bosses before will engage.",
     "title_afk": "🧠 AFK and scenarios",
-    "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• While AFK is on, the “doing now” line on every screen starts with “🧠 In AFK ·”.\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• A scenario can have its own name (up to {{scName}} characters): scenario screen → “✏️ Rename”.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.",
+    "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• While AFK is on, the “doing now” line on every screen starts with “🧠 In AFK ·”.\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• A scenario can have its own name (up to {{scName}} characters): scenario screen → “✏️ Rename”.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.\n• <b>⚓ Stay here</b> (🟢 Slime): the slime never leaves the cell on its own — neither idle play nor a decree will move it. With inspiration it eats from its bag and sleeps on the spot; a hired one goes to its shift and comes back. After your command it resumes in {{holdIdle}} min.",
     "title_temperaments": "🎭 Temperaments",
     "text_temperaments": "If a slime with inspiration has had nothing to do for {{idle}} min and is not in AFK, it lives on its own — by its <b>temperament</b>. A slime gets its temperament at random at birth, and it never changes; it is shown on the slime screen (the 🎭 line).\n\n• <b>🍖 Glutton</b> — gathers food and eats; with no food it eats junk (and gets poisoned).\n• <b>😴 Sleepyhead</b> — naps {{nap}} min even when not tired; outside a shelter {{snore}}% — the snoring wakes a beast of the cell.\n• <b>🐹 Hamster</b> — hauls everything up to ×{{load}} its carrying capacity; each overloaded step has a {{drop}}% chance to drop a stack.\n• <b>🎣 Hapless fisher</b> — heads to the water and fishes: {{junk}}% junk instead of a catch, {{river}}% falling into the river (+{{riverF}} fatigue).\n• <b>⚔️ Brawler</b> — hunts, but {{stump}}% of the time finds a stump instead of a beast, and where there are no beasts it fights a stump right away (it never hits back, up to 10 rounds).\n• <b>🧭 Philosopher-tourist</b> — roams, pondering the mysteries of the Universe, within {{tRadius}} cells; {{lost}}% to get lost (+{{lostF}} fatigue), {{souvenir}}% to bring a souvenir.\n• <b>🧪 Inventor</b> — cooks by guesswork: {{boom}}% “boom” (materials burnt, +{{boomF}} fatigue), otherwise a dish one grade better.\n• <b>🐰 Cowardly hunter</b> — looks for beasts; finds one — a single spit and runs at once (fails — tries again). Then it gathers courage for {{courage}} min.\n• <b>🎵 Minstrel</b> — every {{sing}} h sings a serenade to the nearest slime of another house (within {{seek}} cells); a house hears one at most once every {{target}} h, otherwise — a stump; a serenade to another house earns Errands practice. To end idle play, do anything with the slime yourself (in a fight — make a move) or turn on AFK.\n\n🗞 <b>News from your slime</b> — once a day the bot sends the brightest autoplay failure. Junk (boot, seaweed, can, souvenirs) can be sold or thrown away; eating seaweed or a can is a bad idea.",
     "title_skills": "🎓 Skills",
@@ -8684,6 +8706,7 @@
     ]
   },
   "web": {
+    "afk_reaction_bed": "🛏 Where to sleep",
     "title": "Gloopabot",
     "tagline": "Slimes live on their own — you decide how",
     "guest_title": "Guest mode",
@@ -8941,6 +8964,7 @@
     "error_dead": "The slime has died and is waiting to revive."
   },
   "decree": {
+    "status_hold": "⚓ the slime is staying here — the decree does not apply",
     "kind_build": "Construction",
     "kind_food": "Food",
     "kind_materials": "Building materials",

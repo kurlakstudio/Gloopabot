@@ -174,6 +174,16 @@ async function touchBusy(db, slimeId) {
   await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL WHERE id = $1', [slimeId]);
 }
 
+/** «⚓ Стоять здесь» (GDD §3.5.9). */
+async function setHold(db, slimeId, hold) {
+  await db.query('UPDATE slimes SET hold = $2 WHERE id = $1', [slimeId, hold]);
+}
+
+/** Когда игроку написали «выбился из сил» (GDD §3.5.8); null — выспался. */
+async function setWearyAt(db, slimeId, at) {
+  await db.query('UPDATE slimes SET weary_at = $2 WHERE id = $1', [slimeId, at]);
+}
+
 async function setAfkState(db, slimeId, state) {
   await db.query('UPDATE slimes SET afk_state = $2 WHERE id = $1', [slimeId, state ? JSON.stringify(state) : null]);
 }
@@ -211,5 +221,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, touchActive, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy
+  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy, setHold, setWearyAt
 };

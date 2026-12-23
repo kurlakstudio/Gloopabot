@@ -6,6 +6,7 @@
 const needs = require('./needs');
 const crafting = require('./crafting');
 const { bestFood, workAction } = require('./behavior');
+const { bedAction } = require('./bed');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { FOOD } = require('../constants/needs');
@@ -51,11 +52,8 @@ function isAuto(slime) {
 
 /** Основа всех характеров — как в АФК: спать на усталости, отдыхать при малом здоровье. */
 function basics(w, { allowJunk = false } = {}) {
-  if (w.fatigue >= AFK.sleepAtFatigue) {
-    const away = w.shelter && (w.shelter.q !== w.here.q || w.shelter.r !== w.here.r);
-    if (away) return { action: { type: 'move', to: w.shelter, toShelter: true } };
-    return { action: { type: 'sleep' } };
-  }
+  const bed = bedAction(w); // порог с учётом дороги домой и настройка «Где спать» (GDD §3.5.8)
+  if (bed) return { action: bed };
   const food = bestFood(w.inventory, w.foodSlots, w.now, w.reactions, { allowJunk });
   const hungry = needs.activeSlots(w.foodSlots, w.now).length < FOOD.slots;
   if (w.hpPct < 30) {
@@ -232,4 +230,21 @@ function decide(temperament, w) {
   return (DECIDERS[temperament] || decideGlutton)(w);
 }
 
-module.exports = { decide, decideGlutton, isAuto, FOOD_SOURCES, COOKING, DECIDERS };
+/**
+ * «⚓ Стоять здесь» (GDD §3.5.9): заботится о себе на месте; нанятый уходит на смену и
+ * возвращается. w.back — своё место, если слайм ушёл с него на смену.
+ * @returns {{ action, back }} back — место, куда вернуться (null — стоит на нём)
+ */
+function decideHold(w) {
+  const back = w.back && (w.back.q !== w.here.q || w.back.r !== w.here.r) ? { q: w.back.q, r: w.back.r } : null;
+  const b = basics({ ...w, reactions: { ...w.reactions, sleepPlace: { action: 'here' } } });
+  if (b.action) return { action: b.action, back };
+  const meal = eatIfHungry(b);
+  if (meal) return { action: meal.action, back };
+  const work = workAction(w.work, w.here);
+  if (work) return { action: work, back: back || (work.type === 'move' ? { q: w.here.q, r: w.here.r } : null) };
+  if (back) return { action: { type: 'move', to: back }, back };
+  return { action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, back };
+}
+
+module.exports = { decide, decideHold, decideGlutton, isAuto, FOOD_SOURCES, COOKING, DECIDERS };

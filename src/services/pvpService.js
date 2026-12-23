@@ -7,6 +7,7 @@
 // Нападение там, где владелец запретил ПК, — преступление: метка «преступник» на 3 дня.
 // Сбежавший из боя минуту под защитой: не нападает и не атакуем (GDD §6.3.1).
 
+const { isAuto } = require('../sim/autoplay');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
@@ -270,8 +271,8 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     for (const [s, side] of [[a, 'a'], [b, 'b']]) {
       const key = !winner ? `pvp.end_${outcome}` : s === winner ? 'pvp.end_won' : 'pvp.end_lost';
       await tell(db, s, fight, a, b, side, key, outcome);
-      // АФК после боя — думать дальше.
-      if (s.afk && s !== loser) await events.scheduleEvent(db, { type: 'slime.think', dueAt: now, payload: { slimeId: s.id } });
+      // АФК и самоиграйка после боя — думать дальше (без этого самоиграйка замирала навсегда).
+      if (isAuto(s) && s !== loser) await events.scheduleEvent(db, { type: 'slime.think', dueAt: now, payload: { slimeId: s.id } });
     }
   }
 

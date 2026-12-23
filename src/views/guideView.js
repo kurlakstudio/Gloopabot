@@ -10,7 +10,7 @@ const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH, UPKEEP } = requir
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
-const { AFK, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
+const { AFK, BED, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { INSPIRATION, NEXT_SLIME } = require('../constants/inspiration');
 const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp');
@@ -38,6 +38,7 @@ const SECTIONS = Object.freeze({
   }),
   needs: () => ({
     fatigueMax: FATIGUE.max, afkSleep: AFK.sleepAtFatigue, sleepPerHour: FATIGUE.sleepRecoveryPerHour,
+    bedCells: AFK.shelterMaxCells, bedLast: BED.lastStrengthCells,
     sleepHut: needs.sleepRate(BUILDINGS.hut.shelter), sleepShelter: FATIGUE.shelterRecoveryPerHour,
     slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),
     eatBelow: pct(FOOD.canEatBelowStrength), speed: pct(FOOD.speedBonusPerSlot), base: BASE_STATS.hp,
@@ -69,7 +70,7 @@ const SECTIONS = Object.freeze({
     scBase: LIMITS.scenarios.base, scMax: LIMITS.scenarios.max, stBase: LIMITS.steps.base, stMax: LIMITS.steps.max,
     recheck: AFK.idleRecheckMinutes, note: AFK.noteRepeatHours, round: AFK.roundMinutes, hpLow: DEFAULT_REACTIONS.hpLow.threshold,
     sleep: AFK.sleepAtFatigue, idle: AUTOPLAY.idleMinutes, wander: AUTOPLAY.wanderMinutes, radius: AUTOPLAY.radius,
-    scName: SCENARIO_NAME_MAX
+    scName: SCENARIO_NAME_MAX, holdIdle: AUTOPLAY.holdIdleMinutes
   }),
   // Характеры самоиграйки (GDD §3.5.7): числа — из TEMPERAMENTS.
   temperaments: () => ({

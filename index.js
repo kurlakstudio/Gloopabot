@@ -88,7 +88,7 @@ bot.use(manualTakeover({ database, afk }));
 const mapPhoto = createMapPhotoService();
 const biomePhoto = createBiomeMapService();
 const screen = registerSlimeHandlers(bot, { database, movement, activity, mapPhoto, biomePhoto });
-registerLifeHandlers(bot, { database, activity, combat, ...screen });
+registerLifeHandlers(bot, { database, activity, movement, combat, ...screen });
 registerAfkHandlers(bot, { database, afk, ...screen });
 const digest = createDigestService({ database, clock: systemClock });
 registerNotifyHandlers(bot, { database, digest });

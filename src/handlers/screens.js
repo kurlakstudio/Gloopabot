@@ -141,7 +141,7 @@ async function buildingsHereLine(db, ctx, slime) {
 }
 
 /** Значок отметки состояния в переключателе (GDD §8.6 п. 4); слова для незрячих — slimes.switch_<состояние>. */
-const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌' };
+const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌', hold: '⚓' };
 
 /**
  * Отметка в кнопке переключателя — через разделитель «·», чтобы значок слайма не сливался с его
@@ -163,6 +163,7 @@ function switcherState(s, now = new Date()) {
   if (s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3) return 'trouble';
   if (s.activity?.type === 'sleep') return 'sleep';
   if (s.activity?.type === 'shift') return 'shift';
+  if (s.hold) return 'hold'; // стоит здесь (GDD §3.5.9)
   if (s.activity && decreeService.busyByDecree(s)) return 'decree'; // занят по указу (GDD §3.15.4)
   if (s.afk) return s.activity ? 'afk' : 'idle';
   if (s.autoplay_since) return 'autoplay';
@@ -173,7 +174,7 @@ function switcherState(s, now = new Date()) {
 
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, 📜 по указу, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
+ * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, ⚓ стоит здесь, 📜 по указу, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
  * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
  */
 async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
@@ -201,6 +202,7 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
 /** Характер слайма и самоиграйка (GDD §3.5.7): «🎭 Характер: 🍽 Обжора · 🌀 самоиграйка уже 2 ч». */
 function temperamentLine(ctx, slime, now = new Date()) {
   const base = ctx.t('slime.temperament', { t: ctx.t(`temperament.${slime.temperament || 'glutton'}`) });
+  if (slime.hold) return `${base}\n${ctx.t('slime.hold_line')}`; // «⚓ Стоять здесь» (GDD §3.5.9)
   return slime.autoplay_since ? `${base} · ${ctx.t('slime.autoplay_on', { left: leftText(ctx.t, now, new Date(slime.autoplay_since)) })}` : base;
 }
 
@@ -236,7 +238,7 @@ async function activityLine(db, ctx, slime, cell) {
   if (!slime.activity) return text;
   const busy = `<blockquote><b>${text}</b></blockquote>`;
   // Самоиграйка (GDD §3.5.7): занятие выбрал характер — подсказка, как вернуть слайма себе.
-  return slime.autoplay_since && !slime.afk ? `${busy}\n${ctx.t('slime.autoplay_hint')}` : busy;
+  return slime.autoplay_since && !slime.afk && !slime.hold ? `${busy}\n${ctx.t('slime.autoplay_hint')}` : busy;
 }
 
 async function activityText(db, ctx, slime, cell) {
@@ -393,6 +395,7 @@ async function slimeSection(db, ctx, slime) {
   if (await decreeService.isRuler(db, slime.house_id)) kb.text(ctx.t(slime.decree_exempt ? 'decree.btn_exempt_on' : 'decree.btn_exempt_off'), 'dc:ex').row();
   const row = rowBuilder(kb);
   row(can(ctx, 'skills') && [ctx.t('action.btn_skills'), 'a:skills'], [ctx.t('slime.btn_rename'), 's:rename']);
+  row(can(ctx, 'hold') && [ctx.t(slime.hold ? 'slime.btn_hold_off' : 'slime.btn_hold_on'), 's:hold']);
   row(can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open'], can(ctx, 'slimes') && [ctx.t('slimes.btn_list'), 's:list']);
   row(can(ctx, 'books') && [ctx.t('book.btn_open'), 'bk:o'], can(ctx, 'quests') && [ctx.t('quest.btn_my'), 'qb:my']);
   row(can(ctx, 'realm') && [ctx.t('realm.btn_open'), 'rl:o'], can(ctx, 'holdings') && [ctx.t('holdings.btn_open'), 'ho:o']); // «Владения» (GDD §8.7)
@@ -632,8 +635,11 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   // Сон: в убежище — только на его клетке; кнопка говорит, где слайм заснёт (GDD §3.5.1).
   const sleep = m.actions.find((x) => x.name === 'sleep');
   const sleepLabel = sleep.shelter ? ctx.t('action.sleep_shelter', { kind: ctx.t(`building.${sleep.kind}`) }) : ctx.t(sleep.hasShelter ? 'action.sleep_rough' : 'action.sleep');
+  // Устал — «идти и спать» (GDD §3.5.8): домой или в ближайшее место у рода.
+  const beds = m.actions.filter((x) => x.name === 'bed');
+  for (const b of beds) row([ctx.t(`bed.btn_${b.where}`, { kind: ctx.t(`building.${b.kind}`), steps: b.steps, time: b.time }), `a:bed:${b.where}`]);
   row([sleepLabel, 'a:sleep'], can(ctx, 'cook') && [ctx.t('action.btn_cook'), 'a:cook']);
-  if (m.shelter && !m.shelter.here && can(ctx, 'goto')) row([ctx.t('action.btn_goto_shelter', { kind: ctx.t(`building.${m.shelter.kind}`) }), `s:goto:b:${m.shelter.buildingId}`]);
+  if (m.shelter && !m.shelter.here && !beds.length && can(ctx, 'goto')) row([ctx.t('action.btn_goto_shelter', { kind: ctx.t(`building.${m.shelter.kind}`) }), `s:goto:b:${m.shelter.buildingId}`]);
   row(can(ctx, 'land') && [ctx.t('land.btn_open'), 'l:open'], [ctx.t('slime.btn_refresh'), 'm:work']);
   return { text: lines.join('\n'), keyboard: kb };
 }

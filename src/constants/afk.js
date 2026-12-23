@@ -13,6 +13,14 @@ const AFK = Object.freeze({
   hpResumePct: 80          // после остановки по «мало здоровья» — отдыхать до 80 % здоровья
 });
 
+// Дорога домой (GDD §3.5.8): где спать, порог сна с учётом пути, последние силы на усталости 100.
+const BED = Object.freeze({
+  places: ['near', 'home', 'here'], // «Где спать»: дома, если близко (AFK.shelterMaxCells) | всегда дома | где стоит
+  minSleepAt: 60,         // порог сна с дорогой не ниже: иначе дом слишком далеко — спит на месте
+  lastStrengthCells: 6,   // без сил — до убежища не дальше 6 клеток пути
+  lastStrengthStep: 2     // и шаг вдвое дольше
+});
+
 // Почему дело не началось — словами (afk.why_<код>); прочие коды — afk.why_other.
 const FAIL_REASONS = Object.freeze([
   'busy', 'exhausted', 'not_here', 'inventory_full', 'no_inputs', 'depleted', 'out_of_season', 'land_closed', 'toll_unpaid',
@@ -33,6 +41,7 @@ const DEFAULT_REACTIONS = Object.freeze({
   inventoryFull: { action: 'stop' },
   toolBroken: { action: 'skip' },
   attacked: { action: 'fight' },  // на слайма напали (слой 8c): fight | flee
+  sleepPlace: { action: 'near' }, // где спать (GDD §3.5.8): near | home | here
   badFood: { action: 'eat' }      // несвежая еда (GDD §3.5.2): eat — есть всё | no_poor — не есть ⚪ | no_bad — не есть ⚪ и 🟢
 });
 
@@ -84,4 +93,4 @@ const PRESETS = Object.freeze({
 // Имя сценария от игрока (GDD §3.5.6): 1–24 символа, как имя метки.
 const SCENARIO_NAME_MAX = 24;
 
-module.exports = { FAIL_REASONS, AFK, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };
+module.exports = { FAIL_REASONS, AFK, BED, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };

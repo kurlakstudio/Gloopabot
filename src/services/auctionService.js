@@ -188,7 +188,7 @@ async function cancel(db, houseId, lotId, now) {
 async function transferSlime(db, slimeId, houseId) {
   await db.query(
     `UPDATE slimes SET house_id = $2, ordinal = (SELECT COALESCE(max(ordinal), 0) + 1 FROM slimes WHERE house_id = $2),
-            afk = false, afk_state = NULL WHERE id = $1`,
+            afk = false, afk_state = NULL, hold = false WHERE id = $1`,
     [slimeId, houseId]
   );
   await db.query('DELETE FROM shelters WHERE slime_id = $1', [slimeId]);

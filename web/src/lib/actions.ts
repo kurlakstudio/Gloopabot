@@ -22,6 +22,8 @@ export function actionLabel(t: T, a: Action): string {
     case 'sleep':
       if (a.shelter) return t('action.sleep_shelter', { kind: t(`building.${a.kind}`) });
       return t(a.hasShelter ? 'action.sleep_rough' : 'action.sleep');
+    case 'bed': return t(`bed.btn_${a.where}`, { kind: t(`building.${a.kind}`), steps: a.steps, time: a.time });
+    case 'hold': return t(a.on ? 'slime.btn_hold_on' : 'slime.btn_hold_off');
     case 'gather': {
       const mark = !a.inSeason ? ' 🍂' : a.depleted ? ' 🪫' : '';
       return `${t('action.gather', { resource: t(`item.${a.resource}`), minutes: a.minutes })}${mark}`;
@@ -164,6 +166,8 @@ export function placeName(t: T, lang: 'ru' | 'en', c: { xy: { x: number; y: numb
 export function actionBody(a: Action, slimeId: number | null): Record<string, unknown> {
   const body: Record<string, unknown> = slimeId ? { slimeId } : {};
   switch (a.name) {
+    case 'bed': body.where = a.where; break;
+    case 'hold': body.on = a.on; break;
     case 'gather': body.resource = a.resource; break;
     case 'eat': case 'equip': case 'repair': body.itemId = a.itemId; break;
     case 'unequip': body.slot = a.slot; break;
@@ -250,6 +254,7 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
 /** Ключ, по которому React помнит нажатую кнопку. */
 export function actionKey(a: Action): string {
   switch (a.name) {
+    case 'bed': return `bed:${a.where}`;
     case 'gather': return `gather:${a.resource}`;
     case 'eat': case 'equip': case 'repair': return `${a.name}:${a.itemId}`;
     case 'unequip': return `unequip:${a.slot}`;

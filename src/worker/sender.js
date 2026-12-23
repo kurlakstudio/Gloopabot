@@ -118,7 +118,9 @@ function renderButtons(payload, language) {
   let inRow = 0;
   for (const b of payload.buttons) {
     if (!b.sameRow && inRow) { kb.row(); inRow = 0; }
-    kb.text(b.text || translate(lang, b.key), b.data);
+    // params и keys — подстановки подписи, как у текста сообщения (keys — ключи локали).
+    const names = Object.fromEntries(Object.entries(b.keys || {}).map(([k, key]) => [k, translate(lang, key)]));
+    kb.text(b.text || translate(lang, b.key, { ...(b.params || {}), ...names }), b.data);
     if (b.sameRow && ++inRow < 3) continue;
     kb.row();
     inRow = 0;

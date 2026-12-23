@@ -48,4 +48,14 @@ describe('действия рода', () => {
     expect(actionErrorText(t, 'house_name_taken', { key: 'slimes.house_name_taken', name: 'Чужаки' })).toBe('Имя Чужаки уже у другого рода. Придумай другое.');
     expect(actionErrorText(t, 'threshold', { key: 'inspiration.error_threshold' })).toBe('Новый слайм пока недоступен — условия на экране.');
   });
+
+  it('«Идти и спать» и «Стоять здесь» (GDD §3.5.8–3.5.9): подпись, тело, ключ', () => {
+    const bed = { name: 'bed', where: 'home', kind: 'hut', steps: 2, time: '0:20' } as const;
+    expect(actionLabel(t, bed)).toMatch(/^🏠 Домой и спать: .+ · 2 кл\. · ~0:20 ч$/);
+    expect(actionBody(bed, 7)).toMatchObject({ where: 'home' });
+    expect(actionKey(bed)).toBe('bed:home');
+    expect(actionLabel(t, { name: 'hold', on: true })).toBe('⚓ Стоять здесь');
+    expect(actionLabel(t, { name: 'hold', on: false })).toBe('⚓ Больше не стоять');
+    expect(actionBody({ name: 'hold', on: false }, 7)).toMatchObject({ on: false });
+  });
 });
