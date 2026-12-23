@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type FightBlock as Fight, type FightResult, type SlimeCore, type WorkView } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { PVP_EMOJI } from '../lib/actions';
+import { durText } from '../lib/items';
 import { onlyBlock } from '../lib/fightStamina';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
@@ -94,9 +95,12 @@ export function WorkPage() {
       {w.sickUntil && <p>{t('web.sick')} <Timer endsAt={w.sickUntil} /></p>}
       {w.overload && <p className="err">{t('inventory.overload', { weight: w.overload.weight, max: w.overload.max, n: w.overload.multiplier })}</p>}
       {w.job && <p>{t('web.job', { post: t(`job.post_${w.job.post}`), building: t(`building.${w.job.kind}`), x: w.job.q, y: w.job.r })}</p>}
-      <p>{w.gear.length ? t('work.gear', { list: w.gear.map((g) => `${t(`item.${g.typeKey}`)}${g.durability != null ? ` ${g.durability}/${g.durMax}` : ''}`).join(', ') }) : t('work.gear_none')}</p>
+      <p>{w.gear.length ? t('work.gear', { list: w.gear.map((g) => `${t(`item.${g.typeKey}`)}${g.durability != null ? ` ${durText(t, g.durability, g.durMax)}` : ''}`).join(', ') }) : t('work.gear_none')}</p>
 
       <h3>{t('web.actions')}</h3>
+      {w.resources.filter((r) => r.slow.length && r.inSeason && !r.depleted).map((r) => (
+        <p key={r.resource} className="muted">{t('gather.slow_line', { resource: t(`item.${r.resource}`), why: r.slow.map((k) => t(k)).join(', ') })}</p>
+      ))}
       <ActionButtons actions={w.actions.filter((a) => a.name !== 'fight_turn')} onAct={action.act} pendingKey={action.pendingKey} error={w.fight ? null : action.error} emptyKey="web.no_actions" />
     </>
   );

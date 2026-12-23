@@ -13,7 +13,7 @@ const realm = require('../repositories/realm');
 const holdingsService = require('../services/holdingsService');
 const houseService = require('../services/houseService');
 const { holdingsOf } = require('../views/houseView');
-const { stackName } = require('./item-view');
+const { sortedItems, stackLine } = require('./item-view');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
 const { slimeLabel } = require('../sim/slime-tag');
@@ -107,7 +107,7 @@ async function storageScreen(db, ctx, slime, id) {
     kind: ctx.t(`building.${b.kind}`), n: new Set(s.content.map((i) => i.type_key)).size, max: s.max, ...coords.params(b)
   })];
   if (!s.content.length) lines.push(ctx.t('holdings.storage_empty'));
-  for (const it of s.content) lines.push(`• ${stackName(ctx, it)} ×${it.quantity}`);
+  for (const it of sortedItems(ctx, s.content)) lines.push(stackLine(ctx, it));
   const kb = new InlineKeyboard();
   const here = await houseService.storageHere(db, slime, b.id);
   if (here) {

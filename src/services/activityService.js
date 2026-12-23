@@ -21,6 +21,7 @@ const buildingSim = require('../sim/building');
 const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
 const houseService = require('./houseService');
 const bedService = require('./bedService');
+const gearService = require('./gearService');
 const realmService = require('./realmService');
 const warService = require('./warService');
 const knowledgeService = require('./knowledgeService');
@@ -134,14 +135,13 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (!overfill && gathering.inventoryFits(inv, resource, 1, await items.inventoryLimits(db, slime.id))) throw new ActivityError('inventory_full');
       const staminaEnough = staminaOf(slime, now) >= GATHER_RULES.heavyStaminaCost;
       const equipped = await items.listEquipped(db, slime.id);
-      const skill = GATHERABLES[resource].skill;
-      const minutes = gathering.gatherMinutes({
-        resource, staminaEnough, hasTool: equipment.hasToolFor(equipped, skill), foodMultiplier: needs.durationMultiplier(slime.food_slots, now)
-      }) * equipment.gatherSpeedMultiplier(equipped, skill) * worldSim.effectsAt(now).gatherMultiplier;
       // Дефицит (GDD §3.6.1): мало запаса — искать дольше и чаще провал.
       const scarce = worldSim.scarcity(cell.territory_id ? await reserves.lockReserve(db, cell.territory_id, resource) : null);
+      const plan = gathering.gatherPlan({
+        resource, equipped, staminaEnough, scarce, foodMultiplier: needs.durationMultiplier(slime.food_slots, now), worldMultiplier: worldSim.effectsAt(now).gatherMultiplier
+      });
       if (access.toll) await landService.payToll(db, slime, access.toll); // пошлина — за каждую добычу
-      return schedule(db, slime, { type: 'gather', resource, staminaEnough, scarceFail: scarce.fail, ...(overfill ? { overfill: true } : {}) }, minutes * scarce.time);
+      return schedule(db, slime, { type: 'gather', resource, staminaEnough, scarceFail: scarce.fail, ...(plan.slow.length ? { slow: plan.slow } : {}), ...(overfill ? { overfill: true } : {}) }, plan.minutes);
     });
   }
 
@@ -880,7 +880,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       const after = await applySkill(db, slime, g.skill, roll.success, now);
       const worn = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { gatherSkill: g.skill });
-      await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
+      await gearService.wear(db, slime, worn);
       const stamina = staminaOf(slime, now) - (g.heavy && act.staminaEnough ? GATHER_RULES.heavyStaminaCost : 0);
       await players.updateSlimeNeeds(db, slime.id, {
         fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * fx.fatigueMultiplier), stamina: Math.max(0, stamina), stamina_at: now

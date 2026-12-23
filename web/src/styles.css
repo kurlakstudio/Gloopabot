@@ -191,6 +191,11 @@ body {
 .items li .wp-btns { margin-left: 8px; display: inline-flex; flex-wrap: wrap; }
 .btn.small.on { border: 2px solid var(--frame-strong); }
 
+/* Ряд кнопок-фильтров и вкладок */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chips .btn:not(.on):not(:hover) { opacity: .6; }
+.scenario .activity { display: inline; }
+
 /* Этап 7: лента уведомлений, раскрывающиеся блоки, шаги пути новичка */
 details.scenario > summary { cursor: pointer; font-weight: 600; }
 .feed { list-style: none; padding: 0; margin: 0; }

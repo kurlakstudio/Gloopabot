@@ -4,6 +4,10 @@
 // кружком (GDD §3.13.3). В режиме для незрячих рядом с кружком — слово (GDD §8.4).
 
 const { QUALITY_ICON } = require('../constants/items');
+const { GATHER_RULES } = require('../constants/gathering');
+const { sortItems, filterCategories } = require('../sim/itemOrder');
+const { shownDurability, maxDurability } = require('../sim/equipment');
+const { slowKeys } = require('../sim/gathering');
 
 /** Кружок качества; в режиме для незрячих — кружок и слово. Без качества — пусто. */
 function qualityMark(ctx, quality) {
@@ -49,12 +53,42 @@ function gearBonus(ctx, typeKey) {
   const parts = [];
   for (const [action, n] of Object.entries(g.damage || {})) if (n) parts.push(ctx.t('gear.bonus_damage', { skill: ctx.t(`skill.${action}`), n }));
   if (g.armor) parts.push(ctx.t('gear.bonus_armor', { n: g.armor }));
-  if (g.tool?.skill) parts.push(ctx.t('gear.bonus_tool', { skill: ctx.t(`skill.${g.tool.skill}`) }));
+  if (g.tool?.skill) parts.push(ctx.t('gear.bonus_tool', { skill: ctx.t(`skill.${g.tool.skill}`), n: GATHER_RULES.noToolSlowdown }));
   for (const [skill, m] of Object.entries(g.gatherSpeed || {})) {
     if (m < 1) parts.push(ctx.t('gear.bonus_speed', { skill: ctx.t(`skill.${skill}`), pct: Math.round((1 - m) * 100) }));
   }
   if (g.moveSpeed && g.moveSpeed < 1) parts.push(ctx.t('gear.bonus_move', { pct: Math.round((1 - g.moveSpeed) * 100) }));
   return parts.join(', ');
+}
+
+/** Прочность словами: «36/40» или «💔 сломано, не действует» (GDD §3.13.1). */
+function durText(t, durability, durMax) {
+  return Number(durability) <= 0 ? t('gear.broken') : `${durability}/${durMax}`;
+}
+
+/** Вещи в едином порядке: категория, название на языке игрока, качество (GDD §3.13.2). */
+function sortedItems(ctx, list) {
+  return sortItems(list, (k) => ctx.t(`item.${k}`), ctx.lang);
+}
+
+/** Строка стопки склада; у снаряжения — прочность и что даёт (GDD §3.13.1). */
+function stackLine(ctx, it) {
+  const base = `• ${stackName(ctx, it)} ×${it.quantity}`;
+  if (it.durability == null || !gearBonus(ctx, it.type_key)) return base;
+  return `${base} — ${durText(ctx.t, shownDurability(it.durability), maxDurability(it))} · ${gearBonus(ctx, it.type_key)}`;
+}
+
+/** Ряд кнопок категорий; cb(категория|null) — callback-данные. Нечего делить — ряда нет. */
+function filterRow(ctx, kb, list, current, cb) {
+  const cats = filterCategories(list);
+  if (!cats.length) return;
+  for (const c of [null, ...cats]) kb.text(`${c === current ? '• ' : ''}${ctx.t(`inventory.cat_${c || 'all'}`)}`, cb(c));
+  kb.row();
+}
+
+/** «нет кирки, запас скуден» — почему добыча дольше обычного (GDD §3.6.1). */
+function slowText(t, resource, slow) {
+  return slowKeys(resource, slow).map((k) => t(k)).join(', ');
 }
 
 /** Количество, написанное игроком текстом: целое больше нуля («12», « 5 ») или null. */
@@ -65,4 +99,4 @@ function parseQuantity(text) {
   return n > 0 ? n : null;
 }
 
-module.exports = { qualityMark, stackName, stackButton, poisonEffect, gearBonus, parseQuantity };
+module.exports = { qualityMark, stackName, stackButton, poisonEffect, gearBonus, durText, sortedItems, stackLine, filterRow, slowText, parseQuantity };

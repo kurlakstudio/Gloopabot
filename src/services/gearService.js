@@ -1,0 +1,92 @@
+'use strict';
+
+// Снаряжение слайма (GDD §3.13.1): износ с сообщением о поломке, «Надеть лучшее», «Снять всё».
+
+const equipment = require('../sim/equipment');
+const gathering = require('../sim/gathering');
+const players = require('../repositories/players');
+const items = require('../repositories/items');
+const events = require('../repositories/events');
+const world = require('../repositories/world');
+const houseService = require('./houseService');
+const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
+const { GATHERABLES } = require('../constants/gathering');
+
+class GearError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code; // cannot
+  }
+}
+
+/** Износ за одно использование; сломалась — одно сообщение игроку (и в АФК: дальше она не действует). */
+async function wear(db, slime, worn) {
+  const broken = await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
+  if (!broken.length) return;
+  const owner = await players.getSlimeOwner(db, slime.id);
+  for (const it of broken) {
+    await events.enqueueMessage(db, {
+      chatId: owner.user_id,
+      payload: {
+        key: 'gear.broke', slimeId: slime.id, params: { name: slime.name }, keys: { item: `item.${it.type_key}` },
+        buttons: [...(GEAR[it.type_key].repair ? [{ key: 'gear.btn_repair', data: `a:rp:${it.id}` }] : []), { key: 'action.btn_gear', data: 'a:gear' }]
+      }
+    });
+  }
+}
+
+/** Надевать и снимать нельзя в бою и погибшему — как по одной вещи. */
+async function lockForGear(db, slimeId) {
+  const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+  if (!slime || slime.state === 'dead' || ['fight', 'dead'].includes(slime.activity?.type)) throw new GearError('cannot');
+  return slime;
+}
+
+/** Каким инструментом работают на клетке слайма (лесоруб в роще, рудокоп на холмах) — или null. */
+async function toolSkillHere(db, slime) {
+  const cell = await world.getCellInfo(db, slime.q, slime.r);
+  const heavy = gathering.gatherablesAt(cell?.terrain, { town: cell?.is_town }).find((k) => GATHERABLES[k].heavy);
+  return heavy ? GATHERABLES[heavy].skill : null;
+}
+
+/**
+ * «Надеть лучшее»: из сумки и своих складов на клетке. Снятое остаётся в сумке.
+ * @returns {{ worn: string[], skipped: number }} что надето; skipped — со склада не влезло в сумку
+ */
+async function wearBest(database, slimeId) {
+  return database.transaction(async (db) => {
+    const slime = await lockForGear(db, slimeId);
+    const options = await items.listInventory(db, slime.id);
+    for (const st of await houseService.storagesHere(db, slime)) {
+      for (const it of await houseService.listStorage(db, st.id)) options.push({ ...it, storageId: st.id });
+    }
+    const picks = equipment.pickBest(await items.listEquipped(db, slime.id), options, await toolSkillHere(db, slime));
+    const worn = [];
+    let skipped = 0;
+    for (const it of picks) {
+      if (it.storageId) {
+        try {
+          await houseService.takeFromStorage(db, slime, it.id, 1, it.storageId);
+        } catch (err) {
+          if (!(err instanceof houseService.HouseError) || err.code !== 'no_room') throw err;
+          skipped++;
+          continue;
+        }
+      }
+      if (await items.equip(db, slime.id, it.id, GEAR[it.type_key].slot)) worn.push(it.type_key);
+    }
+    return { worn, skipped };
+  });
+}
+
+/** «Снять всё» — в сумку. @returns {{ count: number }} */
+async function takeOffAll(database, slimeId) {
+  return database.transaction(async (db) => {
+    const slime = await lockForGear(db, slimeId);
+    const worn = await items.listEquipped(db, slime.id);
+    for (const it of worn) await items.unequip(db, slime.id, it.equipped_slot);
+    return { count: worn.length };
+  });
+}
+
+module.exports = { wear, wearBest, takeOffAll, GearError };

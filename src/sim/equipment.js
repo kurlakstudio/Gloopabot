@@ -13,6 +13,53 @@ function hasToolFor(equipped, skill) {
   return working(equipped).some((i) => GEAR[i.type_key].tool?.skill === skill);
 }
 
+/** Надет ли сломанный инструмент навыка (прочность 0 — не действует). */
+function brokenToolFor(equipped, skill) {
+  return (equipped || []).some((i) => GEAR[i.type_key]?.tool?.skill === skill && Number(i.durability) <= 0);
+}
+
+/** Прочность для показа: 0 — только у сломанного, целого меньше единицы не бывает. */
+function shownDurability(durability) {
+  if (durability == null) return null;
+  return Number(durability) <= 0 ? 0 : Math.max(1, Math.round(Number(durability)));
+}
+
+/** Польза вещи одним числом — сравнивать вещи одного слота. Качество пока ни на что не влияет. */
+function power(typeKey) {
+  const g = GEAR[typeKey];
+  const cut = (m) => (1 - m) * 10;
+  return Object.values(g.damage || {}).reduce((s, n) => s + n, 0) + (g.armor || 0) + (g.tool ? 1 : 0)
+    + Object.values(g.gatherSpeed || {}).reduce((s, m) => s + cut(m), 0) + (g.moveSpeed ? cut(g.moveSpeed) : 0);
+}
+
+/**
+ * Что надеть, чтобы было лучше (GDD §3.13.1): по слоту — самая полезная целая вещь, при равной
+ * пользе — целее. Надетая рабочая вещь меняется только на более полезную. Инструмент — под работу
+ * на клетке (toolSkill), иначе того же навыка, что надет.
+ * @param {object[]} options вещи сумки и складов: { type_key, durability, … }
+ * @returns {object[]} вещи из options, по одной на слот
+ */
+function pickBest(equipped, options, toolSkill = null) {
+  const picks = [];
+  const bySlot = {};
+  for (const it of options) if (GEAR[it.type_key] && Number(it.durability) > 0) (bySlot[GEAR[it.type_key].slot] ||= []).push(it);
+  for (const [slot, list] of Object.entries(bySlot)) {
+    let cur = (equipped || []).find((i) => GEAR[i.type_key]?.slot === slot) || null;
+    let fit = list;
+    if (slot === 'tool') {
+      const skillOf = (i) => GEAR[i.type_key].tool?.skill;
+      const wanted = [toolSkill, cur && skillOf(cur)].find((s) => s && [...list, ...(cur ? [cur] : [])].some((i) => skillOf(i) === s && Number(i.durability) > 0));
+      if (wanted) {
+        fit = list.filter((i) => skillOf(i) === wanted);
+        if (cur && skillOf(cur) !== wanted) cur = null;
+      }
+    }
+    const best = [...fit].sort((a, b) => power(b.type_key) - power(a.type_key) || Number(b.durability) - Number(a.durability))[0];
+    if (best && (!cur || Number(cur.durability) <= 0 || power(best.type_key) > power(cur.type_key))) picks.push(best);
+  }
+  return picks;
+}
+
 /** Множитель времени добычи от надетого (например, тростниковая шляпа для собирательства). */
 function gatherSpeedMultiplier(equipped, skill) {
   return working(equipped).reduce((m, i) => m * (GEAR[i.type_key].gatherSpeed?.[skill] || 1), 1);
@@ -70,4 +117,4 @@ function repairPlan(item) {
   };
 }
 
-module.exports = { hasToolFor, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };
+module.exports = { hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };

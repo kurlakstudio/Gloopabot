@@ -42,7 +42,7 @@ describe('itemsActions', () => {
 
   test('свободному и всё открыто: еда, надеть, снять, починка, ремесло', () => {
     const a = itemsActions(free, { inventory: [club], equipped: [hat], food, recipes }, all);
-    expect(a.map((x) => x.name)).toEqual(['eat', 'equip', 'unequip', 'repair', 'craft']);
+    expect(a.map((x) => x.name)).toEqual(['eat', 'equip', 'unequip', 'equip_best', 'repair', 'craft']);
     expect(a.find((x) => x.name === 'repair')).toMatchObject({ itemId: 10, material: 'wood', cost: 2 });
     expect(a.find((x) => x.name === 'unequip')).toMatchObject({ slot: 'hat', itemId: 11 });
     expect(a.find((x) => x.name === 'craft')).toMatchObject({ recipe: 'berry_jam' });
@@ -50,7 +50,9 @@ describe('itemsActions', () => {
 
   test('занят: еда и снаряжение остаются, починка и ремесло — нет; в бою — только еда и «Стоп»; во сне не ест', () => {
     const a = itemsActions(busy, { inventory: [club], equipped: [hat], food, recipes }, all);
-    expect(a.map((x) => x.name)).toEqual(['stop', 'eat', 'equip', 'unequip']);
+    expect(a.map((x) => x.name)).toEqual(['stop', 'eat', 'equip', 'unequip', 'equip_best']);
+    // «Снять всё» — когда надето больше одной вещи.
+    expect(itemsActions(busy, { inventory: [], equipped: [hat, club], food: [], recipes }, all).map((x) => x.name)).toContain('unequip_all');
     const fight = itemsActions({ ...free, activity: { type: 'fight' } }, { inventory: [club], equipped: [hat], food, recipes }, all);
     expect(fight.map((x) => x.name)).toEqual(['eat']);
     const asleep = { ...free, activity: { type: 'sleep' } };
@@ -63,7 +65,7 @@ describe('itemsActions', () => {
     const a = itemsActions(free, { inventory: [club], equipped: [hat], food, recipes }, fresh);
     expect(a.map((x) => x.name)).toEqual(['eat']);
     const done = unlockedFor({ tutorial: { skipped: '2026-12-12T00:00:00Z' } });
-    expect(itemsActions(free, { inventory: [club], equipped: [hat], food, recipes }, done)).toHaveLength(5);
+    expect(itemsActions(free, { inventory: [club], equipped: [hat], food, recipes }, done)).toHaveLength(6);
     // Шаг «освоить навык» открывает ремесло, но не снаряжение (sim/tutorial.js UNLOCK).
     let t = { steps: {} };
     for (const step of ['name', 'gather', 'eat']) t = tutorialSim.complete(t, step, now).tutorial;

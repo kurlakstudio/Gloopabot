@@ -17,6 +17,8 @@ const { FOODS } = require('../constants/items');
 const { FOOD } = require('../constants/needs');
 const { OVERLOAD } = require('../constants/recipes');
 const { GEAR } = require('../constants/equipment');
+const { GATHER_RULES } = require('../constants/gathering');
+const { categoryOf } = require('../sim/itemOrder');
 const { RECIPES } = require('../constants/recipes');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { resolveSlime, unlockedFor, slimeCore, stoppable } = require('./common');
@@ -27,7 +29,7 @@ function gearBonusOf(typeKey) {
   if (!g) return null;
   const gatherSpeed = {};
   for (const [skill, m] of Object.entries(g.gatherSpeed || {})) if (m < 1) gatherSpeed[skill] = Math.round((1 - m) * 100);
-  return { damage: { ...(g.damage || {}) }, armor: g.armor || 0, tool: g.tool?.skill || null, gatherSpeed, moveSpeed: g.moveSpeed && g.moveSpeed < 1 ? Math.round((1 - g.moveSpeed) * 100) : 0 };
+  return { damage: { ...(g.damage || {}) }, armor: g.armor || 0, tool: g.tool?.skill || null, toolSlow: g.tool ? GATHER_RULES.noToolSlowdown : null, gatherSpeed, moveSpeed: g.moveSpeed && g.moveSpeed < 1 ? Math.round((1 - g.moveSpeed) * 100) : 0 };
 }
 
 function kindOf(it) {
@@ -39,11 +41,11 @@ function kindOf(it) {
 
 /** Стопка или предмет сумки: общие поля, у снаряжения — прочность, бонус и план починки, у книги — attrs. */
 function itemOf(it) {
-  const out = { id: it.id, typeKey: it.type_key, kind: kindOf(it), quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null, equippedSlot: it.equipped_slot || null };
+  const out = { id: it.id, typeKey: it.type_key, kind: kindOf(it), category: categoryOf(it.type_key), quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null, equippedSlot: it.equipped_slot || null };
   if (out.kind === 'gear') {
     const plan = equipment.repairPlan(it);
     Object.assign(out, {
-      slot: GEAR[it.type_key].slot, durability: Math.round(Number(it.durability)), durMax: equipment.maxDurability(it),
+      slot: GEAR[it.type_key].slot, durability: equipment.shownDurability(it.durability), durMax: equipment.maxDurability(it),
       bonus: gearBonusOf(it.type_key), repair: plan ? { material: plan.material, cost: plan.cost, skill: plan.skill } : null
     });
   }
@@ -81,6 +83,7 @@ async function recipesOf(db, slime) {
     const needsKnowledge = r.knowledge && !knownSet.has(r.knowledge) ? r.knowledge : null;
     return {
       key, skill: r.skill, output: r.output, quantity: r.quantity || 1, minutes: r.minutes, inputs: { ...r.inputs },
+      bonus: gearBonusOf(r.output), // у снаряжения — что даёт (GDD §3.13.1)
       station: r.station || null, knowledge: r.knowledge || null, missing, needsStation, needsKnowledge,
       available: !missing.length && !needsStation && !needsKnowledge
     };
@@ -98,7 +101,7 @@ async function recipesOf(db, slime) {
  * не в бою и не погибшему (как a:eq/a:uq у бота). Починка и ремесло — занятия: только свободному
  * слайму. Путь новичка: equip, repair, cook — по sim/tutorial.js.
  */
-function itemsActions(slime, { inventory, equipped, food, recipes }, unlocked) {
+function itemsActions(slime, { inventory, equipped, food, recipes, storages = [] }, unlocked) {
   const actions = [];
   if (stoppable(slime)) actions.push({ name: 'stop' });
   const alive = slime.state !== 'dead';
@@ -107,6 +110,8 @@ function itemsActions(slime, { inventory, equipped, food, recipes }, unlocked) {
   if (canWear && unlocked('equip')) {
     for (const it of inventory) if (it.kind === 'gear') actions.push({ name: 'equip', itemId: it.id, typeKey: it.typeKey, slot: it.slot });
     for (const it of equipped) actions.push({ name: 'unequip', slot: it.slot, itemId: it.id, typeKey: it.typeKey });
+    if (storages.length || inventory.some((it) => it.kind === 'gear')) actions.push({ name: 'equip_best' });
+    if (equipped.length > 1) actions.push({ name: 'unequip_all' });
   }
   const free = alive && !slime.activity;
   if (free && unlocked('repair')) {
@@ -140,7 +145,7 @@ async function itemsModel(db, slime, { now = new Date(), unlocked = () => true }
     storages: storages.map((b) => ({ id: b.id, kind: b.kind })),
     recipes: craft.recipes,
     skills: craft.skills,
-    actions: itemsActions(slime, { inventory, equipped, food, recipes: craft.recipes }, unlocked)
+    actions: itemsActions(slime, { inventory, equipped, food, recipes: craft.recipes, storages }, unlocked)
   };
 }
 

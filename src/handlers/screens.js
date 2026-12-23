@@ -9,7 +9,8 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { describeNeighbourhood, bearing } = require('./map-describe');
 const { InlineKeyboard } = require('grammy');
-const { stackName, qualityMark, poisonEffect, gearBonus } = require('./item-view');
+const { stackName, qualityMark, poisonEffect, gearBonus, durText, sortedItems, filterRow, slowText } = require('./item-view');
+const { filterCategories } = require('../sim/itemOrder');
 const players = require('../repositories/players');
 const pvpSim = require('../sim/pvp');
 const world = require('../repositories/world');
@@ -175,10 +176,12 @@ function switcherState(s, now = new Date()) {
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
  * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, ⚓ стоит здесь, 📜 по указу, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
- * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет.
+ * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет. section — раздел меню или
+ * callback экрана внутри раздела («a:gear», «h:st:7»); only — id слаймов, которым экран доступен.
  */
-async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
-  const all = await players.listSlimesOfHouse(db, slime.house_id);
+async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date(), only = null) {
+  const target = section.includes(':') ? section : `m:${section}`;
+  const all = (await players.listSlimesOfHouse(db, slime.house_id)).filter((s) => !only || only.includes(Number(s.id)));
   if (all.length < 2) return;
   // Все слаймы рода (предел 20, GDD §3.1, §8.3). Если предел поднимут выше SWITCHER_MAX — окно
   // вокруг выбранного, остальные через «🔁 ещё N»: у Telegram не больше 100 кнопок в сообщении.
@@ -192,8 +195,8 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date()) {
       ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${state ? ` — ${ctx.t(`slimes.switch_${state}`)}` : ''}`
       : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${switcherMark(state)}`;
     // Выбранный — зелёной кнопкой (Bot API 9.4, style: success); старые клиенты покажут без цвета.
-    if (s.id === slime.id) kb.add({ text: label, callback_data: `m:${section}@${s.id}`, style: 'success' });
-    else kb.text(label, `m:${section}@${s.id}`);
+    if (s.id === slime.id) kb.add({ text: label, callback_data: `${target}@${s.id}`, style: 'success' });
+    else kb.text(label, `${target}@${s.id}`);
     if (ctx.accessible || i % 5 === 4 || i === shown.length - 1) kb.row(); // ряд переключателя закрыт — дальше кнопки раздела
   });
   if (shown.length < all.length) kb.text(ctx.t('slimes.btn_more', { n: all.length - shown.length }), 's:list').row();
@@ -244,7 +247,10 @@ async function activityLine(db, ctx, slime, cell) {
 async function activityText(db, ctx, slime, cell) {
   const act = slime.activity;
   if (act?.type === 'move') return movingLine(db, ctx, slime, cell);
-  if (act?.type === 'gather') return ctx.t('slime.gathering', { resource: ctx.t(`item.${act.resource}`), left: remainingText(act) });
+  if (act?.type === 'gather') {
+    const why = slowText(ctx.t, act.resource, act.slow); // почему дольше обычного (GDD §3.6.1)
+    return ctx.t('slime.gathering', { resource: ctx.t(`item.${act.resource}`), left: remainingText(act) }) + (why ? `\n${ctx.t('gather.slow_doing', { why })}` : '');
+  }
   if (act?.type === 'craft') {
     const cooking = RECIPES[act.recipe]?.skill === 'cooking';
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
@@ -337,7 +343,7 @@ function foodLines(ctx, slime, now = new Date()) {
 /** Надетое одной строкой с прочностью: «🛡 Надето: 🏏 Дубина 36/40, ⛏️ Медная кирка 90/100». gear — из read-модели. */
 function gearLine(ctx, gear) {
   if (!gear.length) return ctx.t('work.gear_none');
-  const list = gear.map((it) => (it.durability == null ? ctx.t(`item.${it.typeKey}`) : `${ctx.t(`item.${it.typeKey}`)} ${it.durability}/${it.durMax}`)).join(', ');
+  const list = gear.map((it) => (it.durability == null ? ctx.t(`item.${it.typeKey}`) : `${ctx.t(`item.${it.typeKey}`)} ${durText(ctx.t, it.durability, it.durMax)}`)).join(', ');
   return ctx.t('work.gear', { list });
 }
 
@@ -612,10 +618,13 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   if (can(ctx, 'shift') && m.job?.here) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
   // Сбор — по действиям read-модели: не сезон — 🍂, запас истощён — 🪫.
   for (const a of m.actions.filter((x) => x.name === 'gather')) {
-    const label = ctx.t('action.gather', { resource: ctx.t(`item.${a.resource}`), minutes: a.minutes });
+    const label = ctx.t('action.gather', { resource: ctx.t(`item.${a.resource}`), minutes: a.minutes, chance: a.chance });
     const mark = !a.inSeason ? ' 🍂' : a.depleted ? ' 🪫' : '';
     kb.text(`${label}${mark}`, `a:g:${a.resource}`).row();
   }
+  // Почему дольше обычного — строкой на ресурс (GDD §3.6.1): «🐢 Камень — дольше: нет кирки, запас скуден».
+  const slow = m.resources.filter((r) => r.slow.length && r.inSeason && !r.depleted);
+  if (slow.length) lines.push('', ...slow.map((r) => ctx.t('gather.slow_line', { resource: ctx.t(`item.${r.resource}`), why: r.slow.map((k) => ctx.t(k)).join(', ') })));
   if (m.monsters.length && hunting && can(ctx, 'hunt')) {
     kb.text(ctx.t('action.hunt', { monsters: m.monsters.map((x) => ctx.t(`monster.${x}`)).join(', ') }), 'a:hunt').row();
   }
@@ -672,7 +681,7 @@ function repairLabel(ctx, it, plan) {
  * Экран «Вещи»: данные и доступные действия — read-модель itemsModel (src/views/itemsView.js,
  * общая с сайтом), текст и кнопки — здесь. Порядок кнопок — по сумке, как раньше.
  */
-async function itemsSection(db, ctx, slime) {
+async function itemsSection(db, ctx, slime, { category = null } = {}) {
   const now = new Date(); // еда — в реальном времени
   const m = await itemsModel(db, slime, { now, unlocked: (f) => can(ctx, f) });
   const has = (name, itemId) => m.actions.some((a) => a.name === name && a.itemId === itemId);
@@ -681,18 +690,22 @@ async function itemsSection(db, ctx, slime) {
   if (m.load.over) lines.push(ctx.t('inventory.overload', { weight: m.load.weight, max: m.load.weightMax, n: OVERLOAD.stepMultiplier }));
   // Что делает сейчас — как в остальных разделах (занят — в рамке и жирным).
   lines.push('', await activityLine(db, ctx, slime, await world.getCellInfo(db, slime.q, slime.r)), '');
+  if (can(ctx, 'gear')) lines.push(gearLine(ctx, m.equipped), ''); // надетого в сумке нет — видно здесь
   const kb = new InlineKeyboard();
   await slimeSwitcher(db, kb, ctx, slime, 'items', now);
+  const cat = filterCategories(m.inventory).includes(category) ? category : null;
+  filterRow(ctx, kb, m.inventory, cat, (c) => (c ? `a:if:${c}` : 'm:items'));
+  const inventory = sortedItems(ctx, m.inventory).filter((it) => !cat || it.category === cat);
   if (!m.inventory.length) lines.push(ctx.t('inventory.empty'));
   // Еда: «Съесть» — у лучшей стопки вида, только если сытость позволяет (GDD §3.5.2); иначе — почему нет.
   const foodByItem = Object.fromEntries(m.food.map((f) => [f.itemId, f]));
   const cantEat = { same_food: new Set(), slots_full: new Set(), sleeping: new Set() };
-  for (const it of m.inventory) {
+  for (const it of inventory) {
     const maker = it.makerName ? ctx.t('inventory.maker', { maker: escapeHtml(it.makerName) }) : '';
     if (it.kind === 'gear') {
       lines.push(ctx.t('inventory.gear_item', {
         item: ctx.t(`item.${it.typeKey}`), quality: qualityMark(ctx, it.quality), maker,
-        dur: it.durability, durMax: it.durMax,
+        dur: durText(ctx.t, it.durability, it.durMax),
         bonus: gearBonus(ctx, it.typeKey) // что даёт (GDD §3.13.1)
       }));
       if (has('equip', it.id)) kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.typeKey}`) }), `a:eq:${it.id}`).row();
@@ -791,5 +804,5 @@ function tl0skills(ctx) {
 }
 
 module.exports = {
-  SECTION_BUILDERS, statusLine, activityLine, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherState, switcherMark, SWITCHER_MARKS
+  SECTION_BUILDERS, slimeSwitcher, statusLine, activityLine, activityText, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherState, switcherMark, SWITCHER_MARKS
 };

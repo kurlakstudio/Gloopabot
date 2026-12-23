@@ -9,6 +9,7 @@ const needs = require('../sim/needs');
 const { minutesToMs } = require('../sim/time');
 const { FOOD } = require('../constants/needs');
 const { RECIPES } = require('../constants/recipes');
+const { slowKeys } = require('../sim/gathering');
 const coords = require('../sim/coords');
 const { remainingSteps } = require('../sim/movement');
 
@@ -81,7 +82,8 @@ const TEXT = {
 function activityOf(act) {
   if (!act) return null;
   const [textKey, params] = (TEXT[act.type] || (() => [`slime.${act.type}`, {}]))(act);
-  const out = { type: act.type, started_at: act.started_at || null, minutes: act.minutes ?? null, ends_at: null, target: null, textKey, params };
+  const slow = act.type === 'gather' ? slowKeys(act.resource, act.slow) : [];
+  const out = { ...(slow.length ? { slow } : {}), type: act.type, started_at: act.started_at || null, minutes: act.minutes ?? null, ends_at: null, target: null, textKey, params };
   if (act.started_at && act.minutes != null) {
     out.ends_at = new Date(new Date(act.started_at).getTime() + minutesToMs(act.minutes)).toISOString();
   }

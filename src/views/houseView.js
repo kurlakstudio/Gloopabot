@@ -29,16 +29,24 @@ const { JOBS } = require('../constants/jobs');
 const { SLIME_EMOJI, SLIME_EMOJI_SET } = require('../constants/slimes');
 const { SLIME_NAME } = require('../constants/sim');
 const { RECIPES } = require('../constants/recipes');
+const { GEAR } = require('../constants/equipment');
+const equipment = require('../sim/equipment');
+const { categoryOf } = require('../sim/itemOrder');
+const { gearBonusOf } = require('./itemsView');
+const { gearOf, bagOf } = require('./summaryView');
 const { demolishable, refundOf } = require('../services/demolishService');
-const { resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork } = require('./common');
+const { activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork } = require('./common');
 
 const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
 const here = (a, b) => Number(a.q) === Number(b.q) && Number(a.r) === Number(b.r);
 const place = (b) => ({ q: b.q, r: b.r, xy: coords.display(b.q, b.r) });
 
-/** Стопка склада или сумки — как itemOf, без снаряжения: id, вид, число, качество, мастер. */
+/** Стопка склада или сумки: id, вид, категория, число, качество, мастер; у снаряжения — прочность и бонус. */
 function stackOf(it) {
-  return { id: Number(it.id), typeKey: it.type_key, quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null, equippedSlot: it.equipped_slot || null };
+  return {
+    id: Number(it.id), typeKey: it.type_key, category: categoryOf(it.type_key), quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null, equippedSlot: it.equipped_slot || null,
+    ...(GEAR[it.type_key] ? { durability: equipment.shownDurability(it.durability), durMax: equipment.maxDurability(it), bonus: gearBonusOf(it.type_key) } : {})
+  };
 }
 
 /** Должность постройки для списков: работник, норма за сутки, долг, заявки. */
@@ -69,6 +77,7 @@ async function slimesOf(db, slimes, house, { now, inspiration }) {
     const job = await jobs.jobOfSlime(db, s.id);
     list.push({
       id: Number(s.id), name: s.name, emoji: s.emoji || null, state: s.state, afk: Boolean(s.afk), activityType: s.activity?.type || null,
+      hold: Boolean(s.hold), autoplay: Boolean(s.autoplay_since && !s.hold), activity: activityOf(s.activity), gear: await gearOf(db, s.id), bag: await bagOf(db, s.id),
       ...place(s), terrain: cell?.terrain || null, territory: named(cell?.territory_ru, cell?.territory_en), region: named(cell?.region_ru, cell?.region_en),
       status: statusOf(s, now), inspired: inspirationSim.testMode() || inspirationSim.isActive(s, now),
       job: job ? { post: job.post, kind: job.kind, ...place(job) } : null

@@ -12,8 +12,10 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
-const { stackName, stackButton, qualityMark, parseQuantity } = require('./item-view');
-const { pageOf, pageSuffix } = require('./paging');
+const { stackName, stackButton, qualityMark, parseQuantity, sortedItems, stackLine, filterRow } = require('./item-view');
+const { pageOf, pageSuffix, parseTail } = require('./paging');
+const { slimeSwitcher } = require('./screens');
+const { categoryOf, filterCategories } = require('../sim/itemOrder');
 const { pendingInput } = require('../services/pendingInput');
 const land = require('../repositories/land');
 const world = require('../repositories/world');
@@ -36,17 +38,22 @@ const { whose } = require('./land-view');
 const demolishService = require('../services/demolishService');
 
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
-// Стопок на страницу склада и экрана «Положить»: 3 кнопки на стопку + листание (2) и низ экрана
-// (до 3) — 95 из предела Telegram в 100 кнопок (баг игрока 2026-12-16; 30 вместо 8 — просьба
-// владельца листать меньше).
+// Стопок на страницу склада и экрана «Положить»: 3 кнопки на стопку + листание (2), категории (5)
+// и низ экрана (3) — ровно предел Telegram в 100 кнопок (баг игрока 2026-12-16; 30 вместо 8 —
+// просьба владельца листать меньше). Ряд слаймов у склада занимает место стопок.
 const STORAGE_PAGE = 30;
+const pageSize = (extra = 0) => Math.floor((STORAGE_PAGE * 3 - extra) / 3);
+
+/** Категория из хвоста кнопки, если она ещё есть в списке. */
+const liveCat = (list, cat) => (filterCategories(list).includes(cat) ? cat : null);
+const ofCat = (list, cat) => (cat ? list.filter((it) => categoryOf(it.type_key) === cat) : list);
 
 /** Кнопки листания ◀️ / ▶️ (только если страниц больше одной). */
-function pagerRow(ctx, kb, p, total, cb) {
+function pagerRow(ctx, kb, p, total, size, cb) {
   if (p.pages < 2) return;
-  if (p.page > 0) kb.text(ctx.t('house.btn_prev', { from: (p.page - 1) * STORAGE_PAGE + 1, to: p.page * STORAGE_PAGE }), cb(p.page - 1));
+  if (p.page > 0) kb.text(ctx.t('house.btn_prev', { from: (p.page - 1) * size + 1, to: p.page * size }), cb(p.page - 1));
   if (p.page < p.pages - 1) {
-    kb.text(ctx.t('house.btn_next', { from: (p.page + 1) * STORAGE_PAGE + 1, to: Math.min(total, (p.page + 2) * STORAGE_PAGE) }), cb(p.page + 1));
+    kb.text(ctx.t('house.btn_next', { from: (p.page + 1) * size + 1, to: Math.min(total, (p.page + 2) * size) }), cb(p.page + 1));
   }
   kb.row();
 }
@@ -352,33 +359,40 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
 
   // ── Склад рода ──────────────────────────────────────────────────────────────
   // Несколько складов на клетке (шалаш на клетке усадьбы) — у каждого свой экран: id в кнопках.
-  async function showStorage(ctx, slime, storageId = null, page = 0) {
+  // tail — страница и категория («2f», см. paging.js); верхний ряд — слаймы рода у этого склада.
+  async function showStorage(ctx, slime, storageId = null, tail = '') {
     const st = await houseService.storageHere(database, slime, storageId);
     if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
-    const content = await houseService.listStorage(database, st.id);
-    const types = new Set(content.map((i) => i.type_key)).size;
+    const all = sortedItems(ctx, await houseService.listStorage(database, st.id));
+    const { page, cat: asked } = parseTail(tail);
+    const cat = liveCat(all, asked);
+    const content = ofCat(all, cat);
+    const near = await houseService.slimesAtStorage(database, st);
+    const types = new Set(all.map((i) => i.type_key)).size;
     const only = houseService.storageOnly(st);
     const lines = [only
       ? ctx.t('house.extract_storage_title', { kind: ctx.t(`building.${st.kind}`), item: ctx.t(`item.${only}`) })
       : ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : st.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
     const kb = new InlineKeyboard();
+    await slimeSwitcher(database, kb, ctx, slime, `h:st:${st.id}`, new Date(), near);
+    filterRow(ctx, kb, all, cat, (c) => `h:st:${st.id}${pageSuffix(0, c)}`);
     if (!content.length) lines.push(ctx.t('house.storage_empty'));
     // Длинный склад — по страницам: иначе кнопки не влезают в предел Telegram и низ экрана пропадает.
-    const p = pageOf(content, page, STORAGE_PAGE);
-    const tail = pageSuffix(p.page);
+    const size = pageSize(near.length > 1 ? near.length : 0);
+    const p = pageOf(content, page, size);
+    const suffix = pageSuffix(p.page, cat);
     if (p.pages > 1) lines.push(ctx.t('house.storage_page', { page: p.page + 1, pages: p.pages, stacks: content.length }));
     for (const it of p.items) {
-      const name = stackName(ctx, it);
-      lines.push(`• ${name} ×${it.quantity}`);
+      lines.push(stackLine(ctx, it));
       // Качество и число — в начале подписи: Telegram обрезает её с конца (пожелание игрока 2026-12-20).
-      kb.text(stackButton(ctx, it, 1), `h:tk:${it.id}:1:${st.id}${tail}`);
+      kb.text(stackButton(ctx, it, 1), `h:tk:${it.id}:1:${st.id}${suffix}`);
       if (it.quantity > 1) {
-        kb.text(stackButton(ctx, it, it.quantity), `h:tk:${it.id}:all:${st.id}${tail}`)
-          .text(ctx.t('house.btn_qty_short'), `h:tn:${it.id}:${st.id}${tail}`);
+        kb.text(stackButton(ctx, it, it.quantity), `h:tk:${it.id}:all:${st.id}${suffix}`)
+          .text(ctx.t('house.btn_qty_short'), `h:tn:${it.id}:${st.id}${suffix}`);
       }
       kb.row();
     }
-    pagerRow(ctx, kb, p, content.length, (n) => `h:st:${st.id}${pageSuffix(n)}`);
+    pagerRow(ctx, kb, p, content.length, size, (n) => `h:st:${st.id}${pageSuffix(n, cat)}`);
     kb.text(ctx.t('house.btn_put'), `h:pt:${st.id}`).row().text(ctx.t('common.back'), 'm:items').row();
     // В карточку постройки этого склада (GDD §8.7; пожелание игрока 2026-12-14).
     kb.text(ctx.t('house.btn_to_building', { kind: ctx.t(`building.${st.kind}`) }), `h:bd:${st.id}`);
@@ -386,27 +400,31 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   }
 
   // Старые кнопки без id — главный склад клетки.
-  bot.callbackQuery(/^h:st(?::(\d+)(?::(\d+))?)?$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:st(?::(\d+)(?::(\d+[fgro]?))?)?$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
-    return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null, Number(ctx.match[2] || 0));
+    return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null, ctx.match[2]);
   }));
 
-  bot.callbackQuery(/^h:pt(?::(\d+)(?::(\d+))?)?$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:pt(?::(\d+)(?::(\d+[fgro]?))?)?$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const st = await houseService.storageHere(database, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
     if (!st) return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
     const only = houseService.storageOnly(st); // склад добывающей постройки — только свой ресурс
-    const inv = (await items.listInventory(database, slime.id)).filter((it) => !only || it.type_key === only);
+    const all = sortedItems(ctx, (await items.listInventory(database, slime.id)).filter((it) => !only || it.type_key === only));
+    const { page, cat: asked } = parseTail(ctx.match[2]);
+    const cat = liveCat(all, asked);
+    const inv = ofCat(all, cat);
     const kb = new InlineKeyboard();
+    filterRow(ctx, kb, all, cat, (c) => `h:pt:${st.id}${pageSuffix(0, c)}`);
     // Всё разом: со всей едой или оставив еду в сумке (ест слайм из сумки).
     if (inv.length) kb.text(ctx.t('house.btn_put_all'), `h:pa:all:${st.id}`).text(ctx.t('house.btn_put_all_but_food'), `h:pa:nofood:${st.id}`).row();
-    const p = pageOf(inv, ctx.match[2], STORAGE_PAGE);
+    const p = pageOf(inv, page, pageSize());
     for (const it of p.items) {
       kb.text(stackButton(ctx, it, 1), `h:p:${it.id}:1:${st.id}`);
       if (it.quantity > 1) kb.text(stackButton(ctx, it, it.quantity), `h:p:${it.id}:all:${st.id}`).text(ctx.t('house.btn_qty_short'), `h:pn:${it.id}:${st.id}`);
       kb.row();
     }
-    pagerRow(ctx, kb, p, inv.length, (n) => `h:pt:${st.id}${pageSuffix(n)}`);
+    pagerRow(ctx, kb, p, inv.length, pageSize(), (n) => `h:pt:${st.id}${pageSuffix(n, cat)}`);
     kb.text(ctx.t('common.back'), `h:st:${st.id}`);
     const title = ctx.t(inv.length ? 'house.put_title' : 'house.put_empty');
     const pageLine = p.pages > 1 ? `\n${ctx.t('house.storage_page', { page: p.page + 1, pages: p.pages, stacks: inv.length })}` : '';
@@ -436,7 +454,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   }));
 
   // Хвост :<страница> — у «взять»: после действия остаёмся на той же странице склада.
-  bot.callbackQuery(/^h:(p|tk):(\d+):(1|all)(?::(\d+)(?::(\d+))?)?$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:(p|tk):(\d+):(1|all)(?::(\d+)(?::(\d+[fgro]?))?)?$/, (ctx) => withSlime(ctx, async (slime) => {
     const fn = ctx.match[1] === 'p' ? houseService.putToStorage : houseService.takeFromStorage;
     const qty = ctx.match[3] === 'all' ? Infinity : 1;
     const storageId = ctx.match[4] ? Number(ctx.match[4]) : null;
@@ -444,7 +462,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const partial = (res) => (res?.asked > res?.quantity ? 'house.take_partial' : null);
     const params = (res) => ({ item: stackName(ctx, { type_key: res.typeKey, quality: res.quality }), n: res.quantity, asked: res.asked });
     if (await attempt(ctx, () => database.transaction((db) => fn(db, slime, Number(ctx.match[2]), qty, storageId)), partial, params)) {
-      return showStorage(ctx, slime, storageId, ctx.match[1] === 'tk' ? Number(ctx.match[5] || 0) : 0);
+      return showStorage(ctx, slime, storageId, ctx.match[1] === 'tk' ? ctx.match[5] : '');
     }
     return undefined;
   }));
@@ -454,11 +472,11 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   const awaitingQty = pendingInput(database, 'storage_qty'); // { op: 'take'|'put', itemId, storageId, page }
   const QTY_TTL_MS = 5 * 60 * 1000;
 
-  bot.callbackQuery(/^h:(tn|pn):(\d+):(\d+)(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^h:(tn|pn):(\d+):(\d+)(?::(\d+[fgro]?))?$/, (ctx) => withSlime(ctx, async (slime) => {
     const op = ctx.match[1] === 'tn' ? 'take' : 'put';
     const itemId = Number(ctx.match[2]);
     const storageId = Number(ctx.match[3]);
-    const page = op === 'take' ? Number(ctx.match[4] || 0) : 0;
+    const page = op === 'take' ? ctx.match[4] || '' : ''; // хвост: страница и категория
     const st = await houseService.storageHere(database, slime, storageId);
     const list = !st ? [] : op === 'take' ? await houseService.listStorage(database, st.id) : await items.listInventory(database, slime.id);
     const it = list.find((i) => Number(i.id) === itemId);
@@ -480,7 +498,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.reply(ctx.t('start.need_start'));
     const fn = w.op === 'take' ? houseService.takeFromStorage : houseService.putToStorage;
-    const back = new InlineKeyboard().text(ctx.t('house.btn_back_storage'), `h:st:${w.storageId}${pageSuffix(w.page || 0)}`);
+    const back = new InlineKeyboard().text(ctx.t('house.btn_back_storage'), `h:st:${w.storageId}${w.page ? `:${w.page}` : ''}`);
     let res;
     try {
       res = await database.transaction((db) => fn(db, slime, w.itemId, n, w.storageId));

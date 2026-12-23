@@ -6,6 +6,9 @@ import { actionErrorText, stackName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
+import { useItemFilter } from '../components/ItemFilter';
+import { SlimeSummary } from '../components/SlimeSummary';
+import { bonusText, durText } from '../lib/items';
 import { Timer } from '../components/Timer';
 import type { Params } from '../lib/i18n';
 
@@ -84,6 +87,7 @@ function HouseBlock({ m, action }: { m: HouseView; action: Act }) {
       <ul className="items">
         {h.slimes.map((s) => <SlimeRow key={s.id} s={s} canEmoji={m.actions.some((a) => a.name === 'slime_emoji' && a.slimeId === s.id)} onEmoji={() => { setEmojiFor(emojiFor === s.id ? null : s.id); setEmojiPage(0); }} />)}
       </ul>
+      {h.slimes.length > 1 && <SlimeSummary slimes={h.slimes} />}
       {emojiFor != null && (
         <div className="wizard">
           <p>{t('slimes.emoji_title', { name: h.slimes.find((s) => s.id === emojiFor)?.name ?? '' })}</p>
@@ -374,16 +378,20 @@ function StorageBlock({ b, action }: { b: BuildingView; action: Act }) {
   const puts = b.actions.filter((a): a is Extract<Action, { name: 'storage_put' }> => a.name === 'storage_put');
   const [putting, setPutting] = useState(false);
   const titleKey = b.kind === 'hut' ? 'house.hut_storage_title' : b.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title';
+  const { shown, bar } = useItemFilter(st.content);
+  const bag = useItemFilter(st.inventory);
   const line = (it: Stack) => `${stackName(t, it.typeKey, it.quality)} ×${it.quantity}`;
+  const gear = (it: Stack) => (it.bonus ? ` — ${durText(t, it.durability, it.durMax)} · ${bonusText(t, it.bonus)}` : '');
   return (
     <>
       <h4>{t(titleKey, { n: st.types, max: st.max })}</h4>
       {!st.content.length && <p className="muted">{t('house.storage_empty')}</p>}
+      {bar}
       <ul className="items">
-        {st.content.map((it) => {
+        {shown.map((it) => {
           const a = takes.find((x) => x.itemId === it.id);
           return (
-            <li key={it.id}>• {line(it)}
+            <li key={it.id}>• {line(it)}{gear(it)}
               {a && (
                 <span className="wp-btns">
                   <button type="button" className="btn small" disabled={busy} onClick={() => action.act({ ...a, quantity: 1 })}>↩️ ×1</button>
@@ -405,8 +413,9 @@ function StorageBlock({ b, action }: { b: BuildingView; action: Act }) {
       {putting && (
         <div className="wizard">
           <p><b>{t(puts.length ? 'house.put_title' : 'house.put_empty')}</b></p>
+          {bag.bar}
           <ul className="items">
-            {puts.map((a) => (
+            {bag.shown.flatMap((it) => puts.filter((a) => a.itemId === it.id)).map((a) => (
               <li key={a.itemId}>• {stackName(t, a.typeKey, a.quality)} ×{a.max}
                 <span className="wp-btns">
                   <button type="button" className="btn small" disabled={busy} onClick={() => action.act({ ...a, quantity: 1 })}>➕ ×1</button>

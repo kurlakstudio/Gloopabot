@@ -3,6 +3,7 @@
 // Добыча ресурсов (техдизайн слоя 2, §4).
 
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
+const equipment = require('./equipment');
 const { ITEM_TYPES, FOODS, NATURAL_QUALITY } = require('../constants/items');
 const { INVENTORY, RECIPES } = require('../constants/recipes');
 
@@ -29,10 +30,39 @@ function gatherMinutes({ resource, staminaEnough, hasTool = false, foodMultiplie
   return minutes;
 }
 
+/** Шанс удачи с учётом дефицита (fail — прибавка к провалу, GDD §3.6.1). */
+function chanceOf(practice, fail = 0) {
+  return Math.max(0.05, successChance(practice) - fail);
+}
+
+/**
+ * Настоящее время, шанс и причины задержки (GDD §3.6.1) — одно и то же для начала добычи и для
+ * кнопки. worldMultiplier — погода; scarce — { time, fail } по запасу территории.
+ * @returns {{ minutes, chance, slow: string[] }} slow: tool_broken | no_tool | no_stamina | scarce | weather | poison
+ */
+function gatherPlan({ resource, equipped, staminaEnough, foodMultiplier = 1, worldMultiplier = 1, scarce = { time: 1, fail: 0 }, practice = 0 }) {
+  const { skill, heavy } = GATHERABLES[resource];
+  const hasTool = equipment.hasToolFor(equipped, skill);
+  const minutes = gatherMinutes({ resource, staminaEnough, hasTool, foodMultiplier })
+    * equipment.gatherSpeedMultiplier(equipped, skill) * worldMultiplier * scarce.time;
+  const slow = [];
+  if (heavy && !hasTool) slow.push(equipment.brokenToolFor(equipped, skill) ? 'tool_broken' : 'no_tool');
+  if (heavy && !staminaEnough) slow.push('no_stamina');
+  if (scarce.time > 1) slow.push('scarce');
+  if (worldMultiplier > 1) slow.push('weather');
+  if (foodMultiplier > 1) slow.push('poison');
+  return { minutes, chance: chanceOf(practice, scarce.fail), slow };
+}
+
+/** Ключи локали причин задержки: у инструмента — свои слова на навык («нет кирки»). */
+function slowKeys(resource, slow) {
+  return (slow || []).map((r) => `gather.slow_${r}${['no_tool', 'tool_broken'].includes(r) ? `_${GATHERABLES[resource].skill}` : ''}`);
+}
+
 /** Бросок исхода добычи. */
 /** fail — прибавка к шансу провала от дефицита (GDD §3.6.1). */
 function rollGather(rng, practice, fail = 0) {
-  const success = rng.next() < Math.max(0.05, successChance(practice) - fail);
+  const success = rng.next() < chanceOf(practice, fail);
   if (!success) return { success: false, quantity: 0 };
   const bonus = rng.next() < practice * GATHER_RULES.bonusYieldPerPractice ? 1 : 0;
   return { success: true, quantity: 1 + bonus };
@@ -120,5 +150,5 @@ function hasFoodAt(terrain) {
 }
 
 module.exports = {
-  hasFoodAt, gatherablesAt, successChance, gatherMinutes, rollGather, inventoryFits, inventoryRoom, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
+  hasFoodAt, gatherablesAt, successChance, gatherMinutes, gatherPlan, slowKeys, rollGather, inventoryFits, inventoryRoom, inventoryLoad, rollNaturalQuality, splitParts, hasNaturalQuality
 };

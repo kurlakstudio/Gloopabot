@@ -27,5 +27,5 @@ export function ActivityLine({ activity, status, afk }: { activity: Activity | n
     text = after === undefined ? line : <>{before}{timerAt ? <Timer endsAt={timerAt} onDone={refetch} /> : '—'}{after}</>;
   }
   const body = afk ? <>{t('slime.afk_mark', { activity: '\u0000' }).split('\u0000')[0]}{text}</> : text;
-  return <div className={`activity ${activity ? 'busy' : ''}`}>{body}</div>;
+  return <div className={`activity ${activity ? 'busy' : ''}`}>{body}{activity?.slow?.length ? <div className="muted">{t('gather.slow_doing', { why: activity.slow.map((k) => t(k)).join(', ') })}</div> : null}</div>;
 }

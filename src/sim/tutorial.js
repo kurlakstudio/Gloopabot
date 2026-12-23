@@ -38,11 +38,11 @@ const CALLBACKS = Object.freeze([
   [/^m:map$/, 'menu.map'], [/^m:afk$/, 'menu.afk'],
   [/^a:skills$/, 'skills'], [/^s:goto/, 'goto'], [/^s:mv:/, 'map_move'],
   [/^i:/, 'inspiration'], [/^n:digest$/, 'digest'], [/^n:acc/, null], [/^n:/, 'notify'],
-  [/^s:hold$/, 'hold'], [/^s:(list|sel|new)/, 'slimes'], [/^bk:/, 'books'], [/^qb:my/, 'quests'], [/^qb:/, 'quest_board'],
+  [/^s:hold$/, 'hold'], [/^s:(list|sel|new|sum)/, 'slimes'], [/^bk:/, 'books'], [/^qb:my/, 'quests'], [/^qb:/, 'quest_board'],
   [/^rl:/, 'realm'], [/^ho:/, 'holdings'], [/^au:/, 'auction'], [/^pt:/, 'party'], [/^s:wp/, 'waypoints'],
   [/^w:fc/, 'forecast'], [/^bm:/, 'biome'], [/^t:/, 'trade'], [/^mk:/, 'market'], [/^wr:/, 'siege'],
   [/^a:cook/, 'cook'], [/^a:hunt/, 'hunt'], [/^p:(list|a:)/, 'pvp'], [/^r:\d/, 'bosses'], [/^l:/, 'land'], [/^j:/, 'shift'],
-  [/^a:dr/, 'drop'], [/^a:eq/, 'equip'], [/^a:rp/, 'repair'], [/^a:gear/, 'gear'], [/^h:dm/, 'land'], [/^h:st/, 'storage'],
+  [/^a:dr/, 'drop'], [/^a:(eq|uqa)/, 'equip'], [/^a:rp/, 'repair'], [/^a:gear/, 'gear'], [/^h:dm/, 'land'], [/^h:st/, 'storage'],
   [/^k:on$/, 'afk_on'], [/^k:r/, 'reactions'], [/^k:(sea|stk|hp):/, 'scenario_extras'], [/^k:/, 'menu.afk']
 ]);
 

@@ -53,10 +53,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
    * Показать раздел. edit — переписать текущее сообщение (навигация внутри раздела);
    * иначе — новым сообщением.
    */
-  async function showSection(ctx, section, { edit = false, slime = null } = {}) {
+  async function showSection(ctx, section, { edit = false, slime = null, params = {} } = {}) {
     const s = slime || await currentSlime(database, ctx.from.id);
     if (!s) return ctx.reply(ctx.t('start.need_start'));
-    const { text, keyboard } = await SECTION_BUILDERS[section](database, ctx, s);
+    const { text, keyboard } = await SECTION_BUILDERS[section](database, ctx, s, params);
     // Режим для незрячих — без картинок: экран карты текстом с описанием окрестности (GDD §8.4).
     if (section === 'map' && mapPhoto && !ctx.accessible) {
       const sent = await showPhotoScreen(ctx, mapPhoto, s, { text, keyboard, edit });

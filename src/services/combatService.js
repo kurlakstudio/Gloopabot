@@ -28,10 +28,11 @@ const houseService = require('./houseService');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
-const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
+const { GEAR } = require('../constants/equipment');
 const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
 const { scheduleThink } = require('./afkService');
+const gearService = require('./gearService');
 const { isAuto } = require('../sim/autoplay');
 const bedService = require('./bedService');
 const { TEMPERAMENTS } = require('../constants/autoplay');
@@ -440,7 +441,7 @@ function createCombatService({ database, clock, rng = null }) {
   async function finishFight(db, slime, { hp, stamina, now, rounds }) {
     await events.cancelEvent(db, slime.activity_event_id);
     const worn = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { combat: true });
-    await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
+    await gearService.wear(db, slime, worn);
     await players.updateSlimeNeeds(db, slime.id, {
       hp, hp_at: now, stamina, stamina_at: now,
       fatigue: needs.fatigueAfter(slime.fatigue, 'fight', rounds * COMBAT.minutesPerRound * worldSim.effectsAt(now).fatigueMultiplier)

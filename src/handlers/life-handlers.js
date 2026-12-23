@@ -3,7 +3,7 @@
 // Действия разделов «Дела» и «Вещи»: добыча, охота и бой, сон, ремесло, еда, снаряжение, навыки.
 // Сами экраны разделов — screens.js.
 
-const { poisonEffect, gearBonus } = require('./item-view');
+const { poisonEffect, gearBonus, durText, sortedItems } = require('./item-view');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark } = require('./item-view');
 const knowledgeService = require('../services/knowledgeService');
@@ -19,9 +19,10 @@ const { MovementError } = require('../services/movementService');
 const { renderFight } = require('./fight-view');
 const { GEAR, SLOTS } = require('../constants/equipment');
 const needs = require('../sim/needs');
-const { fmt1, forecastScreen, repairLabel } = require('./screens');
+const { fmt1, forecastScreen, repairLabel, slimeSwitcher } = require('./screens');
 const equipment = require('../sim/equipment');
 const landService = require('../services/landService');
+const gearService = require('../services/gearService');
 
 function registerLifeHandlers(bot, { database, activity, movement, combat, showScreen, showSection, currentSlime }) {
   async function withSlime(ctx, fn) {
@@ -88,10 +89,16 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     await showSection(ctx, 'items', { edit: true });
   });
 
+  // Фильтр сумки по категории (GDD §3.13.2); «Всё» — обычный экран m:items.
+  bot.callbackQuery(/^a:if:(food|gear|raw|other)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    return showSection(ctx, 'items', { edit: true, params: { category: ctx.match[1] } });
+  });
+
   // Выбросить из сумки (GDD §3.13.2): выбор стопки → «1 шт» или «всё» — безвозвратно.
   bot.callbackQuery('a:dr', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
-    const inv = (await items.listInventory(database, slime.id)).filter((i) => !i.equipped_slot);
+    const inv = sortedItems(ctx, await items.listInventory(database, slime.id));
     const kb = new InlineKeyboard();
     inv.forEach((it, i) => {
       kb.text(`${stackName(ctx, it)} ×${it.quantity}`, `a:dr:${it.id}`);
@@ -140,6 +147,7 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     const knownSet = new Set((await knowledgeService.knownOf(database, slime.house_id)).map((k) => k.knowledge));
     const lines = [ctx.t('cook.title')];
     const kb = new InlineKeyboard();
+    await slimeSwitcher(database, kb, ctx, slime, 'a:cook');
     // Рецепты сгруппированы по навыку ремесла: заголовок — навык, практика и освоение.
     const bySkill = {};
     for (const key of Object.keys(RECIPES)) (bySkill[RECIPES[key].skill] ||= []).push(key);
@@ -162,7 +170,8 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
         const noStation = r.station && !hereList.some((h) => h.usable && h.def.station === r.station);
         lines.push(ctx.t(missing.length ? 'cook.recipe_missing' : 'cook.recipe_ready', { item, inputs, minutes: r.minutes })
           + (r.station ? ` ${ctx.t('cook.needs_station', { station: ctx.t(`building.${r.station}`) })}` : '')
-          + (r.knowledge && !knownSet.has(r.knowledge) ? ` ${ctx.t('cook.needs_knowledge', { knowledge: ctx.t(`science.k_${r.knowledge}`) })}` : ''));
+          + (r.knowledge && !knownSet.has(r.knowledge) ? ` ${ctx.t('cook.needs_knowledge', { knowledge: ctx.t(`science.k_${r.knowledge}`) })}` : '')
+          + (GEAR[r.output] ? `\n     <i>${gearBonus(ctx, r.output)}</i>` : '')); // что даёт снаряжение (GDD §3.13.1)
         const noKnowledge = r.knowledge && !knownSet.has(r.knowledge);
         if (!missing.length && !noStation && !noKnowledge) kb.text(ctx.t('cook.make', { item }), `a:c:${key}`).row();
       }
@@ -193,7 +202,9 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
           : ctx.t('skills.mastery_progress', { n: s.manual_successes, max: MASTERY_SUCCESSES })
       }));
     }
-    await edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 'm:slime'));
+    const kb = new InlineKeyboard();
+    await slimeSwitcher(database, kb, ctx, slime, 'a:skills');
+    await edit(ctx, lines.join('\n'), kb.text(ctx.t('common.back'), 'm:slime'));
   }));
 
   // Снаряжение: два набора, снять предмет.
@@ -202,6 +213,10 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     const bySlot = Object.fromEntries(equipped.map((i) => [i.equipped_slot, i]));
     const lines = [ctx.t('gear.title')];
     const kb = new InlineKeyboard();
+    await slimeSwitcher(database, kb, ctx, slime, 'a:gear');
+    kb.text(ctx.t('gear.btn_best'), 'a:eqb');
+    if (equipped.length > 1) kb.text(ctx.t('gear.btn_off_all'), 'a:uqa');
+    kb.row();
     for (const set of ['combat', 'civil']) {
       lines.push('', ctx.t(`gear.set_${set}`));
       for (const slot of SLOTS[set]) {
@@ -209,7 +224,7 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
         if (!it) continue;
         lines.push(ctx.t('gear.slot_item', {
           slot: ctx.t(`slot.${slot}`), item: ctx.t(`item.${it.type_key}`),
-          dur: Math.round(it.durability), durMax: equipment.maxDurability(it),
+          dur: durText(ctx.t, equipment.shownDurability(it.durability), equipment.maxDurability(it)),
           bonus: gearBonus(ctx, it.type_key) // что даёт (GDD §3.13.1)
         }));
         kb.text(ctx.t('gear.unequip', { item: ctx.t(`item.${it.type_key}`) }), `a:uq:${slot}`).row();
@@ -243,6 +258,25 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     await ctx.answerCallbackQuery(ctx.t('gear.equipped'));
     return showGear(ctx, slime);
   }));
+
+  // «Надеть лучшее» (сумка и свои склады здесь) и «Снять всё» (GDD §3.13.1).
+  async function gearAll(ctx, slime, fn, textOf) {
+    let res;
+    try {
+      res = await fn(database, slime.id);
+    } catch (err) {
+      if (!(err instanceof gearService.GearError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t('gear.cannot'), show_alert: true });
+    }
+    await ctx.answerCallbackQuery({ text: textOf(res), show_alert: true });
+    return showGear(ctx, slime);
+  }
+  bot.callbackQuery('a:eqb', (ctx) => withSlime(ctx, (slime) => gearAll(ctx, slime, gearService.wearBest, ({ worn, skipped }) => [
+    ...(worn.length ? [ctx.t('gear.best_done', { list: worn.map((k) => ctx.t(`item.${k}`)).join(', ') })] : []),
+    ...(skipped ? [ctx.t('gear.best_no_room', { n: skipped })] : []),
+    ...(!worn.length && !skipped ? [ctx.t('gear.best_none')] : [])
+  ].join('\n'))));
+  bot.callbackQuery('a:uqa', (ctx) => withSlime(ctx, (slime) => gearAll(ctx, slime, gearService.takeOffAll, ({ count }) => ctx.t('gear.off_all_done', { n: count }))));
 
   bot.callbackQuery(/^a:uq:([a-z]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     if (['fight', 'dead'].includes(slime.activity?.type)) {

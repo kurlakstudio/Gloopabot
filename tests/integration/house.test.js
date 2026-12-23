@@ -17,6 +17,7 @@ const { createCombatService } = require('../../src/services/combatService');
 const { ensurePlayer } = require('../../src/services/playerService');
 const landService = require('../../src/services/landService');
 const houseService = require('../../src/services/houseService');
+const { sortItems } = require('../../src/sim/itemOrder');
 const land = require('../../src/repositories/land');
 const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
@@ -467,7 +468,8 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
         await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, 5, $2, 'storage', $3)", [k, q, manor.id]);
       }
     }
-    const all = await houseService.listStorage(database, manor.id);
+    // Порядок экрана: категория → название → качество (GDD §3.13.2).
+    const all = sortItems(await houseService.listStorage(database, manor.id), (k) => ctx.t(`item.${k}`));
     expect(all).toHaveLength(40);
 
     await bot.sendCallback(ctx, `h:st:${manor.id}`);

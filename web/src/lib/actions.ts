@@ -26,10 +26,12 @@ export function actionLabel(t: T, a: Action): string {
     case 'hold': return t(a.on ? 'slime.btn_hold_on' : 'slime.btn_hold_off');
     case 'gather': {
       const mark = !a.inSeason ? ' 🍂' : a.depleted ? ' 🪫' : '';
-      return `${t('action.gather', { resource: t(`item.${a.resource}`), minutes: a.minutes })}${mark}`;
+      return `${t('action.gather', { resource: t(`item.${a.resource}`), minutes: a.minutes, chance: a.chance })}${mark}`;
     }
     case 'eat': return t('inventory.eat', { item: stackName(t, a.typeKey, a.quality) });
     case 'equip': return t('inventory.equip', { item: t(`item.${a.typeKey}`) });
+    case 'equip_best': return t('gear.btn_best');
+    case 'unequip_all': return t('gear.btn_off_all');
     case 'unequip': return t('gear.unequip', { item: t(`item.${a.typeKey}`) });
     case 'repair': return t('repair.btn', { item: t(`item.${a.typeKey}`), material: t(`item.${a.material}`), n: a.cost });
     case 'craft': return t('cook.make', { item: `${t(`item.${a.output}`)}${a.quantity > 1 ? ` ×${a.quantity}` : ''}` });

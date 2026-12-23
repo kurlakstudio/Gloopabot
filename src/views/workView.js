@@ -8,6 +8,7 @@ const world = require('../repositories/world');
 const items = require('../repositories/items');
 const reserves = require('../repositories/reserves');
 const gathering = require('../sim/gathering');
+const needs = require('../sim/needs');
 const combatSim = require('../sim/combat');
 const worldSim = require('../sim/world');
 const pvpSim = require('../sim/pvp');
@@ -17,12 +18,13 @@ const houseService = require('../services/houseService');
 const jobService = require('../services/jobService');
 const bedService = require('../services/bedService');
 const { AFK } = require('../constants/afk');
-const { GATHERABLES } = require('../constants/gathering');
+const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { REST } = require('../constants/buildings');
 const { OVERLOAD } = require('../constants/recipes');
 const { RUINS } = require('../constants/ruins');
 const { MONSTERS, COMBAT } = require('../constants/monsters');
-const { resolveSlime, unlockedFor, slimeCore, stoppable } = require('./common');
+const { gearOf } = require('./summaryView');
+const { statusOf, resolveSlime, unlockedFor, slimeCore, stoppable } = require('./common');
 
 /** Ходы боя — те же, что кнопки бота (fight-view.js). */
 const FIGHT_ACTIONS = Object.freeze(['melee', 'ranged', 'block', 'flee']);
@@ -41,14 +43,6 @@ function restOf(slime, now) {
   return { pct: Math.round(Number(slime.rest_bonus ?? REST.bonus) * 100), until: new Date(slime.rested_until).toISOString() };
 }
 
-/** Надетое с прочностью: [{ id, typeKey, slot, durability, durMax }]. */
-async function gearOf(db, slimeId) {
-  return (await items.listEquipped(db, slimeId)).map((it) => ({
-    id: it.id, typeKey: it.type_key, slot: it.equipped_slot,
-    durability: it.durability == null ? null : Math.round(Number(it.durability)), durMax: it.durability == null ? null : equipment.maxDurability(it)
-  }));
-}
-
 /** Должность (GDD §3.14.2) или null. */
 function jobOf(job) {
   if (!job) return null;
@@ -56,17 +50,28 @@ function jobOf(job) {
 }
 
 /**
- * Ресурсы клетки: ключ, минуты и навык из констант, сезон и запас территории (🍂 / 🪫 у бота).
+ * Ресурсы клетки: ключ и навык, сезон и запас территории (🍂 / 🪫 у бота); minutes и chance —
+ * настоящие для этого слайма, slow — почему дольше (GDD §3.6.1).
  */
-async function resourcesOf(db, cell, now) {
+async function resourcesOf(db, cell, slime, now) {
   const keys = gathering.gatherablesAt(cell.terrain, { town: cell.is_town });
   if (!keys.length) return [];
   const fx = worldSim.effectsAt(now);
   const known = cell.territory_id ? Object.fromEntries((await reserves.listReserves(db, cell.territory_id)).map((r) => [r.resource, r])) : {};
-  return keys.map((resource) => ({
-    resource, minutes: GATHERABLES[resource].minutes, skill: GATHERABLES[resource].skill,
-    inSeason: fx.inSeason(resource), depleted: Boolean(known[resource]) && known[resource].amount <= 0
-  }));
+  const equipped = await items.listEquipped(db, slime.id);
+  const practice = Object.fromEntries((await items.listSkills(db, slime.id)).map((s) => [s.skill, s.practice]));
+  const staminaEnough = statusOf(slime, now).stamina >= GATHER_RULES.heavyStaminaCost;
+  return keys.map((resource) => {
+    const { skill } = GATHERABLES[resource];
+    const plan = gathering.gatherPlan({
+      resource, equipped, staminaEnough, practice: practice[skill] || 0, scarce: worldSim.scarcity(known[resource]),
+      foodMultiplier: needs.durationMultiplier(slime.food_slots, now), worldMultiplier: fx.gatherMultiplier
+    });
+    return {
+      resource, skill, minutes: Math.max(1, Math.round(plan.minutes)), chance: Math.round(plan.chance * 100), slow: gathering.slowKeys(resource, plan.slow),
+      inSeason: fx.inSeason(resource), depleted: Boolean(known[resource]) && known[resource].amount <= 0
+    };
+  });
 }
 
 /** Живые рейд-боссы и стражи руин территории (GDD §3.6.1) — для показа; бой — слой боя. */
@@ -105,7 +110,7 @@ function workActions(slime, { resources, shelter, monsters = [], bosses = [], be
   if (slime.activity?.type === 'fight') return FIGHT_ACTIONS.map((action) => ({ name: 'fight_turn', action }));
   if (stoppable(slime)) actions.push({ name: 'stop' });
   if (slime.activity || slime.state === 'dead') return actions;
-  for (const r of resources) actions.push({ name: 'gather', resource: r.resource, minutes: r.minutes, inSeason: r.inSeason, depleted: r.depleted });
+  for (const r of resources) actions.push({ name: 'gather', resource: r.resource, minutes: r.minutes, chance: r.chance, inSeason: r.inSeason, depleted: r.depleted });
   if (monsters.length && unlocked('hunt')) actions.push({ name: 'hunt', monsters });
   for (const b of bosses) actions.push({ name: 'raid', bossId: b.id, bossKey: b.bossKey, ruins: b.ruins });
   // «Идти и спать» (GDD §3.5.8): домой или в ближайшее место у рода; дома — просто «Поспать».
@@ -121,7 +126,7 @@ function workActions(slime, { resources, shelter, monsters = [], bosses = [], be
 async function workModel(db, slime, { now = new Date(), unlocked = () => true } = {}) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
   const [job, resources, shelter, gear, load, bosses] = await Promise.all([
-    jobService.jobOf(db, slime.id), resourcesOf(db, cell, now), shelterOf(db, slime, now), gearOf(db, slime.id), items.overloadOf(db, slime.id), bossesOf(db, cell)
+    jobService.jobOf(db, slime.id), resourcesOf(db, cell, slime, now), shelterOf(db, slime, now), gearOf(db, slime.id), items.overloadOf(db, slime.id), bossesOf(db, cell)
   ]);
   const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });
   const jobView = jobOf(job);

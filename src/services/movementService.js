@@ -13,7 +13,6 @@ const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
 const items = require('../repositories/items');
 const equipment = require('../sim/equipment');
-const { WEAR_PER_USE } = require('../constants/equipment');
 const { isAuto } = require('../sim/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { practice } = require('./practice');
@@ -21,6 +20,7 @@ const partyService = require('./partyService');
 const { scheduleThink } = require('./afkService');
 const intruderService = require('./intruderService');
 const bedService = require('./bedService');
+const gearService = require('./gearService');
 const { BED } = require('../constants/afk');
 const { minutesToMs } = require('../sim/time');
 
@@ -164,7 +164,7 @@ function createMovementService({ database, clock, random = Math.random }) {
     await practice(db, slime, 'travel', { manual: !isAuto(slime), now: clock.now() });
     // Обувь для дороги (хитиновые черевички) изнашивается на каждом шаге (GDD §3.13.1).
     const shoes = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { move: true });
-    await items.wearItems(db, shoes.map((i) => i.id), WEAR_PER_USE);
+    await gearService.wear(db, slime, shoes);
     // Хомяк в самоиграйке (GDD §3.5.7): с перегрузом на каждом шаге может уронить стопку.
     if (slime.autoplay_since && !slime.hold && slime.temperament === 'hamster' && load.over && random() < TEMPERAMENTS.hamster.dropChance) {
       const loose = (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && i.type_key !== 'book');

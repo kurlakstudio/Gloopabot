@@ -8,7 +8,7 @@
 //   mk:sp:<itemId>:<q>:<coin#>:<price>.
 
 const { InlineKeyboard } = require('grammy');
-const { stackName, qualityMark } = require('./item-view');
+const { stackName, qualityMark, sortedItems } = require('./item-view');
 const items = require('../repositories/items');
 const marketService = require('../services/marketService');
 const settlementService = require('../services/settlementService');
@@ -152,7 +152,7 @@ function registerMarketHandlers(bot, { database, currentSlime }) {
   // ── Выставить лот: вещь → сколько → металл → цена ────────────────────────────
   bot.callbackQuery('mk:s', (ctx) => withMarket(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
-    const inv = await items.listInventory(database, slime.id);
+    const inv = sortedItems(ctx, await items.listInventory(database, slime.id));
     const kb = new InlineKeyboard();
     for (const it of inv) kb.text(`${stackName(ctx, it)} ×${it.quantity}`, `mk:si:${it.id}`).row();
     kb.text(ctx.t('common.back'), 'mk:o');

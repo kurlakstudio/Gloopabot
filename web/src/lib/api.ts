@@ -56,6 +56,8 @@ export interface Activity {
   ends_at: string | null;
   next_at?: string | null;
   target: unknown;
+  /** Ключи причин, почему добыча дольше обычного. */
+  slow?: string[];
   textKey: string;
   params: Record<string, ParamRef | string | number | null>;
 }
@@ -73,7 +75,8 @@ export type Action =
   | { name: 'sleep'; shelter: boolean; kind: string | null; hasShelter: boolean }
   | { name: 'bed'; where: 'home' | 'near'; kind: string; steps: number; time: string }
   | { name: 'hold'; on: boolean }
-  | { name: 'gather'; resource: string; minutes: number; inSeason: boolean; depleted: boolean }
+  | { name: 'gather'; resource: string; minutes: number; chance: number; inSeason: boolean; depleted: boolean }
+  | { name: 'equip_best' } | { name: 'unequip_all' }
   | { name: 'eat'; itemId: number; typeKey: string; quality: number | null }
   | { name: 'equip'; itemId: number; typeKey: string; slot: string }
   | { name: 'unequip'; slot: string; itemId: number; typeKey: string }
@@ -224,7 +227,7 @@ export interface WorkView {
   now: string;
   slime: SlimeCore;
   cell: { q: number; r: number; terrain: string; territoryId: number | null; starterZone: boolean; town: boolean };
-  resources: { resource: string; minutes: number; skill: string; inSeason: boolean; depleted: boolean }[];
+  resources: { resource: string; minutes: number; chance: number; slow: string[]; skill: string; inSeason: boolean; depleted: boolean }[];
   monsters: string[];
   bosses: { id: number; bossKey: string; resource: string; hp: number; hpMax: number; ruins: boolean }[];
   fight: FightBlock | null;
@@ -238,10 +241,12 @@ export interface WorkView {
   actions: Action[];
 }
 
-export interface GearBonus { damage: Record<string, number>; armor: number; tool: string | null; gatherSpeed: Record<string, number>; moveSpeed?: number }
+/** Категория вещи для порядка и фильтра (src/sim/itemOrder.js). */
+export type ItemCategory = 'food' | 'gear' | 'raw' | 'other';
+export interface GearBonus { damage: Record<string, number>; armor: number; tool: string | null; toolSlow?: number | null; gatherSpeed: Record<string, number>; moveSpeed?: number }
 
 export interface Item {
-  id: number; typeKey: string; kind: 'gear' | 'book' | 'food' | 'other'; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null;
+  id: number; typeKey: string; kind: 'gear' | 'book' | 'food' | 'other'; category: ItemCategory; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null;
   slot?: string; durability?: number; durMax?: number; bonus?: GearBonus | null; repair?: { material: string; cost: number; skill: string } | null;
   book?: { skill: string; milestone: number; author: string | null; copyist: string | null };
 }
@@ -249,7 +254,7 @@ export interface Item {
 export interface Recipe {
   key: string; skill: string; output: string; quantity: number; minutes: number; inputs: Record<string, number>;
   station: string | null; knowledge: string | null; missing: { typeKey: string; need: number; have: number }[];
-  needsStation: string | null; needsKnowledge: string | null; available: boolean;
+  bonus?: GearBonus | null; needsStation: string | null; needsKnowledge: string | null; available: boolean;
 }
 
 export interface ItemsView {
@@ -381,6 +386,8 @@ export interface AfkView {
 export interface HouseSlime {
   id: number; name: string; emoji: string | null; state: string; afk: boolean; activityType: string | null;
   q: number; r: number; xy: XY; terrain: string | null; territory: Named; region: Named; status: Status; inspired: boolean;
+  hold: boolean; autoplay: boolean; activity: Activity | null; gear: Gear[];
+  bag: { weight: number; weightMax: number; slots: number; slotsMax: number; items: { typeKey: string; quantity: number }[] };
   job: { post: string; kind: string; q: number; r: number; xy: XY } | null;
 }
 export interface NextSlime { ok: boolean; mastered: number; need: number; notInspired: string[]; full: boolean; max: number; count: number }
@@ -414,7 +421,7 @@ export interface HouseView {
   land?: LandView | null;
   actions: Action[];
 }
-export interface Stack { id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null }
+export interface Stack { durability?: number | null; durMax?: number | null; bonus?: GearBonus | null; category: ItemCategory; id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null }
 export interface BuildingView {
   now: string; slime: SlimeCore;
   id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
@@ -439,7 +446,7 @@ export interface BuildingView {
 }
 
 // ── 💰 Торг (этап 6) ────────────────────────────────────────────────────────────
-export interface TradeStack { id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; durability: number | null }
+export interface TradeStack { id: number; typeKey: string; category: ItemCategory; quantity: number; quality: number | null; makerName: string | null; durability: number | null }
 export interface MarketLot { id: number; typeKey: string; quality: number | null; quantity: number; price: number; coin: string; expiresAt: string | null; own?: boolean; expired?: boolean }
 export interface MarketView {
   denied: boolean; id?: number; own?: boolean; commission?: number; lots: MarketLot[]; mine: MarketLot[]; limit: number;

@@ -56,6 +56,7 @@ const { INSPIRATION_ITEMS } = require('../constants/inspiration');
 const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
 const { TZ_LIMIT } = require('../views/profileView');
 const demolishService = require('../services/demolishService');
+const gearService = require('../services/gearService');
 const { FIGHT_ACTIONS } = require('../views/workView');
 
 /**
@@ -74,7 +75,7 @@ class ActionError extends Error {
 
 /** Действие → возможность пути новичка (sim/tutorial.js UNLOCK); нет в списке — открыто всегда. */
 const FEATURE_OF = Object.freeze({
-  craft: 'cook', equip: 'equip', unequip: 'equip', repair: 'repair',
+  craft: 'cook', equip: 'equip', unequip: 'equip', equip_best: 'equip', unequip_all: 'equip', repair: 'repair',
   step: 'map_move', move: 'map_move', goto: 'goto', waypoint_add: 'waypoints', waypoint_remove: 'waypoints', waypoint_rename: 'waypoints',
   afk_on: 'afk_on', scenario_add: 'scenarios', scenario_toggle: 'scenarios', scenario_up: 'scenarios', scenario_delete: 'scenarios',
   scenario_rename: 'scenarios', scenario_repeat: 'scenarios', step_add: 'scenarios', step_delete: 'scenarios',
@@ -122,6 +123,16 @@ function int(v, name) {
 const DIRS = new Set(['nw', 'ne', 'w', 'e', 'sw', 'se']);
 
 function createActions({ database, activity, movement, afk, inspiration = null, trade = null, pvp = null, combat = null, digest = null }) {
+  /** «Надеть лучшее» / «Снять всё» (GDD §3.13.1). */
+  async function gearAll(fn, slime) {
+    try {
+      return await fn(database, slime.id);
+    } catch (err) {
+      if (err instanceof gearService.GearError) throw new ActionError('gear_cannot');
+      throw err;
+    }
+  }
+
   const handlers = {
     sleep: (slime) => activity.startSleep(slime.id),
     // «Идти и спать» (GDD §3.5.8): home — своё убежище, near — ближайшее место у рода.
@@ -147,6 +158,8 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       await database.transaction((db) => items.equip(db, slime.id, it.id, slot));
       return { slot };
     },
+    equip_best: (slime) => gearAll(gearService.wearBest, slime),
+    unequip_all: (slime) => gearAll(gearService.takeOffAll, slime),
     unequip: async (slime, body) => {
       const slot = str(body.slot, 'slot');
       if (!ALL_SLOTS.has(slot) || ['fight', 'dead'].includes(slime.activity?.type) || slime.state === 'dead') throw new ActionError('gear_cannot');

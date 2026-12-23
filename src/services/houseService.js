@@ -81,6 +81,16 @@ async function storageHere(db, slime, storageId = null) {
   return list.find((b) => !storageOnly(b)) || null; // главный — склад для всего
 }
 
+/** Кто из слаймов рода сейчас может пользоваться этим складом (правило storagesHere) — id. */
+async function slimesAtStorage(db, st) {
+  const { rows } = await db.query(
+    `SELECT s.id FROM slimes s LEFT JOIN cells c ON c.q = s.q AND c.r = s.r
+      WHERE s.house_id = $1 AND CASE WHEN $2 = 'storage' THEN c.territory_id = $3 ELSE s.q = $4 AND s.r = $5 END`,
+    [st.house_id, st.kind, st.territory_id, st.q, st.r]
+  );
+  return rows.map((r) => Number(r.id));
+}
+
 /** Ключ подписи кнопки склада по виду постройки. */
 function storageButtonKey(b) {
   if (storageOnly(b)) return 'house.btn_extract_storage';
@@ -502,7 +512,7 @@ async function handleUpkeepEvent(db, event, now) {
 }
 
 module.exports = {
-  storageSlots, dropItem,
+  storageSlots, dropItem, slimesAtStorage,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT

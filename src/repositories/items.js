@@ -169,10 +169,11 @@ async function unequip(db, slimeId, slot) {
   return rowCount === 1;
 }
 
-/** Износ: снизить прочность предметов на amount (не ниже 0). */
+/** Износ: снизить прочность предметов на amount (не ниже 0). @returns {{id, type_key}[]} сломавшиеся */
 async function wearItems(db, itemIds, amount) {
-  if (!itemIds.length) return;
-  await db.query('UPDATE items SET durability = GREATEST(0, durability - $2) WHERE id = ANY($1::bigint[])', [itemIds, amount]);
+  if (!itemIds.length) return [];
+  const { rows } = await db.query('UPDATE items SET durability = GREATEST(0, durability - $2) WHERE id = ANY($1::bigint[]) RETURNING id, type_key, durability', [itemIds, amount]);
+  return rows.filter((r) => Number(r.durability) <= 0);
 }
 
 /** Износ долей от максимума (штраф гибели): durability -= max * share. */

@@ -11,7 +11,7 @@ vi.mock('../lib/locale', () => ({ useLocale: () => ({ t, lang: 'ru', setLang: ()
 
 const actions: Action[] = [
   { name: 'stop' },
-  { name: 'gather', resource: 'berries', minutes: 2, inSeason: false, depleted: false },
+  { name: 'gather', resource: 'berries', minutes: 2, chance: 70, inSeason: false, depleted: false },
   { name: 'sleep', shelter: true, kind: 'hut', hasShelter: true },
   { name: 'eat', itemId: 7, typeKey: 'berries', quality: 3 },
   { name: 'repair', itemId: 9, typeKey: 'club', material: 'wood', cost: 2 },
@@ -22,7 +22,7 @@ describe('ActionButtons', () => {
   test('подписи как у бота; нажатие отдаёт действие; «только» фильтрует', () => {
     const onAct = vi.fn();
     render(<ActionButtons actions={actions} onAct={onAct} only={['gather', 'sleep', 'stop']} />);
-    expect(screen.getByText('🫐 Ягоды · 2 мин 🍂')).toBeInTheDocument();
+    expect(screen.getByText('🫐 Ягоды · 2 мин · 70 % 🍂')).toBeInTheDocument();
     expect(screen.getByText('🛏 Поспать в убежище (Шалаш)')).toBeInTheDocument();
     expect(screen.queryByText(/Съесть/)).toBeNull();
     fireEvent.click(screen.getByText('⏹ Остановить'));

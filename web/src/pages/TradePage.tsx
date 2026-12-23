@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type AuctionView, type MarketView, type Named, type QuestBoard, type QuestItem, type TradeBlock, type TradeView } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { actionErrorText, stackName } from '../lib/actions';
+import { sortItems } from '../lib/items';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -47,7 +48,7 @@ export function TradePage() {
 
 // ── Рынок ────────────────────────────────────────────────────────────────────
 function MarketBlock({ market: mk, actions, action }: { market: MarketView | null; actions: Action[]; action: Act }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const [sell, setSell] = useState<{ itemId: number; quantity: number; coin: string; price: number } | null>(null);
   const busy = action.pendingKey != null;
   if (!mk) return <><h3>{t('web.trade_market')}</h3><p className="muted">{t('web.trade_no_market')}</p></>;
@@ -104,7 +105,7 @@ function MarketBlock({ market: mk, actions, action }: { market: MarketView | nul
         <div className="wizard refine">
           <b>{t('market.sell_what')}</b>
           <select value={sell.itemId} onChange={(e) => setSell({ ...sell, itemId: Number(e.target.value), quantity: 1 })}>
-            {mk.sell.inventory.map((i) => <option key={i.id} value={i.id}>{stackName(t, i.typeKey, i.quality)} ×{i.quantity}</option>)}
+            {sortItems(t, lang, mk.sell.inventory).map((i) => <option key={i.id} value={i.id}>{stackName(t, i.typeKey, i.quality)} ×{i.quantity}</option>)}
           </select>
           <label>{t('web.trade_qty')}
             <select value={sell.quantity} onChange={(e) => setSell({ ...sell, quantity: Number(e.target.value) })}>

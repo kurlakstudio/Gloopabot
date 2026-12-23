@@ -10,7 +10,7 @@
 
 const { InlineKeyboard } = require('grammy');
 const { pendingInput } = require('../services/pendingInput');
-const { stackName, qualityMark } = require('./item-view');
+const { stackName, qualityMark, sortedItems } = require('./item-view');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
 const inspirationRepo = require('../repositories/inspiration');
@@ -156,7 +156,7 @@ function registerTradeHandlers(bot, { database, trade, currentSlime }) {
   bot.callbackQuery(/^t:add:(\d+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     const slime = await currentSlime(database, ctx.from.id);
-    const inv = (await items.listInventory(database, slime.id)).filter(tradable);
+    const inv = sortedItems(ctx, (await items.listInventory(database, slime.id)).filter(tradable));
     const id = ctx.match[1];
     const kb = new InlineKeyboard();
     for (const it of inv) {

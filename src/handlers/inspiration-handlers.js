@@ -11,6 +11,7 @@
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
 const { SLIME_EMOJI, SLIME_EMOJI_ROWS, SLIME_EMOJI_SET, SLIMES_PAGE } = require('../constants/slimes');
+const { summaryScreen, TABS: SUMMARY_TABS } = require('./summary-view');
 const players = require('../repositories/players');
 const world = require('../repositories/world');
 const repo = require('../repositories/inspiration');
@@ -108,6 +109,7 @@ async function slimesScreen(db, ctx, user, house, status, { page = null } = {}) 
     lines.push(ctx.t('slimes.next_inspired', { mark: status.notInspired.length ? '▫️' : '✅' }));
     if (status.notInspired.length) lines.push(ctx.t('slimes.next_missing', { names: status.notInspired.map(escapeHtml).join(', ') }));
   }
+  if (slimes.length > 1) kb.text(ctx.t('slimes.btn_summary'), 's:sum:where').row();
   if (!status.full) kb.text(ctx.t('slimes.btn_new'), 's:new');
   kb.text(ctx.t('slimes.btn_house_name'), 's:hn').row().text(ctx.t('common.back'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };
@@ -278,6 +280,15 @@ function registerInspirationHandlers(bot, { database, inspiration, showSection, 
   bot.callbackQuery(/^s:list(?::(\d+))?$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     return showSlimes(ctx, { page: ctx.match[1] === undefined ? null : Number(ctx.match[1]) });
+  });
+
+  // «📊 Сводка»: одна строка на слайма, вкладки (GDD §8.3).
+  bot.callbackQuery(/^s:sum:([a-z]+)(?::(\d+))?$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const user = await players.getUser(database, ctx.from.id);
+    const slime = user?.selected_slime_id && await players.getSlime(database, user.selected_slime_id);
+    if (!slime || !SUMMARY_TABS.includes(ctx.match[1])) return undefined;
+    return edit(ctx, await summaryScreen(database, ctx, slime, ctx.match[1], Number(ctx.match[2] || 0)));
   });
 
   bot.callbackQuery(/^s:sel:(\d+)$/, async (ctx) => {
