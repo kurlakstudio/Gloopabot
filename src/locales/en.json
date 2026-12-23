@@ -5558,7 +5558,7 @@
     "stock_line": "✨ {{item}} ×{{n}}",
     "stock_empty": "empty",
     "hint": "Inspiration enables a slime’s AFK mode. Activating while active adds time to the end.",
-    "hint_test": "Test phase: inspiration is free for everyone, purchases are off. Items in stock can still be activated.",
+    "hint_test": "Test phase: inspiration is free for everyone, purchases are off. Items in the house treasury can still be activated.",
     "btn_activate": "✨ Activate: {{item}}",
     "btn_auto_on": "🔁 Turn on auto-renew",
     "btn_auto_off": "🔁 Turn off auto-renew",
