@@ -13,6 +13,14 @@ const AFK = Object.freeze({
   hpResumePct: 80          // после остановки по «мало здоровья» — отдыхать до 80 % здоровья
 });
 
+// Почему дело не началось — словами (afk.why_<код>); прочие коды — afk.why_other.
+const FAIL_REASONS = Object.freeze([
+  'busy', 'exhausted', 'not_here', 'inventory_full', 'no_inputs', 'depleted', 'out_of_season', 'land_closed', 'toll_unpaid',
+  'builder_skill', 'nothing_to_build', 'not_site', 'need_station', 'need_knowledge', 'no_path', 'no_job', 'shift_not_here',
+  'shift_no_inspiration', 'defenders', 'no_war', 'no_manor', 'no_target', 'no_room', 'no_storage', 'no_market', 'no_coins',
+  'no_board', 'limit', 'no_monsters'
+]);
+
 // Лимиты сложности поведения (GDD §3.5.5, техдизайн слоя 3, §9).
 const LIMITS = Object.freeze({
   scenarios: { base: 2, max: 6 },  // +1 за каждый освоенный навык добычи или ремесла
@@ -76,4 +84,4 @@ const PRESETS = Object.freeze({
 // Имя сценария от игрока (GDD §3.5.6): 1–24 символа, как имя метки.
 const SCENARIO_NAME_MAX = 24;
 
-module.exports = { AFK, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };
+module.exports = { FAIL_REASONS, AFK, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };

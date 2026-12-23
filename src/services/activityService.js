@@ -61,7 +61,10 @@ const { escapeHtml } = require('../utils/html');
 const ACTIVITY_EVENT = 'slime.activity';
 
 // В АФК результаты отдельных занятий не присылаются (техдизайн слоя 3, §8) — только журнал.
-const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'sleep.done_sick', 'gather.inventory_full', 'farm.done']);
+// Обычный шаг стройки, городских работ, науки и осады — тоже (баг 2026-12-15: «в АФК, а как
+// вручную»); открытое знание, конец осады и пропавшая работа — приходят.
+const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'sleep.done_sick', 'gather.inventory_full', 'farm.done',
+  'build.progress', 'science.research_done', 'war.siege_hit', ...Object.keys(SETTLEMENT.roles).map((role) => `settlement.done_${role}`)]);
 
 class ActivityError extends Error {
   constructor(code, details = {}) {
@@ -713,6 +716,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await items.takeOneById(db, slime.id, item.id);
       // Выносливость и здоровье фиксируем на «сейчас» до смены максимума.
       const v = vitalsAt(slime, now);
+      // Иначе время при полном здоровье задним числом засчитывалось бы к новому максимуму (баг
+      // 2026-12-16: «у одних ❤️ после еды растёт, у других нет»). На переутомлении здоровье не растёт.
+      const hp = slime.activity?.type === 'shift' && needs.isOverworked(slime.fatigue) ? Number(slime.hp) : v.hp;
       // Несвежая еда (GDD §3.5.2): шанс отравления по качеству; «Здоровье» снижает его.
       const health = await items.getSkill(db, slime.id, FOOD_POISON.skill);
       const rng = rngFor((now.getTime() ^ Number(slime.id) * 7919) >>> 0);
@@ -721,16 +727,15 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const kind = poisoned ? needs.rollPoisonKind(rng, item.type_key) : null;
       if (!poisoned) {
         await players.updateSlimeNeeds(db, slime.id, {
-          food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality), stamina: v.stamina, stamina_at: now
+          food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality), hp, hp_at: now, stamina: v.stamina, stamina_at: now
         });
         return { food: item.type_key };
       }
-      const patch = { food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality, kind.key), stamina: v.stamina, stamina_at: now };
+      const patch = { food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality, kind.key), hp, hp_at: now, stamina: v.stamina, stamina_at: now };
       if (kind.fatigue) patch.fatigue = Math.min(FATIGUE.max, Number(slime.fatigue) + kind.fatigue);
-      if (kind.hp) Object.assign(patch, { hp: Math.max(1, v.hp + kind.hp), hp_at: now });
+      if (kind.hp) patch.hp = Math.max(1, hp + kind.hp);
       if (kind.staminaZero) patch.stamina = 0;
       if (kind.hpRegen) {
-        Object.assign(patch, { hp: v.hp, hp_at: now }); // замедление — с этого момента
         const until = new Date(now.getTime() + FOOD_POISON.slotMinutes * 60000);
         patch.sick_until = slime.sick_until && new Date(slime.sick_until) > until ? slime.sick_until : until;
       }

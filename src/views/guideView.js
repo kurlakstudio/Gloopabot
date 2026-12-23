@@ -5,7 +5,7 @@
 // бот рисует разделы кнопками, сайт — списком; текст у обоих — guide.text_<раздел> локали.
 
 const { translate } = require('../locales');
-const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK } = require('../constants/needs');
+const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK, STAMINA } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS } = require('../constants/world');
@@ -56,7 +56,7 @@ const SECTIONS = Object.freeze({
     search: HUNT_SEARCH.minutes, midFail: pct(SCARCITY.medium.fail * 2), lowFail: pct(SCARCITY.low.fail * 2),
     turn: COMBAT.manualTurnSeconds, habit: pct(COMBAT.habitChance), win: COMBAT.winMultiplier, lose: COMBAT.loseMultiplier,
     flee: pct(COMBAT.fleeChance), fleeStep: COMBAT.fleePracticePerPoint, fleeMax: pct(COMBAT.fleeChanceMax), rounds: COMBAT.maxRounds,
-    costAttack: COMBAT.staminaCost.melee, costBlock: COMBAT.staminaCost.block,
+    costAttack: COMBAT.staminaCost.melee, costBlock: COMBAT.staminaCost.block, staminaRegen: STAMINA.regenPerMinute,
     revive: DEATH.reviveMinutes, lost: pct(DEATH.lostResourcesShare), wear: pct(DEATH.gearWearShare), reviveHp: pct(DEATH.reviveHpShare)
   }),
   // Звери и кочевья (GDD §3.11.3, §8.5): где кто водится и по каким сезонам — из MONSTERS и MIGRATIONS.

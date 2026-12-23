@@ -42,3 +42,19 @@ describe('владения рода (GDD §8.7)', () => {
     expect(out.map((t) => [t.territoryId, t.ru, t.buildings.map((b) => b.id)])).toEqual([[4, 'А', [1, 3]], [9, 'Б', [2]]]);
   });
 });
+
+describe('shiftMinutesBefore (GDD §3.14.2)', () => {
+  const { shiftMinutesBefore } = require('../../src/sim/holdings');
+  const { minutesToMs } = require('../../src/sim/time');
+  const from = new Date('2026-12-16T12:00:00Z');
+  const at = (m) => new Date(from.getTime() + minutesToMs(m));
+  const act = { type: 'shift', jobId: 7, minutes: 60, started_at: from.toISOString() };
+  test('часть круга до момента — от 0 до длины круга; другая работа или не смена — 0', () => {
+    expect(shiftMinutesBefore(act, 7, at(-10))).toBe(0);
+    expect(shiftMinutesBefore(act, '7', at(25))).toBe(25);
+    expect(shiftMinutesBefore(act, 7, at(90))).toBe(60);
+    expect(shiftMinutesBefore(act, 8, at(25))).toBe(0);
+    expect(shiftMinutesBefore({ ...act, type: 'sleep' }, 7, at(25))).toBe(0);
+    expect(shiftMinutesBefore(null, 7, at(25))).toBe(0);
+  });
+});

@@ -318,6 +318,13 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     await movement.startMove(thief.id, spot);
     expect(await toOwner('intruders.approach')).toHaveLength(2);
     await movement.stop(thief.id);
+    // Слайм своей страны (вассал, господин) — без сообщения (решение владельца 2026-12-18).
+    clock.advance(61 * MIN);
+    await database.query('UPDATE houses SET liege_house_id = $2 WHERE id = $1', [thief.house_id, owner.house_id]);
+    await movement.startMove(thief.id, spot);
+    expect(await toOwner('intruders.approach')).toHaveLength(2);
+    await movement.stop(thief.id);
+    await database.query('UPDATE houses SET liege_house_id = NULL WHERE id = $1', [thief.house_id]);
     // Свой слайм — без сообщения.
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cell.q, cell.r]);
     await movement.startMove(owner.id, spot);

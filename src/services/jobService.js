@@ -12,6 +12,7 @@ const events = require('../repositories/events');
 const realm = require('../repositories/realm');
 const { escapeHtml } = require('../utils/html');
 const inspirationSim = require('../sim/inspiration');
+const { shiftMinutesBefore } = require('../sim/holdings');
 const { JOB_POSTS, JOBS } = require('../constants/jobs');
 const treasury = require('../repositories/treasury');
 
@@ -319,7 +320,8 @@ const DAY_MS = JOBS.dayHours * HOUR;
 
 /**
  * Закрыть прошедшие рабочие сутки: норма не выполнена — прогул (работнику сообщение), выполнена —
- * счёт прогулов с нуля. Прогулов подряд absenceLimit — увольнение, обоим по сообщению.
+ * счёт прогулов с нуля. Идущий круг смены засчитывается суткам своей частью (баг 2026-12-16: «не
+ * засчитались текущие часы»). Прогулов подряд absenceLimit — увольнение, обоим по сообщению.
  * @returns {{ job: object|null, fired: boolean }} job — с новыми сутками (null — уволен)
  */
 async function rollDay(db, job, now = new Date()) {
@@ -333,6 +335,7 @@ async function rollDay(db, job, now = new Date()) {
   const b = await land.getBuilding(db, job.building_id);
   while (new Date(now).getTime() >= start + DAY_MS) {
     changed = true;
+    minutes += shiftMinutesBefore(slime.activity, job.id, start + DAY_MS) - shiftMinutesBefore(slime.activity, job.id, start);
     if (minutes < JOBS.quotaMinutes) {
       absences += 1;
       if (absences >= JOBS.absenceLimit) {
@@ -359,12 +362,14 @@ async function rollDay(db, job, now = new Date()) {
   return { job: { ...job, day_started_at: new Date(start), day_minutes: minutes, absences }, fired: false };
 }
 
-/** Засчитать отработанные минуты в норму текущих суток. */
+/** Засчитать отработанные минуты круга: до конца прошлых суток — уже учёл rollDay, остальное — текущим. */
 async function credit(db, job, minutes, now = new Date()) {
   const r = await rollDay(db, job, now);
   if (!r.job) return null;
-  await db.query('UPDATE jobs SET day_minutes = day_minutes + $2 WHERE id = $1', [job.id, minutes]);
-  return { ...r.job, day_minutes: Number(r.job.day_minutes) + Number(minutes) };
+  const slime = await players.getSlime(db, job.slime_id);
+  const add = Math.max(0, Number(minutes) - shiftMinutesBefore(slime?.activity, job.id, r.job.day_started_at));
+  await db.query('UPDATE jobs SET day_minutes = day_minutes + $2 WHERE id = $1', [job.id, add]);
+  return { ...r.job, day_minutes: Number(r.job.day_minutes) + add };
 }
 
 // ── Оклад и долг (GDD §3.14.4) ─────────────────────────────────────────────────

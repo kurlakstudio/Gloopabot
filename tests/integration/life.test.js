@@ -197,6 +197,20 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await expect(activity.eat(slime.id, rest.id)).rejects.toMatchObject({ code: 'same_food' });
   });
 
+  test('еда поднимает только максимум ❤️ — текущее не прыгает, сколько бы слайм ни был здоров (баг 2026-12-16)', async () => {
+    for (const idleMin of [0, 10, 600]) {
+      const slime = await slimeAt(meadowCell);
+      const hpAt = new Date(clock.now().getTime() - idleMin * 60000);
+      await database.query('UPDATE slimes SET hp = 50, hp_at = $2 WHERE id = $1', [slime.id, hpAt]);
+      await items.addToInventory(database, slime.id, { typeKey: 'fried_meat', quantity: 1, quality: 3 });
+      const [meat] = await items.listInventory(database, slime.id);
+      await activity.eat(slime.id, meat.id);
+      const fed = await players.getSlime(database, slime.id);
+      expect(Number(fed.hp)).toBe(50);
+      expect(new Date(fed.hp_at).getTime()).toBe(clock.now().getTime());
+    }
+  });
+
   test('во сне есть нельзя (GDD §3.5.1): ошибка «sleeping», еда цела; проснулся — ест', async () => {
     const slime = await slimeAt(meadowCell);
     await items.addToInventory(database, slime.id, { typeKey: 'berries', quantity: 1 });

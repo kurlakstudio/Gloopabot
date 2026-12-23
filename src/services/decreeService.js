@@ -269,9 +269,12 @@ async function buildPlan(db, slime, w) {
   // Стройка усадьбы на ничьей земле — расширение страны: указ берёт и её (баг владельца
   // 2026-12-21 «указы по строительству игнорируют усадьбы вне территории страны», GDD §3.15.2).
   const expands = (b) => BUILDINGS[b.kind]?.claims && b.territory_owner == null;
-  const sites = rows.filter((b) => territories.has(Number(b.territory_id)) || expands(b))
+  // Постройки на переработке (GDD §3.9.4) указ не достраивает — только игрок сам (баг 2026-12-19:
+  // «сами заложили неправильную постройку» — достроилась кожевня).
+  const inRealm = rows.filter((b) => territories.has(Number(b.territory_id)) || expands(b));
+  const sites = inRealm.filter((b) => !BUILDINGS[b.kind]?.disabled)
     .map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
-  if (!sites.length) return { skip: 'no_sites' };
+  if (!sites.length) return { skip: inRealm.length ? 'paused_sites' : 'no_sites' };
   // Причина пропуска по всем стройкам — самая полезная игроку, а не последней в списке
   // (проверка стенда 2026-12-18: у рода три стройки).
   const RANK = ['too_far', 'nothing_to_do', 'not_mastered', 'builder_skill'];
@@ -422,7 +425,7 @@ async function bossPlan(db, slime, w) {
 /**
  * Что делать слайму по указу рода (GDD §3.15). @returns {null — указа нет |
  *   { kind, skip: reason } | { kind, rally: {q,r} } | { kind, scenario, targets }}
- * reason: exempt | not_mastered | builder_skill | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | nothing_to_do
+ * reason: exempt | not_mastered | builder_skill | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | paused_sites | nothing_to_do
  *   | no_bosses | raid_novice | no_gear | no_food («🐉 Боссы»)
  * canCarry(resource) — влезет ли в сумку ещё единица (иначе слайм ходил бы впустую туда-обратно).
  */

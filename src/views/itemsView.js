@@ -27,7 +27,7 @@ function gearBonusOf(typeKey) {
   if (!g) return null;
   const gatherSpeed = {};
   for (const [skill, m] of Object.entries(g.gatherSpeed || {})) if (m < 1) gatherSpeed[skill] = Math.round((1 - m) * 100);
-  return { damage: { ...(g.damage || {}) }, armor: g.armor || 0, tool: g.tool?.skill || null, gatherSpeed };
+  return { damage: { ...(g.damage || {}) }, armor: g.armor || 0, tool: g.tool?.skill || null, gatherSpeed, moveSpeed: g.moveSpeed && g.moveSpeed < 1 ? Math.round((1 - g.moveSpeed) * 100) : 0 };
 }
 
 function kindOf(it) {

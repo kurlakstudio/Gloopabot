@@ -17,6 +17,7 @@ function bonusText(t: T, b: GearBonus | null | undefined): string {
   if (b.armor) parts.push(t('gear.bonus_armor', { n: b.armor }));
   if (b.tool) parts.push(t('gear.bonus_tool', { skill: t(`skill.${b.tool}`) }));
   for (const [skill, pct] of Object.entries(b.gatherSpeed)) parts.push(t('gear.bonus_speed', { skill: t(`skill.${skill}`), pct }));
+  if (b.moveSpeed) parts.push(t('gear.bonus_move', { pct: b.moveSpeed }));
   return parts.join(', ');
 }
 

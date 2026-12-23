@@ -28,6 +28,7 @@ const MIN = 60 * 1000;
 describeDb('слой 3: АФК (PostgreSQL)', () => {
   let clock;
   let afk;
+  let activity;
   let scheduler;
   let meadow;
 
@@ -53,7 +54,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
   /** Сервисы и планировщик; combatRng — свой бросок для боя и поиска зверя (по умолчанию случайный). */
   function setup(combatRng = null) {
     const movement = createMovementService({ database, clock });
-    const activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
+    activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
     const combat = createCombatService({ database, clock, rng: combatRng });
     afk = createAfkService({ database, clock, movement, activity, combat });
     scheduler = createScheduler({
@@ -218,6 +219,33 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     for (let h = 0; h < 48 && (await land.getBuilding(database, site.id)).status === 'site'; h++) await run(60, 5);
     expect((await land.getBuilding(database, site.id)).status).toBe('active');
     await afk.setAfk(slime.id, false);
+    // Шаги стройки в АФК — молча, как сбор (баг 2026-12-15).
+    const { rows } = await database.query("SELECT payload->>'key' AS key FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1", [slime.house_id]);
+    expect(rows.map((r) => r.key)).not.toContain('build.progress');
+  });
+
+  test('две чередующиеся причины — по одной заметке на каждую, словами, а не кодом (баг 2026-12-15)', async () => {
+    await database.query('DELETE FROM raid_damage; DELETE FROM raid_bosses; DELETE FROM territory_reserves');
+    const { renderMessage } = require('../../src/worker/sender');
+    const slime = await slimeAt(meadow, ['foraging']);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Собирать и есть');
+    await afk.toggleScenario(slime.id, id);
+    let n = 0;
+    const spy = jest.spyOn(activity, 'startGather').mockImplementation(async () => {
+      throw Object.assign(new Error('x'), { code: n++ % 2 ? 'builder_skill' : 'some_new_code' });
+    });
+    await afk.setAfk(slime.id, true);
+    await run(3 * 60, 5);
+    await afk.setAfk(slime.id, false);
+    spy.mockRestore();
+    expect(n).toBeGreaterThan(5);
+    const { rows } = await database.query(
+      "SELECT o.payload FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1 AND o.payload->>'key' = 'afk.fail_start' ORDER BY o.id", [slime.house_id]
+    );
+    const texts = rows.map((r) => renderMessage(r.payload, 'ru'));
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain('(что-то помешало)');
+    expect(texts[1]).toContain('(мало практики «Строительства» для этой постройки)');
   });
 
   test('«запас истощён» в сценарии, который ходит туда-обратно, — одно сообщение, не на каждом круге (баг 2026-12-08)', async () => {

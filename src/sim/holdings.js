@@ -4,6 +4,7 @@
 // порядок построек. Без БД и Telegram.
 
 const { JOBS } = require('../constants/jobs');
+const { minutesBetween } = require('./time');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -15,6 +16,15 @@ function quotaHours(job, now = new Date()) {
   if (!job?.slime_id || !job.day_started_at) return 0;
   if (new Date(now).getTime() >= new Date(job.day_started_at).getTime() + JOBS.dayHours * HOUR) return 0;
   return Math.floor(Number(job.day_minutes) / 60);
+}
+
+/**
+ * Сколько минут идущего круга смены отработано к моменту at (GDD §3.14.2): круг, начатый до конца
+ * рабочих суток, засчитывается им — своей частью. Не на смене этой работы — 0.
+ */
+function shiftMinutesBefore(activity, jobId, at) {
+  if (activity?.type !== 'shift' || Number(activity.jobId) !== Number(jobId)) return 0;
+  return Math.min(Number(activity.minutes), Math.max(0, Math.round(minutesBetween(activity.started_at, at))));
 }
 
 /** Стройка стоит: на площадке ничего не лежит (строителю не из чего сделать шаг). */
@@ -51,4 +61,4 @@ function byTerritory(buildings) {
   return out;
 }
 
-module.exports = { quotaHours, stalled, attention, byTerritory };
+module.exports = { shiftMinutesBefore, quotaHours, stalled, attention, byTerritory };

@@ -22,6 +22,7 @@ const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
 const land = require('../../src/repositories/land');
 const world = require('../../src/repositories/world');
+const { BUILDINGS } = require('../../src/constants/buildings');
 const hex = require('../../src/sim/hex');
 const { BACKGROUND_NOOP } = require('../utils/background-events');
 const { NEUTRAL_TIME } = require('../utils/world-time');
@@ -43,6 +44,8 @@ describeDb('указы правителя (PostgreSQL)', () => {
   beforeAll(async () => {
     process.env.DATABASE_SSL = process.env.DATABASE_SSL || 'false';
     process.env.INSPIRATION_MODE = 'test';
+    // Правило «строитель от N» проверяется на кожевне и ратуше: у включённых построек порог 0.
+    for (const k of ['tannery', 'town_hall']) BUILDINGS[k].disabled = false;
     await database.init(TEST_DB);
     await applyMigrations(database, { log: () => {} });
     await database.query(`TRUNCATE items, slime_skills, outbox, journal_entries, buildings, slimes, houses, scheduled_events,
@@ -61,6 +64,7 @@ describeDb('указы правителя (PostgreSQL)', () => {
 
   afterAll(async () => {
     delete process.env.INSPIRATION_MODE;
+    for (const k of ['tannery', 'town_hall']) BUILDINGS[k].disabled = true;
     await database.close();
   });
 
@@ -261,6 +265,21 @@ describeDb('указы правителя (PostgreSQL)', () => {
     await setConstruction(me, 25);
     const plan = await decreeService.planFor(database, me, { mastered, now: clock.now() });
     expect(plan.scenario.id).toMatch(/^decree:build:b:/);
+  });
+
+  test('🏗 Стройка: постройку на переработке указ не достраивает (баг 2026-12-19: достроилась кожевня)', async () => {
+    const me = await ruler(2);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    await tannerySite(me, { wood: 40, stone: 20, hide: 10 });
+    await setConstruction(me, 25);
+    const plan = () => decreeService.planFor(database, me, { mastered: new Set(['construction']), now: clock.now() });
+    BUILDINGS.tannery.disabled = true;
+    try {
+      expect(await plan()).toEqual({ kind: 'build', skip: 'paused_sites' });
+    } finally {
+      BUILDINGS.tannery.disabled = false;
+    }
+    expect((await plan()).scenario.id).toMatch(/^decree:build:b:/);
   });
 
   test('🏗 Стройка в АФК слабым строителем — без «не смог начать дело (builder_skill)», слайм живёт своим сценарием', async () => {

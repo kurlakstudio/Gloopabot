@@ -236,7 +236,7 @@ export interface WorkView {
   actions: Action[];
 }
 
-export interface GearBonus { damage: Record<string, number>; armor: number; tool: string | null; gatherSpeed: Record<string, number> }
+export interface GearBonus { damage: Record<string, number>; armor: number; tool: string | null; gatherSpeed: Record<string, number>; moveSpeed?: number }
 
 export interface Item {
   id: number; typeKey: string; kind: 'gear' | 'book' | 'food' | 'other'; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null;

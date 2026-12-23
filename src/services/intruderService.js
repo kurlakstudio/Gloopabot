@@ -11,6 +11,7 @@ const coords = require('../sim/coords');
 const intruders = require('../sim/intruders');
 const { slimeLabel } = require('../sim/slime-tag');
 const { escapeHtml } = require('../utils/html');
+const { rulerOf } = require('./knowledgeService');
 
 /** Постройки, куда слайм ходит по праву: место работы и ночлег (в т. ч. снятая комната). */
 async function ownRightBuildings(db, slimeId) {
@@ -23,7 +24,8 @@ async function ownRightBuildings(db, slimeId) {
 
 /**
  * Слайм отправился в путь к клетке target: хозяевам усадьбы, склада рода и шалаша там —
- * «👀 … идёт к твоей постройке», не чаще раза в час на пару «слайм — род». Не в стартовой зоне.
+ * «👀 … идёт к твоей постройке», не чаще раза в час на пару «слайм — род». Не в стартовой зоне
+ * и не о слаймах своей страны (решение владельца 2026-12-18).
  * @param {number} etaMs через сколько мс (реальных) слайм дойдёт
  * @returns {number} сколько родов предупреждено
  */
@@ -34,8 +36,10 @@ async function onRouteStart(db, slime, target, etaMs, now) {
   if (!candidates.length) return 0;
   if ((await world.getCellInfo(db, target.q, target.r))?.is_starter_zone) return 0; // там не грабят
   const targets = intruders.alertTargets(here, slime.house_id, await ownRightBuildings(db, slime.id));
+  const moverRuler = Number(await rulerOf(db, slime.house_id));
   let sent = 0;
   for (const b of targets) {
+    if (Number(await rulerOf(db, b.house_id)) === moverRuler) continue; // своя страна — не чужой
     const { rows: [last] } = await db.query(
       'SELECT sent_at FROM intruder_alerts WHERE slime_id = $1 AND house_id = $2 FOR UPDATE', [slime.id, b.house_id]
     );

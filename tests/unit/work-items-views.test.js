@@ -75,7 +75,8 @@ describe('itemsActions', () => {
     expect(club).toMatchObject({ kind: 'gear', slot: 'weapon', durability: 20, durMax: 40, bonus: { damage: { melee: 3 }, armor: 0, tool: null }, repair: { material: 'wood', cost: 2, skill: 'carpentry' } });
     expect(itemOf({ id: 1, type_key: 'book', quantity: 1, attrs: { skill: 'foraging', milestone: 0, author: 'A' } })).toMatchObject({ kind: 'book', book: { skill: 'foraging', author: 'A' } });
     expect(itemOf({ id: 2, type_key: 'berries', quantity: 3, quality: 2 })).toMatchObject({ kind: 'food', quantity: 3, quality: 2 });
-    expect(gearBonusOf('copper_pick')).toMatchObject({ tool: 'mining', gatherSpeed: { mining: 25 } });
+    expect(gearBonusOf('copper_pick')).toMatchObject({ tool: 'mining', gatherSpeed: { mining: 25 }, moveSpeed: 0 });
+    expect(gearBonusOf('chitin_shoes')).toMatchObject({ moveSpeed: 10 }); // баг: на сайте бонус был пуст
     const best = foodOf([{ id: 1, type_key: 'berries', quality: 2 }, { id: 2, type_key: 'berries', quality: 4 }], free, now);
     expect(best).toEqual([{ itemId: 2, typeKey: 'berries', quality: 4, refusal: null }]);
   });

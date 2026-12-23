@@ -162,6 +162,11 @@ export function MapStage({ scene, imageBase, step, offsetMs, route, reduced, rig
           self: null, idle: [], ys: [], cur: null, lastHop: -1, dust: []
         };
         live.current = l;
+        // Пока Pixi поднимался, окно могло получить настоящий размер: эффект ниже его пропустил
+        // (холста ещё не было), и картинка растягивалась (баг 2026-12-15: после «Обзора мира»).
+        const size = props.current.view;
+        app.renderer.resize(size.w, size.h);
+        lastView.current = `${Math.round(size.w)}x${Math.round(size.h)}`;
         const first = props.current.scene;
         built.current = first;
         await build(PIXI, l, first, props.current.imageBase, null);

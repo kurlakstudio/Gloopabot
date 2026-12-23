@@ -50,7 +50,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
     await database.transaction((db) => writeWorld(db, generateMezhdurechye()));
     world.resetTerrainCache();
     const { rows } = await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
-      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 18`);
+      WHERE NOT t.is_starter_zone AND c.terrain IN ('field', 'meadow') ORDER BY c.territory_id, c.q, c.r LIMIT 20`);
     cells = rows;
     const clock = createFakeClock(NEUTRAL_TIME);
     bot = createFakeBot();
@@ -389,6 +389,23 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect((await jobsRepo.getJob(database, job.id)).slime_id).toBeNull();
       expect((await outbox(w.userId)).map((p) => p.key)).toEqual(['job.absence', 'job.absent_fired']);
       expect((await outbox(owner.userId)).map((p) => p.key)).toEqual(['job.absent_fired_owner']);
+    });
+    test('круг смены на границе суток делится между сутками — без ложного прогула (баг 2026-12-16)', async () => {
+      // Сутки кончаются через 30 мин после начала круга. 11:30 + 30 мин = норма.
+      for (const [cell, checkInside] of [[cells[18], false], [cells[19], true]]) {
+        const { job, w } = await storeWithWorker(cell, 0);
+        const start = new Date(clock.now().getTime() - JOBS.dayHours * HOUR + 30 * 60000);
+        await database.query('UPDATE jobs SET day_started_at = $2, day_minutes = $3, absences = 0 WHERE id = $1', [job.id, start, JOBS.quotaMinutes - 30]);
+        await activity.startShift(w.id);
+        clock.advance(40 * 60000);
+        if (checkInside) await tx((db) => jobService.checkJobs(db, clock.now())); // воркер закрыл сутки посреди круга
+        clock.advance(20 * 60000);
+        while (await scheduler.runOnce()) { /* круг */ }
+        const after = await jobsRepo.getJob(database, job.id);
+        expect(after.absences).toBe(0);
+        expect(Number(after.day_minutes)).toBe(30);
+        expect((await outbox(w.userId)).map((p) => p.key)).not.toContain('job.absence');
+      }
     });
     test('кузнец по заказу: материалы со склада рода, кирки — на склад с подписью работника; не хватило — сторожит', async () => {
       const { owner, store, job, w } = await hireAt('smithy', cells[9], cells[10], { practice: { smithing: 30 } });
