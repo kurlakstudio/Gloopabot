@@ -33,7 +33,7 @@ const BUILDINGS = Object.freeze({
   library:    { cost: { wood: 40, stone: 30, papyrus: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true, disabled: true },
   // Шалаш (GDD §3.9.4): на ничьей или своей земле, на землю не претендует (claimless); тайник и ночлег.
   hut:        { cost: { herbs: 30 }, builder: 0, durability: 100, claimless: true, ownerOnly: true,
-                storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1 } },
+                storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1, sleepPerHour: 25 } },
   ...extractionBuildings(),
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true, disabled: true },

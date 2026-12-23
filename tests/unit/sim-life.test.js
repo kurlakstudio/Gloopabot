@@ -102,6 +102,14 @@ describe('выносливость, усталость, сон', () => {
     expect(needs.isExhausted(100)).toBe(true);
     expect(needs.sleepMinutes(100)).toBe(300);
   });
+
+  test('сон в убежище быстрее: шалаш −25/ч, остальные −30/ч (GDD §3.5.1)', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    expect(needs.sleepMinutes(90)).toBe(270);
+    expect(needs.sleepMinutes(90, BUILDINGS.hut.shelter)).toBeCloseTo(216);
+    expect(needs.sleepMinutes(90, BUILDINGS.manor.shelter)).toBeCloseTo(180);
+    expect(needs.sleepMinutes(90, BUILDINGS.tavern.shelter)).toBeCloseTo(180);
+  });
 });
 
 describe('добыча (техдизайн слоя 2, §4)', () => {

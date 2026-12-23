@@ -162,13 +162,21 @@ function isExhausted(fatigue) {
   return Number(fatigue) >= FATIGUE.max;
 }
 
-/** Длительность сна «где придётся» в игровых минутах, чтобы снять всю усталость. */
-function sleepMinutes(fatigue) {
-  return (Number(fatigue) / FATIGUE.sleepRecoveryPerHour) * 60;
+/**
+ * Сколько усталости в час снимает сон (GDD §3.5.1): shelter — описание убежища из BUILDINGS
+ * (шалаш — своё число, остальные — общее), null — сон «где придётся».
+ */
+function sleepRate(shelter = null) {
+  return shelter ? (shelter.sleepPerHour ?? FATIGUE.shelterRecoveryPerHour) : FATIGUE.sleepRecoveryPerHour;
+}
+
+/** Длительность сна в игровых минутах, чтобы снять всю усталость; shelter — как в sleepRate. */
+function sleepMinutes(fatigue, shelter = null) {
+  return (Number(fatigue) / sleepRate(shelter)) * 60;
 }
 
 module.exports = {
   poisonedBy,
   foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
-  currentStamina, currentHp, fatigueAfter, isOverworked, isExhausted, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
+  currentStamina, currentHp, fatigueAfter, isOverworked, isExhausted, sleepRate, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
 };

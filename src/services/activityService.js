@@ -676,13 +676,14 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return database.transaction(async (db) => {
       const slime = await lockFreeSlime(db, slimeId, { allowExhausted: true });
       if (Number(slime.fatigue) <= 0 && !napMinutes) throw new ActivityError('not_tired');
-      // В своём убежище (стоя на его клетке) сон даёт отдых (GDD §3.5.1; слой 7b).
+      // В своём убежище (стоя на его клетке) сон быстрее и даёт отдых (GDD §3.5.1; слой 7b).
       const shelter = await houseService.sleepsInShelter(db, slime, clock.now());
+      const home = shelter ? BUILDINGS[(await houseService.shelterOf(db, slime.id)).kind].shelter : null;
       // Здоровье и выносливость — на момент засыпания: дальше во сне они растут вдвое быстрее.
       const now = clock.now();
       const v = vitalsAt(slime, now);
       await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
-      return schedule(db, slime, { type: 'sleep', shelter }, Math.max(needs.sleepMinutes(slime.fatigue), napMinutes));
+      return schedule(db, slime, { type: 'sleep', shelter }, Math.max(needs.sleepMinutes(slime.fatigue, home), napMinutes));
     });
   }
 

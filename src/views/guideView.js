@@ -24,6 +24,7 @@ const { GEAR } = require('../constants/equipment');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
 const { JOB_POSTS, JOBS, EXTRACTION, STEWARD } = require('../constants/jobs');
+const needs = require('../sim/needs');
 const extractionSim = require('../sim/extraction');
 const { DECREES } = require('../constants/decrees');
 
@@ -37,6 +38,7 @@ const SECTIONS = Object.freeze({
   }),
   needs: () => ({
     fatigueMax: FATIGUE.max, afkSleep: AFK.sleepAtFatigue, sleepPerHour: FATIGUE.sleepRecoveryPerHour,
+    sleepHut: needs.sleepRate(BUILDINGS.hut.shelter), sleepShelter: FATIGUE.shelterRecoveryPerHour,
     slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),
     eatBelow: pct(FOOD.canEatBelowStrength), speed: pct(FOOD.speedBonusPerSlot), base: BASE_STATS.hp,
     rest: pct(REST.bonus), restHours: REST.hours, hutRest: pct(BUILDINGS.hut.shelter.restBonus),
@@ -128,7 +130,7 @@ function buildingLines(t) {
     if (def.disabled || def.upgradeOf || def.extract) continue; // добывающие — свой раздел
     const facts = [t('guide.b_cost', { cost: listOf(t, def.cost), min: def.builder })];
     if (def.upkeep) facts.push(t('guide.b_upkeep', { list: listOf(t, def.upkeep) }));
-    if (def.shelter) facts.push(t('guide.b_shelter', { n: def.shelter.capacity, rest: pct(def.shelter.restBonus ?? REST.bonus) }));
+    if (def.shelter) facts.push(t('guide.b_shelter', { n: def.shelter.capacity, rest: pct(def.shelter.restBonus ?? REST.bonus), sleep: needs.sleepRate(def.shelter) }));
     if (def.storage) facts.push(t('guide.b_storage', { n: def.storage.slots }));
     out.push(`• <b>${t(`building.${kind}`)}</b> — ${t(`building.desc_${kind}`)}\n   ${facts.join(' · ')}`);
   }

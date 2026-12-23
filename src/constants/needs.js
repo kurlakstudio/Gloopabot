@@ -5,7 +5,8 @@
 const FATIGUE = Object.freeze({
   max: 100,
   perMinute: { work: 0.25, move: 0.15, fight: 1 },
-  sleepRecoveryPerHour: 20          // сон «где придётся»; убежище — слой 7
+  sleepRecoveryPerHour: 20,         // сон «где придётся»
+  shelterRecoveryPerHour: 30        // сон в убежище (GDD §3.5.1); у шалаша своё — shelter.sleepPerHour
 });
 
 // Переутомление (GDD §3.14.5): на смене спать нельзя — усталость растёт выше 100, до max.

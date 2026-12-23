@@ -151,6 +151,7 @@ describeDb('шалаш (PostgreSQL)', () => {
       s = await moveTo(A.slime, hut);
     }
     await activity.startSleep(s.id);
+    expect((await players.getSlime(database, s.id)).activity).toMatchObject({ type: 'sleep', shelter: true, minutes: 120 }); // 50 усталости при 25/ч
     {
       const bot = createFakeBot();
       registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
