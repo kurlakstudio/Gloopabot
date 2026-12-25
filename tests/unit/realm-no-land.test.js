@@ -55,3 +55,21 @@ describe('realmService.propose: страна нужна', () => {
     await expect(realmService.propose(db, 1, 1, 'invite')).rejects.toMatchObject({ code: 'self' });
   });
 });
+
+describe('realmService.propose: кто кому (баг 2026-12-23: союз отвечал сам предложивший)', () => {
+  beforeEach(() => { jest.clearAllMocks(); withRealm([1, 2]); });
+  const insertArgs = () => db.query.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO realm_invites'))[1];
+
+  test('союз: предложивший — vassal_house_id, адресат (отвечает) — liege_house_id', async () => {
+    await realmService.propose(db, 1, 2, 'alliance');
+    expect(insertArgs()).toEqual([1, 2, 'alliance']);
+  });
+
+  test('регрессия: присяга — from вассал; приглашение — from господин', async () => {
+    await realmService.propose(db, 1, 2, 'oath');
+    expect(insertArgs()).toEqual([1, 2, 'oath']);
+    jest.clearAllMocks();
+    await realmService.propose(db, 1, 2, 'invite');
+    expect(insertArgs()).toEqual([2, 1, 'invite']);
+  });
+});

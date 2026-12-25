@@ -7235,7 +7235,12 @@
     "finish_idle": "The selected slime is not busy — nothing to finish.",
     "finish_move": "The slime is on the move — use /admin_arrive.",
     "finish_fight": "The slime is fighting — a fight can’t be finished this way.",
-    "finish_dead": "The slime is dead — wait for it to revive."
+    "finish_dead": "The slime is dead — wait for it to revive.",
+    "ally_usage": "Usage: /admin_ally — the service house “🎯 Мишень” (given a country) offers your house an alliance; /admin_ally off — drop the alliance with the target and pending offers so you can offer it yourself. Your house needs a country (/admin_land on).",
+    "ally_no_realm": "Your house has no country — run /admin_land on first.",
+    "ally_no_land": "No unclaimed territories outside the starter zone — cannot give the target a country.",
+    "ally_offered": "House “{{house}}” offered your house an alliance. Open 👑 Realm — Accept / Decline are there.",
+    "ally_cleared": "No alliance with house “{{house}}” and no offers. Offer it yourself: 👑 Realm → “🤝 Ally with a house” → “{{house}}”."
   },
   "bot": {
     "description": "🟢 Gloopabot — a sandbox MMO in Telegram about a house of slimes.\n\nTeach your slime by hand: gathering, cooking, hunting, building. What it has mastered it does on its own, even while you are offline — and sends you funny digests about its day.\n\nA shared world with other players: trade, land and buildings, hiring, realms and wars. No NPCs — everything is done by players.\n\nPress “Start” and your first slime will be born.",
