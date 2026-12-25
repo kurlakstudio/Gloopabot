@@ -9,7 +9,7 @@ const items = require('../repositories/items');
 const events = require('../repositories/events');
 const world = require('../repositories/world');
 const houseService = require('./houseService');
-const { GEAR, WEAR_PER_USE } = require('../constants/equipment');
+const { GEAR, WEAR } = require('../constants/equipment');
 const { GATHERABLES } = require('../constants/gathering');
 
 class GearError extends Error {
@@ -19,9 +19,9 @@ class GearError extends Error {
   }
 }
 
-/** Износ за одно использование; сломалась — одно сообщение игроку (и в АФК: дальше она не действует). */
-async function wear(db, slime, worn) {
-  const broken = await items.wearItems(db, worn.map((i) => i.id), WEAR_PER_USE);
+/** Износ на amount (по умолчанию — за одно использование); сломалась — одно сообщение игроку (и в АФК: дальше она не действует). */
+async function wear(db, slime, worn, amount = WEAR.perUse) {
+  const broken = await items.wearItems(db, worn.map((i) => i.id), amount);
   if (!broken.length) return;
   const owner = await players.getSlimeOwner(db, slime.id);
   for (const it of broken) {

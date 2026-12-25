@@ -488,6 +488,10 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await post('scenario_share', { id: scId, replace: true })).body.result).toEqual({ id: kept.id, replaced: true });
       m = (await get('/api/afk')).body;
       expect(m.shared).toMatchObject({ max: 10, list: [{ id: kept.id, steps: [{ type: 'gather' }], slimes: [{ id: slime.id, status: 'replace' }] }] });
+      const noMoney = (await post('shared_apply', { id: kept.id, slimeIds: [slime.id] })).body;
+      expect(noMoney).toMatchObject({ error: 'shared_no_money', key: 'afk.error_shared_no_money' });
+      expect(m.shared).toMatchObject({ cost: 1, coin: 'coin_copper', have: 0 });
+      await require('../../src/repositories/treasury').add(database, slime.house_id, 'coin_copper', 1);
       expect((await post('shared_apply', { id: kept.id, slimeIds: [slime.id] })).body.result).toEqual({ applied: 1, locked: 0, skipped: 0 });
       expect((await post('shared_delete', { id: kept.id })).body.ok).toBe(true);
       m = (await get('/api/afk')).body;
@@ -611,6 +615,9 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       let b = (await get(`/api/house/building/${hutId}`)).body;
       expect(b).toMatchObject({ kind: 'hut', status: 'site', own: true, here: true, site: { pct: 0, builder: 0, need: [{ type: 'herbs', used: 0, stock: 0, total: 30, have: 30 }] }, storage: null, jobPost: null });
       expect(b.actions.map((a) => a.name)).toEqual(['building_name', 'site_deliver', 'site_cancel']);
+      // «Дела»: сдать материалы, не открывая «Землю» (пожелание P4).
+      expect((await get('/api/work')).body.actions.find((a) => a.name === 'site_deliver'))
+        .toMatchObject({ id: hutId, kind: 'hut', foreign: false, pct: 0, list: [{ type: 'herbs', n: 30 }] });
       expect((await post('site_deliver', { id: hutId, type: 'herbs', quantity: 10 })).body.result).toEqual({ moved: { herbs: 10 } });
       b = (await get(`/api/house/building/${hutId}`)).body;
       expect(b.site.need[0]).toMatchObject({ stock: 10, have: 20 });
@@ -619,6 +626,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await players.getSlime(database, slime.id)).activity.type).toBe('build');
       await post('stop');
       expect((await post('site_deliver', { id: hutId })).body.result).toEqual({ moved: { herbs: 20 } });
+      expect((await get('/api/work')).body.actions.some((a) => a.name === 'site_deliver')).toBe(false);
       expect((await post('site_deliver', { id: hutId })).body).toEqual({ error: 'nothing_needed', key: 'land.error_nothing_needed' });
       expect((await post('site_cancel', { id: hutId })).body.result).toEqual({ cancelled: true });
       expect((await post('site_cancel', { id: hutId })).body.key).toBe('land.error_not_site');
@@ -641,6 +649,14 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       b = (await get(`/api/house/building/${storageHut}`)).body;
       expect(b.storage.content).toEqual([expect.objectContaining({ typeKey: 'wood', quantity: 2 })]);
       expect((await post('storage_take', { storageId: storageHut, itemId: b.storage.content[0].id, quantity: 1 })).body.result).toMatchObject({ typeKey: 'wood', quantity: 1 });
+      // P5: выбросить и что принимать — действиями сайта.
+      expect((await post('storage_put', { storageId: storageHut, itemId: wood.id, quantity: 1 })).status).toBe(200);
+      b = (await get(`/api/house/building/${storageHut}`)).body;
+      expect(b.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['storage_discard', 'storage_accept']));
+      expect((await post('storage_discard', { storageId: storageHut, itemId: b.storage.content[0].id, quantity: 1 })).body.result).toEqual({ typeKey: 'wood', quantity: 1 });
+      expect((await post('storage_accept', { storageId: storageHut, typeKey: 'wood', accept: false })).body.result).toEqual({ refused: ['wood'] });
+      expect((await post('storage_put', { storageId: storageHut, itemId: wood.id, quantity: 1 })).status).toBe(409);
+      expect((await post('storage_accept', { storageId: storageHut, typeKey: 'wood', accept: true })).body.result).toEqual({ refused: [] });
       const all = await post('storage_put_all', { storageId: storageHut, mode: 'nofood' });
       expect(all.body.result.moved).toBeGreaterThan(0);
       b = (await get(`/api/house/building/${storageHut}`)).body;
@@ -810,6 +826,16 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await post('quest_fee', { coin: 'coin_copper', amount: 5 })).body.result).toEqual({ coin: 'coin_copper', amount: 5 });
       expect((await get('/api/trade')).body.quests.board.fee.amount).toBe(5);
       await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, homeCell.q, homeCell.r]);
+    });
+
+    test('/api/politics: рейтинги, карточка рода, поиск; без входа — 401; нет рода — 404', async () => {
+      expect((await request(app).get('/api/politics/ratings')).status).toBe(401);
+      expect((await get('/api/politics/ratings')).body).toEqual({ countries: expect.any(Array), houses: expect.any(Array) });
+      const card = (await get(`/api/politics/house/${house.id}`)).body;
+      expect(card).toMatchObject({ id: house.id, own: true, relation: 'own', offers: [], casus: [] });
+      expect((await get('/api/politics/house/999999')).status).toBe(404);
+      expect((await get('/api/politics/find?name=%D0%BD%D0%B5%D1%82%20%D1%82%D0%B0%D0%BA%D0%BE%D0%B3%D0%BE')).status).toBe(404);
+      expect((await post('realm_break', { houseId: 999999 })).body).toEqual({ error: 'not_allied', key: 'realm.error_not_allied' });
     });
 
     test('/api/realm: без земли — нет страны, присяга; ошибки ключами; отряд: позвать соседа; ПК в стартовой зоне закрыт', async () => {

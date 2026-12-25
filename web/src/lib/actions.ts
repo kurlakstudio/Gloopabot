@@ -62,13 +62,15 @@ export function actionLabel(t: T, a: Action): string {
       if (a.kind === 'hut') return t('land.btn_new_hut');
       if (a.kind === 'manor') return t('land.btn_new_manor');
       return `🏗 ${t(`building.${a.kind}`)}`;
-    case 'site_deliver': return t('land.btn_deliver');
+    case 'site_deliver': return a.kind ? t('work.btn_deliver', { kind: t(`building.${a.kind}`) }) + (a.list ? ` (${a.list.map((x) => `${t(`item.${x.type}`)} ×${x.n}`).join(', ')})` : '') : t('land.btn_deliver');
     case 'site_cancel': return t('land.btn_cancel');
     case 'build': return t('land.btn_build');
     case 'land_access': return t('land.btn_access');
     case 'land_pk': return t(a.forbidden ? 'pvp.btn_pk_allow' : 'pvp.btn_pk_forbid');
     case 'storage_take': return t('house.btn_take', { item: stackName(t, a.typeKey, a.quality), n: a.quantity ?? a.max });
     case 'storage_put': return `${stackName(t, a.typeKey, a.quality)} ×${a.quantity ?? a.max}`;
+    case 'storage_discard': return t('holdings.btn_discard');
+    case 'storage_accept': return `${a.accept ? '🚫' : '✅'} ${t(`item.${a.typeKey}`)}`;
     case 'storage_put_all': return t(a.mode === 'nofood' ? 'house.btn_put_all_but_food' : 'house.btn_put_all');
     case 'settle': return t('house.btn_settle');
     case 'evict': return `🚪 ${t('web.evict')}: ${a.residentName}`;
@@ -110,6 +112,7 @@ export function actionLabel(t: T, a: Action): string {
     case 'realm_propose': return t(a.kind === 'oath' ? 'realm.btn_oath' : a.kind === 'invite' ? 'realm.btn_invite' : 'realm.btn_alliance');
     case 'realm_respond': return t(a.accept === false ? 'realm.btn_decline' : 'realm.btn_accept');
     case 'realm_leave': return t('realm.btn_leave');
+    case 'realm_break': return t('politics.btn_break');
     case 'realm_release': return t('realm.btn_release', { house: a.houseName ?? t('common.house_nameless') });
     case 'realm_tax': return t('realm.btn_tax', { house: a.houseName ?? t('common.house_nameless'), rate: a.rate });
     case 'realm_name': return t('realm.btn_country_name');
@@ -214,7 +217,8 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'site_cancel': case 'build': case 'settle': case 'rent': body.id = a.id; break;
     case 'land_access': body.access = a.access; body.tollCoin = a.tollCoin; body.tollAmount = a.tollAmount; break;
     case 'land_pk': body.forbidden = a.forbidden; break;
-    case 'storage_take': case 'storage_put': body.storageId = a.storageId; body.itemId = a.itemId; body.quantity = a.quantity ?? null; break;
+    case 'storage_accept': body.storageId = a.storageId; body.typeKey = a.typeKey; body.accept = a.accept; break;
+    case 'storage_take': case 'storage_put': case 'storage_discard': body.storageId = a.storageId; body.itemId = a.itemId; body.quantity = a.quantity ?? null; break;
     case 'storage_put_all': body.storageId = a.storageId; body.mode = a.mode; break;
     case 'room_price': body.id = a.id; body.coin = a.coin; body.price = a.price; break;
     case 'job_open': body.buildingId = a.buildingId; break;
@@ -239,7 +243,8 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'quest_take': case 'quest_hand_in': case 'quest_cancel': body.id = a.id; break;
     case 'quest_post': body.template = a.template; body.target = a.target; body.n = a.n; body.quality = a.quality; body.coin = a.coin; body.amount = a.amount; body.days = a.days; body.repeats = a.repeats; break;
     case 'quest_fee': body.coin = a.coin; body.amount = a.amount; break;
-    case 'realm_propose': body.kind = a.kind; body.house = a.house ?? ''; break;
+    case 'realm_propose': body.kind = a.kind; if (a.houseId != null) body.houseId = a.houseId; else body.house = a.house ?? ''; break;
+    case 'realm_break': body.houseId = a.houseId; break;
     case 'realm_respond': body.id = a.id; body.accept = a.accept !== false; break;
     case 'realm_release': body.houseId = a.houseId; break;
     case 'realm_tax': body.houseId = a.houseId; body.rate = a.rate; break;
@@ -288,7 +293,9 @@ export function actionKey(a: Action): string {
     case 'reaction': return `reaction:${a.key}`;
     case 'slime_emoji': return `slime_emoji:${a.slimeId}`;
     case 'site_new': return `site_new:${a.kind}`;
-    case 'storage_take': case 'storage_put': return `${a.name}:${a.itemId}`;
+    case 'site_deliver': return a.kind ? `site_deliver:${a.id}` : 'site_deliver';
+    case 'storage_take': case 'storage_put': case 'storage_discard': return `${a.name}:${a.itemId}`;
+    case 'storage_accept': return `storage_accept:${a.typeKey}`;
     case 'storage_put_all': return `storage_put_all:${a.mode}`;
     case 'land_pk': return `land_pk:${a.forbidden}`;
     case 'job_open': return `job_open:${a.buildingId}`;
@@ -302,7 +309,7 @@ export function actionKey(a: Action): string {
     case 'trade_put_coins': return `trade_put_coins:${a.typeKey}:${a.quantity}`;
     case 'realm_propose': return `realm_propose:${a.kind}`;
     case 'realm_respond': case 'party_respond': return `${a.name}:${a.id}:${a.accept !== false}`;
-    case 'realm_release': case 'realm_tax': return `${a.name}:${a.houseId}`;
+    case 'realm_release': case 'realm_tax': case 'realm_break': return `${a.name}:${a.houseId}`;
     case 'war_call': return `war_call:${a.id}:${a.join !== false}`;
     case 'war_peace': return `war_peace:${a.warId}`;
     case 'pvp_turn': return `pvp_turn:${a.action}`;

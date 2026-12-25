@@ -13,6 +13,7 @@ const realmService = require('../services/realmService');
 const knowledgeService = require('../services/knowledgeService');
 const houseService = require('../services/houseService');
 const war = require('../services/warService');
+const politics = require('../services/politicsService');
 const party = require('../services/partyService');
 const { TAX } = require('../constants/realm');
 const { WAR, PARTY } = require('../constants/war');
@@ -56,8 +57,7 @@ async function realmOf(db, houseId) {
   for (const v of await realm.directVassals(db, houseId)) {
     vassals.push({ ...(await houseOf(db, v.id)), knight: !(await realm.ownsLand(db, v.id)), rate: Number(v.tax_rate) || 0 });
   }
-  const allies = [];
-  for (const id of await war.alliesOf(db, houseId)) allies.push(await houseOf(db, id));
+  const allies = (await politics.alliancesOf(db, houseId)).map((a) => ({ id: a.id, name: a.name, endingAt: iso(a.endingAt) }));
   const max = (await knowledgeService.has(db, houseId, 'tax_law')) ? SCIENCE.effects.taxMax.tax_law : SCIENCE.effects.taxMax.base;
   return { ...out, titles: [...titles, ...baronies.map((t) => ({ kind: 'barony', name: named(t.name_ru, t.name_en) }))], vassals, allies, taxRates: TAX.rates.filter((r) => r <= max) };
 }
@@ -154,6 +154,7 @@ function realmActions(slime, m, unlocked) {
       if (r.ruler) { a.push({ name: 'realm_name' }); a.push({ name: 'realm_propose', kind: 'oath' }); }
       if (r.hasTitle) a.push({ name: 'realm_propose', kind: 'invite' });
       a.push({ name: 'realm_propose', kind: 'alliance' });
+      for (const x of r.allies || []) if (!x.endingAt) a.push({ name: 'realm_break', houseId: x.id, houseName: x.name });
       for (const v of r.vassals) a.push(v.knight ? { name: 'realm_release', houseId: v.id, houseName: v.name } : { name: 'realm_tax', houseId: v.id, houseName: v.name, rate: v.rate });
     }
   }

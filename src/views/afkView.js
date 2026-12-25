@@ -15,7 +15,7 @@ const waypoints = require('../services/waypointService');
 const knowledgeService = require('../services/knowledgeService');
 const { questTitle } = require('../handlers/quest-view');
 const { translate } = require('../locales');
-const { PRESETS, SHARED_SCENARIOS_MAX, STEP_CHOICES, STOCK_CHOICES, TACTICS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, BED } = require('../constants/afk');
+const { PRESETS, SHARED_SCENARIOS_MAX, SHARE_COST, STEP_CHOICES, STOCK_CHOICES, TACTICS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, BED } = require('../constants/afk');
 const { sleepPlace } = require('../sim/bed');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
@@ -24,6 +24,7 @@ const { MARKET } = require('../constants/buildings');
 const { SETTLEMENT } = require('../constants/settlement');
 const { TRADE_GOODS, STORE_FOODS } = require('../sim/behaviorSteps');
 const { gotoTargetsOf } = require('./mapView');
+const treasury = require('../repositories/treasury');
 const sharedScenarios = require('../services/sharedScenarioService');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore } = require('./common');
 
@@ -104,7 +105,7 @@ async function sharedOf(db, houseId) {
   const names = await goTargetNames(db, list, houseId);
   const fits = await sharedScenarios.previewAll(db, houseId, list);
   return {
-    max: SHARED_SCENARIOS_MAX,
+    max: SHARED_SCENARIOS_MAX, cost: SHARE_COST.amount, coin: SHARE_COST.coin, have: await treasury.count(db, houseId, SHARE_COST.coin),
     list: list.map((sc) => ({
       id: sc.id, name: sc.name, repeat: Boolean(sc.refine?.repeat),
       steps: sc.steps.map((s) => ({ ...stepView(s, names, new Set()), locked: false })),

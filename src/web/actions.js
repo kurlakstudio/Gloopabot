@@ -86,13 +86,13 @@ const FEATURE_OF = Object.freeze({
   scenario_stop_hp: 'scenario_extras', scenario_seasons: 'scenario_extras', scenario_stock: 'scenario_extras', reaction: 'reactions', hold: 'hold',
   house_rename: 'slimes', slime_emoji: 'slimes', slime_new: 'slimes',
   site_new: 'land', site_deliver: 'land', site_cancel: 'land', build: 'land', land_access: 'land', land_pk: 'land',
-  storage_take: 'storage', storage_put: 'storage', storage_put_all: 'storage',
+  storage_take: 'storage', storage_put: 'storage', storage_put_all: 'storage', storage_discard: 'storage', storage_accept: 'storage',
   job_open: 'shift', job_terms: 'shift', job_order: 'shift', job_close: 'shift', job_apply: 'shift', job_decide: 'shift', job_hire_own: 'shift', job_fire: 'shift', job_quit: 'shift', shift: 'shift',
   market_buy: 'market', market_collect: 'market', market_take: 'market', market_list: 'market', market_commission: 'market',
   auction_bid: 'auction', auction_cancel: 'auction', auction_list: 'auction',
   trade_open: 'trade', trade_open_remote: 'trade', trade_put: 'trade', trade_put_inspiration: 'trade', trade_put_coins: 'trade', trade_take_back: 'trade', trade_confirm: 'trade', trade_cancel: 'trade',
   quest_take: 'quest_board', quest_hand_in: 'quests', quest_cancel: 'quest_board', quest_pickup: 'quest_board', quest_post: 'quest_board', quest_fee: 'quest_board',
-  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm',
+  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_break: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm',
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
@@ -346,6 +346,11 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
   Object.assign(handlers, {
     storage_take: (slime, body) => database.transaction((db) => houseService.takeFromStorage(db, slime, id(body.itemId, 'itemId'), qty(body), id(body.storageId, 'storageId'))),
     storage_put: (slime, body) => database.transaction((db) => houseService.putToStorage(db, slime, id(body.itemId, 'itemId'), qty(body), id(body.storageId, 'storageId'))),
+    // Издалека (GDD §4.4.2): выбросить и что склад принимает — как ho:dx / ho:at у бота.
+    storage_discard: (slime, body) => database.transaction((db) => houseService.discardFromStorage(db, slime, id(body.storageId, 'storageId'), id(body.itemId, 'itemId'), qty(body))),
+    storage_accept: (slime, body) => database.transaction(async (db) => ({
+      refused: await houseService.setStorageAccept(db, slime.house_id, id(body.storageId, 'storageId'), str(body.typeKey, 'typeKey'), Boolean(body.accept))
+    })),
     storage_put_all: (slime, body) => {
       const storageId = id(body.storageId, 'storageId');
       const nofood = body.mode === 'nofood';
@@ -358,7 +363,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
             await houseService.putToStorage(db, slime, it.id, it.quantity, storageId);
             moved++;
           } catch (err) {
-            if (err instanceof houseService.HouseError && ['full', 'only_kind'].includes(err.code)) { full = true; continue; } // места нет / не свой ресурс — остальное кладём
+            if (err instanceof houseService.HouseError && ['full', 'only_kind', 'refused'].includes(err.code)) { full = true; continue; } // места нет / не свой ресурс — остальное кладём
             throw err;
           }
         }
@@ -485,11 +490,13 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       const kind = str(body.kind, 'kind');
       if (!['oath', 'invite', 'alliance'].includes(kind)) throw new ActionError('bad_request', { param: 'kind' }, 400);
       return database.transaction(async (db) => {
-        const target = await realmRepo.houseByLabel(db, String(body.house ?? ''));
+        // Из карточки — по id рода, из формы — по имени.
+        const target = body.houseId != null ? id(body.houseId, 'houseId') : await realmRepo.houseByLabel(db, String(body.house ?? ''));
         return { id: Number((await realmService.propose(db, slime.house_id, target, kind)).id) };
       });
     },
     realm_respond: (slime, body) => database.transaction(async (db) => { await realmService.respond(db, slime.house_id, id(body.id, 'id'), Boolean(body.accept)); return { accepted: Boolean(body.accept) }; }),
+    realm_break: (slime, body) => database.transaction(async (db) => ({ endingAt: (await realmService.breakAlliance(db, slime.house_id, id(body.houseId, 'houseId'), new Date())).toISOString() })),
     realm_leave: (slime) => database.transaction(async (db) => { await realmService.leave(db, slime.house_id); return { left: true }; }),
     realm_release: (slime, body) => database.transaction(async (db) => { await realmService.release(db, slime.house_id, id(body.houseId, 'houseId')); return { released: true }; }),
     realm_tax: (slime, body) => {

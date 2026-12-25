@@ -13,6 +13,8 @@ const { registerAuctionHandlers } = require('../../src/handlers/auction-handlers
 const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
 const { ensurePlayer } = require('../../src/services/playerService');
 const realmService = require('../../src/services/realmService');
+const politics = require('../../src/services/politicsService');
+const war = require('../../src/services/warService');
 const landService = require('../../src/services/landService');
 const auction = require('../../src/services/auctionService');
 const realm = require('../../src/repositories/realm');
@@ -203,7 +205,7 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     const d = createCtx(A.userId);
     await bot.sendCallback(d, 'rl:o');
     expect(d.out.edits[0].text).toContain('нет страны');
-    expect(buttons(d.out.edits[0].extra)).toEqual(['rl:oath', 'm:slime']);
+    expect(buttons(d.out.edits[0].extra)).toEqual(['rl:oath', 'rl:rt:c', 'rl:f', 'm:slime']);
     await bot.sendCallback(d, 'rl:inv');
     expect(d.out.answers.at(-1)).toMatchObject({ show_alert: true });
     await own(outside[1].id, A.houseId);
@@ -336,7 +338,7 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     const k = createCtx(knight.userId);
     await bot.sendCallback(k, 'rl:o');
     expect(k.out.edits.at(-1).text).toContain('🛡 <b>Рыцарь</b>');
-    expect(buttons(k.out.edits.at(-1).extra)).toEqual(['rl:leave', 'm:slime']);
+    expect(buttons(k.out.edits.at(-1).extra)).toEqual(['rl:leave', 'rl:rt:c', 'rl:f', 'm:slime']);
     // Экран господина: рыцарь помечен, вместо налога — «Отпустить».
     const l = createCtx(liege.userId);
     await bot.sendCallback(l, 'rl:o');
@@ -454,6 +456,132 @@ describeDb('слой 9a: страны и аукцион (PostgreSQL)', () => {
     // «Союз заключён» — предложившему.
     const made = (await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'realm.alliance_made'")).rows;
     expect(made.map((o) => Number(o.chat_id))).toEqual([from.userId]);
+  });
+
+  /** Два рода со своими землями; allied — сразу в союзе. */
+  async function pair(allied = true) {
+    const x = await newHouse(); const y = await newHouse();
+    const { rows: free } = await database.query('SELECT id FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id DESC LIMIT 2');
+    await own(free[0].id, x.houseId); await own(free[1].id, y.houseId);
+    if (allied) await war.makeAlliance(database, x.houseId, y.houseId);
+    return { x, y, lands: free.map((f) => Number(f.id)) };
+  }
+  const allied = async (x, y) => (await war.alliesOf(database, x.houseId)).map(Number).includes(Number(y.houseId));
+  const HOUR = 60 * 60 * 1000;
+  const endEvents = async () => (await database.query("SELECT payload, due_at FROM scheduled_events WHERE type = $1 AND status = 'pending' ORDER BY id", [realmService.ALLIANCE_END_EVENT])).rows;
+
+  test('R2: расторжение союза — одной стороной, через 24 ч; второй узнаёт сразу; дважды и без союза — нельзя', async () => {
+    await database.query('DELETE FROM scheduled_events');
+    const { x, y } = await pair();
+    const now = clock.now();
+    await tx((db) => realmService.breakAlliance(db, x.houseId, y.houseId, now));
+    expect(await allied(x, y)).toBe(true); // 24 часа союз ещё действует
+    const told = (await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'realm.alliance_ending'")).rows;
+    expect(told.map((o) => Number(o.chat_id))).toEqual([y.userId]);
+    await expect(tx((db) => realmService.breakAlliance(db, y.houseId, x.houseId, now))).rejects.toMatchObject({ code: 'already_ending' });
+    const z = await newHouse();
+    await expect(tx((db) => realmService.breakAlliance(db, x.houseId, z.houseId, now))).rejects.toMatchObject({ code: 'not_allied' });
+    const [ev] = await endEvents();
+    expect(new Date(ev.due_at).getTime() - now.getTime()).toBe(24 * HOUR);
+    expect(await tx((db) => realmService.handleAllianceEnd(db, ev, new Date(now.getTime() + 23 * HOUR)))).toBe('cancelled');
+    expect(await tx((db) => realmService.handleAllianceEnd(db, ev, new Date(now.getTime() + 24 * HOUR)))).toBe('done');
+    expect(await allied(x, y)).toBe(false);
+    const ended = (await database.query("SELECT chat_id FROM outbox WHERE payload->>'key' = 'realm.alliance_ended'")).rows;
+    expect(ended.map((o) => Number(o.chat_id)).sort()).toEqual([x.userId, y.userId].sort());
+  });
+
+  test('R2: общая война — расторгнуть нельзя, начатое ждёт её конца; новый союз за 24 ч отменяет расторжение', async () => {
+    await database.query('DELETE FROM scheduled_events');
+    const { x, y, lands } = await pair();
+    const foe = await newHouse();
+    const now = clock.now();
+    const startWar = async () => {
+      const { rows: [w] } = await database.query(`INSERT INTO wars (attacker_house_id, defender_house_id, casus, target_territory_id, day, last_presence_at, started_at)
+        VALUES ($1, $2, 'title', $3, 1, $4, $4) RETURNING id`, [foe.houseId, x.houseId, lands[0], now]);
+      await database.query("INSERT INTO war_participants (war_id, house_id, side, role) VALUES ($1, $2, 'attacker', 'main'), ($1, $3, 'defender', 'main'), ($1, $4, 'defender', 'ally')", [w.id, foe.houseId, x.houseId, y.houseId]);
+      return w.id;
+    };
+    let id = await startWar();
+    await expect(tx((db) => realmService.breakAlliance(db, x.houseId, y.houseId, now))).rejects.toMatchObject({ code: 'common_war' });
+    await database.query("UPDATE wars SET status = 'ended' WHERE id = $1", [id]);
+    await tx((db) => realmService.breakAlliance(db, x.houseId, y.houseId, now));
+    id = await startWar();
+    const later = new Date(now.getTime() + 24 * HOUR);
+    const [ev] = await endEvents();
+    await tx((db) => realmService.handleAllianceEnd(db, ev, later));
+    expect(await allied(x, y)).toBe(true);
+    expect((await endEvents()).length).toBe(2); // перепроверка через час
+    await database.query("UPDATE wars SET status = 'ended' WHERE id = $1", [id]);
+    // Договорились заново — союз остаётся.
+    const inv = await tx((db) => realmService.propose(db, y.houseId, x.houseId, 'alliance'));
+    await tx((db) => realmService.respond(db, x.houseId, Number(inv.id), true));
+    expect(await tx((db) => realmService.handleAllianceEnd(db, ev, new Date(later.getTime() + HOUR)))).toBe('cancelled');
+    expect(await allied(x, y)).toBe(true);
+    await expect(tx((db) => realmService.propose(db, x.houseId, y.houseId, 'alliance'))).rejects.toMatchObject({ code: 'already_allied' });
+  });
+
+  test('R1, R3: рейтинг → карточка рода → союз из карточки; повтор не шлёт второе письмо; экран союзов и «Расторгнуть»', async () => {
+    const bot = createFakeBot();
+    registerRealmHandlers(bot, { database, currentSlime: async () => null });
+    const { x, y } = await pair(false);
+    const { rows: [extra] } = await database.query('SELECT id FROM territories WHERE NOT is_starter_zone AND owner_house_id IS NULL ORDER BY id DESC LIMIT 1');
+    await own(extra.id, y.houseId);
+    await database.query("UPDATE houses SET name = 'Сырники <1>', realm_name = 'Сырная' WHERE id = $1", [y.houseId]);
+    const c = createCtx(x.userId);
+    const last = () => c.out.edits.at(-1);
+
+    const r = await politics.ratings(database, x.houseId);
+    const at = (list, id) => list.findIndex((h) => (h.rulerId ?? h.id) === Number(id));
+    expect(at(r.countries, y.houseId)).toBeLessThan(at(r.countries, x.houseId));
+    expect(r.countries.find((k) => k.rulerId === Number(y.houseId))).toMatchObject({ name: 'Сырная', lands: 2, own: false });
+    expect(r.houses.find((h) => h.own)).toMatchObject({ id: Number(x.houseId), title: 'barony', lands: 1 });
+    await bot.sendCallback(c, 'rl:rt:h');
+    expect(last().text).toContain('Твоё место');
+
+    await bot.sendCallback(c, `rl:h:${y.houseId}:rh0`);
+    expect(last().text).toContain('род «Сырники &lt;1&gt;»');
+    expect(last().text).toContain('🟡');
+    expect(last().text).toContain('Земли — 2');
+    let kb = buttons(last().extra);
+    expect(kb).toEqual(expect.arrayContaining([`rl:p:alliance:${y.houseId}`, `rl:pq:oath:${y.houseId}`, `rl:p:invite:${y.houseId}`, `rl:c:${y.houseId}`]));
+    expect(kb.at(-1)).toBe('rl:rt:h:0');
+
+    await bot.sendCallback(c, `rl:p:alliance:${y.houseId}`);
+    expect(last().text).toContain('Ждём ответа: союз');
+    expect(buttons(last().extra)).not.toContain(`rl:p:alliance:${y.houseId}`);
+    await bot.sendCallback(c, `rl:p:alliance:${y.houseId}`);
+    expect(c.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    expect((await database.query("SELECT 1 FROM outbox WHERE payload->>'key' = 'realm.alliance_offer'")).rows).toHaveLength(1);
+
+    const [inv] = await realmService.pendingFor(database, y.houseId);
+    await tx((db) => realmService.respond(db, y.houseId, Number(inv.id), true));
+    await bot.sendCallback(c, 'rl:als');
+    expect(buttons(last().extra)).toEqual([`rl:h:${y.houseId}:als`, `rl:br:${y.houseId}`, 'rl:al', 'rl:o']);
+    await bot.sendCallback(c, `rl:br:${y.houseId}`);
+    expect(last().text).toContain('24 ч');
+    expect(buttons(last().extra)[0]).toBe(`rl:brok:${y.houseId}`);
+    await bot.sendCallback(c, `rl:brok:${y.houseId}`);
+    expect(last().text).toContain('расторгается');
+    expect(buttons(last().extra)).not.toContain(`rl:br:${y.houseId}`);
+
+    await bot.sendCallback(c, `rl:c:${y.houseId}`);
+    expect(last().text).toContain('Страна «Сырная»');
+    expect(last().text).toContain('Земель: 2');
+    expect(buttons(last().extra)[0]).toBe(`rl:h:${y.houseId}:c${y.houseId}`);
+
+    // Поиск по имени; свой род — без предложений.
+    await bot.sendCallback(c, 'rl:f');
+    await bot.sendText(c, 'сырники <1>');
+    expect(c.out.replies.at(-1).text).toContain('Сырники');
+    expect(await politics.houseCard(database, x.houseId, x.houseId)).toMatchObject({ own: true, relation: 'own', offers: [], casus: [] });
+    expect(await politics.houseCard(database, x.houseId, 999999)).toBeNull();
+    // Безземельный: ни союза, ни приглашения; страны у него нет.
+    const poor = await newHouse();
+    expect(await politics.houseCard(database, poor.houseId, y.houseId)).toMatchObject({ offers: ['oath'] });
+    expect(await politics.countryCard(database, x.houseId, poor.houseId)).toBeNull();
+    const p = createCtx(poor.userId);
+    await bot.sendCallback(p, 'rl:o');
+    expect(buttons(p.out.edits.at(-1).extra)).toEqual(expect.arrayContaining(['rl:rt:c', 'rl:f']));
   });
 
   test('/admin_ally: мишень со страной предлагает союз; off — снять; идемпотентно; без страны — подсказка; не админу — тишина', async () => {

@@ -339,6 +339,17 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return out;
   }
 
+  /** « · правит род «…»» — у страны с названием (GDD §15.5, K6); без названия род уже назван. */
+  const ruledBy = (ctx, r) => (r.house ? ` · ${ctx.t('map.realm_ruled', { house: escapeHtml(r.house) })}` : '');
+
+  /** Подпись под картой: своя страна, затем самые большие — «страна — род», до четырёх. */
+  function realmCaption(ctx, list) {
+    const sorted = [...list].sort((a, b) => b.own - a.own || b.cells.length - a.cells.length);
+    const out = sorted.slice(0, 4).map((r) => ctx.t('map.biome_realm_line', { name: escapeHtml(r.house ? `«${r.name}»` : r.name) }) + ruledBy(ctx, r));
+    if (sorted.length > 4) out.push(ctx.t('map.biome_realm_more', { n: sorted.length - 4 }));
+    return out;
+  }
+
   /**
    * Страны на карте биома словами (для незрячих): своя — «твоя земля», чужие — куда и сколько шагов
    * до ближайшей их клетки. Нет сервиса карты биома — пусто.
@@ -351,7 +362,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     for (const r of [...list].sort((a, b) => b.own - a.own)) {
       out.push(ctx.t(r.own ? 'a11y.realm_own' : 'a11y.realm_other', {
         name: escapeHtml(r.name), way: bearing(ctx.t, slime, nearest(r.cells))
-      }));
+      }) + ruledBy(ctx, r));
     }
     return out;
   }
@@ -427,7 +438,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       const list = biomePhoto?.territoriesAround ? await biomePhoto.territoriesAround(database, slime, ctx.lang) : [];
       return ['', ctx.t('map.area_around'), ...list.map((x) => ctx.t('map.area_territory', {
         name: escapeHtml(x.name), way: bearing(ctx.t, slime, x),
-        owner: x.own ? ctx.t('map.area_owner_own') : x.realm ? ctx.t('map.area_owner', { name: escapeHtml(x.realm) }) : ctx.t('map.area_owner_none')
+        owner: x.own ? ctx.t('map.area_owner_own') : x.realm ? ctx.t('map.area_owner', { name: escapeHtml(x.realm) }) + ruledBy(ctx, x) : ctx.t('map.area_owner_none')
       }))];
     };
     const keyboard = new InlineKeyboard();
@@ -464,6 +475,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const pick = (ru, en) => escapeHtml((lang === 'en' ? (en || ru) : (ru || en)) || '—');
     const biome = biomePhoto ? await biomePhoto.biomeName(database, lang) : '';
     const afkRoutes = biomePhoto?.afkRoutes ? await biomePhoto.afkRoutes(database, slime) : [];
+    const realmList = !ctx.accessible && biomePhoto?.realms ? await biomePhoto.realms(database, slime, lang) : [];
     const titleLand = ctx.accessible ? [] : await titleLines(ctx, slime);
     const text = [
       ctx.t('map.biome_title', { biome: escapeHtml(biome || '—') }),
@@ -477,7 +489,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       ...(ctx.accessible
         ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime)), ...(await titleLines(ctx, slime)), ...(await otherTitleLines(ctx, slime)), ...(await afkRouteLines(ctx, slime, afkRoutes))]
         : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'),
-          ...((biomePhoto?.realms && (await biomePhoto.realms(database, slime, lang)).length) ? [ctx.t('map.biome_realms')] : []),
+          ...(realmList.length ? [ctx.t('map.biome_realms'), ...realmCaption(ctx, realmList)] : []),
           ...(titleLand.length ? [...titleLand, ctx.t('map.biome_title_hint')] : []),
           ...(await otherTitleHint(ctx, slime)),
           ...(afkRoutes.length ? [ctx.t('map.biome_afk')] : []),

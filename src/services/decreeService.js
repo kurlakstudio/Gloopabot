@@ -9,6 +9,7 @@ const events = require('../repositories/events');
 const treasury = require('../repositories/treasury');
 const world = require('../repositories/world');
 const worldService = require('./worldService');
+const houseService = require('./houseService');
 const waypointService = require('./waypointService');
 const land = require('../repositories/land');
 const reserves = require('../repositories/reserves');
@@ -18,6 +19,7 @@ const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
 const gathering = require('../sim/gathering');
 const combatSim = require('../sim/combat');
+const equipment = require('../sim/equipment');
 const { DECREES } = require('../constants/decrees');
 const { BUILDINGS } = require('../constants/buildings');
 const { GATHERABLES } = require('../constants/gathering');
@@ -157,16 +159,39 @@ async function realmCells(db, houseId) {
   return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) }));
 }
 
+/**
+ * Ничья земля у границы страны (GDD §3.15.2, пожелание игроков 2026-12-25): не дальше DECREES.borderCells
+ * от своих клеток, без стартовой зоны и городов. Для указов «Еда» и «Стройматериалы».
+ */
+async function borderCells(db, cells) {
+  if (!cells.length) return [];
+  const n = DECREES.borderCells;
+  const near = new Set();
+  for (const c of cells) {
+    for (let dq = -n; dq <= n; dq++) for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) near.add(`${c.q + dq},${c.r + dr}`);
+  }
+  const span = (k) => cells.reduce(([lo, hi], c) => [Math.min(lo, c[k]), Math.max(hi, c[k])], [Infinity, -Infinity]);
+  const [q, r] = [span('q'), span('r')];
+  const { rows } = await db.query(
+    `SELECT c.q, c.r, c.terrain, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE t.owner_house_id IS NULL AND NOT t.is_starter_zone AND c.q BETWEEN $1 AND $2 AND c.r BETWEEN $3 AND $4
+        AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.kind = 'town_hall'
+                         AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected'))`,
+    [q[0] - n, q[1] + n, r[0] - n, r[1] + n]
+  );
+  return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) })).filter((c) => near.has(`${c.q},${c.r}`));
+}
+
 /** Клетки одной территории в формате realmCells (для стройки усадьбы на ничьей земле). */
 async function territoryCells(db, territoryId) {
   const { rows } = await db.query('SELECT q, r, terrain, territory_id FROM cells WHERE territory_id = $1', [territoryId]);
   return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) }));
 }
 
-/** Склады рода на земле страны («Склад», усадьба, шалаш — GDD §4.4.2) с содержимым: [{ id, q, r, counts }]. */
+/** Склады рода на земле страны («Склад», усадьба, шалаш — GDD §4.4.2) с содержимым: [{ id, q, r, slots, counts, tools, refused }]; tools — рабочие инструменты. */
 async function realmStorages(db, houseId, territoryIds) {
   const { rows } = await db.query(
-    `SELECT b.id, b.q, b.r FROM buildings b
+    `SELECT b.id, b.q, b.r, b.kind, b.house_id, b.refused FROM buildings b
       WHERE b.house_id = $1 AND b.kind IN ('storage', 'manor', 'hut') AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected')
         AND b.territory_id = ANY($2::int[]) ORDER BY b.id`,
     [houseId, territoryIds]
@@ -174,9 +199,11 @@ async function realmStorages(db, houseId, territoryIds) {
   const out = [];
   for (const b of rows) {
     const { rows: it } = await db.query(
-      "SELECT type_key, sum(quantity)::int AS n FROM items WHERE container_type = 'storage' AND container_id = $1 GROUP BY type_key", [b.id]
+      `SELECT type_key, sum(quantity)::int AS n, bool_or(durability > 0) AS works
+         FROM items WHERE container_type = 'storage' AND container_id = $1 GROUP BY type_key`, [b.id]
     );
-    out.push({ id: Number(b.id), q: Number(b.q), r: Number(b.r), counts: Object.fromEntries(it.map((x) => [x.type_key, x.n])) });
+    out.push({ id: Number(b.id), q: Number(b.q), r: Number(b.r), slots: await houseService.storageSlots(db, b), counts: Object.fromEntries(it.map((x) => [x.type_key, x.n])),
+      tools: it.filter((x) => x.works && GEAR[x.type_key]?.tool).map((x) => x.type_key), refused: b.refused || [] });
   }
   return out;
 }
@@ -191,6 +218,10 @@ async function houseStock(db, houseId) {
   );
   return Object.fromEntries(rows.map((r) => [r.type_key, r.n]));
 }
+
+/** Принимает ли склад вид вещей (GDD §4.4.2) — и ближайший к from склад, который принимает. */
+const accepts = (st, resource) => !st.refused.includes(resource);
+const storageFor = (w, resource, from) => w.storages.filter((st) => accepts(st, resource)).sort(near(from))[0] || null;
 
 const near = (from) => (a, b) => hex.distance(a, from) - hex.distance(b, from);
 
@@ -237,23 +268,82 @@ function currentResource(afkState, kind) {
   return id.split(':')[2] || null;
 }
 
+/** Сырьё, материалы и еда — то, что слайм по указу может сдать, освобождая сумку (не вещи, не книги, не хлам). */
+const CARGO = new Set([
+  ...Object.keys(GATHERABLES), ...Object.keys(FOODS),
+  ...Object.values(RECIPES).flatMap((r) => Object.keys(r.inputs)), ...Object.values(BUILDINGS).flatMap((b) => Object.keys(b.cost || {}))
+].filter((k) => !treasury.isCoin(k) && !GEAR[k]));
+
+/**
+ * Сумка полна — сначала разгрузиться (GDD §3.15.2, баг игрока 2026-12-25 «игнорит указ»): отнести сырьё и
+ * лишнюю еду на ближайший склад страны, где для них есть место. Нести некуда или нечего — null.
+ */
+function unloadPlan(kind, slime, w) {
+  const extra = Object.entries(w.counts).filter(([k, n]) => CARGO.has(k) && n > (FOODS[k] ? DECREES.unloadKeepFood : 0)).map(([k]) => k);
+  for (const st of w.storages.slice().sort(near(slime))) {
+    if (hex.distance(st, slime) > DECREES.maxCells) break;
+    let free = st.slots - Object.keys(st.counts).length;
+    const take = extra.filter((k) => accepts(st, k) && (st.counts[k] > 0 || free-- > 0));
+    if (!take.length) continue;
+    return scenario(`decree:${kind}:unload:${st.id}`, kind, [
+      { type: 'go', to: st },
+      ...take.map((resource) => ({ type: 'store', resource, ...(FOODS[resource] ? { keep: DECREES.unloadKeepFood } : {}) }))
+    ]);
+  }
+  return null;
+}
+
+/**
+ * Инструмент под тяжёлую добычу по указу «🪵 Стройматериалы» (GDD §3.15.3, пожелание игроков 2026-12-25): рабочего
+ * нет в руках — надеть из сумки, взять готовый со склада страны или сделать простой из того, что есть.
+ * Достать негде — null: слайм работает без инструмента. С грузом за инструментом не ходит.
+ */
+async function toolSteps(db, slime, w, resource) {
+  const { heavy, skill } = GATHERABLES[resource];
+  const recipe = DECREES.tools[skill];
+  if (!heavy || !recipe) return null;
+  if (equipment.hasToolFor(await items.listEquipped(db, slime.id), skill)) return null;
+  const equip = { type: 'equip', slot: 'tool', skill };
+  if (equipment.hasToolFor(await items.listInventory(db, slime.id), skill)) return { id: 'e', steps: [equip] };
+  const inputs = Object.entries(RECIPES[recipe].inputs);
+  const craft = [{ type: 'craft', recipe, until: { kind: 'times', n: 1 }, anySkill: true }, equip];
+  const going = String(w.afkState?.scenario_id || '').startsWith(`decree:materials:${resource}:tool:`); // уже собирает на инструмент
+  const loaded = !going && (w.counts[resource] || 0) > 0;
+  const reach = w.storages.filter((st) => hex.distance(st, slime) <= DECREES.maxCells).sort(near(slime));
+  const speed = (k) => GEAR[k].gatherSpeed?.[skill] ?? 1;
+  const ready = (st) => st.tools.filter((k) => GEAR[k].tool.skill === skill && w.fits(k)).sort((a, b) => speed(a) - speed(b))[0];
+  const shop = loaded ? null : reach.find(ready);
+  if (shop) return { id: `f:${shop.id}`, steps: [{ type: 'go', to: shop }, { type: 'fetch', resource: ready(shop), n: 1, working: true }, equip] };
+  if (inputs.every(([k, n]) => (w.counts[k] || 0) >= n)) return { id: 'c', steps: craft };
+  if (loaded) return null;
+  const lacks = inputs.filter(([k, n]) => (w.counts[k] || 0) < n);
+  if (!lacks.every(([k]) => w.fits(k))) return null;
+  const st = reach.find((x) => inputs.every(([k, n]) => (x.counts[k] || 0) + (w.counts[k] || 0) >= n));
+  if (!st) return null;
+  return { id: `s:${st.id}`, steps: [{ type: 'go', to: st }, ...inputs.map(([k, n]) => ({ type: 'fetch', resource: k, n })), ...craft] };
+}
+
 /** 🪵 Стройматериалы: то, чего на складах меньше всего из освоенного, — добыть и снести на склад. */
 async function materialsPlan(db, slime, w) {
   const mastered = DECREES.materials.filter((r) => masteredSkill(w.mastered, r));
   if (!mastered.length) return { skip: 'not_mastered' };
-  const able = mastered.filter(w.canCarry);
-  if (!able.length) return { skip: 'bag_full' };
-  const wanted = able.filter((r) => Number(w.stock[r] || 0) < DECREES.materialsGoal);
-  if (!wanted.length) return { skip: 'goal_reached' };
+  const short = mastered.filter((r) => Number(w.stock[r] || 0) < DECREES.materialsGoal);
+  if (!short.length) return { skip: 'goal_reached' };
   if (!w.storages.length) return { skip: 'no_storage' };
+  const welcome = short.filter((r) => w.storages.some((st) => accepts(st, r)));
+  if (!welcome.length) return { skip: 'storage_refused' };
+  const wanted = welcome.filter(w.canCarry);
+  if (!wanted.length) return unloadPlan('materials', slime, w) || { skip: 'bag_full' };
   const cur = currentResource(w.afkState, 'materials');
   const order = wanted.slice().sort((a, b) => Number(w.stock[a] || 0) - Number(w.stock[b] || 0));
   if (cur && wanted.includes(cur)) order.unshift(cur);
   let reason = 'no_place';
   for (const resource of [...new Set(order)]) {
-    const found = await gatherCell(db, w.cells, resource, slime, w.now);
+    const found = await gatherCell(db, w.gatherCells, resource, slime, w.now);
     if (!found.cell) { reason = found.reason; continue; }
-    const st = w.storages.slice().sort(near(found.cell))[0];
+    const st = storageFor(w, resource, found.cell);
+    const tool = await toolSteps(db, slime, w, resource);
+    if (tool) return scenario(`decree:materials:${resource}:tool:${tool.id}`, 'materials', tool.steps);
     return scenario(`decree:materials:${resource}:${found.cell.q},${found.cell.r}:${st.id}`, 'materials', [
       { type: 'go', to: found.cell },
       { type: 'gather', resource, until: { kind: 'full' } },
@@ -272,24 +362,29 @@ async function foodPlan(db, slime, w) {
   for (const k of recipes) for (const i of Object.keys(RECIPES[k].inputs)) sources.add(i);
   const mastered = [...sources].filter((r) => masteredSkill(w.mastered, r));
   if (!mastered.length) return { skip: 'not_mastered' };
-  const able = mastered.filter(w.canCarry);
-  if (!able.length) return { skip: 'bag_full' };
   if (foodTotal(w.stock) >= DECREES.foodGoal) return { skip: 'goal_reached' };
   if (!w.storages.length) return { skip: 'no_storage' };
+  // Нести есть куда: склад принимает сам ресурс или блюдо из него.
+  const outputs = (r) => [r, ...recipes.filter((k) => RECIPES[k].inputs[r]).map((k) => RECIPES[k].output)];
+  const placeFor = (r, from) => storageFor(w, r, from) || w.storages.filter((st) => outputs(r).some((k) => accepts(st, k))).sort(near(from))[0] || null;
+  const welcome = mastered.filter((r) => placeFor(r, slime));
+  if (!welcome.length) return { skip: 'storage_refused' };
+  const able = welcome.filter(w.canCarry);
+  if (!able.length) return unloadPlan('food', slime, w) || { skip: 'bag_full' };
   // Ближайшая клетка с чем-нибудь съестным; текущий ресурс — первым.
   const cur = currentResource(w.afkState, 'food');
   let best = null;
   let reason = 'no_place';
   for (const resource of able) {
-    const found = await gatherCell(db, w.cells, resource, slime, w.now);
+    const found = await gatherCell(db, w.gatherCells, resource, slime, w.now);
     if (!found.cell) { if (found.reason === 'too_far') reason = 'too_far'; continue; }
     const d = hex.distance(found.cell, slime) - (resource === cur ? 0.5 : 0);
     if (!best || d < best.d) best = { resource, cell: found.cell, d };
   }
   if (!best) return { skip: reason };
-  const st = w.storages.slice().sort(near(best.cell))[0];
+  const st = placeFor(best.resource, best.cell);
   const usable = recipes.filter((k) => RECIPES[k].inputs[best.resource]);
-  const stored = new Set([...usable.map((k) => RECIPES[k].output), best.resource]);
+  const stored = new Set([...usable.map((k) => RECIPES[k].output), best.resource].filter((k) => accepts(st, k)));
   return scenario(`decree:food:${best.resource}:${best.cell.q},${best.cell.r}:${st.id}`, 'food', [
     { type: 'go', to: best.cell },
     { type: 'gather', resource: best.resource, until: { kind: 'full' } },
@@ -317,7 +412,7 @@ async function buildPlan(db, slime, w) {
   if (!sites.length) return { skip: inRealm.length ? 'paused_sites' : 'no_sites' };
   // Причина пропуска по всем стройкам — самая полезная игроку, а не последней в списке
   // (проверка стенда 2026-12-18: у рода три стройки).
-  const RANK = ['too_far', 'nothing_to_do', 'not_mastered', 'builder_skill'];
+  const RANK = ['too_far', 'nothing_to_do', 'not_mastered', 'builder_skill', 'bag_full'];
   let reason = 'too_far';
   const why = (r) => { if (RANK.indexOf(r) > RANK.indexOf(reason)) reason = r; };
   // Строить берётся только тот, у кого хватает практики для этой постройки (баг 2026-12-18:
@@ -340,6 +435,13 @@ async function buildPlan(db, slime, w) {
     const needed = Object.entries(need).filter(([, n]) => n > 0);
     if (!needed.length) {
       why(!hasStock ? 'nothing_to_do' : w.mastered.has('construction') ? 'builder_skill' : 'not_mastered');
+      continue;
+    }
+    // Нужное некуда положить — сначала разгрузиться.
+    if (!needed.some(([k]) => w.fits(k))) {
+      const unload = unloadPlan('build', slime, w);
+      if (unload) return unload;
+      why('bag_full');
       continue;
     }
     // Со складов рода: ближайший склад, где есть хоть что-то нужное.
@@ -502,10 +604,10 @@ async function bossPlan(db, slime, w) {
   ]);
 }
 
-/** Земля страны рода для указа: клетки, склады с содержимым, запас — общие для всех слаймов рода. */
-async function realmLandOf(db, houseId) {
+/** Земля страны рода для указа kind: клетки (border — ничьи у границы), склады с содержимым, запас — общие для слаймов рода. */
+async function realmLandOf(db, houseId, kind) {
   const cells = await realmCells(db, houseId);
-  return { cells, storages: await realmStorages(db, houseId, [...new Set(cells.map((c) => c.territory_id))]), stock: await houseStock(db, houseId) };
+  return { cells, border: ['food', 'materials'].includes(kind) ? await borderCells(db, cells) : [], storages: await realmStorages(db, houseId, [...new Set(cells.map((c) => c.territory_id))]), stock: await houseStock(db, houseId) };
 }
 
 /** Что умеет и несёт слайм — для planFor. */
@@ -522,7 +624,7 @@ async function carryOf(db, slime) {
  */
 async function previewFor(db, houseId, kind, now = new Date()) {
   const { inspirationActive } = require('./afkService');
-  const realmLand = kind === 'rally' ? null : await realmLandOf(db, houseId);
+  const realmLand = kind === 'rally' ? null : await realmLandOf(db, houseId, kind);
   const out = [];
   for (const slime of await players.listSlimesOfHouse(db, houseId)) {
     const add = (status, reason = null) => out.push({ slime, status, reason });
@@ -561,7 +663,7 @@ async function joinFree(db, houseId, kind, now = new Date()) {
 /**
  * Что делать слайму по указу рода (GDD §3.15). @returns {null — указа нет |
  *   { kind, skip: reason } | { kind, rally: {q,r} } | { kind, scenario, targets }}
- * reason: exempt | not_mastered | builder_skill | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | paused_sites | nothing_to_do
+ * reason: exempt | not_mastered | builder_skill | bag_full | storage_refused | goal_reached | no_storage | no_place | too_far | no_sites | paused_sites | nothing_to_do
  *   | no_bosses | raid_novice | no_gear | no_food («🐉 Боссы»)
  * decree — указ для примерки до издания ({ kind, point }), realmLand — готовая земля страны (realmLandOf).
  * canCarry(resource) — влезет ли в сумку ещё единица (иначе слайм ходил бы впустую туда-обратно).
@@ -571,9 +673,9 @@ async function planFor(db, slime, { mastered, counts = {}, afkState = null, now 
   if (!d) return null;
   if (slime.decree_exempt) return { kind: d.kind, skip: 'exempt' };
   if (d.kind === 'rally') return d.point ? { kind: 'rally', rally: d.point } : null;
-  const { cells, storages, stock } = realmLand || await realmLandOf(db, slime.house_id);
+  const { cells, border, storages, stock } = realmLand || await realmLandOf(db, slime.house_id, d.kind);
   const w = {
-    mastered, counts, afkState, now, cells,
+    mastered, counts, afkState, now, cells, gatherCells: cells.concat(border),
     canCarry: (r) => (counts[r] || 0) > 0 || canCarry(r), // уже несёт — сначала отнесёт на склад
     fits: canCarry, storages, stock
   };

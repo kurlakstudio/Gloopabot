@@ -32,7 +32,7 @@ async function biomeView(db, { user, house }, slimeId, { biome, lang = 'ru', now
   }
   if (biome) {
     out.house = (await biome.houseMarks(db, slime)).counts;
-    out.realms = (await biome.realms(db, slime, lang)).map((r) => ({ rulerId: r.rulerId, name: r.name, own: Boolean(r.own), color: r.color.hex, cells: r.cells.length }));
+    out.realms = (await biome.realms(db, slime, lang)).map((r) => ({ rulerId: r.rulerId, name: r.name, house: r.house ?? null, own: Boolean(r.own), color: r.color.hex, cells: r.cells.length }));
     out.titles = (await biome.titleLands(db, slime, lang)).map((x) => ({ kind: x.kind, name: x.name, held: x.held, total: x.total }));
     out.otherTitles = (await biome.otherTitles(db, slime, lang)).map((x) => ({ kind: x.kind, title: x.title, house: x.house }));
     out.afkRoutes = (await biome.afkRoutes(db, slime)).map((a) => ({ slimeId: a.slimeId, name: a.name, color: a.color, loop: a.loop, stops: a.stops.length }));
@@ -46,7 +46,7 @@ async function guestBiomeView(db, { biome, lang = 'ru' } = {}) {
   const realms = await biome.realms(db, { house_id: null, q: 0, r: 0 }, lang);
   return {
     biome: await biomeNames(db, biome),
-    realms: realms.map((r) => ({ rulerId: r.rulerId, name: r.name, own: false, color: r.color.hex, cells: r.cells.length }))
+    realms: realms.map((r) => ({ rulerId: r.rulerId, name: r.name, house: r.house ?? null, own: false, color: r.color.hex, cells: r.cells.length }))
   };
 }
 

@@ -382,7 +382,7 @@ function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, err
       )}
       {here.buildings.map((b) => (
         <div key={b.id} className="world-row">
-          <span>🏠 {t(`building.${b.kind}`)}{b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} · {b.own ? t('slimes.house_own') : t('a11y.theirs')}</span>
+          <span>🏠 {t(`building.${b.kind}`)}{b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} · {b.own ? t('slimes.house_own') : `${b.relation ? `${RELATION_DOT[b.relation]} ` : ''}${t(b.relation === 'ally' || b.relation === 'enemy' ? `a11y.building_${b.relation}` : 'a11y.theirs')}`}</span>
           {onOpenBuilding && <button type="button" className="btn small" onClick={() => onOpenBuilding(b.id)}>{t('web.world_open')}</button>}
           {b.attention.map((a) => <span key={a} className="world-att">{ATTENTION[a]?.icon} {t(`web.att_${a}`)}</span>)}
         </div>

@@ -128,7 +128,6 @@ describeDb('дорога домой и «Стоять здесь» (PostgreSQL)'
     expect(labels[0].text).toMatch(/^🏠 Домой и спать: .+ · 2 кл\. · ~0:\d\d ч$/);
     expect(await bedService.noteWeary(database, slime.id, clock.now())).toBe(false); // повтора нет
 
-    await expect(s.movement.startMove(slime.id, at[3])).rejects.toMatchObject({ code: 'exhausted' }); // просто идти — нельзя
     await s.movement.goToBed(slime.id, 'home');
     me = await get(slime);
     expect(me.activity).toMatchObject({ type: 'move', weary: true, bed: {} });
@@ -144,6 +143,55 @@ describeDb('дорога домой и «Стоять здесь» (PostgreSQL)'
     me = await get(slime);
     expect(Number(me.fatigue)).toBe(0);
     expect(me.rested_until).not.toBeNull();
+  });
+
+  test('последние силы на любую цель: шаг вдвое дольше, 6 клеток на всё время до сна; потом — только в постель', async () => {
+    const slime = await newSlime(at[3], 100);
+    await settle(slime, await building(slime, 'hut', at[0]));
+    const far = await newSlime(at[7], 100);
+    await expect(s.movement.startMove(far.id, at[0])).rejects.toMatchObject({ code: 'too_far' }); // 7 клеток
+    await s.movement.startMove(slime.id, at[0]);
+    let me = await get(slime);
+    expect(me.activity).toMatchObject({ type: 'move', weary: true });
+    expect(new Date(me.activity.next_at) - new Date(me.activity.step_at)).toBeGreaterThanOrEqual(18 * MIN);
+    await run(120);
+    me = await get(slime);
+    expect(me).toMatchObject({ q: at[0].q, r: at[0].r, activity: null }); // дошёл, но не лёг — шёл не спать
+    expect(Number(me.fatigue)).toBe(103);
+    await s.movement.startMove(slime.id, at[3]);
+    await run(120);
+    me = await get(slime);
+    expect(Number(me.fatigue)).toBe(106);
+    await expect(s.movement.startMove(slime.id, at[0])).rejects.toMatchObject({ code: 'exhausted' }); // запас вышел
+    await s.movement.goToBed(slime.id, 'home');
+    await run(90);
+    expect((await get(slime)).activity).toMatchObject({ type: 'sleep', shelter: true });
+    await run(6 * 60);
+    expect(Number((await get(slime)).fatigue)).toBe(0);
+  });
+
+  test('в АФК без сил просто так не идёт', async () => {
+    const slime = await newSlime(at[3], 100);
+    await database.query('UPDATE slimes SET afk = true WHERE id = $1', [slime.id]);
+    await expect(s.movement.startMove(slime.id, at[2])).rejects.toMatchObject({ code: 'exhausted' });
+    await database.query('UPDATE slimes SET afk = false WHERE id = $1', [slime.id]);
+  });
+
+  test('после сна самоиграйка — через 15 минут, после других дел — через час', async () => {
+    setup(new Date()); // last_busy_at пишет база
+    const slime = await newSlime(at[3], 10);
+    await database.query("UPDATE slimes SET last_busy_at = now() + interval '1 day' WHERE id <> $1", [slime.id]); // слаймы других тестов
+    const since = async () => (await get(slime)).autoplay_since;
+    await players.touchBusy(database, slime.id);
+    await s.afk.autoplayTick(new Date(Date.now() + 16 * MIN));
+    expect(await since()).toBeNull();
+    await database.transaction(async (db) => bedService.beginSleep(db, await players.getSlime(db, slime.id, { forUpdate: true }), clock.now()));
+    await run(5 * 60);
+    expect((await get(slime)).activity).toBeNull();
+    await s.afk.autoplayTick(new Date(Date.now() + 14 * MIN));
+    expect(await since()).toBeNull();
+    await s.afk.autoplayTick(new Date(Date.now() + 16 * MIN));
+    expect(await since()).not.toBeNull();
   });
 
   test('без сил дальше 6 клеток — кнопки нет; «Стоп» отменяет и путь, и сон', async () => {

@@ -849,9 +849,35 @@ function drawObject(ctx, o) {
 }
 
 /** Полоска здоровья босса и запас дичи под монстром — поверх всех объектов. */
+// Цвет отношения (GDD §15.5) — те же, что у чужих слаймов.
+const RELATION_COLORS = { ally: '#4cc35a', stranger: '#f5cf3a', enemy: '#d8342c' };
+
+/** Флажок у чужой постройки: древко от (x, y) вверх на height и вымпел цвета отношения. */
+function drawRelationFlag(ctx, x, y, height, color) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#3b2a1a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - height);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y - height);
+  ctx.lineTo(x + height * 0.6, y - height * 0.78);
+  ctx.lineTo(x, y - height * 0.56);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawObjectBars(ctx, o) {
   // Слой top рисует полоски без drawObject — высоту фигуры берёт сам (молодой босс без своей картинки — ×0.7).
   const h = o.barH || (o.type === 'boss' || o.type === 'monster' ? objectSprite(o).h : o.size);
+  if (o.type === 'building' && o.relation) drawRelationFlag(ctx, o.x + h * 0.36, o.y - h * 0.1, h * 0.45, RELATION_COLORS[o.relation]);
   if (o.type === 'boss' && o.maxHp > 0) drawHpBar(ctx, o.x, o.y - h - 8, Math.max(60, h * 0.8), o.hp / o.maxHp);
   if (o.type === 'monster' && o.reserve) drawReserveBar(ctx, o.x, o.y + h * 0.13 + 8, o.reserve);
 }

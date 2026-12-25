@@ -6,13 +6,13 @@
 const realm = require('../repositories/realm');
 const land = require('../repositories/land');
 const events = require('../repositories/events');
-const { TAX } = require('../constants/realm');
+const { TAX, ALLIANCE } = require('../constants/realm');
 const { SCIENCE } = require('../constants/science');
 
 class RealmError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // not_found | self | has_liege | cycle | not_pending | not_yours | not_vassal | bad_rate | no_realm | target_no_realm
+    this.code = code; // not_found | self | has_liege | cycle | not_pending | not_yours | not_vassal | bad_rate | already_sent | already_allied | not_allied | already_ending | common_war | no_realm | target_no_realm
   }
 }
 
@@ -44,6 +44,15 @@ async function propose(db, fromHouseId, toHouseId, kind) {
   // рыцарь и безземельный род вассалов не держат.
   if (kind === 'invite' && !(await realm.hasTitle(db, fromHouseId))) throw new RealmError('no_title');
   if (kind === 'oath' && !(await realm.hasTitle(db, toHouseId))) throw new RealmError('target_no_title');
+  if (kind === 'alliance') {
+    const a = await allianceOf(db, fromHouseId, toHouseId);
+    if (a && !a.ending_at) throw new RealmError('already_allied');
+  }
+  // То же предложение уже ждёт ответа — второе письмо адресату не нужно.
+  const { rows: same } = await db.query(
+    "SELECT 1 FROM realm_invites WHERE status = 'pending' AND kind = $3 AND vassal_house_id = $1 AND liege_house_id = $2 LIMIT 1", [vassal, liege, kind]
+  );
+  if (same.length) throw new RealmError('already_sent');
   const { rows: [inv] } = await db.query(
     'INSERT INTO realm_invites (vassal_house_id, liege_house_id, kind) VALUES ($1, $2, $3) RETURNING *',
     [vassal, liege, kind]
@@ -73,7 +82,8 @@ async function respond(db, houseId, inviteId, accept) {
   }
   if (inv.kind === 'alliance') {
     const [x, y] = [inv.vassal_house_id, inv.liege_house_id].sort((m, n) => m - n);
-    await db.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [x, y]);
+    // Союз на расторжении по обоюдному согласию остаётся в силе.
+    await db.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2) ON CONFLICT (a_house_id, b_house_id) DO UPDATE SET ending_at = NULL', [x, y]);
     await db.query("UPDATE realm_invites SET status = 'accepted' WHERE id = $1", [inv.id]);
     await notifyHouse(db, inv.vassal_house_id, 'realm.alliance_made', { by: await realm.houseLabelParam(db, houseId) });
     await require('./worldFeedService').onAlliance(db, inv.vassal_house_id, inv.liege_house_id);
@@ -97,6 +107,56 @@ async function respond(db, houseId, inviteId, accept) {
   const other = inv.kind === 'oath' ? inv.vassal_house_id : inv.liege_house_id;
   await notifyHouse(db, other, 'realm.accepted', { by: await realm.houseLabelParam(db, houseId) });
   return true;
+}
+
+const ALLIANCE_END_EVENT = 'realm.alliance_end';
+const HOUR = 60 * 60 * 1000;
+
+async function allianceOf(db, a, b, { forUpdate = false } = {}) {
+  const { rows } = await db.query(
+    `SELECT * FROM alliances WHERE a_house_id = $1 AND b_house_id = $2${forUpdate ? ' FOR UPDATE' : ''}`, [a, b].map(Number).sort((m, n) => m - n)
+  );
+  return rows[0] || null;
+}
+
+/** Воюют ли роды сейчас на одной стороне одной войны. */
+async function commonWar(db, a, b) {
+  const { rows } = await db.query(
+    `SELECT 1 FROM war_participants x JOIN war_participants y ON y.war_id = x.war_id AND y.side = x.side JOIN wars w ON w.id = x.war_id
+      WHERE w.status = 'active' AND x.house_id = $1 AND y.house_id = $2 LIMIT 1`, [a, b]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Расторгнуть союз (GDD §3.8.5, решение владельца 2026-12-25): решает одна сторона, союз кончается
+ * через ALLIANCE.endHours; во время общей войны нельзя. @returns {Date} когда кончится
+ */
+async function breakAlliance(db, houseId, otherId, now) {
+  const a = await allianceOf(db, houseId, otherId, { forUpdate: true });
+  if (!a) throw new RealmError('not_allied');
+  if (a.ending_at) throw new RealmError('already_ending');
+  if (await commonWar(db, houseId, otherId)) throw new RealmError('common_war');
+  const at = new Date(now.getTime() + ALLIANCE.endHours * HOUR);
+  await db.query('UPDATE alliances SET ending_at = $3 WHERE a_house_id = $1 AND b_house_id = $2', [a.a_house_id, a.b_house_id, at]);
+  await events.scheduleEvent(db, { type: ALLIANCE_END_EVENT, dueAt: at, payload: { a: a.a_house_id, b: a.b_house_id } });
+  await notifyHouse(db, otherId, 'realm.alliance_ending', { by: await realm.houseLabelParam(db, houseId), hours: ALLIANCE.endHours });
+  return at;
+}
+
+/** Срок расторжения вышел. Союз восстановлен — ничего; идёт общая война — ждём её конца. */
+async function handleAllianceEnd(db, event, now) {
+  const { a, b } = event.payload;
+  const al = await allianceOf(db, a, b, { forUpdate: true });
+  if (!al?.ending_at || new Date(al.ending_at) > now) return 'cancelled';
+  if (await commonWar(db, a, b)) {
+    await events.scheduleEvent(db, { type: ALLIANCE_END_EVENT, dueAt: new Date(now.getTime() + HOUR), payload: { a, b } });
+    return 'done';
+  }
+  await db.query('DELETE FROM alliances WHERE a_house_id = $1 AND b_house_id = $2', [a, b]);
+  await notifyHouse(db, a, 'realm.alliance_ended', { house: await realm.houseLabelParam(db, b) });
+  await notifyHouse(db, b, 'realm.alliance_ended', { house: await realm.houseLabelParam(db, a) });
+  return 'done';
 }
 
 /**
@@ -188,5 +248,5 @@ async function releaseVassals(db, houseId) {
 }
 
 module.exports = {
-  RealmError, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
+  RealmError, ALLIANCE_END_EVENT, breakAlliance, handleAllianceEnd, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
 };

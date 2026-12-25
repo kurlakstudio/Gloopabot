@@ -321,3 +321,61 @@ describe('ступень «Работа» (GDD §3.14.6)', () => {
     expect(behavior.decide(w)).toMatchObject({ action: { type: 'move', toWork: true }, state: null });
   });
 });
+
+describe('дело не началось и разгрузка (баги игроков 2026-12-25)', () => {
+  const two = { scenarios: [scenario([{ type: 'gather', resource: 'berries', until: { kind: 'full' } }]), scenario([{ type: 'gather', resource: 'herbs', until: { kind: 'full' } }], {}, { id: 's2' })] };
+
+  test('failed — сценарий пропускается, scenarioId говорит, чьё это действие', () => {
+    expect(behavior.decide(world({ behavior: two }))).toMatchObject({ action: { resource: 'berries' }, scenarioId: 's1' });
+    expect(behavior.decide(world({ behavior: two, failed: new Set(['s1']) }))).toMatchObject({ action: { resource: 'herbs' }, scenarioId: 's2' });
+    const none = behavior.decide(world({ behavior: two, failed: new Set(['s1', 's2']) }));
+    expect(none.action).toEqual({ type: 'wait', minutes: AFK.idleRecheckMinutes });
+    expect(none.scenarioId).toBeUndefined();
+  });
+
+  test('сон посреди сценария — не действие сценария', () => {
+    const r = behavior.decide(world({ behavior: two, fatigue: AFK.sleepAtFatigue, afkState: { scenario_id: 's1', step: 0, started: 1 } }));
+    expect(r.action.type).toBe('sleep');
+    expect(r.scenarioId).toBeUndefined();
+  });
+
+  test('«Отнести» с keep: лишнее есть — несёт, нет — шаг выполнен; без keep — как раньше', () => {
+    const go = (quantity, keep) => behavior.decide(world({
+      behavior: { scenarios: [] }, here: { storage: { counts: {} } }, inventory: [{ id: 1, type_key: 'berries', quantity }], counts: { berries: quantity },
+      decree: { kind: 'food', scenario: { id: 'decree:food:unload:1', name: 'x', enabled: true, steps: [{ type: 'store', resource: 'berries', ...(keep ? { keep } : {}) }], refine: { repeat: true } } }
+    })).action;
+    expect(go(10, 3)).toEqual({ type: 'store', resource: 'berries', keep: 3 });
+    expect(go(3, 3).type).toBe('wait');
+    expect(go(3)).toEqual({ type: 'store', resource: 'berries' });
+  });
+});
+
+describe('склад не принимает вид и инструмент по указу (GDD §4.4.2, §3.15.3)', () => {
+  const run = (step, over) => behavior.decide(world({
+    decree: { kind: 'materials', scenario: { id: 'decree:materials:wood:tool:x', name: 'x', enabled: true, steps: [step], refine: { repeat: true } } }, ...over
+  }));
+  const bag = (...keys) => keys.map(([type_key, quantity, durability = null], i) => ({ id: i + 1, type_key, quantity, quality: 3, durability }));
+
+  test('«положить всё»: непринимаемое пропускает — кладёт, пока есть что ещё', () => {
+    const here = { storage: { id: 1, counts: {}, foods: [], refused: ['herbs'] } };
+    const own = (inventory, resource) => behavior.decide(world({
+      here, inventory, counts: Object.fromEntries(inventory.map((i) => [i.type_key, i.quantity])),
+      behavior: { scenarios: [{ id: 's1', name: 'Склад', enabled: true, steps: [{ type: 'store', resource }] }] }
+    }));
+    expect(own(bag(['herbs', 5], ['stone', 2]), 'all').action).toMatchObject({ type: 'store', resource: 'all' });
+    expect(own(bag(['herbs', 5]), 'all').action?.type).not.toBe('store');
+    expect(own(bag(['herbs', 5]), 'herbs').note).toMatchObject({ key: 'afk.fail_storage_refused', params: { item: 'herbs' } });
+  });
+
+  test('взять рабочий инструмент: сломанный в сумке не в счёт', () => {
+    const here = { storage: { id: 1, counts: { stone_axe: 1 }, foods: [] } };
+    const step = { type: 'fetch', resource: 'stone_axe', n: 1, working: true };
+    expect(run(step, { here, inventory: bag(['stone_axe', 1, 0]), counts: { stone_axe: 1 } }).action).toEqual(step);
+    expect(run(step, { here, inventory: bag(['stone_axe', 1, 9]), counts: { stone_axe: 1 } }).action?.type).not.toBe('fetch');
+  });
+
+  test('надеть инструмент под навык: для дерева — топор, а не кирку', () => {
+    const inventory = bag(['copper_pick', 1, 50], ['stone_axe', 1, 9]);
+    expect(run({ type: 'equip', slot: 'tool', skill: 'woodcutting' }, { inventory, counts: { copper_pick: 1, stone_axe: 1 } }).action).toMatchObject({ type: 'equip', itemId: 2 });
+  });
+});

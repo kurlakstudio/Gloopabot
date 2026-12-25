@@ -2,7 +2,7 @@
 
 // Эффекты надетого снаряжения (GDD §3.13). equipped — список надетых предметов {type_key, durability}.
 
-const { GEAR, GEAR_QUALITY, REPAIR } = require('../constants/equipment');
+const { GEAR, GEAR_QUALITY, WEAR, REPAIR } = require('../constants/equipment');
 
 const round2 = (n) => Math.round(n * 100) / 100;
 /** Множители качества; без качества — как у ⚪. */
@@ -120,6 +120,11 @@ function itemsWornBy(equipped, { gatherSkill = null, combat = false, move = fals
   });
 }
 
+/** Износ инструмента и одежды сборщика за одну добычу длиной minutes игровых минут (GDD §3.13.1). */
+function gatherWear(minutes) {
+  return Math.min(WEAR.perUse, Math.round((Number(minutes) / WEAR.gatherMinutes) * 1000) / 1000);
+}
+
 /** Максимум без учёта качества: каждая починка снижает его (attrs.max_durability). */
 function baseDurability(item) {
   return Number(item.attrs?.max_durability ?? GEAR[item.type_key].durability);
@@ -152,4 +157,4 @@ function repairPlan(item) {
   };
 }
 
-module.exports = { effects, fullDurability, power, hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };
+module.exports = { effects, fullDurability, power, hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, gatherWear, maxDurability, repairPlan };

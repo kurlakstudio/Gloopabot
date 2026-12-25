@@ -1,7 +1,7 @@
 'use strict';
 
 // Дорога домой и «Стоять здесь» (GDD §3.5.8–3.5.9): чистые правила.
-const { bedAction } = require('../../src/sim/bed');
+const { bedAction, strengthLeft } = require('../../src/sim/bed');
 const { decideHold } = require('../../src/sim/autoplay');
 
 const here = { q: 0, r: 0 };
@@ -9,6 +9,10 @@ const home = (n, over = {}) => ({ q: n, r: 0, steps: n, fatigue: n * 1.5, ...ove
 const act = (fatigue, shelter, place) => bedAction({ fatigue, here, shelter, reactions: place ? { sleepPlace: { action: place } } : undefined });
 const go = (n) => ({ type: 'move', to: { q: n, r: 0 }, toShelter: true });
 const SLEEP = { type: 'sleep' };
+
+test('запас последних сил: 6 клеток до сна, каждая — +1 усталости сверх 100', () => {
+  expect([100, 103, 105.5, 106, 150].map(strengthLeft)).toEqual([6, 3, 0, 0, 0]);
+});
 
 describe('пора ли спать и где', () => {
   test('порог — 90 минус дорога: до дома 6 клеток — на 81', () => {

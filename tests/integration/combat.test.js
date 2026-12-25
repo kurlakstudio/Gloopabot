@@ -101,7 +101,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     clock.advance(HOUR);
     await scheduler.runOnce();
     const [worn] = await items.listEquipped(database, slime.id);
-    expect(worn.durability).toBe(Number(axe.durability) - 1);
+    expect(Number(worn.durability)).toBeCloseTo(Number(axe.durability) - 0.8); // рубка — 8 мин, износ 1 за 10 мин
   });
 
   test('качество (GDD §3.13.3): сбор — природное (rng 0 → ⚪); «Стоп» возвращает тем же качеством; ремесло не выше 🔵', async () => {

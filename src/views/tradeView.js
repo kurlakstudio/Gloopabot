@@ -18,6 +18,7 @@ const { translate } = require('../locales');
 const { MARKET, QUESTS } = require('../constants/buildings');
 const { AUCTION } = require('../constants/realm');
 const { GEAR } = require('../constants/equipment');
+const { shownDurability } = require('../sim/equipment');
 const { categoryOf } = require('../sim/itemOrder');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore, freeForWork } = require('./common');
 
@@ -27,7 +28,7 @@ const iso = (d) => (d ? new Date(d).toISOString() : null);
 function stackOf(it) {
   return {
     id: Number(it.id), typeKey: it.type_key, category: categoryOf(it.type_key), quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null,
-    durability: GEAR[it.type_key] && it.durability != null ? Math.round(Number(it.durability)) : null
+    durability: GEAR[it.type_key] && it.durability != null ? shownDurability(it.durability) : null
   };
 }
 

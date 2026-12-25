@@ -22,6 +22,8 @@ const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const knowledgeService = require('../services/knowledgeService');
 const decreeService = require('../services/decreeService');
 const { decreeName } = require('./decree-view');
+const politics = require('../services/politicsService');
+const { registerPoliticsHandlers } = require('./politics-handlers');
 
 const NAME_TTL_MS = 5 * 60 * 1000;
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
@@ -39,11 +41,18 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     }
   }
 
+  /** Союзы, рейтинг и поиск рода — на экране страны у всех, и у безземельных (GDD §3.8.6). */
+  const politicsRows = (ctx, kb, allies) => {
+    if (allies != null) kb.text(ctx.t('politics.btn_allies', { n: allies }), 'rl:als');
+    return kb.text(ctx.t('politics.btn_rating'), 'rl:rt:c').text(ctx.t('politics.btn_find'), 'rl:f').row();
+  };
+
   async function show(ctx, opts) {
     const house = await players.getHouseByUser(database, ctx.from.id);
     if (!house) return ctx.reply(ctx.t('start.need_start'));
     const h = await realm.getHouse(database, house.id);
     const chain = await realm.liegeChain(database, house.id);
+    const allies = await politics.alliancesOf(database, house.id);
     const lines = [ctx.t('realm.title', { house: escapeHtml(await realm.houseLabel(database, house.id, ctx.lang)) })];
     // Страна начинается с земли (GDD §3.8.4): у безземельного независимого рода — только
     // подсказка, присяга и ответ на приглашения.
@@ -55,7 +64,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
         lines.push('', ctx.t('realm.pending_invite', { house: escapeHtml(await realm.houseLabel(database, inv.liege_house_id, ctx.lang)) }));
         kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
       }
-      kb.text(ctx.t('realm.btn_oath'), 'rl:oath').row().text(ctx.t('common.back'), 'm:slime');
+      kb.text(ctx.t('realm.btn_oath'), 'rl:oath').row();
+      politicsRows(ctx, kb, allies.length || null).text(ctx.t('common.back'), 'm:slime');
       return edit(ctx, lines.join('\n'), kb, opts);
     }
     // Рыцарь (GDD §3.8.3–3.8.4): вассал без земли — страна, господин, правитель и «Покинуть страну».
@@ -65,7 +75,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       lines.push(country ? ctx.t('realm.country', { name: escapeHtml(country) }) : ctx.t('realm.country_unnamed'));
       lines.push(ctx.t('realm.ruler', { house: escapeHtml(await realm.houseLabel(database, chain[chain.length - 1].id, ctx.lang)) }));
       lines.push('', `<i>${ctx.t('realm.knight_hint')}</i>`);
-      const kb = new InlineKeyboard().text(ctx.t('realm.btn_leave'), 'rl:leave').row().text(ctx.t('common.back'), 'm:slime');
+      const kb = new InlineKeyboard().text(ctx.t('realm.btn_leave'), 'rl:leave').row();
+      politicsRows(ctx, kb, allies.length || null).text(ctx.t('common.back'), 'm:slime');
       return edit(ctx, lines.join('\n'), kb, opts);
     }
     // Название страны (GDD §3.8.3): задаёт правитель, видят все роды страны.
@@ -108,12 +119,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       kb.text(ctx.t('realm.btn_accept'), `rl:y:${inv.id}`).text(ctx.t('realm.btn_decline'), `rl:n:${inv.id}`).row();
     }
     lines.push('', `<i>${ctx.t('realm.hint')}</i>`);
-    const allies = await database.query(
-      'SELECT CASE WHEN a_house_id = $1 THEN b_house_id ELSE a_house_id END AS id FROM alliances WHERE a_house_id = $1 OR b_house_id = $1', [house.id]
-    );
-    if (allies.rows.length) {
-      const names = [];
-      for (const a of allies.rows) names.push(escapeHtml(await realm.houseLabel(database, a.id, ctx.lang)));
+    if (allies.length) {
+      const names = allies.map((a) => escapeHtml(a.name || ctx.t(realm.NAMELESS_KEY)));
       lines.splice(lines.length - 2, 0, '', ctx.t('realm.allies', { list: names.join(', ') }));
     }
     // Указ правителя (GDD §3.15.1): действующий — строкой, издать — «📜 Указ».
@@ -125,8 +132,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_country_name'), 'rl:rn').row();
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
     kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row()
-      .text(ctx.t('realm.btn_alliance'), 'rl:al').text(ctx.t('war.btn_open'), 'wr:o').row()
-      .text(ctx.t('science.btn_open'), 'rl:sc').row()
+      .text(ctx.t('war.btn_open'), 'wr:o').text(ctx.t('science.btn_open'), 'rl:sc').row();
+    politicsRows(ctx, kb, allies.length)
       .text(ctx.t('common.back'), 'm:slime');
     return edit(ctx, lines.join('\n'), kb, opts);
   }
@@ -135,6 +142,8 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     if (!(err instanceof realmService.RealmError)) throw err;
     return ctx.answerCallbackQuery({ text: ctx.t(`realm.error_${err.code}`), show_alert: true });
   }
+
+  registerPoliticsHandlers(bot, { database, edit, fail });
 
   // Наука страны (слой 9c): открытые знания, набранные очки, что можно изучать.
   bot.callbackQuery('rl:sc', async (ctx) => {

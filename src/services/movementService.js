@@ -9,6 +9,7 @@ const world = require('../repositories/world');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
 const needs = require('../sim/needs');
+const bedSim = require('../sim/bed');
 const { stepMinutes } = require('../sim/terrain');
 const worldSim = require('../sim/world');
 const items = require('../repositories/items');
@@ -58,9 +59,11 @@ function createMovementService({ database, clock, random = Math.random }) {
       if (!slime) throw new MovementError('not_found');
       if (slime.state === 'dead') throw new MovementError('dead');
       if (slime.activity && slime.activity.type !== 'move') throw new MovementError('busy_other');
-      // Последние силы (GDD §3.5.8): на усталости 100 — только в постель, недалеко и вдвое медленнее.
+      // Последние силы (GDD §3.5.8): на усталости 100 — недалеко и вдвое медленнее. В постель — до
+      // 6 клеток всегда; просто идти — 6 клеток на всё время до сна и только по приказу игрока.
       const weary = needs.isExhausted(slime.fatigue);
-      if (weary && !bed) throw new MovementError('exhausted');
+      const strength = bed ? BED.lastStrengthCells : bedSim.strengthLeft(slime.fatigue);
+      if (weary && !bed && (isAuto(slime) || strength < 1)) throw new MovementError('exhausted');
       // Повторное нажатие той же цели не должно сбрасывать таймер текущего шага.
       const current = slime.activity?.target;
       if (current && current.q === target.q && current.r === target.r) {
@@ -78,7 +81,7 @@ function createMovementService({ database, clock, random = Math.random }) {
       const slow = (await items.stepFactorOf(db, slime.id)).factor * (weary ? BED.lastStrengthStep : 1);
       const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier * slow);
       if (!plan) throw new MovementError('no_path');
-      if (weary && plan.activity.path.length > BED.lastStrengthCells) throw new MovementError('too_far');
+      if (weary && plan.activity.path.length > strength) throw new MovementError('too_far');
 
       await events.cancelEvent(db, slime.activity_event_id);
       const stepAt = clock.now();
@@ -156,7 +159,13 @@ function createMovementService({ database, clock, random = Math.random }) {
     const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier * slow);
     // Ходьба утомляет (техдизайн слоя 2, §3.1); летом и в жару — сильнее (слой 6).
     const stepTerrain = terrainAt(result.position.q, result.position.r);
-    if (!slime.activity.weary) {
+    if (slime.activity.weary) {
+      // Прогулка на последних силах: каждая клетка — +1 сверх 100, так считается их запас (GDD §3.5.8).
+      if (!slime.activity.bed) {
+        slime.fatigue = Number(slime.fatigue) + 1;
+        await players.updateSlimeNeeds(db, slime.id, { fatigue: slime.fatigue });
+      }
+    } else {
       slime.fatigue = needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain) * fx.fatigueMultiplier);
       await players.updateSlimeNeeds(db, slime.id, { fatigue: slime.fatigue });
     }

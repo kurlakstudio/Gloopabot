@@ -88,7 +88,12 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const nameOf = (h) => (h?.realm_name
       ? h.realm_name
       : (h?.name ? translate(lang, 'map.realm_house', { name: h.name }) : translate(lang, 'common.house_nameless_full')));
-    return biomeMap.buildRealms(layout, own, slime.house_id ?? null, nameOf, { q: slime.q, r: slime.r });
+    const houses = new Map(own.houses.map((h) => [Number(h.id), h]));
+    // house — род-правитель для подписи «страна — род»; у страны без названия он уже и есть название.
+    return biomeMap.buildRealms(layout, own, slime.house_id ?? null, nameOf, { q: slime.q, r: slime.r }).map((r) => {
+      const h = houses.get(Number(r.rulerId));
+      return { ...r, house: !h?.realm_name ? null : h.name ? translate(lang, 'map.realm_house', { name: h.name }) : translate(lang, 'common.house_nameless_full') };
+    });
   }
 
   /**
@@ -168,11 +173,11 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
       if (c.territory_id == null) continue;
       const steps = hex.distance(slime, c);
       if (steps > biomeMap.AREA_MAP.radius || steps >= (near.get(c.territory_id)?.steps ?? Infinity)) continue;
-      near.set(c.territory_id, { id: c.territory_id, name: (lang === 'en' ? c.territory_en || c.territory_ru : c.territory_ru || c.territory_en) || '—', q: c.q, r: c.r, steps, realm: null, own: false });
+      near.set(c.territory_id, { id: c.territory_id, name: (lang === 'en' ? c.territory_en || c.territory_ru : c.territory_ru || c.territory_en) || '—', q: c.q, r: c.r, steps, realm: null, house: null, own: false });
     }
     const owners = new Map();
     for (const r of await realms(db, slime, lang)) for (const c of r.cells) owners.set(c.territoryId, r);
-    return [...near.values()].map((t) => ({ ...t, realm: owners.get(t.id)?.name ?? null, own: Boolean(owners.get(t.id)?.own) }))
+    return [...near.values()].map((t) => ({ ...t, realm: owners.get(t.id)?.name ?? null, house: owners.get(t.id)?.house ?? null, own: Boolean(owners.get(t.id)?.own) }))
       .sort((a, b) => a.steps - b.steps || a.id - b.id);
   }
 

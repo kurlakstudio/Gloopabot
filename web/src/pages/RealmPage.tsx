@@ -7,6 +7,7 @@ import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
 import { Timer } from '../components/Timer';
+import { PoliticsPanel, houseFull, type PoliticsScreen } from '../components/PoliticsPanel';
 import type { Params } from '../lib/i18n';
 
 type Act = ReturnType<typeof useAction>;
@@ -35,6 +36,7 @@ export function RealmPage() {
   const { slimeId } = useSelectedSlime();
   const view = useQuery({ queryKey: ['realm', slimeId], queryFn: () => api<RealmView>(screenPath('realm', slimeId)) });
   const action = useAction(slimeId);
+  const [politics, setPolitics] = useState<PoliticsScreen | null>(null);
   if (view.isPending) return <p>{t('web.loading')}</p>;
   if (view.isError) return <p className="err">{t('web.error', { code: (view.error as Error).message })}</p>;
   const m = view.data!;
@@ -42,7 +44,8 @@ export function RealmPage() {
   return (
     <>
       {m.pvp?.fight && <FightBlock pvp={m.pvp} actions={m.actions} action={action} />}
-      {m.realm && <RealmBlockView r={m.realm} house={m.house ?? null} actions={m.actions} action={action} />}
+      {m.realm && <RealmBlockView r={m.realm} house={m.house ?? null} actions={m.actions} action={action} onOpen={setPolitics} />}
+      {m.realm && <PoliticsPanel screen={politics} onOpen={setPolitics} action={action} />}
       {m.science && <ScienceBlockView s={m.science} />}
       {m.war && <WarBlockView w={m.war} actions={m.actions} action={action} />}
       {m.party && <PartyBlockView p={m.party} slimeName={m.slime.name} actions={m.actions} action={action} />}
@@ -53,7 +56,7 @@ export function RealmPage() {
 }
 
 // ── Страна ───────────────────────────────────────────────────────────────────
-function RealmBlockView({ r, house, actions, action }: { r: RealmBlock; house: HouseRef | null; actions: Action[]; action: Act }) {
+function RealmBlockView({ r, house, actions, action, onOpen }: { r: RealmBlock; house: HouseRef | null; actions: Action[]; action: Act; onOpen: (s: PoliticsScreen) => void }) {
   const { t, lang } = useLocale();
   const [form, setForm] = useState<'oath' | 'invite' | 'alliance' | 'name' | null>(null);
   const busy = action.pendingKey != null;
@@ -97,8 +100,24 @@ function RealmBlockView({ r, house, actions, action }: { r: RealmBlock; house: H
               );
             })}
           </ul>
-          {r.allies.length > 0 && <p>{t('realm.allies', { list: r.allies.map((h) => houseName(t, h)).join(', ') })}</p>}
           <p className="hint">{t('realm.hint')}</p>
+        </>
+      )}
+      {r.allies.length > 0 && (
+        <>
+          <p>{t('web.politics_allies')}</p>
+          <ul className="items">
+            {r.allies.map((h) => {
+              const end = actions.find((a) => a.name === 'realm_break' && a.houseId === h.id);
+              return (
+                <li key={h.id}>
+                  <button type="button" className="btn small" onClick={() => onOpen({ kind: 'house', id: h.id })}>{houseFull(t, h)}</button>{' '}
+                  {h.endingAt && <span className="muted">{t('web.politics_ending')} <Timer endsAt={h.endingAt} /></span>}
+                  {end && <button type="button" className="btn small danger" disabled={busy} onClick={() => { if (window.confirm(t('web.politics_break_confirm', { house: houseFull(t, h) }))) action.act(end); }}>{t('politics.btn_break')}</button>}
+                </li>
+              );
+            })}
+          </ul>
         </>
       )}
       {r.pending.map((p) => (

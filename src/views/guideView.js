@@ -11,7 +11,7 @@ const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../con
 const { SCARCITY, RAID, GAME, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS, MONSTER_MIGRATIONS } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
 const { BELL } = require('../constants/bell');
-const { AFK, BED, SHARED_SCENARIOS_MAX, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
+const { AFK, BED, SHARED_SCENARIOS_MAX, SHARE_COST, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { INSPIRATION, NEXT_SLIME } = require('../constants/inspiration');
 const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp');
@@ -21,13 +21,14 @@ const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD, RECIPES } = require('../constants/recipes');
 const { BOOKS } = require('../constants/books');
-const { GEAR, GEAR_QUALITY } = require('../constants/equipment');
+const { GEAR, GEAR_QUALITY, WEAR } = require('../constants/equipment');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
 const { JOB_POSTS, JOBS, EXTRACTION, STEWARD } = require('../constants/jobs');
 const needs = require('../sim/needs');
 const extractionSim = require('../sim/extraction');
 const { DECREES } = require('../constants/decrees');
+const { ALLIANCE } = require('../constants/realm');
 const { gearBonus } = require('../handlers/item-view');
 
 const pct = (x) => Math.round(x * 100);
@@ -55,8 +56,9 @@ const SECTIONS = Object.freeze({
     i1: QUALITY_ICON[1], i2: QUALITY_ICON[2], i3: QUALITY_ICON[3], cap: QUALITY_ICON[QUALITY_CAP],
     overload: OVERLOAD.stepMultiplier, shoes: pct(1 - GEAR.chitin_shoes.moveSpeed),
     gearQ: [1, 2, 3].map((q) => `${QUALITY_ICON[q]} ×${num(GEAR_QUALITY[q].power)} / ×${num(GEAR_QUALITY[q].durability)}`).join(' · '),
-    helpHours: CONSTRUCTION.helpNotifyHours
+    helpHours: CONSTRUCTION.helpNotifyHours, wearMin: WEAR.gatherMinutes
   }),
+  recipes: (t) => ({ list: recipeLines(t), wearMin: WEAR.gatherMinutes }),
   hunt: () => ({
     search: HUNT_SEARCH.minutes, midFail: pct(SCARCITY.medium.fail * 2), lowFail: pct(SCARCITY.low.fail * 2),
     turn: COMBAT.manualTurnSeconds, habit: pct(COMBAT.habitChance), win: COMBAT.winMultiplier, lose: COMBAT.loseMultiplier,
@@ -80,13 +82,13 @@ const SECTIONS = Object.freeze({
   afk: () => ({
     scBase: LIMITS.scenarios.base, scMax: LIMITS.scenarios.max, stBase: LIMITS.steps.base, stMax: LIMITS.steps.max,
     recheck: AFK.idleRecheckMinutes, note: AFK.noteRepeatHours, round: AFK.roundMinutes, hpLow: DEFAULT_REACTIONS.hpLow.threshold,
-    sleep: AFK.sleepAtFatigue, idle: AUTOPLAY.idleMinutes, wander: AUTOPLAY.wanderMinutes, radius: AUTOPLAY.radius,
-    shared: SHARED_SCENARIOS_MAX, bellCost: BELL.cost.amount, bellHours: BELL.cooldownHours, bellWait: BELL.waitMinutes,
+    sleep: AFK.sleepAtFatigue, idle: AUTOPLAY.idleMinutes, idleSleep: AUTOPLAY.sleepIdleMinutes, wander: AUTOPLAY.wanderMinutes, radius: AUTOPLAY.radius,
+    shared: SHARED_SCENARIOS_MAX, shareCost: SHARE_COST.amount, bellCost: BELL.cost.amount, bellHours: BELL.cooldownHours, bellWait: BELL.waitMinutes,
     scName: SCENARIO_NAME_MAX, holdIdle: AUTOPLAY.holdIdleMinutes
   }),
   // Характеры самоиграйки (GDD §3.5.7): числа — из TEMPERAMENTS.
   temperaments: () => ({
-    idle: AUTOPLAY.idleMinutes, nap: TM.sleepy.napMinutes, snore: pct(TM.sleepy.snoreChance),
+    idle: AUTOPLAY.idleMinutes, idleSleep: AUTOPLAY.sleepIdleMinutes, nap: TM.sleepy.napMinutes, snore: pct(TM.sleepy.snoreChance),
     load: TM.hamster.maxLoad, drop: pct(TM.hamster.dropChance), junk: pct(TM.fisher.junkChance), river: pct(TM.fisher.riverChance),
     riverF: TM.fisher.riverFatigue, stump: pct(TM.brawler.stumpChance), tRadius: TM.tourist.radius, lost: pct(TM.tourist.lostChance),
     lostF: TM.tourist.lostFatigue, souvenir: pct(TM.tourist.souvenirChance), boom: pct(TM.inventor.boomChance), boomF: TM.inventor.boomFatigue,
@@ -128,13 +130,24 @@ const SECTIONS = Object.freeze({
   realm: (t) => ({
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
     holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
-    decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, decreeCells: DECREES.maxCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
+    decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeCells: DECREES.maxCells, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes })
 });
 
 const listOf = (t, obj) => Object.entries(obj).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+
+/** Рецепты по навыкам (GDD §3.13.3): из чего, сколько минут, где и какое знание нужно — из RECIPES. */
+function recipeLines(t) {
+  const bySkill = {};
+  for (const r of Object.values(RECIPES)) (bySkill[r.skill] ||= []).push(r);
+  return Object.entries(bySkill).map(([skill, list]) => [`<b>${t(`skill.${skill}`)}</b>`, ...list.map((r) => t('guide.recipe_line', {
+    item: t(`item.${r.output}`), inputs: listOf(t, r.inputs), minutes: r.minutes,
+    extra: (r.station ? t('guide.recipe_station', { station: t(`building.${r.station}`) }) : '')
+      + (r.knowledge ? t('guide.recipe_knowledge', { knowledge: t(`science.k_${r.knowledge}`) }) : '')
+  }))].join('\n')).join('\n\n');
+}
 
 /** Все постройки, которые можно заложить, — что делают и чего стоят (числа — из BUILDINGS). */
 function buildingLines(t) {
@@ -209,4 +222,4 @@ function guideView(lang) {
   return Object.keys(SECTIONS).map((key) => ({ key, title: t(`guide.title_${key}`), text: t(`guide.text_${key}`, SECTIONS[key](t)) }));
 }
 
-module.exports = { SECTIONS, guideView, buildingLines, jobLines, extractionLines, offLines, beastLines };
+module.exports = { SECTIONS, guideView, recipeLines, buildingLines, jobLines, extractionLines, offLines, beastLines };

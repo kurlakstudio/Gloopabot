@@ -625,6 +625,11 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
     const owner = await whose(db, ctx, site, slime.house_id, { html: false });
     kb.text(`${ctx.t('work.btn_build_site', { kind: ctx.t(`building.${site.kind}`), pct: site.pct })} · ${owner}`, `l:b:${site.id}`).row();
   }
+  // Сдать материалы из сумки, не заходя в «Землю» (GDD §3.9): дальше — экран сдачи, чужая спросит.
+  for (const a of m.actions.filter((x) => x.name === 'site_deliver')) {
+    const owner = await whose(db, ctx, { house_id: a.foreign ? a.houseId : slime.house_id, house_name: a.houseName }, slime.house_id, { html: false });
+    kb.text(`${ctx.t('work.btn_deliver', { kind: ctx.t(`building.${a.kind}`) })} · ${owner}`, `l:dl:${a.id}`).row();
+  }
   // Смена — первой кнопкой, если слайм нанят и стоит у своей постройки (GDD §3.14.6).
   if (can(ctx, 'shift') && m.job?.here) kb.text(ctx.t('job.btn_shift'), 'j:shift').row();
   // Сбор — по действиям read-модели: не сезон — 🍂, запас истощён — 🪫.

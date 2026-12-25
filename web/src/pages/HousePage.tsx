@@ -6,6 +6,7 @@ import { actionErrorText, buildingName, stackName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
+import { Html } from '../components/Html';
 import { useItemFilter } from '../components/ItemFilter';
 import { SlimeSummary } from '../components/SlimeSummary';
 import { SlimePicker } from '../components/SlimePicker';
@@ -444,7 +445,14 @@ function StorageBlock({ b, action }: { b: BuildingView; action: Act }) {
   const busy = action.pendingKey != null;
   const takes = b.actions.filter((a): a is Extract<Action, { name: 'storage_take' }> => a.name === 'storage_take');
   const puts = b.actions.filter((a): a is Extract<Action, { name: 'storage_put' }> => a.name === 'storage_put');
+  const discards = b.actions.filter((a): a is Extract<Action, { name: 'storage_discard' }> => a.name === 'storage_discard');
   const [putting, setPutting] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const discard = (it: Stack) => {
+    const a = discards.find((x) => x.itemId === it.id);
+    const q = a && (it.quantity > 1 ? askQty(t('holdings.discard_prompt', { item: line(it), n: it.quantity })) : 1);
+    if (a && q && window.confirm(t('holdings.discard_sure', { item: stackName(t, it.typeKey, it.quality), n: Math.min(q, it.quantity) }))) action.act({ ...a, quantity: q });
+  };
   const titleKey = b.kind === 'hut' ? 'house.hut_storage_title' : b.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title';
   const { shown, bar } = useItemFilter(st.content);
   const bag = useItemFilter(st.inventory);
@@ -467,10 +475,18 @@ function StorageBlock({ b, action }: { b: BuildingView; action: Act }) {
                   {it.quantity > 1 && <button type="button" className="btn small" disabled={busy} onClick={() => { const q = askQty(t('house.take_prompt', { item: line(it), n: it.quantity })); if (q) action.act({ ...a, quantity: q }); }}>{t('house.btn_qty')}</button>}
                 </span>
               )}
+              {discards.length > 0 && <button type="button" className="btn small danger" disabled={busy} title={t('holdings.btn_discard')} aria-label={`${t('holdings.btn_discard')}: ${line(it)}`} onClick={() => discard(it)}>🗑</button>}
             </li>
           );
         })}
       </ul>
+      {st.accepts && b.actions.some((a) => a.name === 'storage_accept') && (
+        <>
+          <button type="button" className="btn small" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>{t('holdings.btn_accept')}</button>
+          {!filtering && st.accepts.some((x) => !x.accept) && <p className="muted">{t('holdings.refused_line', { list: st.accepts.filter((x) => !x.accept).map((x) => t(`item.${x.typeKey}`)).join(', ') })}</p>}
+          {filtering && <><Html text={t('holdings.accept_title', { kind: buildingName(t, b.kind, b.name) })} /><ActionButtons actions={b.actions} only={['storage_accept']} onAct={action.act} pendingKey={action.pendingKey} /></>}
+        </>
+      )}
       {!st.usable && <p className="muted">{t('holdings.storage_remote')}</p>}
       {st.usable && (
         <div className="action-grid">

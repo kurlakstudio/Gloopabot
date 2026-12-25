@@ -16,6 +16,7 @@ const { registerLandHandlers } = require('../../src/handlers/land-handlers');
 const { registerHoldingsHandlers } = require('../../src/handlers/holdings-handlers');
 const { ensurePlayer } = require('../../src/services/playerService');
 const jobService = require('../../src/services/jobService');
+const houseService = require('../../src/services/houseService');
 const jobsRepo = require('../../src/repositories/jobs');
 const inspirationRepo = require('../../src/repositories/inspiration');
 const items = require('../../src/repositories/items');
@@ -59,6 +60,7 @@ describeDb('владения рода (PostgreSQL)', () => {
   // Одна постройка на клетке: у каждого теста — чистая земля.
   beforeEach(async () => {
     await database.query('TRUNCATE jobs, job_applications, buildings RESTART IDENTITY CASCADE');
+    await database.query("DELETE FROM items WHERE container_type = 'storage'"); // id построек начинаются заново
   });
 
   afterAll(async () => {
@@ -127,18 +129,79 @@ describeDb('владения рода (PostgreSQL)', () => {
     expect(scr.text).toContain('Камень');
     expect(scr.text).toContain('×4');
     expect(scr.text).toContain('только на месте');
-    expect(buttons(scr.extra)).toEqual([`s:goto:b:${storage.id}`, 'ho:o']);
+    expect(buttons(scr.extra)).toEqual([`ho:d:${storage.id}`, `ho:a:${storage.id}`, `s:goto:b:${storage.id}`, 'ho:o']);
 
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [owner.id, cells[1].q, cells[1].r]);
     await bot.sendCallback(ctx, `ho:s:${storage.id}`);
     scr = ctx.out.edits.at(-1);
-    expect(buttons(scr.extra)).toEqual([`h:st:${storage.id}`, 'ho:o']);
+    expect(buttons(scr.extra)).toEqual([`ho:d:${storage.id}`, `ho:a:${storage.id}`, `h:st:${storage.id}`, 'ho:o']);
 
     const stranger = await newSlime(cells[1]);
     const sctx = createCtx(stranger.userId);
     await bot.sendCallback(sctx, `ho:s:${storage.id}`);
     expect(sctx.out.answers.at(-1)).toMatchObject({ show_alert: true });
     expect(sctx.out.edits).toHaveLength(0);
+  });
+
+  test('P5: выбросить со склада издалека — часть и всё; чужой не может; пока грабят — нельзя', async () => {
+    const owner = await newSlime(cells[0]);
+    const storage = await building(owner, 'storage', cells[1]);
+    await put(storage.id, 'herbs', 30);
+    const { rows: [it] } = await database.query("SELECT id FROM items WHERE container_type = 'storage' AND container_id = $1", [storage.id]);
+    const left = async () => (await database.query('SELECT quantity FROM items WHERE id = $1', [it.id])).rows[0]?.quantity ?? 0;
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, `ho:d:${storage.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual([`ho:dq:${storage.id}:${it.id}`, `ho:s:${storage.id}`]);
+    await bot.sendCallback(ctx, `ho:dq:${storage.id}:${it.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toEqual([...[1, 10, 'all'].map((n) => `ho:dx:${storage.id}:${it.id}:${n}`), `ho:d:${storage.id}`]);
+    await bot.sendCallback(ctx, `ho:dx:${storage.id}:${it.id}:10`);
+    expect(await left()).toBe(20);
+
+    const stranger = await newSlime(cells[1]);
+    const sctx = createCtx(stranger.userId);
+    await bot.sendCallback(sctx, `ho:dx:${storage.id}:${it.id}:all`);
+    expect(sctx.out.answers.at(-1)).toMatchObject({ show_alert: true });
+    expect(await left()).toBe(20);
+
+    const raid = jest.spyOn(require('../../src/services/intruderService'), 'raidersOf').mockResolvedValue(new Map([[storage.id, {}]]));
+    await bot.sendCallback(ctx, `ho:dx:${storage.id}:${it.id}:all`);
+    raid.mockRestore();
+    expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true, text: expect.stringContaining('грабят') });
+    expect(await left()).toBe(20);
+
+    await bot.sendCallback(ctx, `ho:dx:${storage.id}:${it.id}:all`);
+    expect(await left()).toBe(0);
+    const { rows } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'item.dropped' ORDER BY id", [owner.id]);
+    expect(rows.map((r) => r.params)).toEqual([{ item: 'herbs', quantity: 10 }, { item: 'herbs', quantity: 20 }]);
+  });
+
+  test('P5: «Что принимать» — выключенное не кладут, «Положить всё» пропускает; доход приходит; чужой не переключит', async () => {
+    const owner = await newSlime(cells[1]);
+    const storage = await building(owner, 'storage', cells[1]);
+    const refused = async () => (await database.query('SELECT refused FROM buildings WHERE id = $1', [storage.id])).rows[0].refused;
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, `ho:a:${storage.id}`);
+    expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`ho:at:${storage.id}:herbs`);
+    await bot.sendCallback(ctx, `ho:at:${storage.id}:herbs`);
+    expect(await refused()).toEqual(['herbs']);
+    await bot.sendCallback(ctx, `ho:at:${storage.id}:club`); // снаряжение не переключается
+    expect(await refused()).toEqual(['herbs']);
+    const stranger = await newSlime(cells[1]);
+    await bot.sendCallback(createCtx(stranger.userId), `ho:at:${storage.id}:wood`);
+    expect(await refused()).toEqual(['herbs']);
+
+    await items.addToInventory(database, owner.id, { typeKey: 'herbs', quantity: 5, quality: 3 });
+    await items.addToInventory(database, owner.id, { typeKey: 'stone', quantity: 2, quality: 3 });
+    const herbs = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'herbs');
+    await expect(database.transaction((db) => houseService.putToStorage(db, owner, herbs.id, 1))).rejects.toMatchObject({ code: 'refused' });
+    await bot.sendCallback(ctx, `h:pa:all:${storage.id}`);
+    const stored = async () => Object.fromEntries((await houseService.listStorage(database, storage.id)).map((i) => [i.type_key, i.quantity]));
+    expect(await stored()).toMatchObject({ stone: 2 });
+    expect(await stored()).not.toHaveProperty('herbs');
+    expect((await houseService.storageOn(database, owner.house_id, cells[1].territory_id, 'herbs')).id).toBe(storage.id); // доход не теряется
+
+    await bot.sendCallback(ctx, `ho:at:${storage.id}:herbs`);
+    expect(await refused()).toEqual([]);
   });
 
   test('карточка своей постройки издалека: «Что на складе», «Идти сюда», «Назад» — во «Владения»; рядом — в «Землю»', async () => {

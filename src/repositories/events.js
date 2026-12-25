@@ -19,6 +19,15 @@ async function cancelEvent(db, eventId) {
   );
 }
 
+/** Отменить ожидающие события слайма этого вида; те, что сейчас выполняются (заблокированы), — пропустить. */
+async function cancelPending(db, type, slimeId) {
+  await db.query(
+    `UPDATE scheduled_events SET status = 'cancelled' WHERE id IN (
+       SELECT id FROM scheduled_events WHERE status = 'pending' AND type = $1 AND payload->>'slimeId' = $2 FOR UPDATE SKIP LOCKED)`,
+    [type, String(slimeId)]
+  );
+}
+
 /** Взять одно созревшее событие с блокировкой (в транзакции). */
 async function claimDueEvent(db, now) {
   const { rows } = await db.query(
@@ -117,6 +126,6 @@ async function markOutboxFailedAttempt(db, id, maxAttempts) {
 
 module.exports = {
   HOUSE_EVENTS_CHANNEL,
-  scheduleEvent, cancelEvent, claimDueEvent, markEventDone, markEventFailedAttempt,
+  scheduleEvent, cancelEvent, cancelPending, claimDueEvent, markEventDone, markEventFailedAttempt,
   addJournalEntry, enqueueMessage, claimOutboxBatch, markOutboxSent, markOutboxSkipped, markOutboxFailedAttempt
 };

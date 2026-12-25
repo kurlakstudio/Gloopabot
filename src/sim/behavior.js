@@ -201,15 +201,21 @@ function evalStep(step, i, state, w) {
   if (step.type === 'store') {
     if (!w.here?.storage) return { fail: 'no_storage' };
     if (started >= 1) return { done: true };
-    const any = w.inventory.some((i) => (step.resource === 'all' ? !FOODS[i.type_key] : i.type_key === step.resource));
-    return any ? { action: { type: 'store', resource: step.resource } } : { done: true };
+    // Склад вид не принимает (GDD §4.4.2): просили именно его — сказать игроку, «всё» — кроме него.
+    const refused = w.here.storage.refused || [];
+    if (refused.includes(step.resource) && countOf(w.inventory, step.resource) > (step.keep || 0)) return { fail: 'storage_refused', params: { item: step.resource } };
+    const any = w.inventory.some((i) => (step.resource === 'all' ? !FOODS[i.type_key] && !refused.includes(i.type_key) : i.type_key === step.resource))
+      && (!step.keep || countOf(w.inventory, step.resource) > step.keep);
+    return any ? { action: { type: 'store', resource: step.resource, ...(step.keep ? { keep: step.keep } : {}) } } : { done: true };
   }
 
   if (step.type === 'fetch') {
     if (!w.here?.storage) return { fail: 'no_storage' };
-    if (started >= 1 || countOf(w.inventory, step.resource) >= step.n) return { done: true };
+    // working — готовый инструмент по указу: сломанный в сумке не в счёт.
+    const have = step.working ? w.inventory.filter((i) => i.type_key === step.resource && Number(i.durability) > 0).length : countOf(w.inventory, step.resource);
+    if (started >= 1 || have >= step.n) return { done: true };
     if (!(w.here.storage.counts[step.resource] > 0)) return { done: true };
-    return { action: { type: 'fetch', resource: step.resource, n: step.n } };
+    return { action: { type: 'fetch', resource: step.resource, n: step.n, ...(step.working ? { working: true } : {}) } };
   }
 
   if (step.type === 'sell') {
@@ -264,11 +270,11 @@ function evalStep(step, i, state, w) {
     return { action: { type: 'quest', questId: step.questId } };
   }
 
-  // Надеть снаряжение слота из сумки (указ «🐉 Боссы», GDD §3.15.3) — рабочее, самое полезное, при равной пользе — целее.
+  // Надеть снаряжение слота из сумки (указы, GDD §3.15.3; skill — инструмент под навык) — рабочее, самое полезное, при равной пользе — целее.
   if (step.type === 'equip') {
     if (started >= 1) return { done: true };
     const gear = w.inventory
-      .filter((i) => GEAR[i.type_key]?.slot === step.slot && Number(i.durability) > 0)
+      .filter((i) => GEAR[i.type_key]?.slot === step.slot && Number(i.durability) > 0 && (!step.skill || GEAR[i.type_key].tool?.skill === step.skill))
       .sort((a, b) => equipment.power(b) - equipment.power(a) || Number(b.durability) - Number(a.durability))[0];
     return gear ? { action: { type: 'equip', itemId: gear.id, slot: step.slot } } : { done: true };
   }
@@ -313,7 +319,9 @@ function evalStep(step, i, state, w) {
  *   decree {kind, scenario}|{kind, rally:{q,r}}|null — указ правителя, который слайм может выполнить
  *   (GDD §3.15); сценарий указа собирает сервис указов, его клетки «Идти» — в targets;
  *   decreeOnly — только ступень «Указ» (для самоиграйки)
- * @returns {{ action: object, state: object|null, note: {key, params}|null, decree?: true, decreeFailed?: true }}
+ *   failed — id сценариев, дело которых не началось: сейчас не пробовать
+ * @returns {{ action: object, state: object|null, note: {key, params}|null, decree?: true, decreeFailed?: true, scenarioId?: string }}
+ *   scenarioId — действие шага этого сценария игрока (не сон, еда или работа);
  *   decree — действие по указу; decreeFailed — указ не вышел (пропустить его на время)
  */
 function decide(w) {
@@ -372,10 +380,11 @@ function decide(w) {
   // 4. Сценарии по приоритету.
   const enabled = behavior.scenarios.filter((s) => s.enabled && !missingMastery(s, w.mastered).length);
   if (decreeSc) enabled.unshift(decreeSc);
-  const tried = new Set();
+  const tried = new Set(w.failed || []); // failed — дело этих сценариев только что не началось
   const out = (res) => {
     const r = { ...res, note };
     if (res.state?.scenario_id && res.state.scenario_id === decreeSc?.id) r.decree = true;
+    if (!r.decree && res.state?.scenario_id) r.scenarioId = res.state.scenario_id;
     if (decreeFailed) r.decreeFailed = true;
     return r;
   };

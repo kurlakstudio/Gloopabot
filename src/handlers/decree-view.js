@@ -34,7 +34,7 @@ async function decreeLine(db, ctx, slime, now = new Date()) {
  */
 function decreeAbout(ctx, kind, progress = null) {
   const params = {
-    cells: DECREES.maxCells, food: DECREES.foodGoal, materials: DECREES.materialsGoal,
+    cells: DECREES.maxCells, border: DECREES.borderCells, food: DECREES.foodGoal, materials: DECREES.materialsGoal,
     recheck: DECREES.rallyRecheckMinutes, skip: DECREES.skipMinutes,
     weapon: ctx.t(`item.${DECREES.bossGear.weapon}`), armor: ctx.t(`item.${DECREES.bossGear.armor}`)
   };

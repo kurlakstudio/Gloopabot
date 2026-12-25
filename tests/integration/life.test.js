@@ -225,10 +225,11 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     expect((await players.getSlime(database, slime.id)).food_slots).toHaveLength(1);
   });
 
-  test('полная усталость: нельзя ни добывать, ни идти — только спать; сон снимает усталость', async () => {
+  test('полная усталость: добывать нельзя, запас последних сил вышел — и идти; сон снимает усталость', async () => {
     const slime = await slimeAt(meadowCell);
     await players.updateSlimeNeeds(database, slime.id, { fatigue: 100 });
     await expect(activity.startGather(slime.id, 'berries')).rejects.toMatchObject({ code: 'exhausted' });
+    await players.updateSlimeNeeds(database, slime.id, { fatigue: 106 }); // 6 клеток на последних силах пройдены (GDD §3.5.8)
     await expect(movement.startStep(slime.id, 'e', slime)).rejects.toMatchObject({ code: 'exhausted' });
 
     await activity.startSleep(slime.id);

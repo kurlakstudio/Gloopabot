@@ -85,7 +85,7 @@ export function GuestPage() {
         <h2>{t('map.biome_title', { biome: (lang === 'en' ? biome.data?.biome.en || biome.data?.biome.ru : biome.data?.biome.ru || biome.data?.biome.en) || '…' })}</h2>
         <img className="biome-img" src={`/api/guest/biome/image?lang=${lang}`} alt="" />
         {biome.data && biome.data.realms.length > 0 && (
-          <p className="hint">{t('web.guest_realms')} {biome.data.realms.map((r) => <span key={r.rulerId} className="realm" style={{ borderColor: r.color }}>{r.name}</span>)}</p>
+          <p className="hint">{t('web.guest_realms')} {biome.data.realms.map((r) => <span key={r.rulerId} className="realm" style={{ borderColor: r.color }}>{r.name}{r.house ? ` — ${r.house}` : ''}</span>)}</p>
         )}
       </section>
     </main>

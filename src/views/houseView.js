@@ -183,6 +183,7 @@ async function storageOf(db, slime, b, mine) {
   const usable = b.status === 'active' && Boolean(await houseService.storageHere(db, slime, b.id));
   return {
     content, types: new Set(content.map((i) => i.typeKey)).size, max: await houseService.storageSlots(db, b), usable,
+    accepts: houseService.storageOnly(b) ? null : houseService.ACCEPT_KINDS.map((typeKey) => ({ typeKey, accept: houseService.storageAccepts(b, typeKey) })),
     only: houseService.storageOnly(b), // склад добывающей постройки — только свой ресурс (GDD §3.9.4)
     inventory: usable ? (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && (!houseService.storageOnly(b) || i.type_key === houseService.storageOnly(b))).map(stackOf) : []
   };
@@ -279,6 +280,10 @@ function buildingActions(slime, m, unlocked) {
     }
     if (m.own && unlocked('land')) a.push({ name: 'site_cancel', id: m.id });
     return a;
+  }
+  if (m.storage && unlocked('storage')) { // издалека тоже (GDD §4.4.2)
+    for (const it of m.storage.content) a.push({ name: 'storage_discard', storageId: m.id, itemId: it.id, typeKey: it.typeKey, quality: it.quality, max: it.quantity });
+    for (const x of m.storage.accepts || []) a.push({ name: 'storage_accept', storageId: m.id, typeKey: x.typeKey, accept: !x.accept });
   }
   if (m.storage?.usable && unlocked('storage')) {
     for (const it of m.storage.content) a.push({ name: 'storage_take', storageId: m.id, itemId: it.id, typeKey: it.typeKey, quality: it.quality, max: it.quantity });

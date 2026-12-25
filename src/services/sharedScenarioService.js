@@ -4,10 +4,11 @@
 
 const players = require('../repositories/players');
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const behaviorSim = require('../sim/behavior');
 const knowledgeService = require('./knowledgeService');
-const { AfkError } = require('./afkService');
-const { SHARED_SCENARIOS_MAX } = require('../constants/afk');
+const { AfkError, wakeThink } = require('./afkService');
+const { SHARED_SCENARIOS_MAX, SHARE_COST } = require('../constants/afk');
 
 async function list(db, houseId) {
   const { rows } = await db.query('SELECT id, name, steps, refine FROM house_scenarios WHERE house_id = $1 ORDER BY id', [houseId]);
@@ -66,9 +67,13 @@ async function previewAll(db, houseId, scenarios) {
 
 const preview = async (db, houseId, shared) => (await previewAll(db, houseId, [shared])).get(shared.id);
 
-/** Раздать копии выбранным слаймам рода (в транзакции). @returns {{ applied, locked, skipped }} — числа */
+/**
+ * Раздать копии выбранным слаймам рода (только в транзакции: никому не подошёл — ошибка вернёт монету).
+ * Плата SHARE_COST — за раздачу, а не за слайма (GDD §4.2). @returns {{ applied, locked, skipped }} — числа
+ */
 async function apply(db, houseId, id, slimeIds, now = new Date()) {
   const shared = await get(db, houseId, id);
+  if (!(await treasury.take(db, houseId, SHARE_COST.coin, SHARE_COST.amount))) throw new AfkError('shared_no_money', { n: SHARE_COST.amount });
   const bonus = await knowledgeService.behaviorBonus(db, houseId);
   const wanted = new Set(slimeIds.map(Number));
   const res = { applied: 0, locked: 0, skipped: 0 };
@@ -89,6 +94,7 @@ async function apply(db, houseId, id, slimeIds, now = new Date()) {
     else behavior.scenarios.push(copy);
     await players.setBehavior(db, slime.id, behavior);
     if (old && slime.afk_state?.scenario_id === old.id) await players.setAfkState(db, slime.id, null); // шёл старый — начать заново
+    await wakeThink(db, slime, now);
     res.applied += 1;
     if (f.missing.length) res.locked += 1;
   }

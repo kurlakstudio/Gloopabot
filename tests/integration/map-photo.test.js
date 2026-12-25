@@ -335,6 +335,32 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     await movement.stop(me.id);
   });
 
+  test('K6: чужие постройки — с отношением и флажком; своя и заброшенная — без; для незрячих — словами', async () => {
+    const { withBuildingRelations } = require('../../src/repositories/relations');
+    const me = await slimeOf(3001);
+    const other = await slimeOf(3002);
+    const of = async (b) => (await withBuildingRelations(database, me.house_id, [b]))[0].relation;
+    expect(await of({ house_id: me.house_id, status: 'active' })).toBe('own');
+    expect(await of({ house_id: other.house_id, status: 'active' })).toBe('stranger');
+    expect(await of({ house_id: other.house_id, status: 'abandoned' })).toBeNull();
+    expect(await of({ house_id: null, status: 'active' })).toBeNull();
+    const pair = [me.house_id, other.house_id].sort((a, b) => a - b);
+    await database.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2)', pair);
+    expect(await of({ house_id: other.house_id, status: 'active' })).toBe('ally');
+    await database.query('DELETE FROM alliances WHERE a_house_id = $1 AND b_house_id = $2', pair);
+    const { rows: [t] } = await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [me.q, me.r]);
+    const { rows: [b] } = await database.query(
+      "INSERT INTO buildings (kind, territory_id, q, r, house_id, status) VALUES ('hut', $1, $2, $3, $4, 'active') RETURNING id", [t.territory_id, me.q, me.r, other.house_id]);
+    try {
+      const flags = async () => (await mapPhoto.sceneFor(database, me, 'ru')).tiles.flatMap((x) => x.objects).filter((o) => o.type === 'building' && o.relation).map((o) => o.relation);
+      expect(await flags()).toContain('stranger');
+      await database.query('UPDATE buildings SET house_id = $2 WHERE id = $1', [b.id, me.house_id]);
+      expect(await flags()).toEqual([]);
+    } finally {
+      await database.query('DELETE FROM buildings WHERE id = $1', [b.id]);
+    }
+  });
+
   test('карта биома: страна рода — заливка с названием; без названия — «безфамильный род»; для незрячих — строкой', async () => {
     const me = await slimeOf(3001);
     const other = await slimeOf(3002);
@@ -365,6 +391,11 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
       const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
       const caption = e[0] === 'editMedia' ? e[2].caption : e[1];
       expect(caption).toContain(translate('ru', 'map.biome_realms'));
+      // «Страна — род» (K6): у названной страны — род-правитель; у безымянной он уже назван.
+      expect(mine.house).toBe(`род «${(await database.query('SELECT name FROM houses WHERE id = $1', [me.house_id])).rows[0].name}»`.replace('род «null»', 'безфамильный род'));
+      expect(theirs.house).toBeNull();
+      expect(caption).toContain('• «Капитошка» · правит ');
+      expect(caption).toContain('• безфамильный род');
 
       // Режим для незрячих: страны словами — своя и чужая с направлением.
       const a11y = createCtx(3001);

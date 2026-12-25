@@ -13,11 +13,19 @@ describe('действия рода', () => {
     expect(actionLabel(t, { name: 'site_new', kind: 'smithy' })).toBe('🏗 Кузница');
     expect(actionLabel(t, { name: 'storage_take', storageId: 1, itemId: 2, typeKey: 'wood', quality: 3, max: 4 })).toBe('↩️ 🪵 Древесина 🔵 ×4');
     expect(actionLabel(t, { name: 'storage_put_all', storageId: 1, mode: 'nofood' })).toBe('📦 Всё, кроме еды');
+    expect(actionLabel(t, { name: 'storage_accept', storageId: 1, typeKey: 'wood', accept: false })).toMatch(/^✅ /); // сейчас принимает
     expect(actionLabel(t, { name: 'rent', id: 1, coin: 'coin_copper', price: 2 })).toBe('🛏 Снять комнату (2 × 🪙 Медная монета)');
     expect(actionLabel(t, { name: 'land_pk', territoryId: 1, forbidden: true })).toBe('✅ Разрешить ПК на земле');
     expect(actionLabel(t, { name: 'job_hire_own', jobId: 1, workerId: 2, workerName: 'Пирожок' })).toBe('✅ Нанять: Пирожок');
     expect(actionLabel(t, { name: 'job_decide', applicationId: 1, slimeName: 'Гость', accept: false })).toBe('❌ Отказать: Гость');
     expect(actionLabel(t, { name: 'slime_new' })).toBe('🥚 Новый слайм');
+  });
+
+  test('«Сдать материалы» в «Делах»: чья стройка и что уйдёт; в карточке — прежняя подпись', () => {
+    const a: Action = { name: 'site_deliver', id: 5, kind: 'hut', foreign: false, list: [{ type: 'herbs', n: 3 }] };
+    expect(actionLabel(t, a)).toBe('🏗 Сдать материалы: Шалаш (🌿 Травы ×3)');
+    expect(actionKey(a)).toBe('site_deliver:5');
+    expect(actionLabel(t, { name: 'site_deliver', id: 5 })).toBe('📦 Сдать материалы');
   });
 
   test('тело запроса: id постройки, стопка с количеством, значок слайму, условия работы', () => {

@@ -26,6 +26,7 @@ const questService = require('./src/services/questService');
 const { createPvpService } = require('./src/services/pvpService');
 const auctionService = require('./src/services/auctionService');
 const warService = require('./src/services/warService');
+const realmService = require('./src/services/realmService');
 const { createTradeService } = require('./src/services/tradeService');
 const events = require('./src/repositories/events');
 const { createScheduler } = require('./src/worker/scheduler');
@@ -66,6 +67,7 @@ async function main() {
       [trade.EXPIRE_EVENT]: trade.handleExpireEvent,
       [questService.EXPIRE_EVENT]: questService.handleExpireEvent,
       [pvp.TURN_EVENT]: pvp.handleTurnEvent,
+      [realmService.ALLIANCE_END_EVENT]: (db, event) => realmService.handleAllianceEnd(db, event, systemClock.now()),
       [warService.TICK_EVENT]: (db, event) => warService.handleTickEvent(db, event, systemClock.now()),
       [auctionService.END_EVENT]: (db, event) => auctionService.handleEndEvent(db, event, systemClock.now()),
       [houseService.UPKEEP_EVENT]: (db, event) => houseService.handleUpkeepEvent(db, event, systemClock.now()),

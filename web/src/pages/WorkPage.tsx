@@ -38,6 +38,13 @@ function FightView({ fight, slime, actions, action }: { fight: Fight; slime: Sli
   );
 }
 
+/** Чужая стройка — сначала «точно помочь?» (GDD §3.9.2), как у бота. */
+function confirmHelp(t: ReturnType<typeof useLocale>['t'], a: Action): boolean {
+  if (a.name !== 'site_deliver' || !a.foreign) return true;
+  const text = t('land.help_confirm_deliver', { house: a.houseName ?? t('common.house_nameless'), kind: t(`building.${a.kind}`), pct: a.pct ?? 0, x: a.xy?.x ?? 0, y: a.xy?.y ?? 0 });
+  return window.confirm(text.replace(/<[^>]+>/g, ''));
+}
+
 /** Итог последнего хода, охоты или вылазки — текстами бота (fight.win / fled / dead, hunt.searching). */
 function FightOutcome({ r, name }: { r: FightResult; name: string }) {
   const { t } = useLocale();
@@ -104,7 +111,7 @@ export function WorkPage() {
       {w.resources.filter((r) => r.slow.length && r.inSeason && !r.depleted).map((r) => (
         <p key={r.resource} className="muted">{t('gather.slow_line', { resource: t(`item.${r.resource}`), why: r.slow.map((k) => t(k)).join(', ') })}</p>
       ))}
-      <ActionButtons actions={w.actions.filter((a) => a.name !== 'fight_turn')} onAct={action.act} pendingKey={action.pendingKey} error={w.fight ? null : action.error} emptyKey="web.no_actions" />
+      <ActionButtons actions={w.actions.filter((a) => a.name !== 'fight_turn')} onAct={(a) => { if (confirmHelp(t, a)) action.act(a); }} pendingKey={action.pendingKey} error={w.fight ? null : action.error} emptyKey="web.no_actions" />
     </>
   );
 }

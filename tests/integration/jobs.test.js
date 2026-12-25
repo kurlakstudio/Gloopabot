@@ -728,7 +728,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(done.joke).toMatchObject({ key: 'journal.autoplay_work_hamster' });
       const { renderMessage } = require('../../src/worker/sender');
       const text = renderMessage(done, 'ru');
-      expect(require('../../src/locales').translate('ru', 'journal.autoplay_work_hamster').some((j) => text.includes(j.replace('{{name}}', s.name).replace('{{kind}}', 'Кузница')))).toBe(true);
+      expect(require('../../src/locales').translate('ru', 'journal.autoplay_work_hamster').some((j) => text.includes(j.replaceAll('{{name}}', s.name).replaceAll('{{kind}}', 'Кузница')))).toBe(true);
       // Сводка хозяина: строка о работнике (запись — в журнале рода-владельца).
       await database.query('UPDATE users SET last_digest_at = $2 WHERE user_id = $1', [o.userId, new Date(Date.now() - HOUR)]);
       const digest = createDigestService({ database, clock: { now: () => new Date(Date.now() + 60000) }, random: () => 0 });

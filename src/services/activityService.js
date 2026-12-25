@@ -36,7 +36,7 @@ const { BOOKS } = require('../constants/books');
 const { MILESTONES } = require('../constants/skills');
 const crafting = require('../sim/crafting');
 const equipment = require('../sim/equipment');
-const { GEAR, WEAR_PER_USE, REPAIR } = require('../constants/equipment');
+const { GEAR, REPAIR } = require('../constants/equipment');
 const skills = require('../sim/skills');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
@@ -51,6 +51,7 @@ const inspirationSim = require('../sim/inspiration');
 const { JOBS, STEWARD } = require('../constants/jobs');
 const extractionSim = require('../sim/extraction');
 const { isAuto } = require('../sim/autoplay');
+const { AUTOPLAY } = require('../constants/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
 const worldFeed = require('./worldFeedService');
@@ -901,7 +902,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       const after = await applySkill(db, slime, g.skill, roll.success, now);
       const worn = equipment.itemsWornBy(await items.listEquipped(db, slime.id), { gatherSkill: g.skill });
-      await gearService.wear(db, slime, worn);
+      await gearService.wear(db, slime, worn, equipment.gatherWear(act.minutes));
       const stamina = staminaOf(slime, now) - (g.heavy && act.staminaEnough ? GATHER_RULES.heavyStaminaCost : 0);
       await players.updateSlimeNeeds(db, slime.id, {
         fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * fx.fatigueMultiplier), stamina: Math.max(0, stamina), stamina_at: now
@@ -1230,6 +1231,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, hp, hp_at: now, stamina, stamina_at: now, ...rested });
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter) } });
       await finish(db, slime);
+      // Выспался — самоиграйка через 15 мин, а не через час (GDD §3.5.7); у «Стоять здесь» свой срок.
+      if (!isAuto(slime) && !slime.hold) await players.shortenIdle(db, slime.id, AUTOPLAY.idleMinutes - AUTOPLAY.sleepIdleMinutes);
       await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) });
       return 'done';
     }

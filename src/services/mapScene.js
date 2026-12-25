@@ -236,7 +236,8 @@ function buildMapScene(input) {
     const draw = (b, slots, size, extra = {}) => {
       const a = buildingAssets(b);
       if (!a) return;
-      place(t, slots, { type: 'building', asset: a.asset, fallbackAsset: a.fallback || null, overlay: a.overlay, size, ...extra });
+      place(t, slots, { type: 'building', asset: a.asset, fallbackAsset: a.fallback || null, overlay: a.overlay, size, ...extra,
+        ...(b.relation && b.relation !== 'own' ? { relation: b.relation } : {}) }); // флажок чужой постройки (GDD §15.5)
     };
     if (main) {
       const hall = main.kind === 'town_hall' && main.status !== 'site' && main.status !== 'abandoned';
@@ -593,7 +594,7 @@ function sceneSignature(scene) {
   const round = (n) => Math.round(n);
   return JSON.stringify({
     t: scene.tiles.map((t) => [t.q, t.r, t.terrain, t.territoryId, t.more || 0, t.fog ? 1 : 0, t.realm ? [t.realm.rulerId, t.realm.own ? 1 : 0] : 0,
-      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.size, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0]),
+      t.objects.map((o) => [o.asset, o.overlay || '', o.slot, o.size, o.hp ?? '', o.reserve || '', o.rare ? 1 : 0, ...(o.relation ? [o.relation] : [])]),
       t.icons.map((i) => [i.resource, i.level])]),
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     rl: (scene.realmLabels || []).map((l) => [l.text, l.own ? 1 : 0, l.color, round(l.x), round(l.y)]),

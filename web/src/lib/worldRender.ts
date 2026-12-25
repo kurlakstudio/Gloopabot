@@ -149,6 +149,19 @@ export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: bool
 export const RELATION_DOT: Record<Relation, string> = { own: '🔵', ally: '🟢', stranger: '🟡', enemy: '🔴' };
 const RELATION_COLOR: Record<Relation, string> = { own: '#4f8fe0', ally: '#4cc35a', stranger: '#f5cf3a', enemy: '#d8342c' };
 /** Картинка слайма: свой — по характеру, чужой — по отношению. */
+/** Флажок у чужой постройки — цвет отношения (GDD §15.5), как на картинке бота. */
+function flag(ctx: CanvasRenderingContext2D, x: number, y: number, h: number, color: string) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#3b2a1a';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - h); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y - h); ctx.lineTo(x + h * 0.6, y - h * 0.78); ctx.lineTo(x, y - h * 0.56); ctx.closePath();
+  ctx.fillStyle = color; ctx.fill();
+  ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+}
+
 export function slimeSprite(s: Pick<WorldSlime, 'relation' | 'temperament'>): string {
   if (s.relation !== 'own') return `slimes/${s.relation}`;
   return s.temperament ? `slimes/own_${s.temperament}` : 'slimes/house';
@@ -274,6 +287,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     objs.push({ y, draw: () => {
       sprite(ctx, img(b.asset.asset, 256) ?? (b.asset.fallback ? img(b.asset.fallback, 256) : null), x, y, w, b.own ? '#e0574a' : '#9a7a5a');
       if (b.asset.overlay) sprite(ctx, img(b.asset.overlay, 256), x, y, w, 'transparent');
+      if (b.relation && b.relation !== 'own') flag(ctx, x + w * 0.36, y - w * 0.1, w * 0.45, RELATION_COLOR[b.relation]);
       if (b.attention?.length) bubble(ctx, x, y - w * 0.95, b.attention, img);
     } });
   }

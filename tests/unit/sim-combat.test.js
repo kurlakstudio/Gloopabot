@@ -89,6 +89,10 @@ describe('снаряжение (GDD §3.13)', () => {
     expect(equipment.combatBonuses([club, armor])).toEqual({ damage: { melee: 3, ranged: 0, block: 0 }, armor: 3 });
   });
 
+  test('износ сборщика — по времени работы: 1 за 10 минут, но не больше 1 за попытку', () => {
+    expect([2, 5, 10, 15, 30].map(equipment.gatherWear)).toEqual([0.2, 0.5, 1, 1, 1]);
+  });
+
   test('что изнашивается: инструмент — от добычи, оружие и доспех — от боя', () => {
     expect(equipment.itemsWornBy([axe, club, hat], { gatherSkill: 'woodcutting' })).toEqual([axe]);
     expect(equipment.itemsWornBy([axe, club, armor], { combat: true })).toEqual([club, armor]);

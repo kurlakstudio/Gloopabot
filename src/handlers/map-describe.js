@@ -7,7 +7,7 @@
 
 const coords = require('../sim/coords');
 const neighbourhood = require('../repositories/neighbourhood');
-const { withRelations } = require('../repositories/relations');
+const { withRelations, withBuildingRelations } = require('../repositories/relations');
 const { DOTS } = require('../sim/relation');
 const worldRepo = require('../repositories/world');
 const hex = require('../sim/hex');
@@ -52,7 +52,7 @@ function sectorOf(center, cell) {
  */
 async function loadAround(db, slime, radius = 2) {
   const cells = await neighbourhood.listCellsAround(db, slime.q, slime.r, radius);
-  const buildings = await neighbourhood.listBuildingsAround(db, slime.q, slime.r, radius);
+  const buildings = await withBuildingRelations(db, slime.house_id, await neighbourhood.listBuildingsAround(db, slime.q, slime.r, radius));
   const slimes = await withRelations(db, slime.house_id, (await neighbourhood.listSlimesAround(db, slime.q, slime.r, radius)).filter((s) => s.id !== slime.id));
   const info = await neighbourhood.territoriesInfo(db, cells.map((c) => c.territory_id));
   return { cells, buildings, slimes, info };
@@ -98,7 +98,7 @@ function monstersText(t, cell, info, now) {
 function thingsAt(t, q, r, data, self) {
   const out = [];
   for (const b of data.buildings.filter((x) => x.q === q && x.r === r && !x.upgrade_of)) {
-    const whose = b.house_id === self.house_id ? t('a11y.ours') : t('a11y.theirs');
+    const whose = b.house_id === self.house_id ? t('a11y.ours') : `${b.relation ? `${DOTS[b.relation]} ` : ''}${t(['ally', 'enemy'].includes(b.relation) ? `a11y.building_${b.relation}` : 'a11y.theirs')}`;
     const state = b.status === 'site' ? t('a11y.site') : b.status === 'abandoned' ? t('a11y.abandoned') : '';
     out.push(`🏠 ${t(`building.${b.kind}`)}${state ? ` (${state})` : ''}, ${whose}`);
   }

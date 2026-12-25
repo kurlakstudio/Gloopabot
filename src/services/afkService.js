@@ -60,6 +60,20 @@ async function scheduleThink(db, slimeId, dueAt) {
 }
 
 /**
+ * Разбудить слайма в АФК, если он ждёт следующей проверки: сценарии поменялись — подумать сейчас
+ * (баг игрока 2026-12-25: включил сценарий, а слайм стоит до 15 минут). Ожидание заменяется, а не
+ * добавляется; событие, которое воркер уже выполняет, заблокировано — его не трогаем.
+ */
+async function wakeThink(db, slime, now) {
+  if (!slime.afk || slime.activity || slime.state === 'dead') return;
+  await events.cancelPending(db, THINK_EVENT, slime.id);
+  await scheduleThink(db, slime.id, now);
+}
+
+// Не началось из-за самого слайма, а не дела: другой сценарий упрётся в то же.
+const SLIME_BLOCKED = new Set(['busy', 'busy_other', 'dead', 'exhausted', 'not_found']);
+
+/**
  * Подпись заметки АФК — чтобы не слать одну и ту же. Числа (сколько в сумке, кг) не в счёт: меняются
  * на каждом круге, а причина та же (баг 2026-12-15: «всю ночь спамили ошибками»).
  */
@@ -233,7 +247,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
           if (FOODS[i.type_key]) foods.push({ id: Number(i.id), type_key: i.type_key, quality: i.quality, quantity: i.quantity });
         }
       }
-      out.storage = { id: all[0].id, counts, foods };
+      out.storage = { id: all[0].id, counts, foods, refused: (all[0].refused || []).filter((k) => all.every((b) => !houseService.storageAccepts(b, k))) };
     }
     // На клетке может быть несколько построек (кварталы ратуши, шалаш, стройка улучшения).
     for (const b of await land.buildingsAt(db, slime.q, slime.r)) {
@@ -265,16 +279,29 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       const s = await players.getSlime(db, slime.id, { forUpdate: true });
       const moved = {}; // что ушло на склад или стройку — для сводки указа (GDD §3.15.4)
       if (a.type === 'store') {
+        let keep = a.keep || 0;
         for (const it of await items.listInventory(db, s.id)) {
           if (a.resource === 'all' ? FOODS[it.type_key] : it.type_key !== a.resource) continue;
-          const put = await houseService.putToStorage(db, s, it.id, it.quantity);
+          const left = Math.min(keep, it.quantity); // сколько оставить себе (разгрузка по указу, GDD §3.15.2)
+          keep -= left;
+          if (it.quantity <= left) continue;
+          let put;
+          try {
+            put = await houseService.putToStorage(db, s, it.id, it.quantity - left);
+          } catch (err) {
+            if (a.resource === 'all' && err.code === 'refused') continue; // «всё» — кроме того, что склад не принимает
+            throw err;
+          }
           moved[put.typeKey] = (moved[put.typeKey] || 0) + put.quantity;
         }
       } else if (a.type === 'fetch') {
-        let need = a.n - ((await items.countByType(db, s.id))[a.resource] || 0);
+        // working — рабочий инструмент по указу: самый целый, сломанные не в счёт.
+        let need = a.working ? a.n : a.n - ((await items.countByType(db, s.id))[a.resource] || 0);
         let full = false;
         for (const st of (await houseService.storagesHere(db, s)).filter((b) => !houseService.storageOnly(b))) {
-          for (const it of (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource)) {
+          const stacks = (await houseService.listStorage(db, st.id)).filter((i) => i.type_key === a.resource && (!a.working || Number(i.durability) > 0));
+          if (a.working) stacks.sort((x, y) => Number(y.durability) - Number(x.durability));
+          for (const it of stacks) {
             if (need <= 0 || full) break;
             const q = Math.min(need, it.quantity);
             const got = await houseService.takeFromStorage(db, s, it.id, q, st.id);
@@ -415,16 +442,14 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const limits = await items.inventoryLimits(database, slime.id);
     const canCarry = (r) => !gathering.inventoryFits(inventory, r, 1, limits);
     const decree = await decreeFor(slime, { mastered, counts, afkState: slime.afk_state, now, canCarry });
-    const decision = behaviorSim.decide({
+    const w = {
       behavior,
-      afkState: slime.afk_state,
       hpPct: (hp / max.hp) * 100,
       fatigue: slime.fatigue,
       foodSlots: slime.food_slots,
       q: slime.q, r: slime.r,
       cell, inventory, counts, equipped,
       mastered,
-      targets: { ...(await resolveTargets(database, behavior, slime.afk_state, slime)), ...(decree?.targets || {}) },
       blocked: await blockedResources(cell, now, slime),
       limits,
       here: await hereInfo(database, slime),
@@ -432,41 +457,59 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       stock: await stockOf(database, slime, behavior),
       call: await callFor(slime, now),
       work: await jobService.workPlan(database, slime.id, now),
-      decree,
       now
-    });
-    if (decision.arrived) await waitForCall(slime, now);
+    };
+    // Дело не началось (нет пути, мало практики…) — сразу следующий сценарий, а не ждать и браться за
+    // тот же (баг игрока 2026-12-25 «не берут 2-3-4 сценарий»). Каждый круг убирает указ или сценарий.
+    const failed = new Set();
+    let afkState = slime.afk_state;
+    let order = decree;
+    let memory = notesOf(afkState, now);
+    for (;;) {
+      const decision = behaviorSim.decide({
+        ...w, afkState, failed, decree: order,
+        targets: { ...(await resolveTargets(database, behavior, afkState, slime)), ...(order?.targets || {}) }
+      });
+      if (decision.arrived) await waitForCall(slime, now);
 
-    // Повторы заметок — см. shouldNotify. Память о заметках живёт, пока слайм ходит кругами.
-    let memory = notesOf(slime.afk_state, now);
-    if (decision.note && shouldNotify(decision.note, memory)) {
-      await notifyOwner(database, slime, decision.note);
-      memory = remember(memory, decision.note, now);
-    } else if (!['wait', 'move', 'eat', 'sleep'].includes(decision.action.type)) {
-      memory = { ...memory, worked: true }; // занялся делом после заметки
-    }
-    await players.setAfkState(database, slime.id, withDecreeSkip(withNotes(decision.state, memory), slime.afk_state, decision, now));
-
-    const a = decision.action;
-    try {
-      await execute(slime, a, now, { decree: decision.decree ? decree.kind : null });
-    } catch (err) {
-      // Занятие не началось (занят, нет пути, полный инвентарь…): сценарий сбрасываем,
-      // причину — игроку, подумать снова позже. Мир не зацикливается.
-      if (!err.code) throw err;
-      const note = { key: 'afk.fail_start', params: { reason: err.code } };
-      // Указ не начался — молча (GDD §3.15.3): слайм просто вернётся к своим делам.
-      if (!decision.decree && shouldNotify(note, memory)) {
-        await notifyOwner(database, slime, note);
-        memory = remember(memory, note, now);
+      // Повторы заметок — см. shouldNotify. Память о заметках живёт, пока слайм ходит кругами.
+      let next = memory;
+      if (decision.note && shouldNotify(decision.note, memory)) {
+        await notifyOwner(database, slime, decision.note);
+        memory = remember(memory, decision.note, now);
+        next = memory;
+      } else if (!['wait', 'move', 'eat', 'sleep'].includes(decision.action.type)) {
+        next = { ...memory, worked: true }; // занялся делом после заметки
       }
-      // Указ не начался — тоже пропуск на время, иначе слайм бился бы в него каждые 15 мин.
-      if (decision.bell) await players.setBellCall(database, slime.id, null); // пути нет — зов отменяется
-      await players.setAfkState(database, slime.id, withDecreeSkip(withNotes(null, memory), slime.afk_state, { decreeFailed: Boolean(decision.decree) }, now));
-      await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes)));
-      return `failed:${err.code}`;
+      await players.setAfkState(database, slime.id, withDecreeSkip(withNotes(decision.state, next), afkState, decision, now));
+
+      const a = decision.action;
+      try {
+        await execute(slime, a, now, { decree: decision.decree ? decree.kind : null });
+        return a.type;
+      } catch (err) {
+        // Занятие не началось (занят, нет пути, полный инвентарь…): причину — игроку.
+        if (!err.code) throw err;
+        const note = { key: 'afk.fail_start', params: { reason: err.code } };
+        // Указ не начался — молча (GDD §3.15.3): слайм просто вернётся к своим делам.
+        if (!decision.decree && shouldNotify(note, memory)) {
+          await notifyOwner(database, slime, note);
+          memory = remember(memory, note, now);
+        }
+        // Указ не начался — тоже пропуск на время, иначе слайм бился бы в него каждые 15 мин.
+        if (decision.bell) await players.setBellCall(database, slime.id, null); // пути нет — зов отменяется
+        afkState = withDecreeSkip(withNotes(null, memory), afkState, { decreeFailed: Boolean(decision.decree || decision.decreeFailed) }, now);
+        await players.setAfkState(database, slime.id, afkState);
+        if (!SLIME_BLOCKED.has(err.code) && (decision.decree || decision.scenarioId)) {
+          if (decision.decree) order = null;
+          else failed.add(decision.scenarioId);
+          continue;
+        }
+        // Мешает сам слайм или потребность (сон, смена) — подумать снова позже. Мир не зацикливается.
+        await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes)));
+        return `failed:${err.code}`;
+      }
     }
-    return a.type;
   }
 
   /** Действующий зов колокола (GDD §3.5.11); отстоял своё или не успел — зов снимается. */
@@ -833,6 +876,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
    * самоиграйка начинается (GDD §3.5.7). @returns {number} начато
    */
   async function autoplayTick(now = clock.now()) {
+    await reviveThinking(now);
     const { rows } = await database.query(
       `SELECT * FROM slimes WHERE NOT afk AND autoplay_since IS NULL AND activity IS NULL AND state <> 'dead'
          AND last_busy_at <= CASE WHEN hold THEN $2::timestamptz ELSE $1::timestamptz END`,
@@ -895,6 +939,20 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       sent++;
     }
     return sent;
+  }
+
+  /**
+   * Сторож (баг 2026-12-25): слайм в АФК или самоиграйке без дела и без ожидающего события «подумать»
+   * сам уже не проснётся — событие пропало после ошибок. Ставим его заново. @returns {number} разбужено
+   */
+  async function reviveThinking(now = clock.now()) {
+    const { rows } = await database.query(
+      `SELECT s.id FROM slimes s WHERE (s.afk OR s.autoplay_since IS NOT NULL) AND s.activity IS NULL AND s.state <> 'dead'
+         AND NOT EXISTS (SELECT 1 FROM scheduled_events e WHERE e.type = $1 AND e.status = 'pending' AND e.payload->>'slimeId' = s.id::text)`,
+      [THINK_EVENT]
+    );
+    for (const s of rows) await scheduleThink(database, s.id, now);
+    return rows.length;
   }
 
   async function handleAutoplayTick(db, event) {
@@ -965,6 +1023,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       if (slime.afk_state && !behavior.scenarios.some((s) => s.id === slime.afk_state.scenario_id)) {
         await players.setAfkState(db, slime.id, null);
       }
+      await wakeThink(db, slime, clock.now());
       return result;
     });
   }
@@ -1175,4 +1234,4 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   };
 }
 
-module.exports = { createAfkService, AfkError, NEWS_ORDER, newsPayload, serenadePayload, THINK_EVENT, AUTOPLAY_TICK, scheduleThink, inspirationActive, resolveGoTargets };
+module.exports = { createAfkService, AfkError, NEWS_ORDER, newsPayload, serenadePayload, THINK_EVENT, AUTOPLAY_TICK, scheduleThink, wakeThink, inspirationActive, resolveGoTargets };

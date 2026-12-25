@@ -18,12 +18,13 @@ const treasury = require('../repositories/treasury');
 const { TradeError, tradable } = require('../services/tradeService');
 const { escapeHtml } = require('../utils/html');
 const { GEAR } = require('../constants/equipment');
+const { shownDurability } = require('../sim/equipment');
 
 const NAME_TTL_MS = 5 * 60 * 1000;
 
 function itemLine(ctx, it) {
   const name = stackName(ctx, it);
-  if (GEAR[it.type_key]) return ctx.t('trade.gear_line', { item: name, dur: Math.round(Number(it.durability)) });
+  if (GEAR[it.type_key]) return ctx.t('trade.gear_line', { item: name, dur: shownDurability(it.durability) });
   return ctx.t('trade.item_line', { item: name, n: it.quantity });
 }
 

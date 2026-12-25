@@ -328,6 +328,13 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect(buttons(out.extra)).toEqual([`l:dlf:${site.id}`, `l:s:${site.id}`]);
     await bot.sendCallback(ctx, `l:dlf:${site.id}`);
     expect(ctx.out.edits.at(-1).text).toContain('Травы');
+    // Есть нужное в сумке — «Сдать материалы» прямо в «Делах» (пожелание P4); пусто — кнопки нет.
+    const inWork = async () => { await bot.sendCallback(ctx, 'm:work'); return ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().find((b) => b.callback_data === `l:dl:${site.id}`); };
+    expect(await inWork()).toBeUndefined();
+    await items.addToInventory(database, helper.slime.id, { typeKey: 'herbs', quantity: 1 });
+    expect((await inWork()).text).toBe('🏗 Сдать материалы: Шалаш · безфамильный род');
+    await database.query('DELETE FROM items WHERE container_type = $1 AND container_id = $2', ['slime', helper.slime.id]);
+    await bot.sendCallback(ctx, `l:dlf:${site.id}`);
     // На экране сдачи и в ответе — чья стройка (пожелание игрока 2026-12-12: «случайно вкладывал ресы другому»).
     expect(ctx.out.edits.at(-1).text).toContain('👤 Чья: безфамильный род');
     await items.addToInventory(database, helper.slime.id, { typeKey: 'herbs', quantity: 10 });

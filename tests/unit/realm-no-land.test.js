@@ -17,7 +17,8 @@ jest.mock('../../src/repositories/events', () => ({ enqueueMessage: jest.fn() })
 const realm = require('../../src/repositories/realm');
 const realmService = require('../../src/services/realmService');
 
-const db = { query: jest.fn(async () => ({ rows: [{ id: 1, user_id: 1 }] })) };
+// Ни союза, ни такого же предложения ещё нет — эти выборки пусты.
+const db = { query: jest.fn(async (sql) => ({ rows: /FROM alliances|^SELECT 1 FROM realm_invites/.test(sql) ? [] : [{ id: 1, user_id: 1 }] })) };
 const withRealm = (ids) => {
   realm.hasRealm.mockImplementation(async (_db, id) => ids.includes(id));
   realm.hasTitle.mockImplementation(async (_db, id) => ids.includes(id));

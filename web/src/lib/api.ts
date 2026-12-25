@@ -103,13 +103,15 @@ export type Action =
   | { name: 'slime_emoji'; slimeId: number; emoji?: string | null }
   | { name: 'slime_new'; ready?: boolean; lang?: string }
   | { name: 'site_new'; kind: string; cost?: Record<string, number>; ask?: boolean; quarter?: boolean }
-  | { name: 'site_deliver'; id: number; foreign?: boolean; type?: string; quantity?: number | null }
+  | { name: 'site_deliver'; id: number; foreign?: boolean; kind?: string; houseName?: string | null; pct?: number; xy?: { x: number; y: number }; list?: { type: string; n: number }[]; type?: string; quantity?: number | null }
   | { name: 'site_cancel'; id: number }
   | { name: 'build'; id: number; kind?: string; foreign?: boolean }
   | { name: 'land_access'; territoryId: number; access?: string; tollCoin?: string; tollAmount?: number }
   | { name: 'land_pk'; territoryId: number; forbidden: boolean }
   | { name: 'storage_take'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
   | { name: 'storage_put'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
+  | { name: 'storage_discard'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
+  | { name: 'storage_accept'; storageId: number; typeKey: string; accept: boolean }
   | { name: 'storage_put_all'; storageId: number; mode: 'all' | 'nofood' }
   | { name: 'settle'; id: number } | { name: 'evict'; id: number; residentId: number; residentName: string } | { name: 'building_name'; id: number; newName?: string } | { name: 'rent'; id: number; coin: string; price: number }
   | { name: 'room_price'; id: number; coin?: string; price?: number }
@@ -136,7 +138,7 @@ export type Action =
   | { name: 'quest_post'; template?: string; target?: string | number; n?: number; quality?: number; coin?: string; amount?: number; days?: number; repeats?: number }
   | { name: 'quest_fee'; coin: string; amount: number }
   // 🏳 Страна (этап 6)
-  | { name: 'realm_propose'; kind: 'oath' | 'invite' | 'alliance'; house?: string } | { name: 'realm_respond'; id: number; kind: string; accept?: boolean }
+  | { name: 'realm_propose'; kind: 'oath' | 'invite' | 'alliance'; house?: string; houseId?: number } | { name: 'realm_break'; houseId: number; houseName: string | null } | { name: 'realm_respond'; id: number; kind: string; accept?: boolean }
   | { name: 'realm_leave' } | { name: 'realm_release'; houseId: number; houseName: string | null } | { name: 'realm_tax'; houseId: number; houseName: string | null; rate: number } | { name: 'realm_name'; newName?: string }
   | { name: 'war_declare'; casus?: string; defenderId?: number; territoryId?: number } | { name: 'war_call'; id: number; join?: boolean } | { name: 'war_peace'; warId: number } | { name: 'siege' }
   | { name: 'party_invite'; targetName?: string } | { name: 'party_respond'; id: number; accept?: boolean } | { name: 'party_guard'; guard: boolean } | { name: 'party_leave'; leader: boolean } | { name: 'party_attack' }
@@ -356,7 +358,7 @@ export interface BiomeView {
   where: { region: Named; district: Named; territory: Named };
   route: { q: number; r: number; territory: Named; steps: number } | null;
   house: { slimes: number; buildings: number; sites: number };
-  realms: { rulerId: number; name: string; own: boolean; color: string; cells: number }[];
+  realms: { rulerId: number; name: string; house: string | null; own: boolean; color: string; cells: number }[];
   titles: { kind: string; name: string; held: number; total: number }[];
   otherTitles: { kind: string; title: string; house: string }[];
   afkRoutes: { slimeId: number; name: string; color: string; loop: boolean; stops: number }[];
@@ -405,7 +407,7 @@ export interface AfkView {
   scenarios?: AfkScenario[];
   reactions?: { hpLow: number; toolBroken: 'skip' | 'continue'; attacked: 'fight' | 'flee'; badFood: 'eat' | 'no_poor' | 'no_bad'; sleepPlace: 'near' | 'home' | 'here' };
   presets?: { key: string; resource: string | null; missing: string[] }[];
-  shared?: { max: number; list: SharedScenario[] } | null;
+  shared?: { max: number; cost: number; coin: string; have: number; list: SharedScenario[] } | null;
   editor?: AfkEditor | null;
   actions: Action[];
 }
@@ -457,7 +459,7 @@ export interface BuildingView {
   territory: { id: number; name: Named };
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
   shelter: { occupants: number; capacity: number; home: boolean; residents: Resident[]; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
-  storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[] } | null;
+  storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[]; accepts: { typeKey: string; accept: boolean }[] | null } | null;
   site: { pct: number; builder: number; need: { type: string; used: number; stock: number; total: number; have: number }[] } | null;
   jobPost: {
     post: string; skill: string | null; perk: string | null; defaultMin: number; craft: boolean;
@@ -508,8 +510,19 @@ export interface RealmBlock {
   hasRealm: boolean; knight: boolean; hasTitle: boolean; country: string | null; ruler: boolean;
   liege: (HouseRef & { rate: number }) | null; top: HouseRef | null;
   pending: { id: number; kind: 'oath' | 'invite' | 'alliance'; from: HouseRef | null }[]; nameRules: { min: number; max: number };
-  titles: { kind: string; name: Named }[]; vassals: (HouseRef & { knight: boolean; rate: number })[]; allies: (HouseRef | null)[]; taxRates: number[];
+  titles: { kind: string; name: Named }[]; vassals: (HouseRef & { knight: boolean; rate: number })[]; allies: (HouseRef & { endingAt: string | null })[]; taxRates: number[];
 }
+// Карточки рода и страны, рейтинги (GDD §3.8.6): /api/politics/…
+export interface CountryRef { rulerId: number; name: string | null; ruler: HouseRef }
+export interface HouseCard extends HouseRef {
+  own: boolean; relation: Relation; realm: CountryRef | null; liege: HouseRef | null; knight: boolean;
+  titles: { kind: string; name: Named }[]; lands: { id: number; name: Named }[]; slimes: string[]; allies: HouseRef[]; wars: { side: string; enemy: HouseRef | null }[];
+  alliance: { endingAt: string | null } | null; offers: ('alliance' | 'oath' | 'invite')[]; sent: string[]; casus: string[];
+}
+export interface CountryCard extends CountryRef {
+  own: boolean; relation: Relation; lands: number; titles: { kind: string; name: Named; house: HouseRef }[]; houses: (HouseRef & { lands: number; ruler: boolean })[];
+}
+export interface Ratings { countries: (CountryRef & { lands: number; own: boolean })[]; houses: (HouseRef & { title: string; lands: number; own: boolean })[] }
 export interface ScienceBlock { known: { key: string; by: HouseRef | null; at: string | null }[]; available: { key: string; branch: string; tier: number; have: number; need: number }[]; all: { key: string; branch: string; tier: number }[] }
 export interface WarBlock {
   wars: { id: number; side: string; role: string; casus: string; enemy: HouseRef | null; target: { id: number; name: Named } | null; day: number; nextCost: number; knockedOutAt: string | null }[];
@@ -536,7 +549,7 @@ export interface WorldCell {
   /** Клетка в тумане: виды, что здесь водятся по местности и сезону (GDD §15.6). */
   habitat?: string[];
 }
-export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null }; attention: string[] }
+export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; relation: Relation | null; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null }; attention: string[] }
 /** Отношение рода слайма к роду игрока — цвет на карте (GDD §15.5). */
 export type Relation = 'own' | 'ally' | 'stranger' | 'enemy';
 export interface WorldSlime { relation: Relation; temperament: string | null; id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean; attention: string[]; route: { q: number; r: number }[] }

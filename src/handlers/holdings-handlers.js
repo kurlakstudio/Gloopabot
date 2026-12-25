@@ -3,7 +3,9 @@
 // «🏘 Владения рода» (GDD §8.7): все постройки и стройки рода, должности, склады и запас рода —
 // из 🟢 Слайма, где бы ни стоял выбранный слайм.
 //
-// Callback-данные: ho:o — экран владений; ho:s:<id> — что лежит на складе (смотреть издалека).
+// Callback-данные: ho:o — экран владений; ho:s:<id> — что лежит на складе (смотреть издалека);
+//   ho:d:<id>[:<page>] — что выбросить; ho:dq:<id>:<itemId> — сколько; ho:dx:<id>:<itemId>:<n|all> — выбросить;
+//   ho:a:<id> — что склад принимает; ho:at:<id>:<type> — переключить вид.
 // Карточка постройки — h:bd:<id>, стройка — l:s:<id>, путь к ней — s:goto:b:<id>, взять/положить — h:st.
 
 const { InlineKeyboard } = require('grammy');
@@ -13,7 +15,8 @@ const realm = require('../repositories/realm');
 const holdingsService = require('../services/holdingsService');
 const houseService = require('../services/houseService');
 const { holdingsOf } = require('../views/houseView');
-const { sortedItems, stackLine } = require('./item-view');
+const { sortedItems, stackLine, stackName, stackButton } = require('./item-view');
+const { pageOf } = require('./paging');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
 const { slimeLabel } = require('../sim/slime-tag');
@@ -21,6 +24,8 @@ const { buildingLabel } = require('./building-view');
 
 /** Сколько построек показать на одном экране (лимит длины сообщения Telegram). */
 const MAX_BUILDINGS = 40;
+/** Стопок на странице «Выбросить». */
+const DISCARD_PAGE = 20;
 
 function whereText(ctx, steps) {
   return steps === 0 ? ctx.t('holdings.here') : ctx.t('holdings.steps', { n: steps });
@@ -109,7 +114,12 @@ async function storageScreen(db, ctx, slime, id) {
   })];
   if (!s.content.length) lines.push(ctx.t('holdings.storage_empty'));
   for (const it of sortedItems(ctx, s.content)) lines.push(stackLine(ctx, it));
+  const refused = b.refused || [];
+  if (refused.length) lines.push('', ctx.t('holdings.refused_line', { list: refused.map((k) => ctx.t(`item.${k}`)).join(', ') }));
   const kb = new InlineKeyboard();
+  if (s.content.length) kb.text(ctx.t('holdings.btn_discard'), `ho:d:${b.id}`);
+  if (!houseService.storageOnly(b)) kb.text(ctx.t('holdings.btn_accept'), `ho:a:${b.id}`);
+  kb.row();
   const here = await houseService.storageHere(db, slime, b.id);
   if (here) {
     kb.text(ctx.t('holdings.btn_storage_open'), `h:st:${b.id}`).row();
@@ -119,6 +129,47 @@ async function storageScreen(db, ctx, slime, id) {
   }
   kb.text(ctx.t('common.back'), 'ho:o');
   return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** «🗑 Выбросить» — стопки склада кнопками, по страницам. */
+async function discardScreen(db, ctx, slime, id, page = 0) {
+  const s = await holdingsService.storageOf(db, slime.house_id, id);
+  if (!s) return null;
+  const list = sortedItems(ctx, s.content);
+  const p = pageOf(list, page, DISCARD_PAGE);
+  const lines = [ctx.t('holdings.discard_title', { kind: buildingLabel(ctx, s.building) })];
+  if (!list.length) lines.push(ctx.t('holdings.storage_empty'));
+  if (p.pages > 1) lines.push(ctx.t('house.storage_page', { page: p.page + 1, pages: p.pages, stacks: list.length }));
+  const kb = new InlineKeyboard();
+  for (const it of p.items) kb.text(stackButton(ctx, it, it.quantity), `ho:dq:${id}:${it.id}`).row();
+  if (p.page > 0) kb.text('◀️', `ho:d:${id}:${p.page - 1}`);
+  if (p.page < p.pages - 1) kb.text('▶️', `ho:d:${id}:${p.page + 1}`);
+  kb.row().text(ctx.t('common.back'), `ho:s:${id}`);
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** Сколько выбросить: 1, 10, 50 или всё — это и есть подтверждение. */
+async function discardAskScreen(db, ctx, slime, id, itemId) {
+  const s = await holdingsService.storageOf(db, slime.house_id, id);
+  const it = s?.content.find((i) => Number(i.id) === itemId);
+  if (!it) return null;
+  const kb = new InlineKeyboard();
+  for (const n of [1, 10, 50].filter((x) => x < it.quantity)) kb.text(`🗑 ×${n}`, `ho:dx:${id}:${it.id}:${n}`);
+  kb.row().text(ctx.t('inventory.drop_all', { n: it.quantity }), `ho:dx:${id}:${it.id}:all`).row().text(ctx.t('common.back'), `ho:d:${id}`);
+  return { text: ctx.t('holdings.discard_confirm', { item: stackName(ctx, it), n: it.quantity, kind: buildingLabel(ctx, s.building) }), keyboard: kb };
+}
+
+/** «⚙️ Что принимать» — переключатель на каждый вид еды, сырья и материалов. */
+async function acceptScreen(db, ctx, slime, id) {
+  const s = await holdingsService.storageOf(db, slime.house_id, id);
+  if (!s || houseService.storageOnly(s.building)) return null;
+  const kb = new InlineKeyboard();
+  houseService.ACCEPT_KINDS.forEach((k, i) => {
+    kb.text(`${houseService.storageAccepts(s.building, k) ? '✅' : '🚫'} ${ctx.t(`item.${k}`)}`, `ho:at:${id}:${k}`);
+    if (i % 2) kb.row();
+  });
+  kb.row().text(ctx.t('common.back'), `ho:s:${id}`);
+  return { text: ctx.t('holdings.accept_title', { kind: buildingLabel(ctx, s.building) }), keyboard: kb };
 }
 
 /**
@@ -148,13 +199,53 @@ function registerHoldingsHandlers(bot, { database, currentSlime }) {
     return edit(ctx, s.text, s.keyboard);
   });
 
-  bot.callbackQuery(/^ho:s:(\d+)$/, async (ctx) => {
+  /** Экран склада издалека: build(slime) — экран или null (склада или вещи уже нет). */
+  async function show(ctx, build, missing = 'house.error_no_storage') {
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
-    const s = await storageScreen(database, ctx, slime, Number(ctx.match[1]));
-    if (!s) return ctx.answerCallbackQuery({ text: ctx.t('house.error_no_storage'), show_alert: true });
+    const s = await build(slime);
+    if (!s) return ctx.answerCallbackQuery({ text: ctx.t(missing), show_alert: true });
     await ctx.answerCallbackQuery();
     return edit(ctx, s.text, s.keyboard);
+  }
+  /** Действие со складом; отказ — окном с причиной. @returns {null|{ slime, res }} */
+  async function act(ctx, fn, done) {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) { await ctx.answerCallbackQuery(ctx.t('start.need_start')); return null; }
+    try {
+      const res = await database.transaction((db) => fn(db, slime));
+      await ctx.answerCallbackQuery(done(res));
+      return { slime, res };
+    } catch (err) {
+      if (!(err instanceof houseService.HouseError)) throw err;
+      await ctx.answerCallbackQuery({ text: ctx.t(`house.error_${err.code}`), show_alert: true });
+      return null;
+    }
+  }
+
+  bot.callbackQuery(/^ho:s:(\d+)$/, (ctx) => show(ctx, (slime) => storageScreen(database, ctx, slime, Number(ctx.match[1]))));
+  bot.callbackQuery(/^ho:d:(\d+)(?::(\d+))?$/, (ctx) => show(ctx, (slime) => discardScreen(database, ctx, slime, Number(ctx.match[1]), Number(ctx.match[2] || 0))));
+  bot.callbackQuery(/^ho:dq:(\d+):(\d+)$/, (ctx) => show(ctx, (slime) => discardAskScreen(database, ctx, slime, Number(ctx.match[1]), Number(ctx.match[2])), 'house.error_no_item'));
+  bot.callbackQuery(/^ho:a:(\d+)$/, (ctx) => show(ctx, (slime) => acceptScreen(database, ctx, slime, Number(ctx.match[1]))));
+  bot.callbackQuery(/^ho:dx:(\d+):(\d+):(\d+|all)$/, async (ctx) => {
+    const id = Number(ctx.match[1]);
+    const n = ctx.match[3] === 'all' ? Infinity : Number(ctx.match[3]);
+    const r = await act(ctx, (db, slime) => houseService.discardFromStorage(db, slime, id, Number(ctx.match[2]), n),
+      (res) => ctx.t('inventory.dropped', { item: ctx.t(`item.${res.typeKey}`), n: res.quantity }));
+    const s = r && await discardScreen(database, ctx, r.slime, id);
+    return s && edit(ctx, s.text, s.keyboard);
+  });
+  bot.callbackQuery(/^ho:at:(\d+):(\w+)$/, async (ctx) => {
+    const [id, kind] = [Number(ctx.match[1]), ctx.match[2]];
+    const r = await act(ctx, async (db, slime) => {
+      const s = await holdingsService.storageOf(db, slime.house_id, id);
+      if (!s) throw new houseService.HouseError('no_storage');
+      const accept = !houseService.storageAccepts(s.building, kind);
+      await houseService.setStorageAccept(db, slime.house_id, id, kind, accept);
+      return accept;
+    }, (accept) => ctx.t(accept ? 'holdings.accept_on' : 'holdings.accept_off', { item: ctx.t(`item.${kind}`) }));
+    const s = r && await acceptScreen(database, ctx, r.slime, id);
+    return s && edit(ctx, s.text, s.keyboard);
   });
 }
 

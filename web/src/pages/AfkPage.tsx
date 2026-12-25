@@ -154,11 +154,12 @@ function SharedBlock({ m, action }: { m: AfkView; action: Act }) {
   const [open, setOpen] = useState<number | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
   const busy = action.pendingKey != null;
-  const { list, max } = m.shared!;
+  const { list, max, cost, coin, have } = m.shared!;
   return (
     <>
       <h3>{t('afk.btn_shared')} ({list.length}/{max})</h3>
       <p className="muted">{t('afk.shared_hint')}</p>
+      <p>{t('afk.shared_cost', { n: cost, coin: t(`item.${coin}`), have })}</p>
       {list.map((sc) => (
         <div key={sc.id} className="scenario">
           <div className="scenario-head">
@@ -176,7 +177,7 @@ function SharedBlock({ m, action }: { m: AfkView; action: Act }) {
                 note: [s.status === 'replace' && t('afk.shared_note_replace'), (s.status === 'limit' || s.status === 'steps') && t(`afk.shared_skip_${s.status}`, { max: s.max ?? 0 }),
                   s.missing.length > 0 && t('afk.shared_note_locked', { skills: s.missing.map((k) => t(`skill.${k}`)).join(', ') })].filter(Boolean).join('; ')
               }))} />
-              <button type="button" className="btn action" disabled={busy || !picked.length} onClick={() => { action.act({ name: 'shared_apply', id: sc.id, slimeIds: picked }); setOpen(null); }}>{t('afk.btn_shared_go', { n: picked.length })}</button>
+              <button type="button" className="btn action" disabled={busy || !picked.length} onClick={() => { action.act({ name: 'shared_apply', id: sc.id, slimeIds: picked }); setOpen(null); }}>{t('afk.btn_shared_go', { n: picked.length, cost })}</button>
             </>
           )}
         </div>

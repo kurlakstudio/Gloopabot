@@ -55,7 +55,8 @@ const GEAR_QUALITY = Object.freeze({
 // Починка: каждая снижает максимум прочности на 5 % — вечных вещей нет; занимает время.
 const REPAIR = Object.freeze({ maxLoss: 0.05, minutes: 5 });
 
-// Износ: −1 прочности за каждое использование (добыча — инструмент; бой — оружие и доспех).
-const WEAR_PER_USE = 1;
+// Износ (GDD §3.13.1). Бой (оружие, доспех) и шаг (обувь) — perUse за раз. Добыча — по времени
+// работы: 1 за gatherMinutes игровых минут, но не больше perUse за попытку.
+const WEAR = Object.freeze({ perUse: 1, gatherMinutes: 10 });
 
-module.exports = { SLOTS, GEAR, GEAR_QUALITY, WEAR_PER_USE, REPAIR };
+module.exports = { SLOTS, GEAR, GEAR_QUALITY, WEAR, REPAIR };

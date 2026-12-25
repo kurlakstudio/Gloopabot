@@ -4,6 +4,8 @@
 
 const TAX = Object.freeze({ rates: [0, 5, 10, 15, 20, 25, 30] });   // налог с добычи вассала, %; выше 20 — со знанием «Налоговое право»
 
+const ALLIANCE = Object.freeze({ endHours: 24 }); // расторгнутый союз действует ещё столько (GDD §3.8.5)
+
 const AUCTION = Object.freeze({
   days: [1, 3, 7],               // срок торгов
   starts: [1, 7, 14, 30, 60, 90, 180],
@@ -13,4 +15,4 @@ const AUCTION = Object.freeze({
   denominations: { inspiration_30d: 30, inspiration_7d: 7, inspiration_1d: 1 }
 });
 
-module.exports = { TAX, AUCTION };
+module.exports = { TAX, ALLIANCE, AUCTION };

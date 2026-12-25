@@ -197,6 +197,89 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect((await outbox(me.userId)).filter((p) => String(p.key).startsWith('afk.fail'))).toHaveLength(0);
   });
 
+  /** Род на территории с лесом и ещё клеткой под склад; слайм — на клетке склада. */
+  async function woodland(n) {
+    const { rows } = await database.query(`SELECT t.id,
+        (SELECT json_build_object('q', c.q, 'r', c.r) FROM cells c WHERE c.territory_id = t.id AND c.terrain IN ('forest', 'grove') ORDER BY c.q, c.r LIMIT 1) AS clay,
+        (SELECT json_build_object('q', c.q, 'r', c.r) FROM cells c WHERE c.territory_id = t.id AND c.terrain IN ('meadow', 'field') ORDER BY c.q, c.r LIMIT 1) AS other
+      FROM territories t WHERE NOT t.is_starter_zone AND t.owner_house_id IS NULL ORDER BY t.id DESC`);
+    const list = rows.filter((t) => t.clay && t.other);
+    territories.push(list[n]);
+    const me = await ruler(territories.length - 1, { mastered: ['woodcutting'] });
+    const st = await storage(me);
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, st.q, st.r]);
+    return { me: { ...(await players.getSlime(database, me.id)), userId: me.userId, territory: me.territory }, st };
+  }
+  const stock = (st, key, quantity, durability = null) => database.query(
+    "INSERT INTO items (type_key, quantity, quality, durability, container_type, container_id) VALUES ($1, $2, 3, $3, 'storage', $4)", [key, quantity, durability, st.id]);
+  const planOf = async (me, extra = {}) => decreeService.planFor(database, me, {
+    mastered: new Set(['woodcutting']), counts: await items.countByType(database, me.id), now: clock.now(), canCarry: () => true, decree: { kind: 'materials' }, ...extra
+  });
+
+  test('A8: 🪵 без топора — берёт рабочий со склада (сломанный не в счёт); нет — делает; не из чего — рубит так', async () => {
+    const { me, st } = await woodland(0);
+    expect((await planOf(me)).scenario.steps[1]).toMatchObject({ type: 'gather', resource: 'wood' }); // пусто — без инструмента
+    await stock(st, 'stone_axe', 1, 0);
+    expect((await planOf(me)).scenario.id).not.toContain(':tool:');
+    await stock(st, 'stone', 2); await stock(st, 'wood', 2);
+    let plan = await planOf(me);
+    expect(plan.scenario.id).toBe(`decree:materials:wood:tool:s:${st.id}`);
+    expect(plan.scenario.steps.map((s) => s.type)).toEqual(['go', 'fetch', 'fetch', 'craft', 'equip']);
+    await stock(st, 'copper_axe', 1, 50); await stock(st, 'stone_axe', 1, 50);
+    plan = await planOf(me);
+    expect(plan.scenario.steps[1]).toMatchObject({ type: 'fetch', resource: 'copper_axe', working: true });
+    // С добычей в сумке за инструментом не ходит.
+    expect((await planOf(me, { counts: { wood: 5 } })).scenario.id).not.toContain(':tool:');
+  });
+
+  test('A8: в АФК по указу слайм сам делает топор, надевает и рубит', async () => {
+    const { me, st } = await woodland(1);
+    await stock(st, 'stone', 2); await stock(st, 'wood', 2); await stock(st, 'berries', 60); await stock(st, 'clay', 200);
+    await items.saveSkill(database, me.id, 'foraging', { practice: 5, manual_successes: 5, mastered_at: clock.now() }, clock.now());
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'materials', { now: clock.now() }));
+    await afkOn(me);
+    await run(6 * 60, 2);
+    expect((await items.listEquipped(database, me.id)).map((i) => i.type_key)).toContain('stone_axe');
+    const { rows: [w] } = await database.query("SELECT COALESCE(sum(quantity), 0)::int AS n FROM items WHERE type_key = 'wood' AND ((container_type = 'storage' AND container_id = $1) OR (container_type = 'slime' AND container_id = $2))", [st.id, me.id]);
+    expect(w.n).toBeGreaterThan(0);
+  });
+
+  test('P5: склад не принимает дерево — по указу его не добывают', async () => {
+    const { me, st } = await woodland(2);
+    await database.transaction((db) => houseService.setStorageAccept(db, me.house_id, st.id, 'wood', false));
+    expect(await planOf(me)).toMatchObject({ skip: 'storage_refused' });
+  });
+
+  test('A9: ничья клетка у границы (≤ 3) подходит для стройматериалов; занятая другим родом — нет', async () => {
+    const { rows } = await database.query('SELECT c.q, c.r, c.terrain, c.territory_id, t.owner_house_id, t.is_starter_zone FROM cells c JOIN territories t ON t.id = c.territory_id');
+    const by = new Map();
+    for (const c of rows) { const k = Number(c.territory_id); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
+    const dist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+    const clays = rows.filter((c) => c.terrain === 'riverbank' && !c.is_starter_zone && !c.owner_house_id);
+    // Своя территория без берега, а ничья глина — в трёх клетках.
+    const home = [...by.values()].find((cs) => !cs[0].owner_house_id && !cs[0].is_starter_zone && !cs.some((c) => c.terrain === 'riverbank')
+      && cs.some((c) => ['meadow', 'field', 'grove'].includes(c.terrain)) && clays.some((x) => cs.some((c) => dist(c, x) <= 3)));
+    const spot = home.find((c) => ['meadow', 'field', 'grove'].includes(c.terrain));
+    territories.push({ id: Number(home[0].territory_id), clay: { q: spot.q, r: spot.r }, other: { q: spot.q, r: spot.r } });
+    const me = await ruler(territories.length - 1);
+    await storage(me);
+    const plan = () => planOf(me, { mastered: new Set(['foraging']) });
+    const p = await plan();
+    expect(p.scenario.id).toContain('decree:materials:clay');
+    const at = p.targets[`${p.scenario.id}:0`];
+    const cell = rows.find((c) => c.q === at.q && c.r === at.r);
+    expect(cell).toMatchObject({ terrain: 'riverbank', owner_house_id: null });
+    expect(Math.min(...home.map((c) => dist(c, cell)))).toBeLessThanOrEqual(3);
+    // Все соседние земли — чужого рода: добывать негде.
+    const other = await ruler(0);
+    const { rows: taken } = await database.query('UPDATE territories SET owner_house_id = $1 WHERE owner_house_id IS NULL AND NOT is_starter_zone RETURNING id', [other.house_id]);
+    try {
+      expect(await plan()).toMatchObject({ skip: 'no_place' });
+    } finally {
+      await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = ANY($1)', [taken.map((t) => t.id)]);
+    }
+  });
+
   test('📍 Сбор: слайм идёт к месту сбора и стоит там; снятый указ — к своему сценарию', async () => {
     const me = await ruler(2);
     const point = me.territory.other;

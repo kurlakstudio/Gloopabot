@@ -17,6 +17,9 @@ const { afkView } = require('../views/afkView');
 const { houseView, buildingView } = require('../views/houseView');
 const { tradeView } = require('../views/tradeView');
 const { realmView } = require('../views/realmView');
+const { unlockedFor } = require('../views/common');
+const politics = require('../services/politicsService');
+const realmRepo = require('../repositories/realm');
 const { profileView } = require('../views/profileView');
 const { guideView } = require('../views/guideView');
 const { feedView } = require('../views/feedView');
@@ -232,6 +235,22 @@ function createApiRouter({ database, houseEvents, actions, maps = null, inspirat
     const data = await realmView(database, me, req.params.id ?? me.slime?.id, { pvp });
     if (!data) return res.status(404).json({ error: 'not_found' });
     return res.json(data);
+  }));
+  // Карточки рода и страны, рейтинги (GDD §3.8.6) — те же данные, что у бота.
+  const politicsRoute = (load) => wrap(async (req, res) => {
+    const me = await loadMe(database, req.userId);
+    if (!me?.house) return res.status(401).json({ error: 'unauthorized' });
+    if (!unlockedFor(me.user)('realm')) return res.status(403).json({ error: 'locked' });
+    const data = await load(me.house.id, req);
+    if (!data) return res.status(404).json({ error: 'not_found' });
+    return res.json(data);
+  });
+  api.get('/politics/ratings', politicsRoute((house) => politics.ratings(database, house)));
+  api.get('/politics/house/:hid(\\d+)', politicsRoute((house, req) => politics.houseCard(database, house, Number(req.params.hid))));
+  api.get('/politics/country/:hid(\\d+)', politicsRoute((house, req) => politics.countryCard(database, house, Number(req.params.hid))));
+  api.get('/politics/find', politicsRoute(async (house, req) => {
+    const id = await realmRepo.houseByLabel(database, String(req.query.name ?? ''));
+    return id && { id: Number(id) };
   }));
   // Этап 7: остальное экрана 🟢 (путь новичка, книги, вдохновение, уведомления), справочник, лента.
   api.get('/profile/:id?', screen(profileView));

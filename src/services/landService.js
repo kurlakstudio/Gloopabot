@@ -125,6 +125,7 @@ async function deliver(db, slime, buildingId, only = null) {
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
   if (!b || b.status !== 'site') throw new LandError('not_site');
   if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
+  if (houseService.isWalking(slime)) throw new LandError('walking');
   const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(db, b.id));
   const have = await items.spendable(db, slime.id);
   const moved = {};
@@ -160,6 +161,7 @@ async function restore(db, slime, buildingId) {
   const r = b && buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
   if (!r) throw new LandError('nothing_to_restore');
   if (b.q !== slime.q || b.r !== slime.r) throw new LandError('not_here');
+  if (houseService.isWalking(slime)) throw new LandError('walking');
   const have = await items.spendable(db, slime.id);
   const moved = {};
   for (const [type, n] of Object.entries(r.need)) {
@@ -293,6 +295,7 @@ async function hereOf(db, slime, b, cellAccess) {
  * @returns {{building, def, usable, toll}[]}
  */
 async function buildingsHere(db, slime) {
+  if (houseService.isWalking(slime)) return []; // уже ушёл — постройками клетки не пользуется
   let access = null;
   const cellAccess = async () => (access ||= await gatherAccess(db, await world.getCellInfo(db, slime.q, slime.r), slime));
   const out = [];

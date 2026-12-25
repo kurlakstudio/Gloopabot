@@ -66,18 +66,21 @@ describe('buildingActions', () => {
     expect(names(buildingActions(free, { ...stocked, here: false }, all))).toEqual(['building_name', 'site_cancel']);
   });
 
-  test('склад на месте: взять каждую стопку, положить каждую из сумки, всё/кроме еды; издалека — только «Идти сюда»', () => {
-    const storage = { content: [{ id: 1, typeKey: 'wood', quality: 3, quantity: 2 }], inventory: [{ id: 9, typeKey: 'berries', quality: 1, quantity: 5 }], usable: true };
+  test('склад на месте: взять каждую стопку, положить каждую из сумки, всё/кроме еды; издалека — «Идти сюда», выбросить, что принимать', () => {
+    const storage = { content: [{ id: 1, typeKey: 'wood', quality: 3, quantity: 2 }], inventory: [{ id: 9, typeKey: 'berries', quality: 1, quantity: 5 }], accepts: [{ typeKey: 'wood', accept: true }], usable: true };
     const a = buildingActions(free, { ...base, storage }, all);
     expect(a).toEqual([
       { name: 'building_name', id: 7 }, // своя постройка — назвать (GDD §3.9.8)
+      { name: 'storage_discard', storageId: 7, itemId: 1, typeKey: 'wood', quality: 3, max: 2 },
+      { name: 'storage_accept', storageId: 7, typeKey: 'wood', accept: false }, // принимает — кнопка выключает
       { name: 'storage_take', storageId: 7, itemId: 1, typeKey: 'wood', quality: 3, max: 2 },
       { name: 'storage_put', storageId: 7, itemId: 9, typeKey: 'berries', quality: 1, max: 5 },
       { name: 'storage_put_all', storageId: 7, mode: 'all' }, { name: 'storage_put_all', storageId: 7, mode: 'nofood' },
       { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } } // своя постройка — снос (GDD §3.9.7)
     ]);
     const far = buildingActions({ ...free, q: 3 }, { ...base, here: false, steps: 3, storage: { ...storage, usable: false } }, all);
-    expect(far).toEqual([{ name: 'building_name', id: 7 }, { name: 'goto', target: 'b7', kind: 'building', q: 0, r: 0, steps: 3 }, { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } }]);
+    expect(names(far)).toEqual(expect.arrayContaining(['storage_discard', 'storage_accept'])); // издалека — выбросить и что принимать (GDD §4.4.2)
+    expect(far.filter((x) => !['storage_discard', 'storage_accept'].includes(x.name))).toEqual([{ name: 'building_name', id: 7 }, { name: 'goto', target: 'b7', kind: 'building', q: 0, r: 0, steps: 3 }, { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } }]);
     expect(buildingActions(free, { ...base, storage }, unlockedFor({ tutorial: { steps: { name: 1 } } }))).toEqual([]);
   });
 

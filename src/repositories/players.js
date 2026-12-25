@@ -169,6 +169,11 @@ async function setAutoplay(db, slimeId, since, state = null) {
     [slimeId, since, since && state ? JSON.stringify(state) : null]);
 }
 
+/** Простой засчитать длиннее на minutes: после сна самоиграйка ждёт меньше (GDD §3.5.7). */
+async function shortenIdle(db, slimeId, minutes) {
+  await db.query("UPDATE slimes SET last_busy_at = last_busy_at - $2 * interval '1 minute' WHERE id = $1", [slimeId, minutes]);
+}
+
 /** Ручное действие с слаймом: простой — заново, самоиграйка — выкл. */
 async function touchBusy(db, slimeId) {
   await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL, bell_until = NULL, bell_wait_until = NULL WHERE id = $1', [slimeId]);
@@ -232,5 +237,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, touchActive, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy, setBellCall, setBellWait, setHold, setWearyAt
+  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, shortenIdle, touchBusy, setBellCall, setBellWait, setHold, setWearyAt
 };

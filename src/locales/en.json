@@ -107,7 +107,7 @@
   },
   "move": {
     "error_no_bed": "Can't reach a bed: no room nearby or it's too far.",
-    "error_too_far": "Too far to walk without strength.",
+    "error_too_far": "Too far to walk without strength. Pick a closer cell — or go straight to bed.",
     "started": "Let's go!",
     "stopped": "Stopped.",
     "already_here": "We're already here.",
@@ -523,7 +523,10 @@
     "area_beast": "• {{name}} — {{way}}",
     "area_beast_rare": "• {{name}} (rare) — {{way}}",
     "area_beasts_hint": "<i>Icons show who lives on a cell this season; the list gives the nearest cell for each kind. Whether any game is left there is only visible near a slime.</i>",
-    "biome_title_other_hint": "👑 Silver dashes — the lands of other houses’ titles."
+    "biome_title_other_hint": "👑 Silver dashes — the lands of other houses’ titles.",
+    "realm_ruled": "ruled by {{house}}",
+    "biome_realm_line": "• {{name}}",
+    "biome_realm_more": "…and {{n}} more realms"
   },
   "work": {
     "btn_build_site": "🔨 Build: {{kind}} — {{pct}}%",
@@ -531,7 +534,8 @@
     "nothing_here": "Nothing to gather or hunt here — sleep, craft, or move on (🗺).",
     "gear": "🛡 Equipped: {{list}}",
     "gear_none": "🛡 Equipped: nothing — gear in «🎒 Items» → «Gear»",
-    "rested": "✨ Rested: +{{pct}}% skill practice growth · {{left}} left\n   (slept in a shelter — everything the slime does trains skills faster)"
+    "rested": "✨ Rested: +{{pct}}% skill practice growth · {{left}} left\n   (slept in a shelter — everything the slime does trains skills faster)",
+    "btn_deliver": "🏗 Hand in materials: {{kind}}"
   },
   "afk": {
     "turned_on_hold": "🧠 AFK is on, “⚓ Stay here” is off.",
@@ -802,7 +806,7 @@
     "shared_skip_steps": "this slime’s limit is {{max}} steps",
     "btn_pick_all": "☑️ Select all",
     "btn_pick_none": "⬜ Clear all",
-    "btn_shared_go": "👥 Give ({{n}})",
+    "btn_shared_go": "👥 Give ({{n}}) · {{cost}} 🪙",
     "shared_applied": "✅ Slimes that got the scenario: {{n}}.",
     "shared_applied_locked": "🔒 Off until skills are mastered: {{n}}.",
     "shared_applied_skipped": "❌ Did not fit: {{n}}.",
@@ -810,7 +814,11 @@
     "error_shared_limit": "The house already has {{max}} scenarios — delete one.",
     "error_shared_gone": "This house scenario no longer exists.",
     "error_shared_none": "It fits nobody: check the scenario and step limits.",
-    "error_shared_name": "The house already has a scenario with this name."
+    "error_shared_name": "The house already has a scenario with this name.",
+    "shared_cost": "💰 One hand-out — {{n}} × {{coin}}, however many slimes you pick (treasury: {{have}}).",
+    "error_shared_no_money": "Not enough copper coins in the treasury: a hand-out costs {{n}}.",
+    "why_refused": "the storage does not accept that",
+    "fail_storage_refused": "🚫 {{name}}: in “{{scenario}}” the storage does not accept {{item}}. Change it in “🏘 Holdings” → storage → “⚙️ What to accept”."
   },
   "journal": {
     "gather_success": [
@@ -6298,7 +6306,8 @@
       "Your house won't mind. Probably. Tell them you were scouting how the competition builds.",
       "Slimes can't say no. It's not a weakness, it's their shape. Round.",
       "Good deeds come back around. Sometimes as a pie. More often as another request for help."
-    ]
+    ],
+    "error_walking": "The slime is already on its way. Stop it or wait until it arrives."
   },
   "build": {
     "progress": "🔨 {{name}}: {{kind}} — {{pct}}%.\n<i>{{joke}}</i>",
@@ -6366,7 +6375,7 @@
     "btn_put_all": "📦 Put everything",
     "btn_put_all_but_food": "📦 All but food",
     "put_all_done": "Stacks put away: {{n}}",
-    "put_all_partial": "Stacks put away: {{n}}. No free slots left for the rest.",
+    "put_all_partial": "Stacks stored: {{n}}. The rest did not fit: no free slots, or the storage does not accept it.",
     "manor_storage_title": "🏰 <b>Manor storage</b> — {{n}} of {{max}} slots",
     "extract_storage_title": "📦 <b>Storage: {{kind}}</b> — {{item}} only",
     "btn_manor_storage": "🏰 Manor storage",
@@ -6417,7 +6426,10 @@
     "name_cleared": "Name removed",
     "error_bad_name": "Too long: a name is up to {{max}} characters.",
     "error_not_resident": "This slime no longer lives here.",
-    "error_paid_guest": "The place is paid for — you can evict once the term ends."
+    "error_paid_guest": "The place is paid for — you can evict once the term ends.",
+    "error_walking": "The slime is already on its way. Stop it or wait until it arrives.",
+    "error_refused": "This storage does not accept that. Change it in “⚙️ What to accept”.",
+    "error_raided": "The storage is being robbed — nothing can be discarded now."
   },
   "upkeep": {
     "neglected": "🏚 {{kind}} in “{{territory}}” is neglected: storages lacked the upkeep. Durability {{durability}}/{{max}}. To lift it — «📦 Hand in for upkeep» on the building card (🏘 Holdings).",
@@ -6688,7 +6700,14 @@
     "error_not_knight": "This house owns land — it leaves the realm only by war (rebellion). Only a knight can be released.",
     "error_no_liege": "Your house has no liege.",
     "rank_vassal": "vassal",
-    "rank_knight": "🛡 knight — a landless vassal"
+    "rank_knight": "🛡 knight — a landless vassal",
+    "alliance_ending": "💔 House “{{by}}” is ending its alliance with you. It ends in {{hours}} h.",
+    "alliance_ended": "💔 The alliance with house “{{house}}” has ended.",
+    "error_already_sent": "This offer is already sent — waiting for an answer.",
+    "error_already_allied": "You are already allied with this house.",
+    "error_not_allied": "You have no alliance with this house.",
+    "error_already_ending": "The alliance is already ending.",
+    "error_common_war": "You are at war together — you can end the alliance after it."
   },
   "auction": {
     "btn_open": "🏛 Auction",
@@ -7001,7 +7020,9 @@
     "slimes_ally": "slimes of your country and allies: {{n}}",
     "slimes_stranger": "strangers: {{n}}",
     "slimes_enemy": "enemies and outlaws: {{n}}",
-    "title_other": "👑 {{title}} — {{house}}: {{way}}"
+    "title_other": "👑 {{title}} — {{house}}: {{way}}",
+    "building_ally": "of your realm or an ally",
+    "building_enemy": "enemy's"
   },
   "guide": {
     "btn_open": "📚 Guide",
@@ -7010,9 +7031,9 @@
     "title_start": "🟢 Getting started",
     "text_start": "• You lead a <b>house</b> of slimes. A slime lives on its own: eats, sleeps, works — you decide what it does.\n• Five buttons at the bottom: 🟢 Slime, 🗺 Map, 🔨 Work, 🎒 Items, 🧠 AFK. For a newcomer they and the buttons inside unlock <b>step by step</b> ({{steps}} steps: name, gathering, food, mastery, scenario, inspiration, AFK, digest) — the “🪄 Step …” line on 🟢 says what is next; “⏭ Skip” opens everything at once.\n• <b>Inspiration</b> lets a slime work in AFK. Your first slime gets a {{trialDays}}-day trial.\n• Do things <b>by hand</b> first: that is how skills are <b>mastered</b> (see “Skills”), and only mastered skills work in AFK.\n• A new slime joins the house once the latest one has mastered {{nextSlime}} skills; during the test a house holds at most {{maxSlimes}} slimes. The house list comes in pages of {{page}}; the header of each screen shows the badges of all the house's slimes, 5 per row. {{emoji}} badges to choose from, in two sets. In the slime list (🟢 → “🔁 Slimes”) each can get a <b>badge</b> 🎨 to tell them apart.\n• Several slimes: the top row of every screen shows badges of all your slimes, after the dot — what it is doing: “🪵·💤” (▸ — selected, ⚠️ — in trouble, 💤 — asleep, 💼 — on shift, 🧠 — in AFK, 🌀 — autoplay, 🚶 — on the way, 😌 — idle, including standing still in AFK); tap one for the same screen of that slime. Buttons in notifications act on the slime the message is about and select it.\n• The starter zone in the centre of the Middle Fields is safe: no attacks there. A new slime appears at a random cell of it where food grows: berries (eaten raw) or grain, mushrooms, fish (cook them first in 🔨 Crafting).",
     "title_needs": "😴 Sleep, food, rest",
-    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour ({{sleepHut}} in a hut, {{sleepShelter}} in a manor or other shelter) and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.\n• <b>How to sleep in a shelter</b>: the slime must stand on its cell — then Work shows “🛏 Sleep in the shelter”, otherwise “💤 Sleep rough” (no rest) and “🧭 Go to the shelter”. The “🛏 Shelter” line shows where it is and how many steps away. While asleep, the screen says where.\n• <b>Way home</b>: in AFK the slime leaves for bed early enough to get there. Where to sleep — “🧠 AFK” → “⚙️ Reactions”: at home if it is close (up to {{bedCells}} cells), always at home, or on the spot. At {{fatigueMax}} it can only walk to a bed — up to {{bedLast}} cells and twice as slow; the “Go home and sleep” buttons are in “🔨 Work”.",
+    "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour ({{sleepHut}} in a hut, {{sleepShelter}} in a manor or other shelter) and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.\n• <b>How to sleep in a shelter</b>: the slime must stand on its cell — then Work shows “🛏 Sleep in the shelter”, otherwise “💤 Sleep rough” (no rest) and “🧭 Go to the shelter”. The “🛏 Shelter” line shows where it is and how many steps away. While asleep, the screen says where.\n• <b>Way home</b>: in AFK the slime leaves for bed early enough to get there. Where to sleep — “🧠 AFK” → “⚙️ Reactions”: at home if it is close (up to {{bedCells}} cells), always at home, or on the spot. At {{fatigueMax}} it runs on its <b>last strength</b>: up to {{bedLast}} cells to a bed, or {{bedLast}} cells in total anywhere else until it sleeps, each step twice as long; the “Go home and sleep” buttons are in “🔨 Work”.",
     "title_work": "🧺 Gathering and crafting",
-    "text_work": "• 🔨 Work shows what can be gathered on the cell, plus the «🏰 Land» button: buildings and sites on this cell (how many more on the territory — in one line; all of yours — in 🏘 Holdings), new construction, access. If the cell has a construction site your slime can work on right now (enough skill and delivered materials), a «🔨 Build» button is right in Work. Every building and site shows whose it is: “your house”, “house “name”” or “a nameless house” — you may help build others’ too: the bot asks “help house …?” first, and the site owner gets “… helped you” (at most once per {{helpHours}} h per helper slime). Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. If there are materials for one more, the “cooked” / “made” message has a “🍳 Cook again” / “🔨 Make again” button. Product quality grows with the maker’s practice. For gear it multiplies power and durability: {{gearQ}}. Items of the same kind and quality always form one stack, whoever cooked them; only gear carries the maker’s mark.\n• The <b>bag</b> is limited by weight and slots. Without storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out; they are repaired with the material they are made of. The hat and the shirt speed up foraging, the copper pick and axe — ore and wood, chitin booties (Tanning, chitin from beetles) — map steps (−{{shoes}}% time; they wear with every step). What an item gives is written next to it in 🎒 Items and 🛡 Gear.",
+    "text_work": "• 🔨 Work shows what can be gathered on the cell, plus the «🏰 Land» button: buildings and sites on this cell (how many more on the territory — in one line; all of yours — in 🏘 Holdings), new construction, access. If the cell has a construction site your slime can work on right now (enough skill and delivered materials), a «🔨 Build» button is right in Work; if your bag has something a site needs, there is “🏗 Hand in materials”. Every building and site shows whose it is: “your house”, “house “name”” or “a nameless house” — you may help build others’ too: the bot asks “help house …?” first, and the site owner gets “… helped you” (at most once per {{helpHours}} h per helper slime). Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. If there are materials for one more, the “cooked” / “made” message has a “🍳 Cook again” / “🔨 Make again” button. Product quality grows with the maker’s practice. For gear it multiplies power and durability: {{gearQ}}. Items of the same kind and quality always form one stack, whoever cooked them; only gear carries the maker’s mark.\n• The <b>bag</b> is limited by weight and slots. Without storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out: 1 durability per {{wearMin}} min of work, at most 1 per attempt; they are repaired with the material they are made of. The hat and the shirt speed up foraging, the copper pick and axe — ore and wood, chitin booties (Tanning, chitin from beetles) — map steps (−{{shoes}}% time; they wear with every step). What an item gives is written next to it in 🎒 Items and 🛡 Gear.",
     "title_hunt": "🏹 Hunting and fights",
     "text_hunt": "• <b>Hunting</b>: if there is game, the fight starts at once. No game — the slime searches in vain for {{search}} min (longer when game is scarce); the time and effort are spent (miss chance {{midFail}}% at medium game, {{lowFail}}% at low).\n• Found — a round-based <b>fight</b>. Actions: lunge, spit, block. Lunge beats block, block beats spit, spit beats lunge: the winner deals ×{{win}} damage, the loser ×{{lose}}.\n• Every move spends <b>stamina</b> ⚡: Lunge and Spit cost {{costAttack}} each, Block costs {{costBlock}}. Not enough for an attack — the slime blocks whatever button you press, but that block is free and gives back {{tiredRestore}} ⚡, so you can strike again next turn. ⚡ is shown on the fight screen. It comes back on its own — {{staminaRegen}} a minute, twice as fast asleep; food only raises the ⚡ maximum.\n• Every beast has a <b>habit</b> — a favourite action ({{habit}}% of rounds). Guess it and you win.\n• {{turn}} s per turn; no choice — the slime blocks. Fleeing works {{flee}}% of the time, the Flee skill adds 1 pp per {{fleeStep}} practice, up to {{fleeMax}}%; it grows with every attempt to flee, successful or not; a fight lasts at most {{rounds}} rounds.\n• A win gives loot and takes one unit of the territory’s game.\n• <b>Death</b>: {{lost}}% of carried resources are lost, gear −{{wear}}% durability; after {{revive}} min the slime revives with {{reviveHp}}% health at the cell of its shelter (hut, manor, paid room), or at a random cell of the starter zone if it has none.\n• <b>Gear in combat</b>: a weapon adds to the damage of its action (club — Melee +3, copper sword +6); <b>armor</b> is subtracted from every hit on the slime (hide armor — 3; beasts hit for 3–8), a hit is never below 1. What each item gives is written next to it in 🎒 Items and 🛡 Gear.",
     "title_beasts": "🐾 Beasts and migrations",
@@ -7020,15 +7041,15 @@
     "title_bosses": "👹 Bosses and stealth",
     "text_bosses": "• When a resource reserve runs out, the territory’s <b>raid boss</b> wakes up. Bosses in the starter zone are weaker (×{{starter}}).\n• When game is wiped out, the boss of the beast hunted there most arrives ({{packHp}} health):\n{{prey}}\n• Boss health is <b>shared</b>: anyone can fight it. Victory restores the reserve; the reward is {{reward}}% of the restored amount by damage share. What does not fit in the bag goes to storage.\n• <b>Boss item</b>: {{trophy}}% chance per victory, {{trophyStarter}}% in the starter zone. One for everybody: the more damage a slime dealt, the higher its chance.\n{{trophies}}\n• Boss fights are in 🔨 Work.\n• Hunting on a territory with a living boss may lead right to it: {{chance}}% chance. The <b>Stealth</b> skill lowers it to {{minChance}}% and grows every time the slime sneaks past.\n• In AFK only slimes that have fought bosses before will engage.",
     "title_afk": "🧠 AFK and scenarios",
-    "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• While AFK is on, the “doing now” line on every screen starts with “🧠 In AFK ·”.\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• A scenario can have its own name (up to {{scName}} characters): scenario screen → “✏️ Rename”.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.\n• <b>⚓ Stay here</b> (🟢 Slime): the slime never leaves the cell on its own — neither idle play nor a decree will move it. With inspiration it eats from its bag and sleeps on the spot; a hired one goes to its shift and comes back. After your command it resumes in {{holdIdle}} min.\n• <b>🍲 Eat from storage</b> — a scenario step: the slime eats straight from your storage on its cell.\n• <b>📚 House scenarios</b>: save one slime’s scenario (up to {{shared}} per house) and give copies to the others.\n• <b>🔔 Bell</b> (“🔁 Slimes”): summon slimes to a manor or waypoint for {{bellCost}} copper, once every {{bellHours}} h; they wait {{bellWait}} min on arrival.",
+    "text_afk": "• In AFK the slime lives by your <b>scenarios</b> — chains of steps: go, gather, cook, hunt, store, sell…\n• While AFK is on, the “doing now” line on every screen starts with “🧠 In AFK ·”.\n• Scenarios: {{scBase}} to {{scMax}} (+1 per mastered gathering or crafting skill); steps per scenario: {{stBase}} to {{stMax}} (+1 per milestone passed).\n• Only <b>mastered</b> skills can be used in scenarios.\n• A scenario can have its own name (up to {{scName}} characters): scenario screen → “✏️ Rename”.\n• Scenarios run by priority; nothing to do — the slime thinks again in {{recheck}} min.\n• It eats on its own, sleeps at {{sleep}} fatigue, leaves a fight below {{hpLow}}% health (reactions are configurable).\n• AFK fights play one round per game minute with the chosen tactic.\n• Problems come as notes — the same one at most once per {{note}} h. Results go to digests.\n• Any manual action turns AFK off.\n• <b>Autoplay</b>: an inspired slime without AFK that has been idle for {{idle}} min ({{idleSleep}} after sleep) lives on its own by its <b>temperament</b>. The first one is 🍽 Glutton: gathers and cooks food until all food slots are full, then wanders every {{wander}} min (within {{radius}} cells). No messages — just a digest line; any manual action or AFK ends it.\n• <b>⚓ Stay here</b> (🟢 Slime): the slime never leaves the cell on its own — neither idle play nor a decree will move it. With inspiration it eats from its bag and sleeps on the spot; a hired one goes to its shift and comes back. After your command it resumes in {{holdIdle}} min.\n• <b>🍲 Eat from storage</b> — a scenario step: the slime eats straight from your storage on its cell.\n• <b>📚 House scenarios</b>: save one slime’s scenario (up to {{shared}} per house) and give copies to the others ({{shareCost}} copper coin per hand-out).\n• <b>🔔 Bell</b> (“🔁 Slimes”): summon slimes to a manor or waypoint for {{bellCost}} copper, once every {{bellHours}} h; they wait {{bellWait}} min on arrival.",
     "title_temperaments": "🎭 Temperaments",
-    "text_temperaments": "If a slime with inspiration has had nothing to do for {{idle}} min and is not in AFK, it lives on its own — by its <b>temperament</b>. A slime gets its temperament at random at birth, and it never changes; it is shown on the slime screen (the 🎭 line).\n\n• <b>🍖 Glutton</b> — gathers food and eats; with no food it eats junk (and gets poisoned).\n• <b>😴 Sleepyhead</b> — naps {{nap}} min even when not tired; outside a shelter {{snore}}% — the snoring wakes a beast of the cell.\n• <b>🐹 Hamster</b> — hauls everything up to ×{{load}} its carrying capacity; each overloaded step has a {{drop}}% chance to drop a stack.\n• <b>🎣 Hapless fisher</b> — heads to the water and fishes: {{junk}}% junk instead of a catch, {{river}}% falling into the river (+{{riverF}} fatigue).\n• <b>⚔️ Brawler</b> — hunts, but {{stump}}% of the time finds a stump instead of a beast, and where there are no beasts it fights a stump right away (it never hits back, up to 10 rounds).\n• <b>🧭 Philosopher-tourist</b> — roams, pondering the mysteries of the Universe, within {{tRadius}} cells; {{lost}}% to get lost (+{{lostF}} fatigue), {{souvenir}}% to bring a souvenir.\n• <b>🧪 Inventor</b> — cooks by guesswork: {{boom}}% “boom” (materials burnt, +{{boomF}} fatigue), otherwise a dish one grade better.\n• <b>🐰 Cowardly hunter</b> — looks for beasts; finds one — a single spit and runs at once (fails — tries again). Then it gathers courage for {{courage}} min.\n• <b>🎵 Minstrel</b> — every {{sing}} h sings a serenade to the nearest slime of another house (within {{seek}} cells); a house hears one at most once every {{target}} h, otherwise — a stump; a serenade to another house earns Errands practice. To end idle play, do anything with the slime yourself (in a fight — make a move) or turn on AFK.\n\n🗞 <b>News from your slime</b> — once a day the bot sends the brightest autoplay failure. Junk (boot, seaweed, can, souvenirs) can be sold or thrown away; eating seaweed or a can is a bad idea.",
+    "text_temperaments": "If a slime with inspiration has had nothing to do for {{idle}} min ({{idleSleep}} after sleep) and is not in AFK, it lives on its own — by its <b>temperament</b>. A slime gets its temperament at random at birth, and it never changes; it is shown on the slime screen (the 🎭 line).\n\n• <b>🍖 Glutton</b> — gathers food and eats; with no food it eats junk (and gets poisoned).\n• <b>😴 Sleepyhead</b> — naps {{nap}} min even when not tired; outside a shelter {{snore}}% — the snoring wakes a beast of the cell.\n• <b>🐹 Hamster</b> — hauls everything up to ×{{load}} its carrying capacity; each overloaded step has a {{drop}}% chance to drop a stack.\n• <b>🎣 Hapless fisher</b> — heads to the water and fishes: {{junk}}% junk instead of a catch, {{river}}% falling into the river (+{{riverF}} fatigue).\n• <b>⚔️ Brawler</b> — hunts, but {{stump}}% of the time finds a stump instead of a beast, and where there are no beasts it fights a stump right away (it never hits back, up to 10 rounds).\n• <b>🧭 Philosopher-tourist</b> — roams, pondering the mysteries of the Universe, within {{tRadius}} cells; {{lost}}% to get lost (+{{lostF}} fatigue), {{souvenir}}% to bring a souvenir.\n• <b>🧪 Inventor</b> — cooks by guesswork: {{boom}}% “boom” (materials burnt, +{{boomF}} fatigue), otherwise a dish one grade better.\n• <b>🐰 Cowardly hunter</b> — looks for beasts; finds one — a single spit and runs at once (fails — tries again). Then it gathers courage for {{courage}} min.\n• <b>🎵 Minstrel</b> — every {{sing}} h sings a serenade to the nearest slime of another house (within {{seek}} cells); a house hears one at most once every {{target}} h, otherwise — a stump; a serenade to another house earns Errands practice. To end idle play, do anything with the slime yourself (in a fight — make a move) or turn on AFK.\n\n🗞 <b>News from your slime</b> — once a day the bot sends the brightest autoplay failure. Junk (boot, seaweed, can, souvenirs) can be sold or thrown away; eating seaweed or a can is a bad idea.",
     "title_skills": "🎓 Skills",
     "text_skills": "• Every action grows the <b>practice</b> of its skill; the higher the practice, the slower it grows.\n• <b>Mastery</b>: {{mastery}} successful manual actions. Only mastered skills work in AFK.\n• Practice <b>milestones</b>: {{milestones}}. At a milestone growth stops until the slime reads that milestone’s <b>book</b>.\n• Books are written by slimes with the Literacy perk who reached the milestone themselves; reading happens in a shelter.\n• Books are written on <b>papyrus</b>: writing takes {{write}}, copying {{copy}}. Papyrus is made from reeds: Carpentry, {{papyrusIn}} → 1 papyrus, {{papyrusMin}} min. Flax and cloth are only for clothing.\n• <b>Errands</b> grow from helping other houses: completing someone’s quest, delivering materials to or building on another house’s site (Construction grows too), a Minstrel’s serenade to another house’s slime. Your own site doesn’t count.\n• Rest after sleeping in a shelter speeds up practice (see “Sleep, food, rest”).\n• Skills are in 🟢 Slime → “Skills”.",
     "title_world": "🗺 World and map",
-    "text_world": "• The world is the <b>Mezhdurechye</b> biome made of hex cells. Cells form <b>territories</b>, territories form districts.\n• Cell coordinates are “x, y”: x — column from the left, y — row from the bottom, origin in the bottom-left corner of the map.\n• <b>Geography</b>: mountains in the west (Foothills with ore beside them), the sea in the east (the Delta, capes, dry paths to the water), rivers in the north and south; forest by the northern river, steppe by the southern one.\n• Each cell has a <b>terrain</b>: it sets resources, beasts and step time. Rivers, mountains and the sea are impassable.\n• 🗺 Map shows the surroundings, direction arrows with step time and “🧭 Go to…” (starter zone, house buildings, waypoints, territories).\n• When your selected slime arrives by hand, the map screen with arrows comes right away — keep going.\n• In the mode for blind players (/access), “Go to…” items on the Map and in the AFK “Go” step show the direction and steps from the slime’s cell: “— north-east, steps: 7”.\n• <b>Waypoints</b> are shared by the house for “Go to…”; a slime with Travel sets them.\n• <b>Seasons</b> last a real week each: spring — flood, summer — heat, autumn — harvest, winter — rains. <b>Weather</b> changes within hours. Seasons and weather slow cells down but never close them. Forecast is on the Map.\n• The biome map shows countries, the starter zone and your house slimes’ AFK routes: a dotted line through their “Go to…” stops and badges for what each slime does there.\n• <b>📜 World chronicle</b> — in the game group <a href=\"https://t.me/AFKSlime/4037\">@AFKSlime</a>: new houses, “first in the world”, bosses, buildings, titles, wars — with jokes. Players chat there too.\n• <b>Slime colours</b> on maps: 🔵 your house (look depends on temperament), 🟢 your country and allies, 🟡 strangers, 🔴 war enemies and outlaws.",
+    "text_world": "• The world is the <b>Mezhdurechye</b> biome made of hex cells. Cells form <b>territories</b>, territories form districts.\n• Cell coordinates are “x, y”: x — column from the left, y — row from the bottom, origin in the bottom-left corner of the map.\n• <b>Geography</b>: mountains in the west (Foothills with ore beside them), the sea in the east (the Delta, capes, dry paths to the water), rivers in the north and south; forest by the northern river, steppe by the southern one.\n• Each cell has a <b>terrain</b>: it sets resources, beasts and step time. Rivers, mountains and the sea are impassable.\n• 🗺 Map shows the surroundings, direction arrows with step time and “🧭 Go to…” (starter zone, house buildings, waypoints, territories).\n• When your selected slime arrives by hand, the map screen with arrows comes right away — keep going.\n• In the mode for blind players (/access), “Go to…” items on the Map and in the AFK “Go” step show the direction and steps from the slime’s cell: “— north-east, steps: 7”.\n• <b>Waypoints</b> are shared by the house for “Go to…”; a slime with Travel sets them.\n• <b>Seasons</b> last a real week each: spring — flood, summer — heat, autumn — harvest, winter — rains. <b>Weather</b> changes within hours. Seasons and weather slow cells down but never close them. Forecast is on the Map.\n• The biome map shows countries, the starter zone and your house slimes’ AFK routes: a dotted line through their “Go to…” stops and badges for what each slime does there.\n• <b>📜 World chronicle</b> — in the game group <a href=\"https://t.me/AFKSlime/4037\">@AFKSlime</a>: new houses, “first in the world”, bosses, buildings, titles, wars — with jokes. Players chat there too.\n• <b>Slime colours</b> on maps: 🔵 your house (look depends on temperament), 🟢 your country and allies, 🟡 strangers, 🔴 war enemies and outlaws.\n• <b>A flag on a building</b> on the map means it is not yours, same colours: 🟢 your realm and allies, 🟡 strangers, 🔴 enemies.",
     "title_house": "🏡 House, land, buildings",
-    "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron. A manor cannot be built in the starter zone: the nearest way out is in “🧭 Go to…” on the Map (“🌾 Leave the starter zone”) and on the “🏰 Land” screen. It has beds for {{manorBeds}} of your house (spare ones can be rented to travellers at your price) and storage for {{manorSlots}} kinds on its cell. A hut may stand on the manor cell — then «🎒 Items» shows both «🛖 Hut stash» and «🏰 Manor storage».\n• On your territory — up to {{extra}} more buildings: storage, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone, claims no land and takes no cell: small storage and a bed. It is temporary — after {{hutDays}} days it falls apart and its items go to your storage on the territory (none — to a slime’s bag beyond its limit). Up to {{huts}} per house, one house hut per cell. Herbs are handed in on the site cell («📦 Hand in materials»), and the percentage grows from «🔨 Build». If your house is already building a hut, the bot asks before a new one and lists the sites — cancel a spare one and the materials come back.\n• A <b>town hall</b> makes the territory a settlement: no building limit, and its cell has <b>quarters</b> for buildings ({{quarters}} by size, one of each kind). The town hall cell is a town: no gathering, no beasts.\n• <b>Storage</b> is shared by all slimes of the house on that territory. To take or put a stack — «×1», the whole stack or «✏️»: the bot asks for a number; more than the stack moves the whole stack. If it doesn't fit in the bag, you take as much as fits. A long storage is paged by 30 stacks (◀️ / ▶️).\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map. A house without a name is shown as “nameless” everywhere.\n• <b>🏘 Holdings</b> (in 🟢 Slime) — all buildings and sites of your house by territory, wherever the slime is: status, steps away, workers and vacancies, storages and house treasury. On top — what needs attention. Hiring, salary, prices and the library topic can be changed remotely; delivering materials, building, working and taking from storage — only on the spot («🧭 Go here»).\n• <b>Demolition</b> — «🧱 Demolish» on your building's card, remotely, with confirmation: your house gets back {{refund}} % of the construction resources, stored items go to your storage on the territory (none — to a slime’s bag beyond its limit), residents lose their bed, the worker is dismissed and paid. A manor or town hall cannot be demolished; a market with lots or revenue and a board with quests or box items must be emptied first.\n• <b>Upkeep</b> — once a week from your storages (storage first, then manor, hut and extraction storages). Not enough — <b>🏚 neglect</b>: functions are off, durability −{{neglect}} % a week, at zero the building is destroyed. A neglected building's storage stays open. To lift the neglect at once — «📦 Hand in for upkeep» on the building's card: a slime on its cell hands in a week's upkeep from its bag (in parts, any house may help).\n• <b>Repair</b> — «🔨 Hand in for repair» in the same place: {{repair}} % of the construction resources × the share of lost durability (rounded up); once collected, durability is full. The card shows what has been handed in.",
+    "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron. A manor cannot be built in the starter zone: the nearest way out is in “🧭 Go to…” on the Map (“🌾 Leave the starter zone”) and on the “🏰 Land” screen. It has beds for {{manorBeds}} of your house (spare ones can be rented to travellers at your price) and storage for {{manorSlots}} kinds on its cell. A hut may stand on the manor cell — then «🎒 Items» shows both «🛖 Hut stash» and «🏰 Manor storage».\n• On your territory — up to {{extra}} more buildings: storage, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone, claims no land and takes no cell: small storage and a bed. It is temporary — after {{hutDays}} days it falls apart and its items go to your storage on the territory (none — to a slime’s bag beyond its limit). Up to {{huts}} per house, one house hut per cell. Herbs are handed in on the site cell («📦 Hand in materials»), and the percentage grows from «🔨 Build». If your house is already building a hut, the bot asks before a new one and lists the sites — cancel a spare one and the materials come back.\n• A <b>town hall</b> makes the territory a settlement: no building limit, and its cell has <b>quarters</b> for buildings ({{quarters}} by size, one of each kind). The town hall cell is a town: no gathering, no beasts.\n• <b>Storage</b> is shared by all slimes of the house on that territory. To take or put a stack — «×1», the whole stack or «✏️»: the bot asks for a number; more than the stack moves the whole stack. If it doesn't fit in the bag, you take as much as fits. A long storage is paged by 30 stacks (◀️ / ▶️).\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map. A house without a name is shown as “nameless” everywhere.\n• <b>🏘 Holdings</b> (in 🟢 Slime) — all buildings and sites of your house by territory, wherever the slime is: status, steps away, workers and vacancies, storages and house treasury. On top — what needs attention. Hiring, salary, prices and the library topic can be changed remotely; delivering materials, building, working and taking from storage — only on the spot («🧭 Go here»). Discarding extras from a storage and choosing what it accepts (“⚙️ What to accept”) also works remotely.\n• <b>Demolition</b> — «🧱 Demolish» on your building's card, remotely, with confirmation: your house gets back {{refund}} % of the construction resources, stored items go to your storage on the territory (none — to a slime’s bag beyond its limit), residents lose their bed, the worker is dismissed and paid. A manor or town hall cannot be demolished; a market with lots or revenue and a board with quests or box items must be emptied first.\n• <b>Upkeep</b> — once a week from your storages (storage first, then manor, hut and extraction storages). Not enough — <b>🏚 neglect</b>: functions are off, durability −{{neglect}} % a week, at zero the building is destroyed. A neglected building's storage stays open. To lift the neglect at once — «📦 Hand in for upkeep» on the building's card: a slime on its cell hands in a week's upkeep from its bag (in parts, any house may help).\n• <b>Repair</b> — «🔨 Hand in for repair» in the same place: {{repair}} % of the construction resources × the share of lost durability (rounded up); once collected, durability is full. The card shows what has been handed in.",
     "title_economy": "🪙 Money and trade",
     "text_economy": "• For now there is one coin — <b>🪙 copper</b>. Coins drop from the coin golem (hills and foothills outside the starter zone); there are no other sources — no NPC buyers in this world.\n• <b>No minting yet</b>: the mint cannot be built; tin, bronze and other coins will come with updates.\n• A <b>market</b> is a player building. A lot stays {{lotDays}} days; the {{fee}}% listing fee burns, the market owner’s commission is their choice (usually {{commission}}%).\n• <b>Quest board</b>: player quests with coin rewards (deliver, gather, craft, hunt…).\n• <b>Toll</b>: a land owner may charge coins for every gathering by strangers.\n• Metal gear is repaired with coins, which are destroyed.\n• Trade between players is in 🗺 Map when slimes are close.",
     "title_conflict": "⚔️ Attacks and war",
@@ -7047,7 +7068,7 @@
     "b_builder": "builder from {{min}}",
     "b_upgrades": "• <b>Town hall upgrades</b> (built on its cell, need a title): {{list}}",
     "title_realm": "👑 Country and titles",
-    "text_realm": "• <b>Titles</b> are held only by controlling land — your own and your vassals’: your territory — <b>baron</b>; more than half the territories of a district — <b>count</b>, of a region — <b>duke</b>, of the whole biome — <b>king</b>. The starter zone does not count. Lose control — lose the title.\n• A <b>vassal</b> is a house sworn to a liege. Ask yourself (oath) or accept an invitation — in 🟢 → “👑 Country”. A vassal’s land counts toward the liege’s titles. You can swear only to a <b>baron or higher</b> — a house with its own land.\n• <b>Knight</b> — a landless vassal (landless title): pays no tax, only serves, pays no tolls on the realm's lands; leaves the realm freely, and the liege may release them. Build a manor and you become a baron under the same liege. A baron under a baron is fine: a title says how much land is under a house, not who is above whom.\n• <b>Tax</b>: a share of the vassal’s gathering on their land goes to the liege; the liege sets the rate — up to {{taxBase}}%, with “📜 Tax law” knowledge up to {{taxMax}}%.\n• <b>Military service</b>: when the liege calls to war, the vassal must join within {{callHours}} h.\n• A <b>country</b> is the whole pyramid: on top is the ruler who swore to nobody. The ruler names the country (shown on the biome map); the country’s science is shared by all its houses. A country starts with land: a house with no land and no liege has no country — build a manor or swear to a house with land; until then you can’t name it, invite vassals, make alliances or wage war.\n• The country’s title unlocks settlement size: county — town, duchy — city, kingdom — capital.\n• You can leave a country only by <b>rebellion</b> — war. If the ruler loses land, their direct vassals are free.\n• <b>War</b> needs a cause: banditry against you, a vassal refusing service, rebellion against the liege, a title dispute with its holder, refusal to recognise your title; with “⚔️ Conquest” — neighbours on the country border. Capture = destroying the manor; captured land must be secured with your building within {{holdDays}} days. War costs the attacker {{warBase}} 🪙 a day, {{warGrowth}}% more each day; no attacker slimes on the target for {{knocked}} h — the defender wins.\n• <b>Decree</b> (ruler only): one command to all slimes of your house in AFK and autoplay — 🏗 construction (new manors on unclaimed land too), 🍖 food (while storages hold under {{decreeFood}}), 🪵 building materials (while each is under {{decreeMaterials}}), 🐉 bosses (only well prepared: in weapon and armour — they make simple ones themselves — with all 3 food slots filled; only slimes that have fought a boss manually), 📍 rally at your manor or a waypoint. Issuing costs {{decreeIssue}} copper from the treasury, upkeep {{decreeUpkeep}} a day; if you cannot pay, the decree is lifted. Outranks scenarios, not sleep, food or shifts; mastered skills only; on your realm's land, no farther than {{decreeCells}} cells.{{decreeChange}} “🙉 Exempt from decrees” in 🟢 — the slime ignores them.",
+    "text_realm": "• <b>Titles</b> are held only by controlling land — your own and your vassals’: your territory — <b>baron</b>; more than half the territories of a district — <b>count</b>, of a region — <b>duke</b>, of the whole biome — <b>king</b>. The starter zone does not count. Lose control — lose the title.\n• A <b>vassal</b> is a house sworn to a liege. Ask yourself (oath) or accept an invitation — in 🟢 → “👑 Country”. A vassal’s land counts toward the liege’s titles. You can swear only to a <b>baron or higher</b> — a house with its own land.\n• <b>Knight</b> — a landless vassal (landless title): pays no tax, only serves, pays no tolls on the realm's lands; leaves the realm freely, and the liege may release them. Build a manor and you become a baron under the same liege. A baron under a baron is fine: a title says how much land is under a house, not who is above whom.\n• <b>Tax</b>: a share of the vassal’s gathering on their land goes to the liege; the liege sets the rate — up to {{taxBase}}%, with “📜 Tax law” knowledge up to {{taxMax}}%.\n• <b>Military service</b>: when the liege calls to war, the vassal must join within {{callHours}} h.\n• A <b>country</b> is the whole pyramid: on top is the ruler who swore to nobody. The ruler names the country (shown on the biome map); the country’s science is shared by all its houses. A country starts with land: a house with no land and no liege has no country — build a manor or swear to a house with land; until then you can’t name it, invite vassals, make alliances or wage war.\n• The country’s title unlocks settlement size: county — town, duchy — city, kingdom — capital.\n• You can leave a country only by <b>rebellion</b> — war. If the ruler loses land, their direct vassals are free.\n• <b>War</b> needs a cause: banditry against you, a vassal refusing service, rebellion against the liege, a title dispute with its holder, refusal to recognise your title; with “⚔️ Conquest” — neighbours on the country border. Capture = destroying the manor; captured land must be secured with your building within {{holdDays}} days. War costs the attacker {{warBase}} 🪙 a day, {{warGrowth}}% more each day; no attacker slimes on the target for {{knocked}} h — the defender wins.\n• <b>Decree</b> (ruler only): one command to all slimes of your house in AFK and autoplay — 🏗 construction (new manors on unclaimed land too), 🍖 food (while storages hold under {{decreeFood}}), 🪵 building materials (while each is under {{decreeMaterials}}), 🐉 bosses (only well prepared: in weapon and armour — they make simple ones themselves — with all 3 food slots filled; only slimes that have fought a boss manually), 📍 rally at your manor or a waypoint. Issuing costs {{decreeIssue}} copper from the treasury, upkeep {{decreeUpkeep}} a day; if you cannot pay, the decree is lifted. Outranks scenarios, not sleep, food or shifts; mastered skills only; on your realm's land (food and materials — also on unclaimed land within {{decreeBorder}} cells of it), no farther than {{decreeCells}} cells.{{decreeChange}} “🙉 Exempt from decrees” in 🟢 — the slime ignores them.\n• <b>Cards and ratings</b>: “🔎 Find a house”, “🏆 Rating” and the owner button on foreign land open a house card — realm, titles, lands, slimes, allies, wars — with “Alliance”, “Oath” and “War” buttons. Either side can end an alliance (“🤝 Alliances”): it ends in {{allianceHours}} h, not during a common war.",
     "beast_line": "• <b>{{name}}</b> — {{terrains}}{{where}} · loot: {{loot}}\n   {{when}}",
     "beast_region": "; only in {{region}}",
     "beast_outside": "; outside the starter zone",
@@ -7061,7 +7082,12 @@
     "region_steppe_bank": "Southern Riverlands",
     "region_delta": "Delta",
     "boss_prey_line": "{{boss}} — {{prey}} (reward: {{reward}})",
-    "boss_trophy_line": "{{boss}} — {{item}}: {{bonus}}"
+    "boss_trophy_line": "{{boss}} — {{item}}: {{bonus}}",
+    "title_recipes": "🔧 Recipes",
+    "text_recipes": "What is made of what. Craft in “🔨 Work” → “🔨 Crafting”; practice goes to the skill in the heading.\n\n{{list}}\n\nTools and gathering clothes lose 1 durability per {{wearMin}} min of work.",
+    "recipe_line": "• {{item}} — {{inputs}} · {{minutes}} min{{extra}}",
+    "recipe_station": " · only at the {{station}}",
+    "recipe_knowledge": " · needs the knowledge “{{knowledge}}”"
   },
   "poison": {
     "diarrhea": "Diarrhea",
@@ -7286,10 +7312,21 @@
     "btn_storage": "📦 {{kind}} ({{x}}, {{y}})",
     "storage_title": "📦 <b>{{kind}}</b> ({{x}}, {{y}}) — {{n}}/{{max}} kinds",
     "storage_empty": "Empty.",
-    "storage_remote": "Take and put — only on the spot.",
+    "storage_remote": "Take and put — only on the spot. You can discard extras and set what it accepts from here.",
     "btn_storage_open": "📦 Take / put",
     "btn_view_storage": "📦 What is in storage",
-    "btn_goto": "🧭 Go here"
+    "btn_goto": "🧭 Go here",
+    "btn_discard": "🗑 Discard",
+    "btn_accept": "⚙️ What to accept",
+    "btn_manage": "⚙️ Discard / what to accept",
+    "refused_line": "🚫 Does not accept: {{list}}",
+    "discard_title": "🗑 <b>{{kind}}</b>: what to discard? It is gone for good.",
+    "discard_confirm": "🗑 Discard {{item}} (×{{n}} in storage)? {{kind}}. This cannot be undone.",
+    "discard_prompt": "How many to discard: {{item}}? Enter a number.",
+    "discard_sure": "Discard {{item}} ×{{n}}? This cannot be undone.",
+    "accept_title": "⚙️ <b>{{kind}}</b>: what to accept.\n✅ — accepts, 🚫 — slimes will not put it here: not by hand, by scenario or by decree. What is already inside stays. House income, harvest and craftsmen’s work arrive as before.",
+    "accept_on": "✅ Accepts again: {{item}}",
+    "accept_off": "🚫 No longer accepts: {{item}}"
   },
   "admin": {
     "reroll_name_usage": "Usage: /admin_reroll_name [ru|en] — without an argument the Telegram client language is used.",
@@ -9275,7 +9312,14 @@
     "building_name_save": "Save",
     "presets_locked": "🔒 Not unlocked yet ({{n}})",
     "world_habitat": "Lives here",
-    "world_beasts_hint": "Show where each beast lives this season"
+    "world_beasts_hint": "Show where each beast lives this season",
+    "politics_allies": "🤝 Allies",
+    "politics_ending": "ending, time left",
+    "politics_break_confirm": "End the alliance: {{house}}? It ends in 24 h; the other house is told at once.",
+    "politics_oath_confirm": "Swear an oath: {{house}}? With land you can leave the realm only by war; without land — freely.",
+    "politics_title": "🏆 Houses and realms",
+    "politics_close": "Close",
+    "politics_war_hint": "You have a cause for war — declare it below, in the wars section: {{list}}."
   },
   "autoplay_serenade": [
     "🎵 {{singer}}{{from}} wandered over to your {{name}} and sang a serenade. Off-key. {{name}} cried — from feelings or from the sound.",
@@ -9330,7 +9374,8 @@
     "error_not_here": "You can only hand in on the building's cell — bring the slime there («🧭 Go here»).",
     "error_nothing_needed": "Your bag has nothing that is needed. Needed: {{need}}.",
     "error_nothing_to_restore": "The building needs nothing: it is not neglected and durability is full.",
-    "error_dead": "The slime has died and is waiting to revive."
+    "error_dead": "The slime has died and is waiting to revive.",
+    "error_walking": "The slime is already on its way. Stop it or wait until it arrives."
   },
   "decree": {
     "status_hold": "⚓ the slime is staying here — the decree does not apply",
@@ -9348,7 +9393,7 @@
     "reason_not_mastered": "nothing needed is mastered",
     "reason_goal_reached": "goal reached — the storages have enough",
     "reason_no_storage": "no storage on the realm's land",
-    "reason_no_place": "nowhere on the realm's land to gather it",
+    "reason_no_place": "nowhere on the realm's land or next to it to gather what is needed",
     "reason_too_far": "too far from the realm's land",
     "reason_no_sites": "the house has no construction sites",
     "reason_paused_sites": "the building is being reworked — it can only be finished by hand",
@@ -9359,7 +9404,7 @@
     "current_rally": "In force: {{name}} — rally point: cell {{x}}, {{y}}",
     "none": "No decree — slimes follow their own scenarios.",
     "cooldown": "⏳ Next decree in {{left}}.",
-    "hint": "A decree is one command to every slime of your house in AFK and autoplay: it outranks their scenarios, but not sleep, food or shifts. They use only mastered skills and work on your realm's land, no farther than {{cells}} cells. “📍 Rally” sends everyone to the rally point to wait there. Slimes marked “🙉 exempt” ignore decrees.",
+    "hint": "A decree is one command to every slime of your house in AFK and autoplay: it outranks their scenarios, but not sleep, food or shifts. They use only mastered skills and work on your realm's land (food and materials — on unclaimed land next to it too), no farther than {{cells}} cells. “📍 Rally” sends everyone to the rally point to wait there. Slimes marked “🙉 exempt” ignore decrees.",
     "btn_open": "📜 Decree",
     "btn_cancel": "🚫 Cancel decree",
     "issued": "📜 Decree: {{name}}",
@@ -9383,8 +9428,8 @@
     "realm_line": "📜 Decree: {{name}}",
     "realm_none": "📜 No decree",
     "about_build": "<b>What they do:</b> build your house’s construction sites.\nEach slime takes the nearest site on your realm’s land, or your house’s new manor site on unclaimed land (within {{cells}} cells) and, in order:\n1. Carrying something the site needs — goes and delivers it.\n2. The site has materials and “Construction” is mastered with at least the practice the building needs (“builder from N” on its card) — builds.\n3. What’s needed is in a storage — fetches it and carries it to the site.\n4. Otherwise gathers the missing resource itself (mastered skills only; for a new manor — on its territory too) and carries it.\nSkipped when: the house has no construction sites; nothing needed is mastered; only building is left and Construction practice is too low.",
-    "about_food": "<b>What they do:</b> fill your storages with food.\n1. Find the nearest cell on your realm’s land (within {{cells}} cells) with food or an ingredient whose gathering is mastered.\n2. Gather until the bag is full.\n3. “Cooking” mastered — cook dishes from what they gathered.\n4. Carry everything to the storage nearest to that cell.\nSkipped when: the storages already hold {{food}} food or more; no storage; nothing mastered; bag full.",
-    "about_materials": "<b>What they do:</b> fill your storages with wood, stone and clay.\n1. Of what they have mastered, pick what the storages hold least of (and less than {{materials}}).\n2. Go to the nearest suitable cell on your realm’s land (within {{cells}} cells) and gather until the bag is full.\n3. Carry it to the nearest storage.\nSkipped when: each material is already at {{materials}} or more; no storage; nothing mastered; bag full.",
+    "about_food": "<b>What they do:</b> fill your storages with food.\n1. Find the nearest cell on your realm’s land or on unclaimed land within {{border}} cells of it (up to {{cells}} cells away) with food or an ingredient whose gathering is mastered.\n2. Gather until the bag is full.\n3. “Cooking” mastered — cook dishes from what they gathered.\n4. Carry everything to the storage nearest to that cell that accepts it.\nSkipped when: the storages already hold {{food}} food or more; no storage; nothing mastered; bag full.",
+    "about_materials": "<b>What they do:</b> fill your storages with wood, stone and clay.\n1. Of what they have mastered, pick what the storages hold least of (and less than {{materials}}).\n2. For wood and stone, equip an axe or a pick: from the bag, from a storage, or make a simple one if a storage has stone and wood. None — work without it.\n3. Go to the nearest suitable cell on your realm’s land or on unclaimed land within {{border}} cells of it (up to {{cells}} cells away) and gather until the bag is full.\n4. Carry it to the nearest storage that accepts it.\nSkipped when: each material is already at {{materials}} or more; no storage; nothing mastered; bag full.",
     "about_rally": "<b>What they do:</b> gather at the rally point.\n1. Walk to the rally cell from any distance.\n2. Stand there, checking every {{recheck}} min whether the decree was cancelled.\nSleep, eating from the bag and shifts work as usual; they don’t look for new food.",
     "about_skip": "Sleep, food and shifts rank above the decree. If it can’t be done, the slime quietly returns to its own scenarios and retries the decree in {{skip}} min.",
     "progress_food": "Now: food in storages — {{n}}/{{goal}}.",
@@ -9413,7 +9458,8 @@
     "cost": "💰 Issue — {{issue}} × {{coin}}, upkeep — {{upkeep}} per day (treasury: {{have}}).",
     "paid_until": "Paid for {{left}} more, then {{n}} copper for the next day.",
     "error_no_money": "Not enough copper coins in the treasury: issuing a decree costs {{n}}.",
-    "no_upkeep": "📜 Decree “{{icon}} {{kind}}” lifted: the treasury lacked {{n}} copper coins for the next day."
+    "no_upkeep": "📜 Decree “{{icon}} {{kind}}” lifted: the treasury lacked {{n}} copper coins for the next day.",
+    "reason_storage_refused": "the realm's storages accept none of what is needed"
   },
   "diary": {
     "btn_open": "📖 Recent activity",
@@ -9505,5 +9551,75 @@
     "error_no_money": "Not enough copper coins in the treasury: {{n}} needed.",
     "line_go": "🔔 Answering the call: cell {{x}}, {{y}}",
     "line_wait": "🔔 Answered the call, waiting {{left}} more"
+  },
+  "politics": {
+    "house_title": "🏠 <b>{{house}}</b>",
+    "rel_own": "your house",
+    "rel_ally": "your realm or an ally",
+    "rel_stranger": "a stranger house",
+    "rel_enemy": "enemy: you are at war",
+    "no_realm": "🏳 No realm",
+    "rules": "🏳 Rules the realm: {{country}}",
+    "in_country": "🏳 Realm: {{country}}, ruled by {{house}}",
+    "vassal_of": "🤝 Vassal, liege — {{house}}",
+    "knight_of": "🛡 Knight, liege — {{house}}",
+    "lands": "🏡 Lands — {{n}}: {{list}}",
+    "no_lands": "🏡 No lands",
+    "slimes": "🟢 Slimes — {{n}}: {{list}}",
+    "allies": "🤝 Allies: {{list}}",
+    "wars": "⚔️ At war with: {{list}}",
+    "more": "{{list}} and {{n}} more",
+    "ally": "🤝 You are allied.",
+    "ally_ending": "💔 The alliance with you is ending: {{left}} left.",
+    "sent": "📨 Waiting for an answer: {{list}}.",
+    "kind_oath": "oath",
+    "kind_invite": "invitation to the realm",
+    "kind_alliance": "alliance",
+    "btn_alliance": "🤝 Offer an alliance",
+    "btn_oath": "🙇 Swear an oath",
+    "btn_invite": "📜 Invite to your realm",
+    "btn_war": "⚔️ War: {{casus}}",
+    "btn_break": "💔 End alliance",
+    "btn_country": "🏳 Realm card",
+    "btn_owner": "🏠 About house “{{house}}”",
+    "country_title": "🏳 <b>Realm {{country}}</b>",
+    "country_own": "your realm",
+    "country_ally": "allies",
+    "country_stranger": "a foreign realm",
+    "country_enemy": "enemy: you are at war",
+    "ruler": "👑 Ruler — {{house}}",
+    "country_lands": "🏡 Lands: {{n}}",
+    "country_houses": "<b>Houses of the realm</b> — {{n}}:",
+    "btn_house_lands": "{{mark}} {{house}} · lands: {{n}}",
+    "btn_house_knight": "{{mark}} {{house}} · knight",
+    "btn_allies": "🤝 Alliances: {{n}}",
+    "btn_rating": "🏆 Rating",
+    "btn_find": "🔎 Find a house",
+    "allies_title": "🤝 <b>House alliances</b>",
+    "allies_none": "No alliances.",
+    "allies_line": "• {{house}}",
+    "allies_line_ending": "• {{house}} — ending, {{left}} left",
+    "allies_hint": "An ally is called to war but does not have to join. Either side can end the alliance: it ends in {{hours}} h. Not during a common war.",
+    "break_confirm": "💔 End the alliance: {{house}}? It ends in {{hours}} h; the other house is told at once.",
+    "btn_break_yes": "💔 Yes, end it",
+    "break_done": "The alliance ends in {{hours}} h",
+    "oath_confirm": "🙇 Swear an oath: {{house}}? If accepted, you become a vassal. With land you can leave the realm only by war; without land — freely.",
+    "btn_oath_yes": "🙇 Yes, swear",
+    "rating_countries": "🏆 <b>Realms</b> — by number of lands",
+    "rating_houses": "🏆 <b>Houses</b> — by title, then by number of lands",
+    "rating_empty": "Nobody yet: all lands are unclaimed.",
+    "rating_country": "{{n}}. {{name}} — {{house}} · lands: {{lands}}",
+    "rating_country_unnamed": "{{n}}. {{name}} · lands: {{lands}}",
+    "rating_house": "{{n}}. {{name}} — {{title}} · lands: {{lands}}",
+    "rank_kingdom": "👑 king",
+    "rank_duchy": "🏯 duke",
+    "rank_county": "🏰 count",
+    "rank_barony": "🏡 baron",
+    "rating_mine": "⭐ Your place: {{n}} of {{total}}",
+    "rating_out": "You are not here yet: you need land.",
+    "btn_tab_houses": "🏠 Houses",
+    "btn_tab_countries": "🏳 Realms",
+    "find_prompt": "🔎 Type the house name:",
+    "gone": "This no longer exists."
   }
 }

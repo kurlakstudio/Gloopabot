@@ -195,7 +195,18 @@ describeDb('массовое управление слаймами (PostgreSQL)'
     expect(last(ctx).text).toContain('Третий: 🔒 выключен');
     const all = buttons(last(ctx).extra).filter((b) => b.startsWith(`hc:a:${sc.id}:`)).at(-1);
     await bot.sendCallback(ctx, all);
-    await bot.sendCallback(ctx, buttons(last(ctx).extra).find((b) => b.startsWith('hc:g:')));
+    const go = buttons(last(ctx).extra).find((b) => b.startsWith('hc:g:'));
+    // Раздача — 1 медная за раз, а не за слайма; казна пуста — отказ, никому не роздано.
+    expect(last(ctx).text).toContain('Раздача — 1');
+    await bot.sendCallback(ctx, go);
+    expect(ctx.out.answers.at(-1)).toMatchObject({ show_alert: true, text: expect.stringContaining('раздача стоит 1') });
+    expect((await players.getSlime(database, two.id)).behavior?.scenarios || []).toEqual([]);
+    await treasury.add(database, me.house_id, 'coin_copper', 3);
+    // Никому не подошёл — монета остаётся.
+    await expect(tx((db) => shared.apply(db, me.house_id, sc.id, []))).rejects.toMatchObject({ code: 'shared_none' });
+    expect(await copper(me.house_id)).toBe(3);
+    await bot.sendCallback(ctx, go);
+    expect(await copper(me.house_id)).toBe(2);
     expect(last(ctx).text).toContain('получили слаймы: 2');
     const copy = (await players.getSlime(database, two.id)).behavior.scenarios;
     expect(copy).toMatchObject([{ name: 'Ягоды', enabled: false }]);
@@ -226,5 +237,135 @@ describeDb('массовое управление слаймами (PostgreSQL)'
     const alien = await newSlime(tr.cells[1]);
     const { rows: [item] } = await database.query("SELECT id FROM items WHERE container_type = 'storage' AND container_id = $1 LIMIT 1", [store.id]);
     await expect(activity.eatFromStorage(alien.id, item.id)).rejects.toMatchObject({ code: 'not_food' });
+  });
+
+  // ── Баги игроков 25.12.2026 (docs/feedback/2026-12-25-players.md, B10–B14) ──
+  const scen = (id, enabled, steps) => ({ id, name: id, enabled, steps, refine: { repeat: true, start_if: [], stop_if: [] } });
+  const gather = (resource) => ({ type: 'gather', resource, until: { kind: 'full' } });
+  const master = (id, skill, practice = 30) => database.query(
+    `INSERT INTO slime_skills (slime_id, skill, practice, mastered_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (slime_id, skill) DO UPDATE SET practice = $3, mastered_at = now()`, [id, skill, practice]);
+  const meadow = async () => {
+    const { rows: [m] } = await database.query(`SELECT c.q, c.r, c.territory_id AS id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND NOT t.is_starter_zone AND t.owner_house_id IS NULL AND c.territory_id <> ALL($1::int[]) ORDER BY c.q, c.r LIMIT 1`, [taken]);
+    taken.push(m.id);
+    return m;
+  };
+  const taken = [];
+  const now = (id) => players.getSlime(database, id);
+  const have = async (id, type) => (await items.countByType(database, id))[type] || 0;
+  const pendingThinks = async (id) => (await database.query("SELECT 1 FROM scheduled_events WHERE type = 'slime.think' AND status = 'pending' AND payload->>'slimeId' = $1", [String(id)])).rows.length;
+
+  test('B10: дело первого сценария не началось — слайм сразу берёт второй, причина один раз', async () => {
+    const m = await meadow();
+    const me = await newSlime(m);
+    await master(me.id, 'foraging');
+    await master(me.id, 'construction', 5);
+    const b = await land.createBuilding(database, { territoryId: m.id, q: m.q, r: m.r, kind: 'house_home', houseId: me.house_id });
+    await land.addSiteStock(database, b.id, 'wood', 40);
+    await players.setBehavior(database, me.id, { scenarios: [scen('s1', true, [{ type: 'build' }]), scen('s2', true, [gather('berries')])] });
+    await afk.setAfk(me.id, true);
+    await run(1);
+    expect(await now(me.id)).toMatchObject({ activity: { type: 'gather', resource: 'berries' }, afk_state: { scenario_id: 's2' } });
+    await run(60);
+    expect((await messages(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(1);
+    // Не начался ни один — ждёт проверки, цепочка событий одна.
+    await players.setBehavior(database, me.id, { scenarios: [scen('s1', true, [{ type: 'build' }])] });
+    await run(30);
+    expect((await now(me.id)).activity).toBeNull();
+    expect(await pendingThinks(me.id)).toBe(1);
+  });
+
+  test('B11: включил сценарий — слайм берётся сразу; ожидание заменяется, а не копится', async () => {
+    const m = await meadow();
+    const me = await newSlime(m);
+    await master(me.id, 'foraging');
+    await master(me.id, 'woodcutting');
+    await players.setBehavior(database, me.id, { scenarios: [scen('s1', true, [gather('wood')]), scen('s2', false, [gather('berries')])] });
+    await afk.setAfk(me.id, true);
+    await run(1);
+    expect((await now(me.id)).activity).toBeNull();
+    await afk.renameScenario(me.id, 's1', 'Дрова');
+    await afk.toggleRepeat(me.id, 's1');
+    expect(await pendingThinks(me.id)).toBe(1);
+    await afk.toggleScenario(me.id, 's2');
+    await run(1);
+    expect(await now(me.id)).toMatchObject({ activity: { type: 'gather' }, afk_state: { scenario_id: 's2' } });
+  });
+
+  test('B12: событие «подумать» пропало — сторож будит слайма один раз; без АФК не трогает', async () => {
+    const m = await meadow();
+    const me = await newSlime(m);
+    const idle = await kin(me, 'Ручной', m);
+    await master(me.id, 'foraging');
+    await players.setBehavior(database, me.id, { scenarios: [scen('s1', true, [gather('berries')])] });
+    await afk.setAfk(me.id, true);
+    await database.query("UPDATE scheduled_events SET status = 'failed' WHERE type = 'slime.think' AND status = 'pending'");
+    await afk.autoplayTick(clock.now());
+    await afk.autoplayTick(clock.now());
+    expect(await pendingThinks(me.id)).toBe(1);
+    expect(await pendingThinks(idle.id)).toBe(0);
+    await run(1);
+    expect((await now(me.id)).activity).toMatchObject({ type: 'gather' });
+  });
+
+  test('B13: указ при полной сумке — сначала разгрузка на склад, себе 3 порции; склад без места — пропуск', async () => {
+    const m = await meadow();
+    const me = await newSlime(m);
+    await land.setOwner(database, m.id, me.house_id, clock.now());
+    const store = await built('manor', me, m, m);
+    await master(me.id, 'woodcutting');
+    await treasury.add(database, me.house_id, 'coin_copper', 50);
+    await tx((db) => decreeService.issue(db, me.house_id, 'materials', { now: clock.now() }));
+    await items.addToInventory(database, me.id, { typeKey: 'berries', quantity: 500, quality: 3 });
+    await items.addToInventory(database, me.id, { typeKey: 'book', quantity: 1, quality: 3 });
+    const plan = async (kind) => {
+      const s = await now(me.id);
+      const counts = await items.countByType(database, me.id);
+      return decreeService.planFor(database, s, { mastered: new Set(['woodcutting']), counts, now: clock.now(), canCarry: () => (counts.berries || 0) <= 3, decree: { kind } });
+    };
+    expect((await plan('materials')).scenario.steps).toEqual([{ type: 'go', target: { kind: 'decree' } }, { type: 'store', resource: 'berries', keep: 3 }]);
+    const site = await land.createBuilding(database, { territoryId: m.id, q: m.q, r: m.r, kind: 'hut', houseId: me.house_id });
+    expect((await plan('build')).scenario.id).toBe(`decree:build:unload:${store.id}`);
+    await land.setStatus(database, site.id, 'cancelled');
+    // На складе нет места для нового вида — нести некуда.
+    const slots = 20;
+    const kinds = Object.keys(require('../../src/constants/items').ITEM_TYPES).filter((k) => k !== 'berries').slice(0, slots);
+    for (const k of kinds) await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, 1, 3, 'storage', $2)", [k, store.id]);
+    expect(await plan('materials')).toMatchObject({ skip: 'bag_full' });
+    await database.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [store.id]);
+
+    await players.setBehavior(database, me.id, { scenarios: [scen('s1', true, [gather('wood')])] });
+    await afk.setAfk(me.id, true);
+    await run(2);
+    expect(await have(me.id, 'berries')).toBeLessThanOrEqual(3);
+    expect(await have(me.id, 'book')).toBe(1);
+    const { rows: [put] } = await database.query("SELECT sum(quantity)::int AS n FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = 'berries'", [store.id]);
+    expect(put.n).toBe(496); // 3 оставил себе, одну съел: был голоден
+  });
+
+  test('B14: слайм в пути складом и стройкой клетки не пользуется; остановился — снова можно', async () => {
+    const houseService = require('../../src/services/houseService');
+    const landService = require('../../src/services/landService');
+    const m = await meadow();
+    const me = await newSlime(m);
+    const store = await built('manor', me, m, m);
+    const site = await land.createBuilding(database, { territoryId: m.id, q: m.q, r: m.r, kind: 'hut', houseId: me.house_id });
+    await items.addToInventory(database, me.id, { typeKey: 'herbs', quantity: 4, quality: 3 });
+    const item = (await items.listInventory(database, me.id)).find((i) => i.type_key === 'herbs');
+    const setActivity = (a) => database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [me.id, a && JSON.stringify(a)]);
+    await setActivity({ type: 'move', target: { q: m.q + 1, r: m.r }, path: [] });
+    const walking = await now(me.id);
+    await expect(tx((db) => houseService.putToStorage(db, walking, item.id, 1, store.id))).rejects.toMatchObject({ code: 'walking' });
+    await expect(tx((db) => landService.deliver(db, walking, site.id))).rejects.toMatchObject({ code: 'walking' });
+    expect(await houseService.slimesAtStorage(database, store)).toEqual([]);
+    const ctx = createCtx(me.userId);
+    await bot.sendCallback(ctx, `h:st:${store.id}`);
+    expect(last(ctx).text).toContain('уже в пути');
+    await setActivity(null);
+    const back = await now(me.id);
+    expect(await tx((db) => houseService.putToStorage(db, back, item.id, 1, store.id))).toMatchObject({ quantity: 1 });
+    expect(await tx((db) => landService.deliver(db, back, site.id))).toEqual({ herbs: 3 });
+    expect(await houseService.slimesAtStorage(database, store)).toEqual([Number(me.id)]);
   });
 });

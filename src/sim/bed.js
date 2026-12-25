@@ -5,6 +5,7 @@
 const hex = require('./hex');
 const needs = require('./needs');
 const { AFK, BED } = require('../constants/afk');
+const { FATIGUE } = require('../constants/needs');
 
 /** Настройка «Где спать»: near | home | here (по умолчанию near). */
 function sleepPlace(reactions) {
@@ -36,4 +37,12 @@ function bedAction({ fatigue, here, shelter, reactions }) {
   return tired >= AFK.sleepAtFatigue ? { type: 'sleep' } : null;
 }
 
-module.exports = { sleepPlace, reachCells, bedAction };
+/**
+ * Сколько клеток слайм ещё пройдёт без сил не в постель (GDD §3.5.8): запас — на всё время до сна,
+ * каждая пройденная клетка записана усталостью сверх 100.
+ */
+function strengthLeft(fatigue) {
+  return Math.max(0, Math.floor(BED.lastStrengthCells - Math.max(0, Number(fatigue) - FATIGUE.max)));
+}
+
+module.exports = { sleepPlace, reachCells, bedAction, strengthLeft };

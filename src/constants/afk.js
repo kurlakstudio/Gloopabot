@@ -17,7 +17,7 @@ const AFK = Object.freeze({
 const BED = Object.freeze({
   places: ['near', 'home', 'here'], // «Где спать»: дома, если близко (AFK.shelterMaxCells) | всегда дома | где стоит
   minSleepAt: 60,         // порог сна с дорогой не ниже: иначе дом слишком далеко — спит на месте
-  lastStrengthCells: 6,   // без сил — до убежища не дальше 6 клеток пути
+  lastStrengthCells: 6,   // без сил: до постели — не дальше 6 клеток, просто идти — 6 клеток на всё время до сна
   lastStrengthStep: 2     // и шаг вдвое дольше
 });
 
@@ -26,7 +26,7 @@ const FAIL_REASONS = Object.freeze([
   'busy', 'exhausted', 'not_here', 'inventory_full', 'no_inputs', 'depleted', 'out_of_season', 'land_closed', 'toll_unpaid',
   'builder_skill', 'nothing_to_build', 'not_site', 'need_station', 'need_knowledge', 'no_path', 'no_job', 'shift_not_here',
   'shift_no_inspiration', 'defenders', 'no_war', 'no_manor', 'no_target', 'no_room', 'no_storage', 'no_market', 'no_coins',
-  'no_board', 'limit', 'no_monsters'
+  'no_board', 'limit', 'no_monsters', 'refused'
 ]);
 
 // Лимиты сложности поведения (GDD §3.5.5, техдизайн слоя 3, §9).
@@ -97,5 +97,7 @@ const SCENARIO_NAME_MAX = 24;
 
 // Общих сценариев у рода (GDD §3.5.10).
 const SHARED_SCENARIOS_MAX = 10;
+// Раздать общий сценарий — за раз, сколько бы слаймов ни выбрали; из казны рода (GDD §4.2).
+const SHARE_COST = Object.freeze({ coin: 'coin_copper', amount: 1 });
 
-module.exports = { SHARED_SCENARIOS_MAX, FAIL_REASONS, AFK, BED, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };
+module.exports = { SHARED_SCENARIOS_MAX, SHARE_COST, FAIL_REASONS, AFK, BED, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };

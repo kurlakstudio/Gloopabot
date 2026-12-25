@@ -15,6 +15,8 @@ const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
 const worldFeed = require('./worldFeedService');
 const { BUILDINGS, TAVERN, UPKEEP, REST, LAND } = require('../constants/buildings');
+const { ITEM_TYPES } = require('../constants/items');
+const { categoryOf } = require('../sim/itemOrder');
 
 const STORAGE = 'storage';
 // Постройки со складом: «Склад», усадьба, шалаш, добывающие (их склад — только свой ресурс).
@@ -28,12 +30,15 @@ const DAY = 24 * HOUR;
 class HouseError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // no_storage | full | only_kind | no_item | no_room | not_here | no_access | capacity | no_coins | season | field_empty | field_full | no_seed | already_watered | bad_name | not_resident | paid_guest
+    this.code = code; // no_storage | walking | full | refused | raided | only_kind | no_item | no_room | not_here | no_access | capacity | no_coins | season | field_empty | field_full | no_seed | already_watered | bad_name | not_resident | paid_guest
     this.details = details;
   }
 }
 
 // ── Склады построек ───────────────────────────────────────────────────────────
+
+/** Слайм в пути: до первого шага числится на старой клетке, но постройками её уже не пользуется. */
+const isWalking = (slime) => slime.activity?.type === 'move';
 
 /**
  * Склад, которым слайм пользуется здесь: свой шалаш или своя усадьба на этой клетке (их склады —
@@ -44,6 +49,7 @@ class HouseError extends Error {
  * (шалаш клетку не занимает — может стоять на клетке усадьбы), затем постройка «Склад» территории.
  */
 async function storagesHere(db, slime) {
+  if (isWalking(slime)) return []; // уже ушёл (GDD §4.4.2, баг игрока 2026-12-23)
   const { rows: huts } = await db.query(
     `SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind IN ('hut', 'manor') AND house_id = $3 AND status IN ('active', 'neglected') AND upgrade_of IS NULL
       ORDER BY kind = 'hut' DESC, id`,
@@ -86,7 +92,7 @@ async function storageHere(db, slime, storageId = null) {
 async function slimesAtStorage(db, st) {
   const { rows } = await db.query(
     `SELECT s.id FROM slimes s LEFT JOIN cells c ON c.q = s.q AND c.r = s.r
-      WHERE s.house_id = $1 AND CASE WHEN $2 = 'storage' THEN c.territory_id = $3 ELSE s.q = $4 AND s.r = $5 END`,
+      WHERE s.house_id = $1 AND COALESCE(s.activity->>'type', '') <> 'move' AND CASE WHEN $2 = 'storage' THEN c.territory_id = $3 ELSE s.q = $4 AND s.r = $5 END`,
     [st.house_id, st.kind, st.territory_id, st.q, st.r]
   );
   return rows.map((r) => Number(r.id));
@@ -113,16 +119,68 @@ async function storageSlots(db, storage) {
   return big ? require('../constants/science').SCIENCE.effects.storageSlots : BUILDINGS.storage.storage.slots;
 }
 
+/** Принимает ли склад вид вещей (GDD §4.4.2, пожелание игроков P5): правило склада для того, что несут слаймы. */
+const storageAccepts = (b, typeKey) => !(b.refused || []).includes(typeKey);
+
+/** Виды, приём которых можно выключить: еда, сырьё и материалы. */
+const ACCEPT_KINDS = Object.freeze(Object.keys(ITEM_TYPES).filter((k) => ['food', 'raw'].includes(categoryOf(k)) && !treasury.isCoin(k)));
+
+/** Свой склад рода издалека: действующий, с замком на строку. */
+async function ownStorage(db, houseId, storageId) {
+  const b = await land.getBuilding(db, storageId, { forUpdate: true });
+  if (!b || Number(b.house_id) !== Number(houseId) || !STORAGE_KINDS.includes(b.kind) || !['active', 'neglected'].includes(b.status) || b.upgrade_of) throw new HouseError('no_storage');
+  return b;
+}
+
+/** Принимать ли вид на склад (accept); издалека. @returns {string[]} что склад теперь не принимает */
+async function setStorageAccept(db, houseId, storageId, typeKey, accept) {
+  const b = await ownStorage(db, houseId, storageId);
+  if (storageOnly(b) || !ACCEPT_KINDS.includes(typeKey)) throw new HouseError('no_item');
+  const refused = ACCEPT_KINDS.filter((k) => (k === typeKey ? !accept : !storageAccepts(b, k)));
+  await db.query('UPDATE buildings SET refused = $2 WHERE id = $1', [b.id, refused]);
+  return refused;
+}
+
+/**
+ * Выбросить со своего склада издалека (GDD §4.4.2): стопку или её часть, безвозвратно. Пока склад
+ * грабят — нельзя: иначе добычу можно было бы уничтожить из-под носа разбойника.
+ */
+async function discardFromStorage(db, slime, storageId, itemId, quantity) {
+  const b = await ownStorage(db, slime.house_id, storageId);
+  if ((await require('./intruderService').raidersOf(db, [b.id])).size) throw new HouseError('raided');
+  const { rows: [item] } = await db.query('SELECT * FROM items WHERE id = $1 AND container_type = $2 AND container_id = $3 FOR UPDATE', [itemId, STORAGE, b.id]);
+  if (!item) throw new HouseError('no_item');
+  return destroy(db, slime, item, quantity);
+}
+
+/** Уничтожить стопку или её часть с записью в журнал. */
+async function destroy(db, slime, item, quantity) {
+  const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
+  if (q >= Number(item.quantity)) await db.query('DELETE FROM items WHERE id = $1', [item.id]);
+  else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [item.id, q]);
+  await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'item.dropped', params: { item: item.type_key, quantity: q } });
+  return { typeKey: item.type_key, quantity: q };
+}
+
+/** Почему склада здесь нет: слайм уже идёт или склада нет вовсе. */
+const noStorageCode = (slime) => (isWalking(slime) ? 'walking' : 'no_storage');
+
 /** Положить вещь из сумки на склад (стоя на его территории). */
 async function putToStorage(db, slime, itemId, quantity, storageId = null) {
-  const st = await storageHere(db, slime, storageId);
-  if (!st) throw new HouseError('no_storage');
+  let st = await storageHere(db, slime, storageId);
+  if (!st) throw new HouseError(noStorageCode(slime));
   const { rows } = await db.query(
     "SELECT * FROM items WHERE id = $1 AND container_type = 'slime' AND container_id = $2 AND equipped_slot IS NULL FOR UPDATE",
     [itemId, slime.id]
   );
   const item = rows[0];
   if (!item || treasury.isCoin(item.type_key)) throw new HouseError('no_item'); // монет на складах нет (GDD §4.4.1)
+  // Склад вид не принимает (GDD §4.4.2): без явного выбора — другой свой склад клетки, который принимает.
+  if (!storageAccepts(st, item.type_key)) {
+    const other = storageId ? null : (await storagesHere(db, slime)).find((b) => !storageOnly(b) && storageAccepts(b, item.type_key));
+    if (!other) throw new HouseError('refused');
+    st = other;
+  }
   // Склад добывающей постройки — «готовая продукция»: только свой ресурс (GDD §3.9.4).
   if (storageOnly(st) && storageOnly(st) !== item.type_key) throw new HouseError('only_kind', { only: storageOnly(st) });
   const content = await listStorage(db, st.id);
@@ -143,11 +201,7 @@ async function dropItem(db, slime, itemId, quantity) {
   );
   if (!item) throw new HouseError('no_item');
   if (item.equipped_slot) throw new HouseError('equipped');
-  const q = Math.max(1, Math.min(Number(item.quantity), Number(quantity) || Number(item.quantity)));
-  if (q >= Number(item.quantity)) await db.query('DELETE FROM items WHERE id = $1', [item.id]);
-  else await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [item.id, q]);
-  await events.addJournalEntry(db, { houseId: slime.house_id, slimeId: slime.id, type: 'item.dropped', params: { item: item.type_key, quantity: q } });
-  return { typeKey: item.type_key, quantity: q };
+  return destroy(db, slime, item, quantity);
 }
 
 /**
@@ -156,7 +210,7 @@ async function dropItem(db, slime, itemId, quantity) {
  */
 async function takeFromStorage(db, slime, itemId, quantity, storageId = null) {
   const st = await storageHere(db, slime, storageId);
-  if (!st) throw new HouseError('no_storage');
+  if (!st) throw new HouseError(noStorageCode(slime));
   const { rows } = await db.query('SELECT * FROM items WHERE id = $1 AND container_type = $2 AND container_id = $3 FOR UPDATE', [itemId, STORAGE, st.id]);
   const item = rows[0];
   if (!item) throw new HouseError('no_item');
@@ -198,7 +252,8 @@ async function storageOn(db, houseId, territoryId, typeKey) {
       ORDER BY status = 'active' DESC, ${KIND_ORDER_SQL}, id`,
     [houseId, territoryId, STORAGE_KINDS]
   );
-  return rows.find((b) => !storageOnly(b) || storageOnly(b) === typeKey) || null;
+  const fit = rows.filter((b) => !storageOnly(b) || storageOnly(b) === typeKey);
+  return fit.find((b) => storageAccepts(b, typeKey)) || fit[0] || null; // не принимает никто — всё равно на склад: доход не теряется
 }
 
 /** Есть ли у рода хоть один действующий склад (любой постройки, GDD §4.4.2). */
@@ -584,7 +639,7 @@ async function handleUpkeepEvent(db, event, now) {
 }
 
 module.exports = {
-  storageSlots, dropItem, slimesAtStorage,
+  storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT

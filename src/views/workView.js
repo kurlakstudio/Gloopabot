@@ -14,6 +14,9 @@ const worldSim = require('../sim/world');
 const pvpSim = require('../sim/pvp');
 const equipment = require('../sim/equipment');
 const hex = require('../sim/hex');
+const coords = require('../sim/coords');
+const buildingSim = require('../sim/building');
+const land = require('../repositories/land');
 const houseService = require('../services/houseService');
 const jobService = require('../services/jobService');
 const bedService = require('../services/bedService');
@@ -92,6 +95,29 @@ async function bossesOf(db, cell) {
 }
 
 /**
+ * Стройки на клетке слайма, которым нужно что-то из его сумки (GDD §3.9): list — что и сколько
+ * уйдёт, если сдать всё; foreign — чужая, помощь подтверждает игрок (GDD §3.9.2).
+ */
+async function deliverableSites(db, slime) {
+  const sites = (await land.buildingsAt(db, slime.q, slime.r)).filter((b) => b.status === 'site');
+  if (!sites.length) return [];
+  const have = await items.spendable(db, slime.id);
+  const out = [];
+  for (const b of sites) {
+    const need = buildingSim.remainingNeed(b.kind, b.used, await land.siteStock(db, b.id));
+    const list = Object.entries(need).map(([type, n]) => ({ type, n: Math.min(n, have[type] || 0) })).filter((x) => x.n > 0);
+    if (!list.length) continue;
+    const foreign = Number(b.house_id) !== Number(slime.house_id);
+    const { rows: [house] } = foreign ? await db.query('SELECT name FROM houses WHERE id = $1', [b.house_id]) : { rows: [] };
+    out.push({
+      id: Number(b.id), kind: b.kind, houseId: Number(b.house_id), foreign, houseName: house?.name || null,
+      pct: Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100), xy: coords.display(b.q, b.r), list
+    });
+  }
+  return out;
+}
+
+/**
  * Текущий бой с монстром (GDD §3.6.1; занятие fight): раунд, здоровье монстра, последний раунд,
  * до какого момента ждёт хода (вручную — COMBAT.manualTurnSeconds, иначе за слайма «Блок»).
  * Исход боя в модели не живёт — его отдаёт действие fight_turn и уведомление в ленте.
@@ -115,11 +141,12 @@ function fightOf(slime) {
  * ресурса клетки, охота (есть звери; с конца пути), бой с боссом или стражем руин территории
  * (с конца пути) и сон (где заснёт — по убежищу). Сбор и сон открыты с рождения.
  */
-function workActions(slime, { resources, shelter, monsters = [], bosses = [], beds = [] }, unlocked = () => true) {
+function workActions(slime, { resources, shelter, monsters = [], bosses = [], beds = [], sites = [] }, unlocked = () => true) {
   const actions = [];
   if (slime.activity?.type === 'fight') return FIGHT_ACTIONS.map((action) => ({ name: 'fight_turn', action }));
   if (stoppable(slime)) actions.push({ name: 'stop' });
   if (slime.activity || slime.state === 'dead') return actions;
+  for (const s of sites) actions.push({ name: 'site_deliver', ...s });
   for (const r of resources) actions.push({ name: 'gather', resource: r.resource, minutes: r.minutes, chance: r.chance, inSeason: r.inSeason, depleted: r.depleted });
   if (monsters.length && unlocked('hunt')) actions.push({ name: 'hunt', monsters });
   for (const b of bosses) actions.push({ name: 'raid', bossId: b.id, bossKey: b.bossKey, ruins: b.ruins });
@@ -144,6 +171,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? new Date(slime.sick_until).toISOString() : null;
   const tired = !slime.activity && slime.state !== 'dead' && Number(slime.fatigue) >= AFK.sleepAtFatigue && !shelter?.here;
   const beds = tired ? await bedService.bedOptions(db, slime, now) : [];
+  const sites = !slime.activity && slime.state !== 'dead' && unlocked('land') ? await deliverableSites(db, slime) : [];
   const shownBosses = unlocked('bosses') ? bosses : [];
   return {
     now: now.toISOString(),
@@ -160,7 +188,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
     overload: load.over ? { weight: Math.round(load.weight * 10) / 10, max: load.max, multiplier: OVERLOAD.stepMultiplier } : null,
     fleeSeconds: pvpSim.fleeProtectionLeft(slime.fled_until, now) || 0,
     job: jobView,
-    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses, beds }, unlocked)
+    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses, beds, sites }, unlocked)
   };
 }
 

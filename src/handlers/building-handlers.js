@@ -461,7 +461,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   // tail — страница и категория («2f», см. paging.js); верхний ряд — слаймы рода у этого склада.
   async function showStorage(ctx, slime, storageId = null, tail = '') {
     const st = await houseService.storageHere(database, slime, storageId);
-    if (!st) return edit(ctx, ctx.t('house.error_no_storage'), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
+    if (!st) return edit(ctx, ctx.t(`house.error_${houseService.noStorageCode(slime)}`), new InlineKeyboard().text(ctx.t('common.back'), 'm:items'));
     const all = sortedItems(ctx, await houseService.listStorage(database, st.id));
     const { page, cat: asked } = parseTail(tail);
     const cat = liveCat(all, asked);
@@ -493,6 +493,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }
     pagerRow(ctx, kb, p, content.length, size, (n) => `h:st:${st.id}${pageSuffix(n, cat)}`);
     kb.text(ctx.t('house.btn_put'), `h:pt:${st.id}`).row().text(ctx.t('common.back'), 'm:items').row();
+    kb.text(ctx.t('holdings.btn_manage'), `ho:s:${st.id}`).row(); // выбросить и что принимать
     // В карточку постройки этого склада (GDD §8.7; пожелание игрока 2026-12-14).
     kb.text(ctx.t('house.btn_to_building', { kind: ctx.t(`building.${st.kind}`) }), `h:bd:${st.id}`);
     return edit(ctx, lines.join('\n'), kb);
@@ -542,7 +543,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
           moved++;
         } catch (err) {
           if (!(err instanceof houseService.HouseError)) throw err;
-          if (err.code === 'full' || err.code === 'only_kind') { full = true; continue; } // места нет / не свой ресурс — остальное кладём
+          if (['full', 'only_kind', 'refused'].includes(err.code)) { full = true; continue; } // места нет / не свой ресурс — остальное кладём
           throw err;
         }
       }

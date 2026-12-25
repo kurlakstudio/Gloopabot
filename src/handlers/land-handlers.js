@@ -23,7 +23,7 @@ const landService = require('../services/landService');
 const { ActivityError } = require('../services/activityService');
 const { escapeHtml } = require('../utils/html');
 const { ownerLine, accessText, whose } = require('./land-view');
-const { pick } = require('./screens');
+const { pick, can } = require('./screens');
 const { BUILDINGS, LAND } = require('../constants/buildings');
 const { backTarget } = require('./holdings-handlers');
 const { bearing } = require('./map-describe');
@@ -115,6 +115,8 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         }
       }
     }
+    // Чужая земля — карточка рода-хозяина (GDD §3.8.6).
+    if (info?.owner_house_id && !mine && can(ctx, 'realm')) kb.text(ctx.t('politics.btn_owner', { house: info.house_name || ctx.t('common.house_nameless') }), `rl:h:${info.owner_house_id}:l`).row();
     kb.text(ctx.t('common.back'), 'm:work');
     return edit(ctx, lines.join('\n'), kb);
   }

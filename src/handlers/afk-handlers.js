@@ -16,6 +16,7 @@ const { InlineKeyboard } = require('grammy');
 const screens = require('./screens');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
+const treasury = require('../repositories/treasury');
 const world = require('../repositories/world');
 const waypoints = require('../services/waypointService');
 const { gotoTargets, placeName, wayTo } = require('./goto-targets');
@@ -25,7 +26,7 @@ const { AfkError } = require('../services/afkService');
 const { pendingInput } = require('../services/pendingInput');
 const { stepText, scenarioMark } = require('./afk-view');
 const { escapeHtml } = require('../utils/html');
-const { AFK, SHARED_SCENARIOS_MAX, SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
+const { AFK, SHARED_SCENARIOS_MAX, SHARE_COST, SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const gatheringSim = require('../sim/gathering');
 const { RECIPES } = require('../constants/recipes');
@@ -61,7 +62,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     } catch (err) {
       if (!(err instanceof AfkError)) throw err;
       const missing = (err.details.missing || []).map((s) => ctx.t(`skill.${s}`)).join(', ');
-      await ctx.answerCallbackQuery({ text: ctx.t(`afk.error_${err.code}`, { missing, max: err.details.max }), show_alert: true });
+      await ctx.answerCallbackQuery({ text: ctx.t(`afk.error_${err.code}`, { missing, max: err.details.max, n: err.details.n }), show_alert: true });
       return false;
     }
   }
@@ -479,7 +480,8 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     const ids = list.map((x) => x.slime.id);
     const mask = ctx.match[2] || '0';
     const picked = pickMask.decode(ids, mask);
-    const lines = [ctx.t('afk.shared_apply_title', { name: escapeHtml(sc.name) }), ''];
+    const lines = [ctx.t('afk.shared_apply_title', { name: escapeHtml(sc.name) }),
+      ctx.t('afk.shared_cost', { n: SHARE_COST.amount, coin: ctx.t(`item.${SHARE_COST.coin}`), have: await treasury.count(database, slime.house_id, SHARE_COST.coin) }), ''];
     const kb = new InlineKeyboard();
     const ok = list.filter(shared.fits);
     ok.forEach((x, i) => {
@@ -492,7 +494,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     for (const x of list.filter((y) => !shared.fits(y))) lines.push(`❌ ${escapeHtml(slimeLabel(x.slime))}: ${ctx.t(`afk.shared_skip_${x.status}`, { max: x.max })}`);
     const all = pickMask.encode(ids, ok.map((x) => x.slime.id));
     if (ok.length > 1) kb.text(ctx.t(mask === all ? 'afk.btn_pick_none' : 'afk.btn_pick_all'), `hc:a:${sc.id}:${mask === all ? '0' : all}`).row();
-    if (picked.length) kb.text(ctx.t('afk.btn_shared_go', { n: picked.length }), `hc:g:${sc.id}:${mask}`).row();
+    if (picked.length) kb.text(ctx.t('afk.btn_shared_go', { n: picked.length, cost: SHARE_COST.amount }), `hc:g:${sc.id}:${mask}`).row();
     kb.text(ctx.t('common.back'), `hc:v:${sc.id}`);
     return edit(ctx, lines.join('\n'), kb);
   }));
