@@ -268,7 +268,7 @@ function territoryRulers({ territories, houses }, selfHouseId) {
  * а не владение, поэтому cells помечены held (земля рода и его вассалов) — остальные ещё чужие.
  * Королевство — весь биом: без границы (edges пуст). Стартовая зона в титул не входит.
  * @param {{kind, unit_id, name}[]} titles
- * @returns {{ kind, name, held: number, total: number, free: {x,y}[], edges, label }[]}
+ * @returns {{ kind, name, held: number, total: number, cells: {q,r}[], free: {x,y}[], edges, label }[]}
  */
 function buildTitleLands(layout, titles, own, selfHouseId) {
   const liege = new Map(own.houses.map((h) => [Number(h.id), h.liege_house_id ? Number(h.liege_house_id) : null]));
@@ -287,7 +287,7 @@ function buildTitleLands(layout, titles, own, selfHouseId) {
       && (kind === 'kingdom' || Number(kind === 'duchy' ? c.regionId : c.districtId) === Number(unitId));
     const cells = layout.cells.filter(inside);
     const territories = new Set(cells.map((c) => Number(c.territoryId)));
-    const out = { kind, name, held: [...territories].filter((t) => held.has(t)).length, total: territories.size, free: [], edges: [], label: null };
+    const out = { kind, name, held: [...territories].filter((t) => held.has(t)).length, total: territories.size, cells: cells.map((c) => ({ q: c.q, r: c.r })), free: [], edges: [], label: null };
     if (kind === 'kingdom' || !cells.length) return out;
     out.free = cells.filter((c) => !held.has(Number(c.territoryId))).map((c) => ({ x: c.x, y: c.y }));
     for (const c of cells) {
@@ -364,6 +364,54 @@ function drawTitleLabels(ctx, layout, lands, kit) {
   }
 }
 
+// Чужие титулы — серебром и тоньше своих, без штриховки: она значит «ещё не твоё».
+const OTHER_TITLE_LOOK = Object.freeze({ line: '#56616e', text: '#3b444e' });
+
+/** Земли чужих титулов: серебряный пунктир границы (под своими — золотыми). */
+function drawOtherTitles(ctx, layout, lands) {
+  ctx.lineCap = 'round';
+  for (const land of lands || []) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = land.kind === 'duchy' ? 6 : 4.8;
+    strokeEdges(ctx, land.edges);
+    ctx.strokeStyle = OTHER_TITLE_LOOK.line;
+    ctx.lineWidth = land.kind === 'duchy' ? 3.4 : 2.3;
+    ctx.setLineDash([5, 6]);
+    strokeEdges(ctx, land.edges);
+    ctx.setLineDash([]);
+  }
+}
+
+/** Подписи чужих титулов: на верхнем крае земель, занято — ниже; нигде не влезла — только граница. */
+function drawOtherTitleLabels(ctx, layout, lands, kit, busy) {
+  ctx.font = `bold 13px ${kit.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const land of lands || []) {
+    if (!land.label) continue;
+    const w = ctx.measureText(land.name).width + 14;
+    const x = Math.min(Math.max(land.label.x, w / 2 + 20), layout.width - w / 2 - 20);
+    const bottom = Math.max(...land.edges.map((e) => Math.max(e.y1, e.y2)));
+    let r = null;
+    for (let y = land.label.y; y <= bottom && !r; y += 12) {
+      const at = { x0: x - w / 2, y0: y - 11, x1: x + w / 2, y1: y + 11 };
+      if (!overlapArea(at, busy)) r = at;
+    }
+    if (!r) continue;
+    busy.push(r);
+    ctx.fillStyle = 'rgba(244, 246, 248, 0.95)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(r.x0, r.y0, w, 22, 6);
+    else ctx.rect(r.x0, r.y0, w, 22);
+    ctx.fill();
+    ctx.strokeStyle = OTHER_TITLE_LOOK.line;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = OTHER_TITLE_LOOK.text;
+    ctx.fillText(land.name, x, r.y0 + 12);
+  }
+}
+
 function buildRealms(layout, own, selfHouseId, nameOf, center = null) {
   const { owner, selfRuler, byId } = territoryRulers(own, selfHouseId);
   const realms = new Map();
@@ -436,8 +484,12 @@ function placePlate(layout, realm, w, h, busy) {
 }
 
 /** Страны поверх основы карты: заливка, граница, название на плашке цвета страны. */
-function drawRealms(ctx, layout, realms, kit, busy = []) {
-  if (!realms || !realms.length) return;
+/** underLabels — что нарисовать между границами стран и подписями (земли титулов). */
+function drawRealms(ctx, layout, realms, kit, busy = [], underLabels = null) {
+  if (!realms || !realms.length) {
+    if (underLabels) { underLabels(); drawRegionLabels(ctx, layout, kit); }
+    return;
+  }
   const { font } = kit;
   const s = layout.size;
   for (const realm of realms) {
@@ -460,6 +512,7 @@ function drawRealms(ctx, layout, realms, kit, busy = []) {
     strokeEdges(ctx, realm.edges);
     ctx.globalAlpha = 1;
   }
+  if (underLabels) underLabels();
   // Подписи регионов и стартовая зона — поверх заливки стран, названия стран — поверх всего.
   drawRegionLabels(ctx, layout, kit);
   ctx.textAlign = 'center';
@@ -1038,7 +1091,7 @@ function drawAfkRoutes(ctx, layout, routes, kit) {
  * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
  * подпись. route — оставшиеся клетки пути (необязательно).
  */
-function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null, titles = null, habitat = null) {
+function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null, titles = null, habitat = null, otherTitles = null) {
   const { font, INK } = kit;
   const cellSize = layout.size;
   const s = layout.mark || layout.size;
@@ -1092,9 +1145,13 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
     busy.push({ x0: layout.width / 2 - 170, y0: 0, x1: layout.width / 2 + 170, y1: 78 }); // плашка района
     if (layout.starter) busy.push({ x0: layout.starter.x - 145, y0: layout.starter.y - 16, x1: layout.starter.x + 145, y1: layout.starter.y + 16 });
   }
-  drawRealms(ctx, layout, realms, kit, busy);
-  drawTitleLands(ctx, layout, titles);
+  const titled = Boolean(titles?.length || otherTitles?.length);
+  drawRealms(ctx, layout, realms, kit, busy, titled ? () => {
+    drawOtherTitles(ctx, layout, otherTitles);
+    drawTitleLands(ctx, layout, titles);
+  } : null);
   drawTitleLabels(ctx, layout, titles, kit);
+  drawOtherTitleLabels(ctx, layout, otherTitles, kit, busy);
   if (habitat) drawHabitat(ctx, layout, habitat, kit);
   drawHouseMarks(ctx, layout, marks, kit, groups);
   if (layout.area) {

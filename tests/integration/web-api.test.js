@@ -178,7 +178,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(inv.status).toBe(200);
       expect(inv.body.load).toMatchObject({ slots: 3, over: false });
       const club = inv.body.inventory.find((i) => i.typeKey === 'club');
-      expect(club).toMatchObject({ kind: 'gear', durability: 20, durMax: 40, repair: { material: 'wood', cost: 2 } });
+      expect(club).toMatchObject({ kind: 'gear', durability: 20, durMax: 60, repair: { material: 'wood', cost: 3 } });
       expect(inv.body.recipes.find((r) => r.key === 'club')).toMatchObject({ available: true, inputs: { wood: 4 } });
       expect(inv.body.recipes.find((r) => r.key === 'baked_mushrooms').missing).toEqual([{ typeKey: 'mushrooms', need: 2, have: 0 }]);
       const names = inv.body.actions.map((a) => a.name);
@@ -212,7 +212,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       const eq = await post('equip', { itemId: club.id });
       expect(eq.body).toEqual({ ok: true, result: { slot: 'weapon' } });
       expect((await items.listEquipped(database, slime.id)).map((i) => i.type_key)).toEqual(['club']);
-      expect((await get('/api/work')).body.gear).toEqual([{ id: club.id, typeKey: 'club', slot: 'weapon', durability: 20, durMax: 40 }]);
+      expect((await get('/api/work')).body.gear).toEqual([{ id: club.id, typeKey: 'club', slot: 'weapon', durability: 20, durMax: 60 }]);
       const uq = await post('unequip', { slot: 'weapon' });
       expect(uq.body.ok).toBe(true);
       expect(await items.listEquipped(database, slime.id)).toEqual([]);

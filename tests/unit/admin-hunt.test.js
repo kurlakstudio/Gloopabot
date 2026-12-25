@@ -3,7 +3,7 @@
 // /admin_temperament и /admin_game_out (стенд, баг 2026-12-12): разбор аргументов, повтор — «уже».
 
 jest.mock('../../src/repositories/reserves', () => ({
-  lockReserve: jest.fn(), listAliveBosses: jest.fn(), setReserve: jest.fn(), spawnBoss: jest.fn(), markDefeated: jest.fn()
+  lockReserve: jest.fn(), listAliveBosses: jest.fn(), setReserve: jest.fn(), spawnBoss: jest.fn(), takeKills: jest.fn().mockResolvedValue([]), markDefeated: jest.fn()
 }));
 const reserves = require('../../src/repositories/reserves');
 const { parseTemperament, parseGameOut, setTemperament, setGameOut } = require('../../src/services/adminHuntService');

@@ -32,6 +32,10 @@ const MIGRATIONS = Object.freeze({
   winter: ['delta', 'forest_bank', 'steppe_bank']   // зимует в Дельте и Поречьях
 });
 const MIGRATING_MONSTERS = Object.freeze(['biter_hare', 'steppe_wolf']);
+/** Своё кочевье вида, если оно отличается от общего: волк в Южном поречье летом, осенью и зимой (GDD §3.11.3). */
+const MONSTER_MIGRATIONS = Object.freeze({
+  steppe_wolf: Object.freeze({ spring: [], summer: ['steppe_bank'], autumn: ['steppe_bank'], winter: ['steppe_bank'] })
+});
 
 // ── Погода ────────────────────────────────────────────────────────────────────
 // Сутки делятся на 4–6 отрезков; погода отрезка — случайна по весам сезона, одна на биом.
@@ -70,7 +74,15 @@ const RESERVE_BOOST = 2;
 const GAME = Object.freeze({
   resource: 'game',
   terrains: ['meadow', 'field', 'marsh', 'floodplain', 'hill', 'foothill', 'coast'],
-  rewardItem: 'meat'   // награда за вожака стаи — мясо
+  rewardItem: 'meat',   // «дичь — не предмет»: егерь и боссы без своей награды дают мясо
+  // Босс выбитой дичи — по тому, кого били чаще; reward — награда вместо «дичи» (GDD §3.6.1).
+  // Первый — если на охоте никого не били (дичь забрал охотничий домик).
+  bosses: Object.freeze({
+    pack_leader: { prey: ['biter_hare', 'steppe_wolf', 'field_mouse'], reward: 'meat' },
+    beetle_queen: { prey: ['slug_beetle', 'meadow_wasp'], reward: 'chitin' },
+    toad_queen: { prey: ['marsh_toad'], reward: 'meat' },
+    giant_crab: { prey: ['stone_crab', 'coin_golem'], reward: 'stone' }
+  })
 });
 
 // Запаса меньше 10 % — предупредить, что скоро проснётся рейд-босс (GDD §3.6.1).
@@ -95,13 +107,22 @@ const RAID_BOSS_OF = Object.freeze({
 });
 
 const RAID = Object.freeze({
-  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000, pack_leader: 500 },
+  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000, pack_leader: 500, beetle_queen: 500, toad_queen: 500, giant_crab: 500 },
   starterScale: 0.25,   // стартовая зона: слабые боссы — обучение (решение 3)
-  rewardShare: 0.1      // награда — 10 % восстановленного запаса, по доле урона
+  rewardShare: 0.1,     // награда — 10 % восстановленного запаса, по доле урона
+  // Вещь с босса (GDD §3.6.1): шанс на победу; достаётся одному участнику, шанс — по доле урона.
+  trophyChance: 0.5,
+  trophyChanceStarter: 0.1,
+  trophyQuality: 3,
+  trophies: Object.freeze({
+    old_oak: 'ent_club', pack_leader: 'pack_claws', river_pike: 'pike_maw',
+    clay_golem: 'clay_shell', thorn_giant: 'bush_hat', ore_golem: 'ore_pick',
+    beetle_queen: 'queen_shoes', toad_queen: 'toad_cloak', giant_crab: 'crab_claw'
+  })
 });
 
 module.exports = {
-  SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
+  SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS, MONSTER_MIGRATIONS,
   WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS,
   RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY, RESERVE_WARN_SHARE
 };

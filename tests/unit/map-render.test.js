@@ -258,6 +258,7 @@ describe('mapPhotoService', () => {
     jest.spyOn(neighbourhood, 'listSlimesAround').mockResolvedValue([{ id: 1, q: 0, r: 0, house_id: 1, outlaw: false }]);
     jest.spyOn(neighbourhood, 'territoriesInfo').mockResolvedValue({ 1: { counts: { meadow: 1 }, reserves: [], bosses: [] } });
     jest.spyOn(require('../../src/repositories/world'), 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
+    jest.spyOn(require('../../src/repositories/realm'), 'titlesOf').mockResolvedValue([]);
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -436,6 +437,7 @@ describe('карта биома', () => {
     const world = require('../../src/repositories/world');
     jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
     jest.spyOn(world, 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
+    jest.spyOn(require('../../src/repositories/realm'), 'titlesOf').mockResolvedValue([]);
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService();
     const slime = { id: 1, q: 1, r: 1 };
@@ -588,6 +590,7 @@ describe('карта биома', () => {
     const world = require('../../src/repositories/world');
     jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
     jest.spyOn(world, 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
+    jest.spyOn(require('../../src/repositories/realm'), 'titlesOf').mockResolvedValue([]);
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService();
     const still = { id: 1, q: -4, r: 0 };

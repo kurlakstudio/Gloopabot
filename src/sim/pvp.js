@@ -4,7 +4,7 @@
 // треугольник натиск > блок > плевок > натиск, урон от практики и оружия, броня снижает урон.
 
 const { COMBAT } = require('../constants/monsters');
-const { matchupMultiplier, affordableAction } = require('./combat');
+const { matchupMultiplier, affordableAction, staminaSpent } = require('./combat');
 
 /** Урон стороны x по стороне y. */
 function damage(x, xAction, y, yAction) {
@@ -28,8 +28,8 @@ function resolvePvpRound(a, b) {
     bAction,
     toB: aAction === 'flee' ? 0 : damage(a, asIfA, b, asIfB),
     toA: bAction === 'flee' ? 0 : damage(b, asIfB, a, asIfA),
-    aSpent: aAction === 'flee' ? 0 : COMBAT.staminaCost[aAction],
-    bSpent: bAction === 'flee' ? 0 : COMBAT.staminaCost[bAction]
+    aSpent: aAction === 'flee' ? 0 : staminaSpent(aAction, a.stamina),
+    bSpent: bAction === 'flee' ? 0 : staminaSpent(bAction, b.stamina)
   };
 }
 

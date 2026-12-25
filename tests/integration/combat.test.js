@@ -13,7 +13,7 @@ const { ensurePlayer } = require('../../src/services/playerService');
 const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
 const world = require('../../src/repositories/world');
-const { GEAR } = require('../../src/constants/equipment');
+const equipment = require('../../src/sim/equipment');
 const { COMBAT } = require('../../src/constants/monsters');
 
 const { BACKGROUND_NOOP } = require('../utils/background-events');
@@ -85,7 +85,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     clock.advance(HOUR);
     await scheduler.runOnce();
     const axe = (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'stone_axe');
-    expect(Number(axe.durability)).toBe(GEAR.stone_axe.durability);
+    expect(Number(axe.durability)).toBe(equipment.fullDurability('stone_axe', axe.quality));
     expect(axe.maker_name).toBe(slime.name);
     // Снаряжение — «смастерил», а не «приготовил» (баг 2026-12-08: «Пахнет… съедобно!» про дубину).
     const { rows: msg } = await database.query(
@@ -101,7 +101,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     clock.advance(HOUR);
     await scheduler.runOnce();
     const [worn] = await items.listEquipped(database, slime.id);
-    expect(worn.durability).toBe(GEAR.stone_axe.durability - 1);
+    expect(worn.durability).toBe(Number(axe.durability) - 1);
   });
 
   test('качество (GDD §3.13.3): сбор — природное (rng 0 → ⚪); «Стоп» возвращает тем же качеством; ремесло не выше 🔵', async () => {
@@ -239,14 +239,15 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     expect(res.round.slimeAction).toBe('block');
     expect(res.round.wanted).toBe('melee');
     if (res.outcome === 'continue') {
-      expect(res.stamina).toBeLessThan(COMBAT.staminaCost.melee);
+      expect(res.stamina).toBe(1 + COMBAT.tiredBlockRestore); // блок без сил вернул ⚡
       const s = await players.getSlime(database, slime.id);
       expect(s.activity.last.wanted).toBe('melee'); // сайт берёт прошлый раунд из занятия
       const t = (k, p) => translate('ru', k, p);
       const { text } = renderFight(t, { ...res, monster: s.activity.monster, name: s.name });
       expect(text).toContain(t('fight.no_stamina', { action: t('fight.act_melee') }));
-      expect(text).toContain('⚡ 0/');
-      expect(text).toContain(t('fight.low_stamina', { attack: COMBAT.staminaCost.melee, block: COMBAT.staminaCost.block }));
+      expect(text).toContain('⚡ 6/');
+      const next = await combat.act(slime.id, 'melee'); // следующим ходом снова бьёт
+      expect(next.round.slimeAction).toBe('melee');
     }
   });
 
@@ -278,7 +279,7 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     return result;
   }
 
-  test('дичь — запас: победа забирает единицу, выбили — вожак стаи и охоты нет; мало дичи — зверя не найти', async () => {
+  test('дичь — запас: победа забирает единицу, выбили — босс побеждённого вида и охоты нет; мало дичи — зверя не найти', async () => {
     const reserves = require('../../src/repositories/reserves');
     const cell = await world.getCellInfo(database, meadow.q, meadow.r);
     const slime = await slimeAt(meadow);
@@ -287,15 +288,16 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     await database.query("UPDATE territory_reserves SET amount = 1, max = 1 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
     expect((await winHunt(slime)).outcome).toBe('win');
     const bosses = await reserves.listAliveBosses(database, cell.territory_id);
-    expect(bosses.find((b) => b.resource === 'game')).toMatchObject({ boss_key: 'pack_leader_young' });
+    expect(bosses.find((b) => b.resource === 'game')).toMatchObject({ boss_key: 'beetle_queen_young' }); // били жука
+    expect((await database.query('SELECT 1 FROM territory_kills WHERE territory_id = $1', [cell.territory_id])).rows).toEqual([]); // счёт заново
     // Дичи нет, но вожак жив — охота может наткнуться на него (rng = 0).
     const met = await hunt(combat, slime.id);
-    expect(met).toMatchObject({ bossMet: true, activity: { monster: 'pack_leader_young' } });
+    expect(met).toMatchObject({ bossMet: true, activity: { monster: 'beetle_queen_young' } });
     const ev = (await players.getSlime(database, slime.id)).activity_event_id;
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [slime.id]);
     await database.query('DELETE FROM scheduled_events WHERE id = $1', [ev]);
     // АФК без опыта рейдов обходит вожака, а зверя нет: отказ «выбита», «Скрытность» засчитана.
-    expect(await hunt(combat, slime.id, { afk: true })).toEqual({ noGame: 'depleted', sneaked: 'pack_leader_young' });
+    expect(await hunt(combat, slime.id, { afk: true })).toEqual({ noGame: 'depleted', sneaked: 'beetle_queen_young' });
     const keys = (await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k);
     expect(keys).toContain('hunt.depleted');
 
@@ -303,6 +305,56 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     await database.query("UPDATE raid_bosses SET defeated_at = now() WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
     await database.query("UPDATE territory_reserves SET amount = 1, max = 100 WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
     expect(await hunt(combat, slime.id)).toEqual({ noGame: 'no_game_found' });
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
+  });
+
+  test('вещь с босса: одному участнику по доле урона, 🔵; сумка полна — на склад рода; шанс не выпал — без вещи', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const { defeatBoss } = require('../../src/services/worldService');
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    const strong = await slimeAt(meadow);
+    const weak = await slimeAt(meadow);
+    await reserves.lockReserve(database, cell.territory_id, 'game');
+    const fell = async (bossKey, dice) => {
+      const boss = await reserves.spawnBoss(database, { territoryId: cell.territory_id, resource: 'game', bossKey, hp: 100, at: clock.now() });
+      await database.query('INSERT INTO raid_damage (boss_id, slime_id, damage) VALUES ($1, $2, 90), ($1, $3, 10)', [boss.id, strong.id, weak.id]);
+      await database.query('DELETE FROM outbox');
+      // Броски сундука (шанс, кому) — заданы; качество награды — ⚪.
+      const { rollTrophy } = require('../../src/sim/world');
+      const rolled = rollTrophy({ next: () => dice.shift() }, bossKey, [{ slime_id: strong.id, damage: 90 }, { slime_id: weak.id, damage: 10 }]);
+      const spy = jest.spyOn(require('../../src/sim/world'), 'rollTrophy').mockReturnValue(rolled);
+      await database.transaction((db) => defeatBoss(db, boss, clock.now(), { next: () => 0 }));
+      spy.mockRestore();
+      return (await database.query("SELECT payload FROM outbox WHERE payload->>'key' LIKE 'raid.trophy%'")).rows.map((r) => r.payload);
+    };
+    const claws = async () => (await database.query("SELECT * FROM items WHERE type_key = 'pack_claws' ORDER BY id")).rows;
+
+    expect(await fell('pack_leader', [0.5])).toEqual([]);          // 50 % — не выпало
+    expect(await fell('pack_leader_young', [0.1])).toEqual([]);    // стартовая зона — 10 %
+    expect(await claws()).toEqual([]);
+
+    const [msg] = await fell('pack_leader', [0.49, 0.95]);         // 95 % урона — доля слабого
+    expect(msg).toMatchObject({ key: 'raid.trophy', slimeId: weak.id, keys: { boss: 'monster.pack_leader', item: 'item.pack_claws' } });
+    const [mine] = await claws();
+    expect(mine).toMatchObject({ container_type: 'slime', container_id: String(weak.id), quality: 3, equipped_slot: null, maker_name: null });
+    expect(Number(mine.durability)).toBe(120);
+
+    // Сумка сильного полна, склад рода на территории есть — вещь там.
+    const { rows: [s] } = await database.query('SELECT house_id FROM slimes WHERE id = $1', [strong.id]);
+    const { rows: [st] } = await database.query(
+      `INSERT INTO buildings (house_id, territory_id, q, r, kind, status, durability, completed_at)
+       VALUES ($1, $2, $3, $4, 'manor', 'active', 100, now()) RETURNING id`, [s.house_id, cell.territory_id, meadow.q, meadow.r]);
+    await items.addToInventory(database, strong.id, { typeKey: 'stone', quantity: 200 });
+    expect((await fell('pack_leader', [0, 0]))[0]).toMatchObject({ key: 'raid.trophy_stored', slimeId: strong.id });
+    expect((await claws())[1]).toMatchObject({ container_type: 'storage', container_id: String(st.id) });
+    const { rows: log } = await database.query("SELECT params FROM journal_entries WHERE type = 'raid.trophy' ORDER BY id");
+    expect(log.map((r) => r.params)).toEqual([
+      { monster: 'pack_leader', item: 'pack_claws', stored: false }, { monster: 'pack_leader', item: 'pack_claws', stored: true }]);
+    // Награда краба-великана — камень, не мясо.
+    await fell('giant_crab', [0.9]);
+    const { rows: [win] } = await database.query("SELECT params FROM journal_entries WHERE type = 'raid.win' ORDER BY id DESC LIMIT 1");
+    expect(win.params).toMatchObject({ monster: 'giant_crab', resource: 'game', item: 'stone' });
+    await database.query('DELETE FROM buildings WHERE id = $1', [st.id]);
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'game'", [cell.territory_id]);
   });
 

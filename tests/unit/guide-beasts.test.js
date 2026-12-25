@@ -18,7 +18,7 @@ describe('справочник: звери и кочевья', () => {
     expect(keys[keys.indexOf('hunt') + 1]).toBe('beasts');
   });
 
-  test('заяц — все четыре сезона с регионами из MIGRATIONS; волк — только зима; жук — круглый год', () => {
+  test('заяц — все четыре сезона с регионами из MIGRATIONS; волк — лето, осень и зима; жук — круглый год', () => {
     const text = beastLines(tr('ru'));
     const t = tr('ru');
     const summer = MIGRATIONS.summer.map((r) => t(`guide.region_${r}`)).join(', ');
@@ -26,7 +26,9 @@ describe('справочник: звери и кочевья', () => {
     expect(text).toContain(`☀️ Лето: ${summer}`);
     expect(text).toContain('🌧 Зима: Дельта, Северное поречье, Южное поречье');
     expect(text).toContain('<b>Степной волк</b> — Луг; только Южное поречье; вне стартовой зоны');
-    expect(text).toContain('водится только: 🌧 Зима');
+    const wolf = text.slice(text.indexOf('<b>Степной волк</b>')).split('\n•')[0];
+    for (const s of ['summer', 'autumn', 'winter']) expect(wolf).toContain(t(`season.${s}`));
+    expect(wolf).not.toContain(t('season.spring'));
     expect(text).toMatch(/<b>Жук-слизнеед<\/b>[^\n]*\n {3}круглый год/);
     expect(text).toContain('Монетный голем</b> — Холм, Предгорье; вне стартовой зоны; редкий');
   });
@@ -50,12 +52,13 @@ describe('справочник: звери и кочевья', () => {
   });
 
   // Регрессия: кочевья работают как прежде — летом заяц в Предгорьях, в Срединных полях его нет.
-  test('летом заяц только в Предгорьях, волка нет нигде', () => {
+  test('летом заяц только в Предгорьях, волк — только в Южном поречье', () => {
     const summer = new Date('2026-12-16T12:00:00+03:00');
     const at = (regionKey) => combat.monstersAt({ terrain: 'meadow', isStarterZone: false, regionKey, now: summer });
     expect(at('mid')).not.toContain('biter_hare');
     expect(at('foothills')).toContain('biter_hare');
-    expect(at('steppe_bank')).not.toContain('steppe_wolf');
+    expect(at('steppe_bank')).toContain('steppe_wolf');
+    for (const region of ['mid', 'foothills']) expect(at(region)).not.toContain('steppe_wolf');
     expect(at('mid')).toContain('slug_beetle');
   });
 });

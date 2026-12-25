@@ -151,7 +151,7 @@ describeDb('снаряжение и сводка (PostgreSQL)', () => {
     for (const it of await bag()) await database.transaction((db) => houseService.putToStorage(db, slime, it.id, 1, hut.id));
     await bot.sendCallback(ctx, `h:st:${hut.id}:0g`);
     const [club] = (await houseService.listStorage(database, hut.id)).filter((i) => i.type_key === 'club');
-    expect(last().text).toMatch(/Дубина.*40\/40 · Натиск \+3/);
+    expect(last().text).toMatch(/Дубина.*40\/60 · Натиск \+3,75/);
     expect(last().text).not.toContain('Древесина');
     expect(buttons(last().extra)).toEqual(expect.arrayContaining([`h:tk:${club.id}:1:${hut.id}:0g`, `h:st:${hut.id}@${second.id}`]));
     await bot.sendCallback(ctx, `h:tk:${club.id}:1:${hut.id}:0g`);
@@ -183,7 +183,7 @@ describeDb('снаряжение и сводка (PostgreSQL)', () => {
     await items.addToInventory(database, second.id, { typeKey: 'wood', quantity: 7 });
     await bot.sendCallback(ctx, 's:list');
     expect(buttons(last().extra)).toContain('s:sum:where');
-    const want = { where: 'Роща', doing: 'Второй', gear: 'Дубина 40/40', bag: 'Древесина ×7', state: '/100' };
+    const want = { where: 'Роща', doing: 'Второй', gear: 'Дубина 40/60', bag: 'Древесина ×7', state: '/100' };
     for (const [tab, text] of Object.entries(want)) {
       await bot.sendCallback(ctx, `s:sum:${tab}`);
       expect(last().text).toContain(text);

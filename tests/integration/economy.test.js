@@ -18,6 +18,7 @@ const { ensurePlayer } = require('../../src/services/playerService');
 const inspirationRepo = require('../../src/repositories/inspiration');
 const players = require('../../src/repositories/players');
 const items = require('../../src/repositories/items');
+const equipment = require('../../src/sim/equipment');
 const world = require('../../src/repositories/world');
 const { BACKGROUND_NOOP } = require('../utils/background-events');
 const { NEUTRAL_TIME } = require('../utils/world-time');
@@ -82,10 +83,10 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
     await activity.startCraft(s.id, 'copper_pick');
     await finishActivity();
     const pick = await gear(s.id, 'copper_pick');
-    expect(Number(pick.durability)).toBe(150);
+    expect(Number(pick.durability)).toBe(equipment.fullDurability('copper_pick', pick.quality));
     expect((await items.getSkill(database, s.id, 'smithing')).practice).toBeGreaterThan(0);
 
-    await database.query('UPDATE items SET durability = 100 WHERE id = $1', [pick.id]);
+    await database.query('UPDATE items SET durability = 100, quality = 1 WHERE id = $1', [pick.id]);
     await expect(activity.startRepair(s.id, pick.id)).rejects.toMatchObject({ code: 'no_inputs' });
     await items.addToInventory(database, s.id, { typeKey: 'coin_copper', quantity: 10 });
 
@@ -102,6 +103,16 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
     expect(Number(fixed.attrs.max_durability)).toBe(142);
     expect(await count(s.id, 'coin_copper')).toBe(3); // 7 монет уничтожены — сток
     await expect(activity.startRepair(s.id, pick.id)).rejects.toMatchObject({ code: 'nothing_to_repair' });
+
+    // 🔵: в базе — максимум без качества, на вещи — с ним (GDD §3.13.3).
+    await database.query("UPDATE items SET durability = 0, quality = 3, attrs = '{}' WHERE id = $1", [pick.id]);
+    await items.addToInventory(database, s.id, { typeKey: 'coin_copper', quantity: 20 });
+    await activity.startRepair(s.id, pick.id);
+    await finishActivity();
+    const blue = await gear(s.id, 'copper_pick');
+    expect(Number(blue.durability)).toBe(213);
+    expect(Number(blue.attrs.max_durability)).toBe(142);
+    expect(await count(s.id, 'coin_copper')).toBe(3);
   });
 
   test('обмен на клетке: эскроу, подтверждения снимаются при изменении, обмен проходит', async () => {

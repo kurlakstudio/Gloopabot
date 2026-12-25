@@ -29,7 +29,7 @@ function FightView({ fight, slime, actions, action }: { fight: Fight; slime: Sli
       <p>{t('fight.bars_stamina', { hp: slime.status.hp, hpMax: slime.status.hpMax, stamina: Math.floor(slime.status.stamina), staminaMax: Math.round(slime.status.staminaMax), mhp: fight.monsterHp, mhpMax: fight.monsterMax })}</p>
       {fight.last && <p>{t('fight.round_line', { me: act(fight.last.me), it: act(fight.last.it), dealt: fight.last.dealt, taken: fight.last.taken })}</p>}
       {fight.last?.wanted && <p>{t('fight.no_stamina', { action: t(`fight.act_${fight.last.wanted}`) })}</p>}
-      {onlyBlock(slime.status.stamina, fight.staminaCost) && <p className="muted">{t('fight.low_stamina', { attack: fight.staminaCost.melee, block: fight.staminaCost.block })}</p>}
+      {onlyBlock(slime.status.stamina, fight.staminaCost) && <p className="muted">{t('fight.low_stamina', { attack: fight.staminaCost.melee, restore: fight.tiredRestore })}</p>}
       <Html className="hint" text={t('fight.habit_hint')} />
       {fight.afk ? <p className="muted">{t('web.fight_afk', { tactic: t(`afk.tactic_${fight.tactic ?? 'block'}`) })}</p>
         : <p>{t('fight.choose', { seconds: fight.turnSeconds })} {fight.turnUntil && <Timer endsAt={fight.turnUntil} />}</p>}
@@ -49,7 +49,7 @@ function FightOutcome({ r, name }: { r: FightResult; name: string }) {
   if (r.round?.wanted) lines.push(t('fight.no_stamina', { action: t(`fight.act_${r.round.wanted}`) }));
   if (r.outcome === 'win') lines.push(t('fight.win', { name, monster, loot: stack(t, r.loot) }));
   else if (r.outcome === 'raid_over') lines.push(t('raid.over', { name, monster }));
-  else if (r.outcome === 'fled') lines.push(t('fight.fled', { name, monster }));
+  else if (r.outcome === 'fled') lines.push(r.loot.length ? t('fight.held_out', { name, monster, loot: stack(t, r.loot) }) : t('fight.fled', { name, monster }));
   else if (r.outcome === 'dead') {
     lines.push(t('fight.dead', { name, monster }));
     lines.push(r.lost.length ? t('fight.dead_lost', { list: stack(t, r.lost) }) : t('fight.dead_nothing_lost'));

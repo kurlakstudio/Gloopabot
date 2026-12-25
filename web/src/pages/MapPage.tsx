@@ -181,6 +181,7 @@ function BiomePanel({ slimeId, lang }: { slimeId: number; lang: 'ru' | 'en' }) {
       {b.realms.length > 0 && <p className="hint">{t('map.biome_realms')} {b.realms.map((r) => <span key={r.rulerId} className="realm" style={{ borderColor: r.color }}>{r.name}{r.own ? ' ★' : ''}</span>)}</p>}
       {b.titles.map((x) => <p key={x.name}>{t('map.biome_title_land', { name: x.name, held: x.held, total: x.total })}</p>)}
       {b.titles.length > 0 && <p className="hint">{t('map.biome_title_hint')}</p>}
+      {b.otherTitles.length > 0 && <p className="hint">{t('map.biome_title_other_hint')} {b.otherTitles.map((x) => `${x.title} — ${x.house}`).join('; ')}</p>}
       {b.afkRoutes.length > 0 && <p className="hint">{t('map.biome_afk')}</p>}
     </div>
   );

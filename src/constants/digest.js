@@ -35,6 +35,7 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   death: 100,
   'skill.mastered': 80,
   'raid.win': 78,
+  'raid.trophy': 79,
   'ruins.win': 78,
   'pvp.kill': 74,
   'food.poisoned': 70,   // отравление — смешно, в сводку повыше (GDD §3.5.2)

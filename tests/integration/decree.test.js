@@ -26,6 +26,7 @@ const world = require('../../src/repositories/world');
 const { BUILDINGS } = require('../../src/constants/buildings');
 const hex = require('../../src/sim/hex');
 const { BACKGROUND_NOOP } = require('../utils/background-events');
+const { createRng } = require('../../src/sim/rng');
 const { NEUTRAL_TIME } = require('../utils/world-time');
 const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
 
@@ -34,6 +35,7 @@ const describeDb = TEST_DB ? describe : describe.skip;
 const MIN = 60 * 1000;
 
 describeDb('указы правителя (PostgreSQL)', () => {
+  let fightRng;
   let clock;
   let afk;
   let activity;
@@ -73,7 +75,8 @@ describeDb('указы правителя (PostgreSQL)', () => {
     clock = createFakeClock(NEUTRAL_TIME);
     const movement = createMovementService({ database, clock });
     activity = createActivityService({ database, clock, rngFor: () => ({ next: () => 0 }) });
-    const combat = createCombatService({ database, clock });
+    fightRng = null; // обычно бой случаен; тест может задать свои кости
+    const combat = createCombatService({ database, clock, rng: { ...createRng(Date.now()), next: () => (fightRng ? fightRng() : Math.random()) } });
     afk = createAfkService({ database, clock, movement, activity, combat });
     scheduler = createScheduler({
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
@@ -453,6 +456,50 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(await plan()).toEqual({ kind: 'boss', skip: 'no_bosses' });
     // /admin_raid_boss off — живых нет, «уже».
     expect(await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { off: true }, clock.now()))).toEqual({ ok: true, off: true, removed: 0 });
+  });
+
+  test('🐉 Боссы: материалов нет нигде — сам добывает дерево и шкуры и делает дубину и доспех, без освоения навыков (решение владельца 2026-12-25)', async () => {
+    const me = await ruler(4);
+    // Кости постоянные и не ниже 0,3: на охоте он не наткнётся на босса (шанс 25 %) — иначе убьёт его, и указ встанет.
+    const dice = createRng(1);
+    fightRng = () => 0.3 + dice.next() * 0.7;
+    const raidBoss = require('../../src/services/adminRaidBossService');
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'boss', { now: clock.now() }));
+    await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: 30, veteran: true }, clock.now()));
+    const plan = async () => decreeService.planFor(database, await players.getSlime(database, me.id), {
+      mastered: new Set(['foraging']), counts: await items.countByType(database, me.id), now: clock.now()
+    });
+    // На своей земле рощи нет — добыть дерево негде.
+    expect(await plan()).toEqual({ kind: 'boss', skip: 'no_gear' });
+
+    // Ближайшая территория с рощей — тоже страны.
+    const { rows: [grove] } = await database.query(
+      `SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+        WHERE c.terrain = 'grove' AND NOT t.is_starter_zone AND t.owner_house_id IS NULL
+        ORDER BY abs(c.q - $1) + abs(c.r - $2) + abs(c.q + c.r - $1 - $2), c.q LIMIT 1`, [me.territory.clay.q, me.territory.clay.r]);
+    await database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [grove.territory_id, me.house_id]);
+    const first = await plan();
+    expect(first.scenario.id).toMatch(/^decree:boss:g:mweapon:wood:/);
+    expect(first.scenario.steps.map((s) => s.type)).toEqual(['go', 'gather', 'craft', 'equip']);
+
+    await afkOn(me);
+    const worn = async () => (await items.listEquipped(database, me.id)).map((i) => i.type_key).sort();
+    let hunted = false;
+    for (let h = 0; h < 72 && (await worn()).length < 2; h++) {
+      // Проверяем порядок дел, а не исход боёв: слайм живуч и бодр.
+      await database.query('UPDATE slimes SET hp = 5000, hp_at = $2, fatigue = 0 WHERE id = $1', [me.id, clock.now()]);
+      if ((await worn()).join() === 'club' && !hunted) {
+        const second = await plan();
+        if (second.scenario?.id.startsWith('decree:boss:g:marmor:hide:')) hunted = true;
+      }
+      await run(60, 5);
+    }
+    expect(await worn()).toEqual(['club', 'hide_armor']);
+    expect(hunted).toBe(true);
+    const { rows: skills } = await database.query("SELECT skill FROM slime_skills WHERE slime_id = $1 AND mastered_at IS NOT NULL", [me.id]);
+    expect(skills.map((s) => s.skill)).toEqual(expect.not.arrayContaining(['lumbering', 'hunting', 'carpentry']));
+    await database.query('UPDATE raid_bosses SET defeated_at = $2 WHERE territory_id = $1 AND defeated_at IS NULL', [me.territory.id, clock.now()]); // не мешать соседним тестам
+    expect((await outbox(me.userId)).filter((p) => String(p.key).startsWith('afk.fail'))).toHaveLength(0);
   });
 
   test('🐉 Боссы: в АФК бой с боссом — по тактике, раунд в игровую минуту; вручную — по-прежнему 30 с (регрессия startRaid)', async () => {

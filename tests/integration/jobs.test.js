@@ -613,8 +613,10 @@ describeDb('работа и наём (PostgreSQL)', () => {
       const lines = Object.fromEntries(msg.lines.map((l) => [l.key, l.params]));
       expect(lines['job.line_coins']).toEqual({ n: 4 });
       expect(lines['job.line_guarded']).toEqual({ hours: 4 });
-      expect(Number((await items.getSkill(database, w.id, 'management')).practice)).toBeGreaterThan(0);
-      // Без удачи — монет нет, практика всё равно растёт (вполовину).
+      const lucky = Number((await items.getSkill(database, w.id, 'management')).practice);
+      expect(lucky).toBeGreaterThan(0);
+      await database.query("UPDATE slime_skills SET practice = 0 WHERE slime_id = $1 AND skill = 'management'", [w.id]);
+      // Без удачи — монет нет, практика та же (2026-12-25; раньше — вполовину).
       roundSeq = [0.99];
       await database.query('DELETE FROM outbox');
       await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL, fatigue = 0 WHERE id = $1', [w.id]);
@@ -623,6 +625,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(await storageOf(b)).toEqual([]); // монет на складах нет
       expect(Number((await database.query("SELECT quantity FROM items WHERE container_type = 'house_stock' AND container_id = $1 AND type_key = 'coin_copper'", [b.house_id])).rows[0]?.quantity || 0)).toBe(4);
       expect((await outbox(w.userId))[0].lines.map((l) => l.key)).not.toContain('job.line_coins');
+      expect(Number((await items.getSkill(database, w.id, 'management')).practice)).toBeCloseTo(lucky, 5);
     });
   });
   describe('работа в АФК и самоиграйке (GDD §3.14.6–§3.14.7)', () => {

@@ -48,7 +48,7 @@ const place = (b) => ({ q: b.q, r: b.r, xy: coords.display(b.q, b.r) });
 function stackOf(it) {
   return {
     id: Number(it.id), typeKey: it.type_key, category: categoryOf(it.type_key), quantity: Number(it.quantity), quality: it.quality ?? null, makerName: it.maker_name || null, equippedSlot: it.equipped_slot || null,
-    ...(GEAR[it.type_key] ? { durability: equipment.shownDurability(it.durability), durMax: equipment.maxDurability(it), bonus: gearBonusOf(it.type_key) } : {})
+    ...(GEAR[it.type_key] ? { durability: equipment.shownDurability(it.durability), durMax: equipment.maxDurability(it), bonus: gearBonusOf(it.type_key, it.quality) } : {})
   };
 }
 

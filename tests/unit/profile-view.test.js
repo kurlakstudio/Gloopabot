@@ -43,7 +43,7 @@ describe('workActions: охота и бой', () => {
     expect(fightOf(slime)).toEqual({
       monster: 'biter_hare', round: 3, monsterHp: 12, monsterMax: MONSTERS.biter_hare.hp, boss: null, afk: false, tactic: 'block',
       last: { me: 'melee', it: 'block', dealt: 4, taken: 2, wanted: null }, turnUntil: '2026-01-01T00:00:30.000Z', turnSeconds: COMBAT.manualTurnSeconds,
-      staminaCost: COMBAT.staminaCost
+      staminaCost: COMBAT.staminaCost, tiredRestore: COMBAT.tiredBlockRestore
     });
     // Ход заменён блоком без сил (баг-репорт 2026-12-15) — сайт видит, что выбирал игрок.
     const forced = { ...activity, last: { ...activity.last, slimeAction: 'block', wanted: 'melee' } };

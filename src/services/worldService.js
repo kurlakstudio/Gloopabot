@@ -9,6 +9,7 @@ const events = require('../repositories/events');
 const reserves = require('../repositories/reserves');
 const worldSim = require('../sim/world');
 const gathering = require('../sim/gathering');
+const equipment = require('../sim/equipment');
 const { createRng } = require('../sim/rng');
 const worldFeed = require('./worldFeedService');
 const digestSim = require('../sim/digest');
@@ -30,14 +31,25 @@ async function gatherBlocker(db, cell, resource, now) {
   return r && r.amount <= 0 ? 'depleted' : null;
 }
 
+/** Разбудить босса истощённого ресурса; у дичи — по тому, кого здесь били чаще. boss = null — уже жив. */
+async function wakeBoss(db, territoryId, resource, isStarterZone, now, { hp = null } = {}) {
+  const game = resource === GAME.resource ? worldSim.gameBossOf(await reserves.takeKills(db, territoryId)) : null;
+  const def = worldSim.raidBossFor(resource, isStarterZone, game);
+  const bossKey = isStarterZone ? `${def.key}_young` : def.key;
+  return { bossKey, boss: await reserves.spawnBoss(db, { territoryId, resource, bossKey, hp: hp || def.hp, at: now }) };
+}
+
 /**
  * Забрать добытое из запаса территории. Истощил — на территории появляется рейд-босс.
+ * killed — кого победили на охоте: счёт по видам решает, чей босс придёт (GDD §3.6.1). Пишется под
+ * блокировкой запаса — иначе взаимная блокировка с егерем, который в этот миг добирает дичь.
  * @returns {{ taken: number, depleted: boolean, boss: object|null }}
  */
-async function takeFromReserve(db, cell, resource, quantity, now) {
+async function takeFromReserve(db, cell, resource, quantity, now, { killed = null } = {}) {
   if (!cell.territory_id) return { taken: quantity, depleted: false, boss: null };
   const r = await reserves.lockReserve(db, cell.territory_id, resource);
   if (!r) return { taken: quantity, depleted: false, boss: null };
+  if (killed) await reserves.countKill(db, cell.territory_id, killed, now);
   const taken = Math.min(quantity, r.amount);
   const left = r.amount - taken;
   if (left > 0 || r.amount === 0) {
@@ -45,9 +57,7 @@ async function takeFromReserve(db, cell, resource, quantity, now) {
     return { taken, depleted: r.amount === 0, boss: null, left, max: Number(r.max) };
   }
   await reserves.setReserve(db, cell.territory_id, resource, 0, { depletedAt: now });
-  const def = worldSim.raidBossFor(resource, cell.is_starter_zone);
-  const bossKey = cell.is_starter_zone ? `${def.key}_young` : def.key;
-  const boss = await reserves.spawnBoss(db, { territoryId: cell.territory_id, resource, bossKey, hp: def.hp, at: now });
+  const { boss, bossKey } = await wakeBoss(db, cell.territory_id, resource, cell.is_starter_zone, now);
   if (boss) {
     await worldFeed.onRaidSpawn(db, territoryNames(cell), bossKey, resource, cell.territory_id);
   }
@@ -72,8 +82,7 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
   const territory = { ru: rows[0]?.name_ru, en: rows[0]?.name_en };
 
   const pool = Math.ceil(max * RAID.rewardShare);
-  // Награда — сам ресурс; за дичь — мясо (дичь — не предмет).
-  const rewardItem = boss.resource === GAME.resource ? GAME.rewardItem : boss.resource;
+  const rewardItem = worldSim.raidRewardItem(boss.resource, boss.boss_key);
   const got = new Map();
   for (const reward of worldSim.raidRewards(await reserves.listDamage(db, boss.id), pool)) {
     // В сумку — сколько влезет; остальное не пропадает — на склад рода (иначе в запас рода).
@@ -95,7 +104,7 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
     got.set(Number(reward.slimeId), overloaded ? reward.quantity : q);
     await events.addJournalEntry(db, {
       houseId: owner.house_id, slimeId: reward.slimeId, type: 'raid.win',
-      params: { monster: boss.boss_key, resource: boss.resource, quantity: reward.quantity, stored }
+      params: { monster: boss.boss_key, resource: boss.resource, item: rewardItem, quantity: reward.quantity, stored }
     });
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
@@ -109,9 +118,35 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
     });
   }
   // В летопись — и кто нанёс больше всех урона.
-  const [best] = await reserves.listDamage(db, boss.id); // по убыванию урона
+  const damage = await reserves.listDamage(db, boss.id); // по убыванию урона
+  await giveTrophy(db, boss, worldSim.rollTrophy(rng, boss.boss_key, damage));
+  const [best] = damage;
   await worldFeed.onRaidDefeated(db, { territory }, boss, best ? await players.getSlime(db, best.slime_id) : null);
   return got;
+}
+
+/** Вещь с босса — в сумку; не влезла — на склад рода здесь, нет склада — в сумку сверх меры (GDD §3.6.1). */
+async function giveTrophy(db, boss, trophy) {
+  if (!trophy) return;
+  const { typeKey, slimeId } = trophy;
+  const slime = await players.getSlime(db, slimeId);
+  const owner = await players.getSlimeOwner(db, slimeId);
+  const full = gathering.inventoryFits(await items.listInventory(db, slimeId), typeKey, 1, await items.inventoryLimits(db, slimeId));
+  const storage = full ? await require('./houseService').storageOn(db, slime.house_id, boss.territory_id, typeKey) : null;
+  const itemId = await items.addGear(db, slimeId, {
+    typeKey, quality: RAID.trophyQuality, durability: equipment.fullDurability(typeKey, RAID.trophyQuality)
+  });
+  if (storage) await db.query("UPDATE items SET container_type = 'storage', container_id = $2 WHERE id = $1", [itemId, storage.id]);
+  await events.addJournalEntry(db, {
+    houseId: owner.house_id, slimeId, type: 'raid.trophy', params: { monster: boss.boss_key, item: typeKey, stored: Boolean(storage) }
+  });
+  await events.enqueueMessage(db, {
+    chatId: owner.user_id,
+    payload: {
+      key: storage ? 'raid.trophy_stored' : 'raid.trophy', slimeId, params: { name: slime.name },
+      keys: { boss: `monster.${boss.boss_key}`, item: `item.${typeKey}` }
+    }
+  });
 }
 
 // ── Смена сезона ──────────────────────────────────────────────────────────────
@@ -136,5 +171,5 @@ async function handleSeasonEvent(db, event, now) {
 }
 
 module.exports = {
-  gatherBlocker, takeFromReserve, defeatBoss, territoryNames, scheduleNextSeason, handleSeasonEvent, SEASON_EVENT
+  gatherBlocker, wakeBoss, takeFromReserve, defeatBoss, territoryNames, scheduleNextSeason, handleSeasonEvent, SEASON_EVENT
 };

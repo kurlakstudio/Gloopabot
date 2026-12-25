@@ -67,7 +67,7 @@ function reserveText(t, resource, r, inSeason = true) {
 
 /** «⚠️ Ягоды на исходе (≈8 из 120): кончатся — проснётся Терновый великан». */
 function reserveLow(t, resource, r) {
-  return t('world.reserve_low', { resource: t(`item.${resource}`), n: worldSim.approxReserve(r.amount), max: r.max, boss: t(`monster.${worldSim.raidBossFor(resource, false).key}`) });
+  return t('world.reserve_low', { resource: t(`item.${resource}`), n: worldSim.approxReserve(r.amount), max: r.max, boss: t(`monster.${worldSim.nextBossName(resource)}`) });
 }
 
 /** Ресурсы клетки словами с уровнем запаса территории. */

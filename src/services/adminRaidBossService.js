@@ -1,14 +1,14 @@
 'use strict';
 
 // /admin_raid_boss [здоровье] [veteran] | off — для проверки указа «🐉 Боссы» на стенде (GDD §3.15.3):
-// на территории клетки выбранного слайма живой рейд-босс («Вожак стаи», в стартовой зоне — молодой);
+// на территории клетки выбранного слайма живой рейд-босс (выбитой дичи — по тому, кого там били чаще; в стартовой зоне — молодой);
 // уже есть живой — он и остаётся. Здоровье — задать числом (по умолчанию как у настоящего), чтобы бой
 // кончался быстро. veteran — выбранный слайм записан бившимся с этим боссом (урон 0): освоенный рейд
 // (GDD §3.6.1) без ручного боя. off — живые боссы этой территории сняты (без награды). Запас дичи не
 // трогает; другие территории и слаймы — тоже. Повтор — то же состояние.
 
 const reserves = require('../repositories/reserves');
-const worldSim = require('../sim/world');
+const worldService = require('./worldService');
 const { GAME } = require('../constants/world');
 
 const ADMIN_BOSS_HP_MAX = 5000;
@@ -49,9 +49,7 @@ async function setRaidBoss(db, slimeId, args, now) {
   let boss = alive[0] || null;
   const created = !boss;
   if (!boss) {
-    const def = worldSim.raidBossFor(GAME.resource, s.is_starter_zone);
-    const bossKey = s.is_starter_zone ? `${def.key}_young` : def.key;
-    boss = await reserves.spawnBoss(db, { territoryId: s.territory_id, resource: GAME.resource, bossKey, hp: args.hp || def.hp, at: now });
+    ({ boss } = await worldService.wakeBoss(db, s.territory_id, GAME.resource, s.is_starter_zone, now, { hp: args.hp }));
   } else if (args.hp) {
     const { rows: [b] } = await db.query(
       'UPDATE raid_bosses SET hp = $2, max_hp = GREATEST(max_hp, $2) WHERE id = $1 RETURNING *', [boss.id, args.hp]);

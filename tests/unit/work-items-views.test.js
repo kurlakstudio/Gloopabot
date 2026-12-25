@@ -33,8 +33,8 @@ describe('workActions', () => {
 });
 
 describe('itemsActions', () => {
-  const club = itemOf({ id: 10, type_key: 'club', quantity: 1, quality: 3, durability: 20 });
-  const hat = itemOf({ id: 11, type_key: 'reed_hat', quantity: 1, quality: 3, durability: 50, equipped_slot: 'hat' });
+  const club = itemOf({ id: 10, type_key: 'club', quantity: 1, quality: 1, durability: 20 });
+  const hat = itemOf({ id: 11, type_key: 'reed_hat', quantity: 1, quality: 1, durability: 50, equipped_slot: 'hat' });
   const berries = { id: 12, type_key: 'berries', quantity: 3, quality: 3 };
   const food = foodOf([berries], free, now);
   const recipes = [{ key: 'berry_jam', available: true, output: 'berry_jam', quantity: 1, minutes: 5 }, { key: 'x', available: false }];
@@ -78,6 +78,8 @@ describe('itemsActions', () => {
     expect(itemOf({ id: 1, type_key: 'book', quantity: 1, attrs: { skill: 'foraging', milestone: 0, author: 'A' } })).toMatchObject({ kind: 'book', book: { skill: 'foraging', author: 'A' } });
     expect(itemOf({ id: 2, type_key: 'berries', quantity: 3, quality: 2 })).toMatchObject({ kind: 'food', quantity: 3, quality: 2 });
     expect(gearBonusOf('copper_pick')).toMatchObject({ tool: 'mining', gatherSpeed: { mining: 25 }, moveSpeed: 0 });
+    expect(itemOf({ id: 3, type_key: 'club', quantity: 1, quality: 3, durability: 20 })).toMatchObject({ durMax: 60, bonus: { damage: { melee: 3.75 } } });
+    expect(gearBonusOf('copper_pick', 3)).toMatchObject({ gatherSpeed: { mining: 31 } });
     expect(gearBonusOf('chitin_shoes')).toMatchObject({ moveSpeed: 10 }); // баг: на сайте бонус был пуст
     const best = foodOf([{ id: 1, type_key: 'berries', quality: 2 }, { id: 2, type_key: 'berries', quality: 4 }], free, now);
     expect(best).toEqual([{ itemId: 2, typeKey: 'berries', quality: 4, refusal: null }]);

@@ -454,7 +454,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const skill = await items.getSkill(db, slime.id, 'management');
       const found = rng.next() < extractionSim.stewardCoinChance(skill.practice) * k;
       if (found) await depositHere(db, b, STEWARD.coin, 1, 3); // монеты без природного качества — как из лута
-      return { skill: 'management', success: found, done: { guarded: JOBS.roundMinutes, ...(found ? { coins: 1 } : {}) } };
+      return { skill: 'management', success: true, done: { guarded: JOBS.roundMinutes, ...(found ? { coins: 1 } : {}) } };
     }
     if (post?.craft) {
       const recipe = RECIPES[job.order_recipe];
@@ -470,10 +470,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const skill = await items.getSkill(db, slime.id, recipe.skill);
       const bonus = workshop ? ((await knowledgeService.has(db, b.house_id, 'mastery')) ? SCIENCE.effects.masteryQuality : workshop.quality) : 0;
       for (let i = 0; i < n; i++) {
+        const rarity = crafting.rollRarity(rng);
+        const quality = Math.min(QUALITY_CAP, crafting.rollQuality(rng, skill.practice) + bonus);
         await jobService.deposit(db, b.house_id, b.territory_id, {
-          typeKey: recipe.output, quantity: recipe.quantity || 1, rarity: crafting.rollRarity(rng),
-          quality: Math.min(QUALITY_CAP, crafting.rollQuality(rng, skill.practice) + bonus),
-          makerSlimeId: slime.id, makerName: slime.name, durability: GEAR[recipe.output]?.durability ?? null
+          typeKey: recipe.output, quantity: recipe.quantity || 1, rarity, quality,
+          makerSlimeId: slime.id, makerName: slime.name, durability: equipment.fullDurability(recipe.output, quality)
         });
       }
       await db.query('UPDATE jobs SET order_left = GREATEST(0, order_left - $2) WHERE id = $1', [job.id, n]);
@@ -955,7 +956,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const rarity = crafting.rollRarity(rng);
       const product = { typeKey: recipe.output, quality, rarity, makerSlimeId: slime.id, makerName: slime.name };
       if (GEAR[recipe.output]) {
-        await items.addGear(db, slime.id, { ...product, durability: GEAR[recipe.output].durability });
+        await items.addGear(db, slime.id, { ...product, durability: equipment.fullDurability(recipe.output, quality) });
         await worldFeed.onCrafted(db, slime, recipe.output); // первое в мире изделие — в летопись
       }
       else await items.addToInventory(db, slime.id, { ...product, quantity: recipe.quantity || 1 });
@@ -1193,8 +1194,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const skill = GEAR[act.typeKey].repair.skill;
       if (plan) {
         await db.query(
-          `UPDATE items SET durability = $2, attrs = attrs || jsonb_build_object('max_durability', $2::numeric) WHERE id = $1`,
-          [act.itemId, plan.newMax]
+          `UPDATE items SET durability = $2, attrs = attrs || jsonb_build_object('max_durability', $3::numeric) WHERE id = $1`,
+          [act.itemId, plan.newMax, plan.newBase]
         );
       }
       const after = await applySkill(db, slime, skill, true, now);

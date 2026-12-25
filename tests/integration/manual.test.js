@@ -209,7 +209,7 @@ describeDb('ручное управление (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'm:work');
     const work = ctx.out.edits.at(-1).text;
     expect(work).toContain('Сытость: занятия быстрее на 5 %');
-    expect(work).toContain('🛡 Надето: 🏏 Дубина 36/40');
+    expect(work).toContain('🛡 Надето: 🏏 Дубина 36/60');
     expect(work).not.toContain('Отдых');
     // Выспался в убежище: отдых на «Делах» — сколько и что значит (реальные часы, как еда).
     await database.query('UPDATE slimes SET rested_until = $2, rest_bonus = 0.1 WHERE id = $1', [slime.id, new Date(Date.now() + 4 * 3600 * 1000 - 60000)]);

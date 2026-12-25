@@ -20,5 +20,6 @@ describe('вещи: порядок, фильтр, подписи — как у �
     expect(durText(t, 36, 40)).toBe('36/40');
     expect(durText(t, 0, 40)).toBe('💔 сломано, не действует');
     expect(bonusText(t, { damage: {}, armor: 0, tool: 'mining', toolSlow: 2, gatherSpeed: {} })).toContain('без него время ×2');
+    expect(bonusText(t, { damage: { melee: 3.75 }, armor: 0, tool: null, toolSlow: null, gatherSpeed: {} })).toContain('3,75');
   });
 });

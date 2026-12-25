@@ -14,6 +14,17 @@ const MONSTERS = Object.freeze({
     where: { terrains: ['meadow', 'field'] },
     loot: [{ item: 'meat', min: 1, max: 1 }, { item: 'hide', min: 1, max: 1 }]
   },
+  // Оса и мышь (GDD §3.11.3): круглый год, чтобы на лугу и поле были не одни жуки.
+  meadow_wasp: {
+    hp: 22, damage: 5, armor: 0, habit: 'ranged',
+    where: { terrains: ['meadow'] },
+    loot: [{ item: 'berries', min: 1, max: 2 }]
+  },
+  field_mouse: {
+    hp: 30, damage: 4, armor: 0, habit: 'melee',
+    where: { terrains: ['field'] },
+    loot: [{ item: 'meat', min: 1, max: 1 }, { item: 'wild_grain', min: 1, max: 1 }]
+  },
   marsh_toad: {
     hp: 35, damage: 5, armor: 1, habit: 'ranged',
     where: { terrains: ['marsh', 'floodplain'] },
@@ -40,8 +51,8 @@ const MONSTERS = Object.freeze({
   // Страж руин (слой 9d-2): живёт в данже на месте заброшенных построек; здоровье — общее.
   ruin_guardian: { hp: 0, raid: true, damage: 8, armor: 3, habit: 'melee', where: { terrains: [] }, loot: [] },
   // Пень (GDD §3.5.7): «монстр» Задиры и Менестреля. Не бьёт, крепкий, бой — не дольше 10 раундов;
-  // обычная охота его не находит.
-  stump: { hp: 200, damage: 0, armor: 3, habit: 'block', maxRounds: 10, where: { terrains: [] }, loot: [] }
+  // обычная охота его не находит. drawLoot — добыча, если продержался все раунды, но не победил.
+  stump: { hp: 200, damage: 0, armor: 3, habit: 'block', maxRounds: 10, where: { terrains: [] }, loot: [{ item: 'wood', min: 3, max: 3 }], drawLoot: [{ item: 'wood', min: 1, max: 1 }] }
 });
 
 /**
@@ -55,7 +66,11 @@ function raidMonsters() {
     old_oak:     { damage: 8, armor: 3, habit: 'block' },
     river_pike:  { damage: 9, armor: 1, habit: 'ranged' },
     ore_golem:   { damage: 10, armor: 5, habit: 'block' },
-    pack_leader: { damage: 9, armor: 2, habit: 'melee' }   // вожак стаи — истощённая дичь
+    // Выбитая дичь — босс по тому, кого били чаще (GAME.bosses).
+    pack_leader:  { damage: 9, armor: 2, habit: 'melee' },
+    beetle_queen: { damage: 8, armor: 4, habit: 'block' },
+    toad_queen:   { damage: 9, armor: 1, habit: 'ranged' },
+    giant_crab:   { damage: 9, armor: 5, habit: 'block' }
   };
   const out = {};
   for (const [key, m] of Object.entries(base)) {
@@ -75,6 +90,7 @@ const COMBAT = Object.freeze({
   baseDamage: 5,
   practicePerDamage: 20,   // урон + практика / 20
   staminaCost: { melee: 5, ranged: 5, block: 2 },
+  tiredBlockRestore: 5,    // не хватает ⚡ на атаку — блок бесплатный и возвращает столько ⚡ (GDD §3.12.2)
   habitChance: 0.6,
   fleeChance: 0.5,        // база бегства; навык «Бегство» — +1 п. п. за fleePracticePerPoint практики
   fleePracticePerPoint: 10,

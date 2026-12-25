@@ -2,7 +2,34 @@
 
 // Эффекты надетого снаряжения (GDD §3.13). equipped — список надетых предметов {type_key, durability}.
 
-const { GEAR, REPAIR } = require('../constants/equipment');
+const { GEAR, GEAR_QUALITY, REPAIR } = require('../constants/equipment');
+
+const round2 = (n) => Math.round(n * 100) / 100;
+/** Множители качества; без качества — как у ⚪. */
+const qualityOf = (quality) => GEAR_QUALITY[quality] || GEAR_QUALITY[1];
+
+/**
+ * Что даёт вещь с учётом качества (GDD §3.13.3): урон и броня — числа, gatherSpeed и moveSpeed —
+ * множители времени (ускорение растёт с качеством). Инструмент работает одинаково при любом.
+ */
+function effects(typeKey, quality) {
+  const g = GEAR[typeKey];
+  const k = qualityOf(quality).power;
+  const each = (obj, f) => Object.fromEntries(Object.entries(obj || {}).map(([key, v]) => [key, f(v)]));
+  const faster = (m) => 1 - (1 - m) * k;
+  return {
+    damage: each(g.damage, (n) => round2(n * k)), armor: round2((g.armor || 0) * k), tool: g.tool?.skill || null,
+    gatherSpeed: each(g.gatherSpeed, faster), moveSpeed: g.moveSpeed ? faster(g.moveSpeed) : 1
+  };
+}
+
+/** Множитель прочности: у вещей с боссов она окончательная. */
+const durabilityFactor = (typeKey, quality) => (GEAR[typeKey].fixedDurability ? 1 : qualityOf(quality).durability);
+
+/** Прочность новой вещи этого качества; не снаряжение — null. */
+function fullDurability(typeKey, quality) {
+  return GEAR[typeKey] ? Math.round(GEAR[typeKey].durability * durabilityFactor(typeKey, quality)) : null;
+}
 
 function working(equipped) {
   return (equipped || []).filter((i) => GEAR[i.type_key] && Number(i.durability) > 0);
@@ -24,12 +51,12 @@ function shownDurability(durability) {
   return Number(durability) <= 0 ? 0 : Math.max(1, Math.round(Number(durability)));
 }
 
-/** Польза вещи одним числом — сравнивать вещи одного слота. Качество пока ни на что не влияет. */
-function power(typeKey) {
-  const g = GEAR[typeKey];
+/** Польза вещи одним числом, с учётом качества, — сравнивать вещи одного слота. */
+function power(item) {
+  const e = effects(item.type_key, item.quality);
   const cut = (m) => (1 - m) * 10;
-  return Object.values(g.damage || {}).reduce((s, n) => s + n, 0) + (g.armor || 0) + (g.tool ? 1 : 0)
-    + Object.values(g.gatherSpeed || {}).reduce((s, m) => s + cut(m), 0) + (g.moveSpeed ? cut(g.moveSpeed) : 0);
+  return round2(Object.values(e.damage).reduce((s, n) => s + n, 0) + e.armor + (e.tool ? 1 : 0)
+    + Object.values(e.gatherSpeed).reduce((s, m) => s + cut(m), 0) + cut(e.moveSpeed));
 }
 
 /**
@@ -54,20 +81,20 @@ function pickBest(equipped, options, toolSkill = null) {
         if (cur && skillOf(cur) !== wanted) cur = null;
       }
     }
-    const best = [...fit].sort((a, b) => power(b.type_key) - power(a.type_key) || Number(b.durability) - Number(a.durability))[0];
-    if (best && (!cur || Number(cur.durability) <= 0 || power(best.type_key) > power(cur.type_key))) picks.push(best);
+    const best = [...fit].sort((a, b) => power(b) - power(a) || Number(b.durability) - Number(a.durability))[0];
+    if (best && (!cur || Number(cur.durability) <= 0 || power(best) > power(cur))) picks.push(best);
   }
   return picks;
 }
 
 /** Множитель времени добычи от надетого (например, тростниковая шляпа для собирательства). */
 function gatherSpeedMultiplier(equipped, skill) {
-  return working(equipped).reduce((m, i) => m * (GEAR[i.type_key].gatherSpeed?.[skill] || 1), 1);
+  return working(equipped).reduce((m, i) => m * (effects(i.type_key, i.quality).gatherSpeed[skill] || 1), 1);
 }
 
 /** Множитель времени шага по карте от надетого (хитиновые черевички — 0,9). */
 function moveSpeedMultiplier(equipped) {
-  return working(equipped).reduce((m, i) => m * (GEAR[i.type_key].moveSpeed || 1), 1);
+  return working(equipped).reduce((m, i) => m * effects(i.type_key, i.quality).moveSpeed, 1);
 }
 
 /** Боевые бонусы: урон по действию и броня. */
@@ -75,9 +102,9 @@ function combatBonuses(equipped) {
   const damage = { melee: 0, ranged: 0, block: 0 };
   let armor = 0;
   for (const i of working(equipped)) {
-    const g = GEAR[i.type_key];
-    for (const [a, v] of Object.entries(g.damage || {})) damage[a] += v;
-    armor += g.armor || 0;
+    const e = effects(i.type_key, i.quality);
+    for (const [a, v] of Object.entries(e.damage)) damage[a] += v;
+    armor += e.armor;
   }
   return { damage, armor };
 }
@@ -93,15 +120,21 @@ function itemsWornBy(equipped, { gatherSkill = null, combat = false, move = fals
   });
 }
 
-/** Текущий максимум прочности: каждая починка снижает его (attrs.max_durability). */
-function maxDurability(item) {
+/** Максимум без учёта качества: каждая починка снижает его (attrs.max_durability). */
+function baseDurability(item) {
   return Number(item.attrs?.max_durability ?? GEAR[item.type_key].durability);
+}
+
+/** Текущий максимум прочности: с учётом починок и качества (GDD §3.13.3). */
+function maxDurability(item) {
+  return Math.round(baseDurability(item) * durabilityFactor(item.type_key, item.quality));
 }
 
 /**
  * План починки (GDD §4.2; слой 6b): материал тот же, из чего предмет сделан, количество — по доле
  * недостающей прочности от исходной. null — чинить нечего или предмет не чинится.
- * @returns {{material, cost, skill, newMax}|null}
+ * newMax — новый максимум вещи, newBase — он же без учёта качества (в attrs.max_durability).
+ * @returns {{material, cost, skill, newMax, newBase}|null}
  */
 function repairPlan(item) {
   const g = GEAR[item.type_key];
@@ -109,12 +142,14 @@ function repairPlan(item) {
   const max = maxDurability(item);
   const missing = max - Number(item.durability);
   if (missing <= 0) return null;
+  const newBase = Math.max(1, Math.floor(baseDurability(item) * (1 - REPAIR.maxLoss)));
   return {
     material: g.repair.material,
-    cost: Math.max(1, Math.ceil((g.repair.full * missing) / g.durability)),
+    cost: Math.max(1, Math.ceil((g.repair.full * missing) / fullDurability(item.type_key, item.quality))),
     skill: g.repair.skill,
-    newMax: Math.max(1, Math.floor(max * (1 - REPAIR.maxLoss)))
+    newMax: maxDurability({ ...item, attrs: { max_durability: newBase } }),
+    newBase
   };
 }
 
-module.exports = { hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };
+module.exports = { effects, fullDurability, power, hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, maxDurability, repairPlan };

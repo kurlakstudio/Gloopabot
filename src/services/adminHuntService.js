@@ -3,11 +3,11 @@
 // Для проверки на стенде (баг 2026-12-12: Задира в самоиграйке искал зверя по кругу на выбитой
 // дичи, и «Скрытность» за ночь выросла 0 → 64).
 // /admin_temperament <характер> — выбранному слайму характер самоиграйки (GDD §3.5.7).
-// /admin_game_out [off] — территории выбранного слайма: дичь выбита и проснулся «Вожак стаи»,
-//   как при настоящем истощении (GDD §3.6.1); off — дичь снова полная, живой вожак снят.
+// /admin_game_out [off] — территории выбранного слайма: дичь выбита и проснулся босс,
+//   как при настоящем истощении (GDD §3.6.1); off — дичь снова полная, живой босс снят.
 
 const reserves = require('../repositories/reserves');
-const worldSim = require('../sim/world');
+const worldService = require('./worldService');
 const { GAME } = require('../constants/world');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
 
@@ -34,7 +34,7 @@ async function setTemperament(db, slimeId, temperament) {
 }
 
 /**
- * Дичь на территории выбранного слайма: выбить (+ вожак) или вернуть (− вожак). Повтор — «уже».
+ * Дичь на территории выбранного слайма: выбить (+ босс) или вернуть (− босс). Повтор — «уже».
  * @returns {{ ok: true, already: boolean, territoryId: number, boss?: string }
  *   | { ok: false, reason: 'no_slime'|'no_game' }}  no_game — на территории нет угодий
  */
@@ -56,10 +56,8 @@ async function setGameOut(db, slimeId, mode, now) {
   }
   if (game.amount <= 0 && alive) return { ok: true, already: true, territoryId, boss: alive.boss_key };
   await reserves.setReserve(db, territoryId, GAME.resource, 0, { depletedAt: now });
-  const def = worldSim.raidBossFor(GAME.resource, rows[0].is_starter_zone);
-  const bossKey = rows[0].is_starter_zone ? `${def.key}_young` : def.key;
-  if (!alive) await reserves.spawnBoss(db, { territoryId, resource: GAME.resource, bossKey, hp: def.hp, at: now });
-  return { ok: true, already: false, territoryId, boss: alive ? alive.boss_key : bossKey };
+  const boss = alive ? alive.boss_key : (await worldService.wakeBoss(db, territoryId, GAME.resource, rows[0].is_starter_zone, now)).bossKey;
+  return { ok: true, already: false, territoryId, boss };
 }
 
 module.exports = { parseTemperament, parseGameOut, setTemperament, setGameOut };

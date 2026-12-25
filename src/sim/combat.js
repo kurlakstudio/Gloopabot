@@ -38,6 +38,16 @@ function affordableAction(action, stamina) {
   return stamina >= COMBAT.staminaCost[action] ? action : 'block';
 }
 
+/** Сил не хватает ни на одну атаку — остаётся только блок. */
+function isTired(stamina) {
+  return stamina < Math.min(COMBAT.staminaCost.melee, COMBAT.staminaCost.ranged);
+}
+
+/** Сколько ⚡ тратит ход; отрицательное — возвращает: блок без сил бесплатный и даёт передышку (GDD §3.12.2). */
+function staminaSpent(action, stamina) {
+  return action === 'block' && isTired(stamina) ? -COMBAT.tiredBlockRestore : COMBAT.staminaCost[action];
+}
+
 /**
  * Один раунд.
  * @param {object} p
@@ -57,7 +67,7 @@ function resolveRound({ slime, monster }) {
     monsterAction: monster.action,
     damageToMonster: Math.max(1, Math.round(toMonster)),
     damageToSlime: m.damage > 0 ? Math.max(1, Math.round(toSlime)) : 0, // пень (урон 0) не бьёт вовсе
-    staminaSpent: COMBAT.staminaCost[slimeAction],
+    staminaSpent: staminaSpent(slimeAction, slime.stamina),
     ...(slimeAction !== slime.action ? { wanted: slime.action } : {})
   };
 }
@@ -85,11 +95,11 @@ function pickMonster(rng, pool) {
 }
 
 /** Добыча с побеждённого монстра. */
-function rollLoot(rng, monsterKey) {
-  return MONSTERS[monsterKey].loot.map((l) => ({
+function rollLoot(rng, monsterKey, table = MONSTERS[monsterKey].loot) {
+  return table.map((l) => ({
     typeKey: l.item,
     quantity: l.min + Math.floor(rng.next() * (l.max - l.min + 1))
   }));
 }
 
-module.exports = { pickMonster, monstersAt, matchupMultiplier, monsterAction, affordableAction, resolveRound, tryFlee, fleeChance, rollLoot };
+module.exports = { pickMonster, monstersAt, matchupMultiplier, monsterAction, affordableAction, isTired, staminaSpent, resolveRound, tryFlee, fleeChance, rollLoot };

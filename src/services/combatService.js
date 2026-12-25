@@ -28,7 +28,6 @@ const houseService = require('./houseService');
 const { createRng } = require('../sim/rng');
 const { minutesToMs } = require('../sim/time');
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
-const { GEAR } = require('../constants/equipment');
 const { AFK } = require('../constants/afk');
 const behaviorSim = require('../sim/behavior');
 const { scheduleThink } = require('./afkService');
@@ -362,7 +361,7 @@ function createCombatService({ database, clock, rng = null }) {
           const got = boss ? await worldService.defeatBoss(db, boss, now) : new Map();
           const mine = got.get(Number(slime.id)) || 0;
           const res = (boss || await reserves.getBoss(db, act.raid_boss_id)).resource;
-          loot = mine ? [{ typeKey: res === GAME.resource ? GAME.rewardItem : res, quantity: mine }] : [];
+          loot = mine ? [{ typeKey: worldSim.raidRewardItem(res, act.monster), quantity: mine }] : [];
         }
         await finishFight(db, slime, { hp: Math.max(1, hp), stamina, now, rounds: act.round });
         return { outcome: boss ? 'win' : 'raid_over', round, loot, hp: Math.max(1, hp), hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
@@ -371,28 +370,17 @@ function createCombatService({ database, clock, rng = null }) {
     }
 
     if (monsterHp <= 0) {
-      const loot = combat.rollLoot(r, act.monster);
-      const inv = await items.listInventory(db, slime.id);
-      const limits = await items.inventoryLimits(db, slime.id);
-      const taken = [];
-      for (const l of loot) {
-        let q = l.quantity;
-        // Монеты — сразу в казну рода (GDD §4.4.1): место в сумке им не нужно.
-        while (q > 0 && !treasury.isCoin(l.typeKey) && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1;
-        if (q > 0) {
-          // Лут — природный ресурс: качество по единице (GDD §3.13.3); монеты — без качества.
-          const parts = gathering.hasNaturalQuality(l.typeKey) ? gathering.rollNaturalQuality(r, q) : [{ quality: 3, quantity: q }];
-          for (const p of parts) await items.addToInventory(db, slime.id, { typeKey: l.typeKey, quantity: p.quantity, quality: p.quality });
-          inv.push({ type_key: l.typeKey, quantity: q });
-          taken.push({ typeKey: l.typeKey, quantity: q });
-        }
-      }
-      // Победа забирает единицу дичи; кончилась — вожак стаи (GDD §3.6.1).
+      const taken = await takeLoot(db, slime, combat.rollLoot(r, act.monster), r);
+      // Победа забирает единицу дичи; кончилась — просыпается босс (GDD §3.6.1).
       const huntCell = await world.getCellInfo(db, slime.q, slime.r);
-      const gameLeft = await worldService.takeFromReserve(db, huntCell, GAME.resource, 1, now);
+      const wild = m.where.terrains.length > 0; // пень — не дичь
+      const gameLeft = wild ? await worldService.takeFromReserve(db, huntCell, GAME.resource, 1, now, { killed: act.monster }) : { depleted: false };
       if (gameLeft.depleted) {
         const o = await players.getSlimeOwner(db, slime.id);
-        await events.enqueueMessage(db, { chatId: o.user_id, payload: { key: 'hunt.depleted', slimeId: slime.id, params: { name: slime.name } } });
+        await events.enqueueMessage(db, { chatId: o.user_id, payload: {
+          key: gameLeft.boss ? 'hunt.depleted' : 'hunt.depleted_plain', slimeId: slime.id, params: { name: slime.name },
+          ...(gameLeft.boss ? { keys: { boss: `monster.${gameLeft.boss.boss_key}` } } : {})
+        } });
         if (gameLeft.boss) {
           await events.addJournalEntry(db, {
             houseId: o.house_id, slimeId: slime.id, type: 'world.depleted', params: { resource: GAME.resource, boss: gameLeft.boss.boss_key }
@@ -417,9 +405,10 @@ function createCombatService({ database, clock, rng = null }) {
 
     if (act.round >= (m.maxRounds || COMBAT.maxRounds)) { // пень — 10 раундов, «по очкам»
       // Затянувшийся бой: монстр уходит, слайм остаётся с тем, что есть.
+      const loot = m.drawLoot ? await takeLoot(db, slime, combat.rollLoot(r, act.monster, m.drawLoot), r) : [];
       await finishFight(db, slime, { hp, stamina, now, rounds: act.round });
-      await journal(db, slime, 'fight.fled', { monster: act.monster });
-      return { outcome: 'fled', round, hp, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
+      await journal(db, slime, 'fight.fled', { monster: act.monster, ...(loot.length ? { loot } : {}) });
+      return { outcome: 'fled', round, loot, hp, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
     }
 
     await events.cancelEvent(db, slime.activity_event_id);
@@ -431,6 +420,26 @@ function createCombatService({ database, clock, rng = null }) {
     await players.updateSlimeNeeds(db, slime.id, { hp, hp_at: now, stamina, stamina_at: now });
     await players.updateSlimeState(db, slime.id, { q: slime.q, r: slime.r, activity: next, activityEventId: eventId });
     return { outcome: 'continue', activity: next, round, hp, hpMax: v.max.hp, stamina, staminaMax: v.max.stamina, mastered };
+  }
+
+  /** Добыча боя — в сумку, сколько влезет; монеты — в казну. @returns {{ typeKey, quantity }[]} что взял */
+  async function takeLoot(db, slime, loot, r) {
+    const inv = await items.listInventory(db, slime.id);
+    const limits = await items.inventoryLimits(db, slime.id);
+    const taken = [];
+    for (const l of loot) {
+      let q = l.quantity;
+      // Монеты — сразу в казну рода (GDD §4.4.1): место в сумке им не нужно.
+      while (q > 0 && !treasury.isCoin(l.typeKey) && gathering.inventoryFits(inv, l.typeKey, q, limits)) q -= 1;
+      if (q > 0) {
+        // Лут — природный ресурс: качество по единице (GDD §3.13.3); монеты — без качества.
+        const parts = gathering.hasNaturalQuality(l.typeKey) ? gathering.rollNaturalQuality(r, q) : [{ quality: 3, quantity: q }];
+        for (const p of parts) await items.addToInventory(db, slime.id, { typeKey: l.typeKey, quantity: p.quantity, quality: p.quality });
+        inv.push({ type_key: l.typeKey, quantity: q });
+        taken.push({ typeKey: l.typeKey, quantity: q });
+      }
+    }
+    return taken;
   }
 
   async function journal(db, slime, type, params) {
@@ -463,8 +472,7 @@ function createCombatService({ database, clock, rng = null }) {
     await events.cancelEvent(db, slime.activity_event_id);
     const lost = await items.loseResourcesShare(db, slime.id, DEATH.lostResourcesShare,
       (k) => ITEM_TYPES[k]?.kind === 'resource');
-    const maxByType = Object.fromEntries(Object.entries(GEAR).map(([k, g]) => [k, g.durability]));
-    const worn = await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, maxByType);
+    const worn = await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, (it) => equipment.fullDurability(it.type_key, it.quality));
     const reviveAt = reviveAtOverride || new Date(now.getTime() + minutesToMs(DEATH.reviveMinutes));
     const eventId = await events.scheduleEvent(db, { type: REVIVE_EVENT, dueAt: reviveAt, payload: { slimeId: slime.id } });
     await players.updateSlimeNeeds(db, slime.id, { hp: 0, hp_at: now, state: 'dead', revive_at: reviveAt });

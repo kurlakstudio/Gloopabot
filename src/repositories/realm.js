@@ -86,15 +86,16 @@ async function recomputeTitles(db) {
   return next;
 }
 
-async function titlesOf(db, houseId) {
+/** Титулы рода; others — наоборот, всех остальных родов (houseId = null — вообще все). */
+async function titlesOf(db, houseId, { others = false } = {}) {
   const { rows } = await db.query(
-    `SELECT ti.kind, ti.unit_id,
+    `SELECT ti.kind, ti.unit_id, ti.house_id,
             COALESCE(d.name_ru, g.name_ru, b.name_ru) AS name_ru, COALESCE(d.name_en, g.name_en, b.name_en) AS name_en
        FROM titles ti
        LEFT JOIN districts d ON ti.kind = 'county' AND d.id = ti.unit_id
        LEFT JOIN regions g ON ti.kind = 'duchy' AND g.id = ti.unit_id
        LEFT JOIN biomes b ON ti.kind = 'kingdom' AND b.id = ti.unit_id
-      WHERE ti.house_id = $1 ORDER BY ti.kind, ti.unit_id`,
+      WHERE ${others ? 'ti.house_id IS DISTINCT FROM $1' : 'ti.house_id = $1'} ORDER BY ti.kind, ti.unit_id`,
     [houseId]
   );
   return rows;

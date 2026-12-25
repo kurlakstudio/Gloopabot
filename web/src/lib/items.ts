@@ -41,9 +41,10 @@ export function durText(t: T, durability: number | null | undefined, durMax: num
 /** Что даёт снаряжение словами — те же ключи gear.bonus_*, что у gearBonus бота. */
 export function bonusText(t: T, b: GearBonus | null | undefined): string {
   if (!b) return '';
+  const num = (n: number) => String(n).replace('.', t('common.decimal'));
   const parts: string[] = [];
-  for (const [action, n] of Object.entries(b.damage)) if (n) parts.push(t('gear.bonus_damage', { skill: t(`skill.${action}`), n }));
-  if (b.armor) parts.push(t('gear.bonus_armor', { n: b.armor }));
+  for (const [action, n] of Object.entries(b.damage)) if (n) parts.push(t('gear.bonus_damage', { skill: t(`skill.${action}`), n: num(n) }));
+  if (b.armor) parts.push(t('gear.bonus_armor', { n: num(b.armor) }));
   if (b.tool) parts.push(t('gear.bonus_tool', { skill: t(`skill.${b.tool}`), n: b.toolSlow ?? 2 }));
   for (const [skill, pct] of Object.entries(b.gatherSpeed)) parts.push(t('gear.bonus_speed', { skill: t(`skill.${skill}`), pct }));
   if (b.moveSpeed) parts.push(t('gear.bonus_move', { pct: b.moveSpeed }));

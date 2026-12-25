@@ -11,17 +11,21 @@ const world = require('../repositories/world');
 const worldService = require('./worldService');
 const waypointService = require('./waypointService');
 const land = require('../repositories/land');
+const reserves = require('../repositories/reserves');
 const items = require('../repositories/items');
 const players = require('../repositories/players');
 const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
 const gathering = require('../sim/gathering');
+const combatSim = require('../sim/combat');
 const { DECREES } = require('../constants/decrees');
 const { BUILDINGS } = require('../constants/buildings');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
+const { MONSTERS } = require('../constants/monsters');
+const { GAME } = require('../constants/world');
 const needs = require('../sim/needs');
 const { isPassable } = require('../sim/terrain');
 
@@ -199,7 +203,10 @@ async function gatherCell(db, cells, resource, from, now) {
   const list = cells.filter((c) => g?.terrains.includes(c.terrain)).sort(near(from));
   if (!list.length) return { reason: 'no_place' };
   if (hex.distance(list[0], from) > DECREES.maxCells) return { reason: 'too_far' };
-  for (const c of list.slice(0, DECREES.candidateCells)) {
+  // Запас и сезон — на всю территорию: проверяем по одной, ближайшей, клетке каждой.
+  const seen = new Set();
+  const nearest = list.filter((c) => !seen.has(c.territory_id) && seen.add(c.territory_id));
+  for (const c of nearest.slice(0, DECREES.candidateCells)) {
     if (hex.distance(c, from) > DECREES.maxCells) break;
     const info = await world.getCellInfo(db, c.q, c.r);
     if (!(await worldService.gatherBlocker(db, info, resource, now))) return { cell: c };
@@ -381,10 +388,44 @@ async function realmBosses(db, territoryIds) {
 const workingGear = (list, slot) => list.find((i) => GEAR[i.type_key]?.slot === slot && Number(i.durability) > 0);
 
 /**
- * Снаряжение для боя (указ «🐉 Боссы»): слотов без рабочего оружия / доспеха нет — null; иначе шаги,
- * чтобы его получить (надеть из сумки, сделать из сумки или со склада), или { skip: 'no_gear' }.
+ * Где добыть материал на простое снаряжение (GDD §3.15.3): растёт — ближайшая клетка сбора, даёт зверь —
+ * охота там, где он сейчас водится и дичь не выбита. Сперва территории без живого босса.
+ * @returns {{ cell, step }|null} step — шаг сценария «набрать n»
  */
-function gearSteps(slot, w) {
+async function materialSource(db, w, resource, n) {
+  const calm = w.cells.filter((c) => !w.bossTerritories.has(c.territory_id));
+  const risky = w.cells.filter((c) => w.bossTerritories.has(c.territory_id));
+  if (GATHERABLES[resource]) {
+    for (const cells of [calm, risky]) {
+      const { cell } = await gatherCell(db, cells, resource, w.slime, w.now);
+      if (cell) return { cell, step: { type: 'gather', resource, until: { kind: 'count', n }, anySkill: true } };
+    }
+    return null;
+  }
+  const prey = Object.keys(MONSTERS).filter((k) => MONSTERS[k].loot.some((l) => l.item === resource));
+  for (const cells of [calm, risky]) {
+    const empty = new Set(); // территория или её ландшафт, где добычи нет: второй раз не проверяем
+    for (const c of cells.filter((x) => hex.distance(x, w.slime) <= DECREES.maxCells).sort(near(w.slime))) {
+      const kind = `${c.territory_id}:${c.terrain}`;
+      if (empty.has(c.territory_id) || empty.has(kind)) continue;
+      if (!prey.some((k) => MONSTERS[k].where.terrains.includes(c.terrain))) continue;
+      const info = await world.getCellInfo(db, c.q, c.r);
+      if (info.is_town) continue;
+      const here = combatSim.monstersAt({ terrain: c.terrain, isStarterZone: info.is_starter_zone, regionKey: info.region_key, now: w.now });
+      if (!here.some((k) => prey.includes(k))) { empty.add(kind); continue; }
+      const game = (await reserves.listReserves(db, c.territory_id)).find((x) => x.resource === GAME.resource);
+      if (game && Number(game.amount) <= 0) { empty.add(c.territory_id); continue; }
+      return { cell: c, step: { type: 'hunt', until: { kind: 'have', resource, n }, anySkill: true } };
+    }
+  }
+  return null;
+}
+
+/**
+ * Снаряжение для боя (указ «🐉 Боссы»): слотов без рабочего оружия / доспеха нет — null; иначе шаги,
+ * чтобы его получить (надеть из сумки, сделать из сумки, со склада или добыть материалы), или { skip }.
+ */
+async function gearSteps(db, slot, w) {
   if (workingGear(w.equipped, slot)) return null;
   if (workingGear(w.inventory, slot)) return { id: `e${slot}`, steps: [{ type: 'equip', slot }] };
   const recipe = DECREES.bossGear[slot];
@@ -393,7 +434,13 @@ function gearSteps(slot, w) {
   if (inputs.every(([k, n]) => (w.counts[k] || 0) >= n)) return { id: `c${slot}`, steps: craft };
   // Со склада страны: ближайший, где хватает материалов (с тем, что уже в сумке).
   const st = w.storages.filter((x) => inputs.every(([k, n]) => (x.counts[k] || 0) + (w.counts[k] || 0) >= n)).sort(near(w.slime))[0];
-  if (!st || hex.distance(st, w.slime) > DECREES.maxCells) return { skip: 'no_gear' };
+  if (!st || hex.distance(st, w.slime) > DECREES.maxCells) {
+    const [resource, n] = inputs.find(([k, need]) => (w.counts[k] || 0) < need);
+    if (!w.fits(resource)) return { skip: 'bag_full' }; // набрать надо несколько штук — место нужно и начатой стопке
+    const src = await materialSource(db, w, resource, n);
+    if (!src) return { skip: 'no_gear' };
+    return { id: `m${slot}:${resource}:${src.cell.q},${src.cell.r}`, steps: [{ type: 'go', to: src.cell }, src.step, ...craft] };
+  }
   return {
     id: `s${slot}:${st.id}`,
     steps: [{ type: 'go', to: st }, ...inputs.map(([resource, n]) => ({ type: 'fetch', resource, n })), ...craft]
@@ -439,10 +486,10 @@ async function bossPlan(db, slime, w) {
   }
   if (!target || hex.distance(target.cell, slime) > DECREES.maxCells) return { skip: 'too_far' };
   const [equipped, inventory] = await Promise.all([items.listEquipped(db, slime.id), items.listInventory(db, slime.id)]);
-  const ctx = { ...w, slime, equipped, inventory, foodSlots: slime.food_slots };
+  const ctx = { ...w, slime, equipped, inventory, foodSlots: slime.food_slots, bossTerritories: new Set(bosses.map((b) => b.territory_id)) };
   // По порядку: снаряжение, еда (последней — чтобы не выдохлась), бой.
   for (const slot of Object.keys(DECREES.bossGear)) {
-    const g = gearSteps(slot, ctx);
+    const g = await gearSteps(db, slot, ctx);
     if (g?.skip) return g;
     if (g) return scenario(`decree:boss:g:${g.id}`, 'boss', g.steps);
   }
@@ -528,7 +575,7 @@ async function planFor(db, slime, { mastered, counts = {}, afkState = null, now 
   const w = {
     mastered, counts, afkState, now, cells,
     canCarry: (r) => (counts[r] || 0) > 0 || canCarry(r), // уже несёт — сначала отнесёт на склад
-    storages, stock
+    fits: canCarry, storages, stock
   };
   const plans = { build: buildPlan, food: foodPlan, materials: materialsPlan, boss: bossPlan };
   const plan = await (plans[d.kind] || materialsPlan)(db, slime, w);

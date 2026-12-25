@@ -92,6 +92,7 @@ const TEMPLATE_KEY = {
   'repair.done': 'repair',
   'science.research': 'research',
   'raid.win': 'raid_win',
+  'raid.trophy': 'raid_trophy',
   'ruins.win': 'ruins_win',
   'world.depleted': 'depleted',
   revive: 'revive',
@@ -326,8 +327,9 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
         worldLines.push(t('digest.depleted', { resource: t(`item.${e.params.resource}`), boss: t(`monster.${e.params.boss}`) }));
       }
       if (e.type === 'raid.win') {
-        worldLines.push(t('digest.raid_win', { boss: t(`monster.${e.params.monster}`), item: t(`item.${e.params.resource === 'game' ? 'meat' : e.params.resource}`), n: e.params.quantity || 0 }));
+        worldLines.push(t('digest.raid_win', { boss: t(`monster.${e.params.monster}`), item: t(`item.${e.params.item || (e.params.resource === 'game' ? 'meat' : e.params.resource)}`), n: e.params.quantity || 0 }));
       }
+      if (e.type === 'raid.trophy') worldLines.push(t('digest.raid_trophy', { boss: t(`monster.${e.params.monster}`), item: t(`item.${e.params.item}`) }));
       if (e.type === 'ruins.win') worldLines.push(t('digest.ruins_win'));
     }
     lines.push(...worldLines);

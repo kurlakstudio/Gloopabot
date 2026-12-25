@@ -1,10 +1,11 @@
 const equipment = require('../../src/sim/equipment');
 const combat = require('../../src/sim/combat');
+const { GEAR } = require('../../src/constants/equipment');
 
 describe('починка (GDD §4.2; слой 6b)', () => {
   test('материал — тот же, из чего сделано; цена — по доле недостающей прочности', () => {
     expect(equipment.repairPlan({ type_key: 'copper_pick', durability: 100, attrs: {} }))
-      .toEqual({ material: 'coin_copper', cost: 7, skill: 'smithing', newMax: 142 });
+      .toEqual({ material: 'coin_copper', cost: 7, skill: 'smithing', newMax: 142, newBase: 142 });
     expect(equipment.repairPlan({ type_key: 'club', durability: 0, attrs: {} }))
       .toMatchObject({ material: 'wood', cost: 4, skill: 'carpentry' });
     expect(equipment.repairPlan({ type_key: 'hide_armor', durability: 49, attrs: {} })).toMatchObject({ material: 'hide', cost: 1 });
@@ -16,6 +17,41 @@ describe('починка (GDD §4.2; слой 6b)', () => {
     expect(equipment.repairPlan(once)).toBeNull();
     expect(equipment.repairPlan({ ...once, durability: 10 }).newMax).toBe(134);
     expect(equipment.maxDurability(once)).toBe(142);
+  });
+
+  test('полная починка стоит одинаково при любом качестве, максимум — с качеством; прошлые починки сохраняются', () => {
+    for (const quality of [1, 2, 3]) {
+      expect(equipment.repairPlan({ type_key: 'club', quality, durability: 0, attrs: {} })).toMatchObject({ cost: 4, newBase: 38 });
+    }
+    expect(equipment.repairPlan({ type_key: 'club', quality: 3, durability: 0, attrs: {} }).newMax).toBe(57);
+    expect(equipment.maxDurability({ type_key: 'club', quality: 3, attrs: { max_durability: 38 } })).toBe(57);
+  });
+});
+
+describe('качество снаряжения (GDD §3.13.3, 2026-12-25)', () => {
+  const worn = (type_key, quality) => ({ type_key, quality, durability: 10, attrs: {} });
+
+  test('прочность новой вещи: ⚪ — базовая, 🟢 ×1,25, 🔵 ×1,5; не снаряжение — нет прочности', () => {
+    expect([1, 2, 3].map((q) => equipment.fullDurability('club', q))).toEqual([40, 50, 60]);
+    expect([1, 2, 3].map((q) => equipment.fullDurability('copper_sword', q))).toEqual([120, 150, 180]);
+    expect([1, 2, 3].map((q) => equipment.fullDurability('hide_armor', q))).toEqual([50, 63, 75]);
+    expect(equipment.fullDurability('berries', 3)).toBeNull();
+  });
+
+  test('сила: урон, броня, скорость добычи и шага; ⚪ — прежние числа (регрессия)', () => {
+    const club = GEAR.club.damage.melee;
+    expect(equipment.combatBonuses([worn('club', 1)]).damage.melee).toBe(club);
+    expect(equipment.combatBonuses([worn('club', 3)]).damage.melee).toBeCloseTo(club * 1.25);
+    expect(equipment.combatBonuses([worn('hide_armor', 2)]).armor).toBeCloseTo(GEAR.hide_armor.armor * 1.1);
+    expect(equipment.effects('copper_pick', 1).gatherSpeed.mining).toBeCloseTo(0.75);
+    expect(equipment.effects('copper_pick', 3).gatherSpeed.mining).toBeCloseTo(0.6875);
+    expect(equipment.effects('chitin_shoes', 3).moveSpeed).toBeCloseTo(0.875);
+    expect(equipment.effects('copper_pick', 3).tool).toBe('mining');
+  });
+
+  test('🔵 вещь полезнее такой же ⚪', () => {
+    expect(equipment.power(worn('club', 3))).toBeGreaterThan(equipment.power(worn('club', 2)));
+    expect(equipment.power(worn('club', 2))).toBeGreaterThan(equipment.power(worn('club', 1)));
   });
 });
 

@@ -48,6 +48,29 @@ describe('указ «🐉 Боссы»: шаги', () => {
     expect(d.decree).toBe(true);
   });
 
+  test('добыть материалы по указу — без освоения «Лесозаготовки» и «Охоты»; охота — пока не наберётся шкур (решение владельца 2026-12-25)', () => {
+    const wood = { type: 'gather', resource: 'wood', until: { kind: 'count', n: 4 } };
+    const hunt = { type: 'hunt', until: { kind: 'have', resource: 'hide', n: 3 } };
+    for (const step of [wood, hunt]) {
+      expect(behavior.stepSkill({ ...step, anySkill: true })).toBeNull();
+      expect(behavior.stepSkill(step)).not.toBeNull(); // шаг игрока — только освоенным (регрессия)
+    }
+    const steps = [{ ...hunt, anySkill: true }, { type: 'craft', recipe: 'hide_armor', until: { kind: 'times', n: 1 }, anySkill: true }];
+    const at = (n) => behavior.decide(world({
+      decree: bossDecree(steps), monstersHere: ['biter_hare'], counts: { hide: n }, inventory: [{ id: 1, type_key: 'hide', quantity: n }]
+    })).action;
+    expect(at(2)).toMatchObject({ type: 'hunt' });
+    expect(at(3)).toEqual({ type: 'craft', recipe: 'hide_armor' });
+  });
+
+  test('из двух дубин надевает лучшую по качеству, а не по остатку прочности', () => {
+    const inventory = [
+      { id: 7, type_key: 'club', quantity: 1, quality: 1, durability: 40 },
+      { id: 8, type_key: 'club', quantity: 1, quality: 3, durability: 30 }
+    ];
+    expect(behavior.decide(world({ decree: bossDecree([{ type: 'equip', slot: 'weapon' }]), inventory })).action).toMatchObject({ itemId: 8 });
+  });
+
   test('«надеть»: рабочее снаряжение слота из сумки, сломанное — нет', () => {
     const inventory = [
       { id: 7, type_key: 'club', quantity: 1, durability: 0 },

@@ -500,6 +500,38 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     }
   });
 
+  test('карта биома: чужой титул — серебряный пунктир в подписи, чей — словами; свой в чужие не попадает', async () => {
+    const me = await slimeOf(3001);
+    const other = await slimeOf(3002);
+    const { rows: [t] } = await database.query('SELECT district_id FROM territories WHERE NOT is_starter_zone ORDER BY id LIMIT 1');
+    const service = createBiomeMapService();
+    const before = (await service.render(database, me, 'ru'))?.signature;
+    expect(await service.otherTitles(database, me, 'ru')).toEqual([]);
+    await database.query("INSERT INTO titles (kind, unit_id, house_id, since) VALUES ('county', $1, $2, now())", [t.district_id, other.house_id]);
+    try {
+      const [land] = await service.otherTitles(database, me, 'ru');
+      expect(land).toMatchObject({ kind: 'county', name: `${land.title} — ${land.house}` });
+      expect(land.edges.length).toBeGreaterThan(5);
+      expect(await service.titleLands(database, me, 'ru')).toEqual([]);
+      expect(await service.otherTitles(database, other, 'ru')).toEqual([]);
+      const texts = {};
+      for (const accessible of [false, true]) {
+        const ctx = createCtx(3001);
+        ctx.accessible = accessible;
+        ctx.under(accessible ? { text: 'map' } : { photo: [{ file_id: 'map' }] });
+        await bot.sendCallback(ctx, 'bm:o');
+        const e = ctx.out.log.filter((x) => ['editMedia', 'editText', 'reply'].includes(x[0])).pop();
+        texts[accessible] = [e[1], e[2]?.caption].filter((x) => typeof x === 'string').join('\n');
+      }
+      expect(texts.false).toContain('Серебряный пунктир');
+      expect(texts.false).not.toContain('Золотой пунктир');
+      expect(texts.true).toContain(`👑 ${land.title} — ${land.house}: `);
+      if (before) expect((await service.render(database, me, 'ru')).signature).not.toBe(before);
+    } finally {
+      await database.query('DELETE FROM titles WHERE house_id = $1', [other.house_id]);
+    }
+  });
+
   test('карта биома: маршрут АФК выбранного слайма — точки «Идти», дела у них, путь по клеткам; других слаймов не видно', async () => {
     const me = await slimeOf(3001);
     const other = await slimeOf(3002);

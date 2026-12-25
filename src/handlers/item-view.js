@@ -6,7 +6,8 @@
 const { QUALITY_ICON } = require('../constants/items');
 const { GATHER_RULES } = require('../constants/gathering');
 const { sortItems, filterCategories } = require('../sim/itemOrder');
-const { shownDurability, maxDurability } = require('../sim/equipment');
+const { GEAR } = require('../constants/equipment');
+const { effects, shownDurability, maxDurability } = require('../sim/equipment');
 const { slowKeys } = require('../sim/gathering');
 
 /** Кружок качества; в режиме для незрячих — кружок и слово. Без качества — пусто. */
@@ -45,19 +46,22 @@ function poisonEffect(t, poisonKey) {
 /**
  * Что даёт снаряжение (GDD §3.13.1): «Натиск +3», «броня 3», «инструмент: Лесозаготовка»,
  * «Горное дело −25 % времени», «шаг по карте −10 % времени». Показывается в сумке и на экране снаряжения — иначе бонусы
- * одежды в игре никому не видны (пожелание игрока 2026-12-12).
+ * одежды в игре никому не видны (пожелание игрока 2026-12-12). Числа — с учётом качества; без него
+ * (рецепт) — как у ⚪.
  */
-function gearBonus(ctx, typeKey) {
-  const g = require('../constants/equipment').GEAR[typeKey];
-  if (!g) return '';
+function gearBonus(ctx, typeKey, quality = 1) {
+  if (!GEAR[typeKey]) return '';
+  const e = effects(typeKey, quality);
+  const cut = (m) => Math.round((1 - m) * 100);
+  const n = (x) => String(x).replace('.', ctx.t('common.decimal'));
   const parts = [];
-  for (const [action, n] of Object.entries(g.damage || {})) if (n) parts.push(ctx.t('gear.bonus_damage', { skill: ctx.t(`skill.${action}`), n }));
-  if (g.armor) parts.push(ctx.t('gear.bonus_armor', { n: g.armor }));
-  if (g.tool?.skill) parts.push(ctx.t('gear.bonus_tool', { skill: ctx.t(`skill.${g.tool.skill}`), n: GATHER_RULES.noToolSlowdown }));
-  for (const [skill, m] of Object.entries(g.gatherSpeed || {})) {
-    if (m < 1) parts.push(ctx.t('gear.bonus_speed', { skill: ctx.t(`skill.${skill}`), pct: Math.round((1 - m) * 100) }));
+  for (const [action, x] of Object.entries(e.damage)) if (x) parts.push(ctx.t('gear.bonus_damage', { skill: ctx.t(`skill.${action}`), n: n(x) }));
+  if (e.armor) parts.push(ctx.t('gear.bonus_armor', { n: n(e.armor) }));
+  if (e.tool) parts.push(ctx.t('gear.bonus_tool', { skill: ctx.t(`skill.${e.tool}`), n: GATHER_RULES.noToolSlowdown }));
+  for (const [skill, m] of Object.entries(e.gatherSpeed)) {
+    if (m < 1) parts.push(ctx.t('gear.bonus_speed', { skill: ctx.t(`skill.${skill}`), pct: cut(m) }));
   }
-  if (g.moveSpeed && g.moveSpeed < 1) parts.push(ctx.t('gear.bonus_move', { pct: Math.round((1 - g.moveSpeed) * 100) }));
+  if (e.moveSpeed < 1) parts.push(ctx.t('gear.bonus_move', { pct: cut(e.moveSpeed) }));
   return parts.join(', ');
 }
 
@@ -74,8 +78,8 @@ function sortedItems(ctx, list) {
 /** Строка стопки склада; у снаряжения — прочность и что даёт (GDD §3.13.1). */
 function stackLine(ctx, it) {
   const base = `• ${stackName(ctx, it)} ×${it.quantity}`;
-  if (it.durability == null || !gearBonus(ctx, it.type_key)) return base;
-  return `${base} — ${durText(ctx.t, shownDurability(it.durability), maxDurability(it))} · ${gearBonus(ctx, it.type_key)}`;
+  if (it.durability == null || !GEAR[it.type_key]) return base;
+  return `${base} — ${durText(ctx.t, shownDurability(it.durability), maxDurability(it))} · ${gearBonus(ctx, it.type_key, it.quality)}`;
 }
 
 /** Ряд кнопок категорий; cb(категория|null) — callback-данные. Нечего делить — ряда нет. */

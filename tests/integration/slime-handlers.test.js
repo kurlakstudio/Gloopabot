@@ -459,7 +459,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'f:view');
     const tired = ctx.out.replies.pop() || ctx.out.edits.pop();
     expect(tired.text).toContain('⚡ 0/');
-    expect(tired.text).toContain('Сил осталось только на блок');
+    expect(tired.text).toContain('Сил на удар нет');
     await bot.sendCallback(ctx, 'f:flee');
     expect(ctx.out.edits.length).toBeGreaterThan(0);
   });
@@ -534,11 +534,11 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'a:inv');
     const bag = ctx.out.edits.pop();
     expect(bag.text).toContain('🏏 Дубина'); // в сумке у вещи написано, что она даёт (GDD §3.13.1)
-    expect(bag.text).toContain('— Натиск +3');
+    expect(bag.text).toContain('— Натиск +3,75');
     const eq = buttons(bag.extra).find((b) => b.startsWith('a:eq:'));
     await bot.sendCallback(ctx, eq);
     const gear = ctx.out.edits.pop();
-    expect(gear.text).toContain('Оружие: 🏏 Дубина (40/40) — Натиск +3'); // что даёт вещь (GDD §3.13.1)
+    expect(gear.text).toContain('Оружие: 🏏 Дубина 🔵 (40/60) — Натиск +3,75'); // что даёт вещь (GDD §3.13.1)
     await bot.sendCallback(ctx, 'a:uq:weapon');
     expect(ctx.out.edits.pop().text).not.toContain('Дубина');
   });

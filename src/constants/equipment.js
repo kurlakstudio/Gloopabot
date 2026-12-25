@@ -28,7 +28,28 @@ const GEAR = Object.freeze({
   copper_sword: { slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } },
   linen_shirt:  { slot: 'clothing', durability: 80, gatherSpeed: { foraging: 0.9 }, repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } },
   // Хитиновые черевички (решение владельца 2026-12-13): +10 % к скорости странствий — шаг −10 % времени.
-  chitin_shoes: { slot: 'shoes', durability: 200, moveSpeed: 0.9, repair: { material: 'chitin', full: 2, skill: 'tanning' } }
+  chitin_shoes: { slot: 'shoes', durability: 200, moveSpeed: 0.9, repair: { material: 'chitin', full: 2, skill: 'tanning' } },
+  // Вещи с рейд-боссов (GDD §3.13.1): только добыть; fixedDurability — качество прочность не умножает.
+  ent_club:   { slot: 'weapon', durability: 120, fixedDurability: true, damage: { melee: 7 },            repair: { material: 'wood', full: 8, skill: 'carpentry' } },
+  pack_claws: { slot: 'weapon', durability: 120, fixedDurability: true, damage: { melee: 5 }, armor: 1,  repair: { material: 'hide', full: 5, skill: 'tanning' } },
+  pike_maw:   { slot: 'weapon', durability: 120, fixedDurability: true, damage: { ranged: 5 },           repair: { material: 'fish', full: 8, skill: 'tanning' } },
+  clay_shell: { slot: 'armor',  durability: 100, fixedDurability: true, armor: 5,                        repair: { material: 'clay', full: 8, skill: 'carpentry' } },
+  bush_hat:   { slot: 'hat',    durability: 120, fixedDurability: true, gatherSpeed: { foraging: 0.8 },  repair: { material: 'herbs', full: 8, skill: 'weaving' } },
+  ore_pick:   { slot: 'tool',   durability: 250, fixedDurability: true, tool: { skill: 'mining' }, gatherSpeed: { mining: 0.65 },
+                repair: { material: 'coin_copper', full: 30, skill: 'smithing' } },
+  queen_shoes: { slot: 'shoes', durability: 300, fixedDurability: true, moveSpeed: 0.85,                 repair: { material: 'chitin', full: 4, skill: 'tanning' } },
+  toad_cloak: { slot: 'clothing', durability: 120, fixedDurability: true, gatherSpeed: { fishing: 0.8 }, repair: { material: 'reed', full: 8, skill: 'weaving' } },
+  crab_claw:  { slot: 'weapon', durability: 120, fixedDurability: true, damage: { block: 4 },            repair: { material: 'stone', full: 6, skill: 'carpentry' } }
+});
+
+// Качество снаряжения (GDD §3.13.3): power — множитель урона, брони и ускорения, durability — прочности.
+// 4 и 5 (🔴, 🟠) пока не выдаются никому — числа как у 🔵.
+const GEAR_QUALITY = Object.freeze({
+  1: Object.freeze({ power: 1, durability: 1 }),
+  2: Object.freeze({ power: 1.1, durability: 1.25 }),
+  3: Object.freeze({ power: 1.25, durability: 1.5 }),
+  4: Object.freeze({ power: 1.25, durability: 1.5 }),
+  5: Object.freeze({ power: 1.25, durability: 1.5 })
 });
 
 // Починка: каждая снижает максимум прочности на 5 % — вечных вещей нет; занимает время.
@@ -37,4 +58,4 @@ const REPAIR = Object.freeze({ maxLoss: 0.05, minutes: 5 });
 // Износ: −1 прочности за каждое использование (добыча — инструмент; бой — оружие и доспех).
 const WEAR_PER_USE = 1;
 
-module.exports = { SLOTS, GEAR, WEAR_PER_USE, REPAIR };
+module.exports = { SLOTS, GEAR, GEAR_QUALITY, WEAR_PER_USE, REPAIR };

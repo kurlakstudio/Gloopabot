@@ -252,14 +252,15 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
   });
 
   test('хитиновые черевички: выделка из 4 хитина, шаг ×0,9, износ −1 за шаг (GDD §3.13.1)', async () => {
-    const { GEAR } = require('../../src/constants/equipment');
+    const equipment = require('../../src/sim/equipment');
     const slime = await slimeAt(meadowCell);
     await items.addToInventory(database, slime.id, { typeKey: 'chitin', quantity: 4 });
     await activity.startCraft(slime.id, 'chitin_shoes');
     await finishActivity();
     const shoes = (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'chitin_shoes');
     expect(shoes).toBeTruthy();
-    expect(Number(shoes.durability)).toBe(GEAR.chitin_shoes.durability);
+    expect(Number(shoes.durability)).toBe(equipment.fullDurability('chitin_shoes', shoes.quality));
+    const pace = equipment.effects('chitin_shoes', shoes.quality).moveSpeed;
     expect((await items.countByType(database, slime.id)).chitin || 0).toBe(0);
 
     const terrainAt = await world.loadTerrainMap(database);
@@ -272,12 +273,12 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await movement.stop(slime.id);
     expect((await items.stepFactorOf(database, slime.id)).factor).toBe(1);
     await database.transaction((db) => items.equip(db, slime.id, shoes.id, 'shoes'));
-    expect((await items.stepFactorOf(database, slime.id)).factor).toBeCloseTo(0.9);
+    expect((await items.stepFactorOf(database, slime.id)).factor).toBeCloseTo(pace);
     const shod = await movement.startStep(slime.id, dir, slime);
-    expect(shod.firstStepAt - clock.now()).toBeCloseTo((barefoot.firstStepAt - clock.now()) * 0.9, -2);
+    expect(shod.firstStepAt - clock.now()).toBeCloseTo((barefoot.firstStepAt - clock.now()) * pace, -2);
     await finishActivity();
     const worn = (await items.listEquipped(database, slime.id)).find((i) => i.id === shoes.id);
-    expect(worn.durability).toBe(GEAR.chitin_shoes.durability - 1);
+    expect(worn.durability).toBe(Number(shoes.durability) - 1);
   });
 
   test('сбор начинается и во время пути: путь прерывается', async () => {

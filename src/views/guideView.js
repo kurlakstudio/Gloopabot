@@ -8,7 +8,7 @@ const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK, STAMINA } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
-const { SCARCITY, RAID, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS } = require('../constants/world');
+const { SCARCITY, RAID, GAME, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS, MONSTER_MIGRATIONS } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
 const { BELL } = require('../constants/bell');
 const { AFK, BED, SHARED_SCENARIOS_MAX, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
@@ -21,15 +21,17 @@ const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
 const { OVERLOAD, RECIPES } = require('../constants/recipes');
 const { BOOKS } = require('../constants/books');
-const { GEAR } = require('../constants/equipment');
+const { GEAR, GEAR_QUALITY } = require('../constants/equipment');
 const { AUTOPLAY, TEMPERAMENTS: TM } = require('../constants/autoplay');
 const { SLIMES_PAGE, SLIME_EMOJI } = require('../constants/slimes');
 const { JOB_POSTS, JOBS, EXTRACTION, STEWARD } = require('../constants/jobs');
 const needs = require('../sim/needs');
 const extractionSim = require('../sim/extraction');
 const { DECREES } = require('../constants/decrees');
+const { gearBonus } = require('../handlers/item-view');
 
 const pct = (x) => Math.round(x * 100);
+const num = (x) => String(x).replace('.', ',');
 
 /** Разделы по порядку и числа для их текстов. */
 const SECTIONS = Object.freeze({
@@ -52,20 +54,28 @@ const SECTIONS = Object.freeze({
     q1: pct(NATURAL_QUALITY[0][1]), q2: pct(NATURAL_QUALITY[1][1]), q3: pct(NATURAL_QUALITY[2][1]),
     i1: QUALITY_ICON[1], i2: QUALITY_ICON[2], i3: QUALITY_ICON[3], cap: QUALITY_ICON[QUALITY_CAP],
     overload: OVERLOAD.stepMultiplier, shoes: pct(1 - GEAR.chitin_shoes.moveSpeed),
+    gearQ: [1, 2, 3].map((q) => `${QUALITY_ICON[q]} ×${num(GEAR_QUALITY[q].power)} / ×${num(GEAR_QUALITY[q].durability)}`).join(' · '),
     helpHours: CONSTRUCTION.helpNotifyHours
   }),
   hunt: () => ({
     search: HUNT_SEARCH.minutes, midFail: pct(SCARCITY.medium.fail * 2), lowFail: pct(SCARCITY.low.fail * 2),
     turn: COMBAT.manualTurnSeconds, habit: pct(COMBAT.habitChance), win: COMBAT.winMultiplier, lose: COMBAT.loseMultiplier,
     flee: pct(COMBAT.fleeChance), fleeStep: COMBAT.fleePracticePerPoint, fleeMax: pct(COMBAT.fleeChanceMax), rounds: COMBAT.maxRounds,
-    costAttack: COMBAT.staminaCost.melee, costBlock: COMBAT.staminaCost.block, staminaRegen: STAMINA.regenPerMinute,
+    costAttack: COMBAT.staminaCost.melee, costBlock: COMBAT.staminaCost.block, tiredRestore: COMBAT.tiredBlockRestore, staminaRegen: STAMINA.regenPerMinute,
     revive: DEATH.reviveMinutes, lost: pct(DEATH.lostResourcesShare), wear: pct(DEATH.gearWearShare), reviveHp: pct(DEATH.reviveHpShare)
   }),
   // Звери и кочевья (GDD §3.11.3, §8.5): где кто водится и по каким сезонам — из MONSTERS и MIGRATIONS.
   beasts: (t) => ({ list: beastLines(t) }),
-  bosses: () => ({
+  bosses: (t) => ({
     chance: pct(BOSS_ENCOUNTER.chance), minChance: pct(BOSS_ENCOUNTER.minChance), reward: pct(RAID.rewardShare),
-    packHp: RAID.bossHp.pack_leader, starter: RAID.starterScale
+    packHp: RAID.bossHp.pack_leader, starter: RAID.starterScale,
+    trophy: pct(RAID.trophyChance), trophyStarter: pct(RAID.trophyChanceStarter),
+    prey: Object.entries(GAME.bosses).map(([boss, b]) => `  ${t('guide.boss_prey_line', {
+      boss: t(`monster.${boss}`), prey: b.prey.map((k) => t(`monster.${k}`).toLowerCase()).join(', '), reward: t(`item.${b.reward}`)
+    })}`).join('\n'),
+    trophies: Object.entries(RAID.trophies).map(([boss, item]) => `  ${t('guide.boss_trophy_line', {
+      boss: t(`monster.${boss}`), item: t(`item.${item}`), bonus: gearBonus({ t }, item, RAID.trophyQuality)
+    })}`).join('\n')
   }),
   afk: () => ({
     scBase: LIMITS.scenarios.base, scMax: LIMITS.scenarios.max, stBase: LIMITS.steps.base, stMax: LIMITS.steps.max,
@@ -174,9 +184,10 @@ function beastLines(t) {
     if (m.rarity != null) where += t('guide.beast_rare');
     let when = t('guide.beast_all_year');
     if (MIGRATING_MONSTERS.includes(key)) {
+      const herds = MONSTER_MIGRATIONS[key] || MIGRATIONS;
       when = w.region
-        ? t('guide.beast_only', { seasons: SEASONS.filter((s) => MIGRATIONS[s].includes(w.region)).map((s) => t(`season.${s}`)).join(', ') })
-        : SEASONS.map((s) => t('guide.beast_season', { season: t(`season.${s}`), regions: MIGRATIONS[s].map(region).join(', ') })).join(' · ');
+        ? t('guide.beast_only', { seasons: SEASONS.filter((s) => herds[s].includes(w.region)).map((s) => t(`season.${s}`)).join(', ') })
+        : SEASONS.map((s) => t('guide.beast_season', { season: t(`season.${s}`), regions: herds[s].map(region).join(', ') })).join(' · ');
     }
     const loot = m.loot.map((l) => `${t(`item.${l.item}`)} ×${l.min === l.max ? l.min : `${l.min}–${l.max}`}`).join(', ');
     return t('guide.beast_line', { name: t(`monster.${key}`), terrains: w.terrains.map((x) => t(`terrain.${x}`)).join(', '), where, loot, when });

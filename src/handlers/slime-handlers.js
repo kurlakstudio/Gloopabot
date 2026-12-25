@@ -362,6 +362,21 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return list.map((x) => ctx.t('map.biome_title_land', { name: escapeHtml(x.name), held: x.held, total: x.total }));
   }
 
+  /** Есть ли на карте земли чужих титулов — тогда в подписи строка о серебряном пунктире. */
+  async function otherTitleHint(ctx, slime) {
+    const list = biomePhoto?.otherTitles ? await biomePhoto.otherTitles(database, slime, ctx.lang) : [];
+    return list.length ? [ctx.t('map.biome_title_other_hint')] : [];
+  }
+
+  /** Чужие титулы словами (для незрячих): чей и где ближайшая клетка. */
+  async function otherTitleLines(ctx, slime) {
+    const list = biomePhoto?.otherTitles ? await biomePhoto.otherTitles(database, slime, ctx.lang) : [];
+    return list.map((x) => ctx.t('a11y.title_other', {
+      title: escapeHtml(x.title), house: escapeHtml(x.house),
+      way: bearing(ctx.t, slime, x.cells.reduce((b, c) => (hex.distance(slime, c) < hex.distance(slime, b) ? c : b)))
+    }));
+  }
+
   /**
    * Маршруты АФК рода словами (для незрячих): у каждого слайма — точки по порядку, что он там
    * делает и куда до неё идти от своего слайма.
@@ -422,7 +437,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       .text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), beasts ? 'bm:z' : 'bm:d');
     if (biomePhoto?.area && !ctx.accessible) {
       const titled = !beasts && (await titleLines(ctx, slime)).length > 0;
-      const text = [...lines, '', ctx.t(beasts ? 'map.area_beasts_hint' : 'map.area_hint'), ...(titled ? [ctx.t('map.biome_title_hint')] : [])].join('\n');
+      const text = [...lines, '', ctx.t(beasts ? 'map.area_beasts_hint' : 'map.area_hint'), ...(titled ? [ctx.t('map.biome_title_hint')] : []), ...(beasts ? [] : await otherTitleHint(ctx, slime))].join('\n');
       const sent = await showPhotoScreen(ctx, beasts ? biomePhoto.beasts : biomePhoto.area, slime, { text, keyboard, edit: true });
       if (sent !== null) return sent;
     }
@@ -460,10 +475,11 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       }),
       ...(await routeLine(ctx, slime)),
       ...(ctx.accessible
-        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime)), ...(await titleLines(ctx, slime)), ...(await afkRouteLines(ctx, slime, afkRoutes))]
+        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime)), ...(await titleLines(ctx, slime)), ...(await otherTitleLines(ctx, slime)), ...(await afkRouteLines(ctx, slime, afkRoutes))]
         : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'),
           ...((biomePhoto?.realms && (await biomePhoto.realms(database, slime, lang)).length) ? [ctx.t('map.biome_realms')] : []),
           ...(titleLand.length ? [...titleLand, ctx.t('map.biome_title_hint')] : []),
+          ...(await otherTitleHint(ctx, slime)),
           ...(afkRoutes.length ? [ctx.t('map.biome_afk')] : []),
           ctx.t('map.biome_hint')])
     ].join('\n');

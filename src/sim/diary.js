@@ -32,12 +32,15 @@ const ENTRIES = {
   'sleep.done': (p) => ({ key: p.shelter ? 'sleep_shelter' : 'sleep' }),
   'move.arrived': (p) => ({ key: 'move', params: at(p) }),
   'fight.win': (p) => ({ key: stacks(p.loot).length ? 'fight_win_loot' : 'fight_win', keys: { monster: `monster.${p.monster}` }, lists: { loot: stacks(p.loot) } }),
-  'fight.fled': (p) => ({ key: 'fight_fled', keys: { monster: `monster.${p.monster}` } }),
+  'fight.fled': (p) => (stacks(p.loot).length
+    ? { key: 'fight_held_out', keys: { monster: `monster.${p.monster}` }, lists: { loot: stacks(p.loot) } }
+    : { key: 'fight_fled', keys: { monster: `monster.${p.monster}` } }),
   'hunt.miss': () => ({ key: 'hunt_miss' }),
   'hunt.boss_met': (p) => ({ key: 'boss_met', keys: { monster: `monster.${p.monster}` } }),
   death: (p) => (p.killer ? { key: 'death_pk', names: { killer: p.killer } } : p.monster ? { key: 'death', keys: { monster: `monster.${p.monster}` } } : { key: 'death_plain' }),
   revive: () => ({ key: 'revive' }),
-  'raid.win': (p) => ({ key: 'raid_win', params: { n: p.quantity || 0 }, keys: { monster: `monster.${p.monster}`, item: itemKey(p.resource) } }),
+  'raid.win': (p) => ({ key: 'raid_win', params: { n: p.quantity || 0 }, keys: { monster: `monster.${p.monster}`, item: itemKey(p.item || p.resource) } }),
+  'raid.trophy': (p) => ({ key: 'raid_trophy', keys: { monster: `monster.${p.monster}`, item: itemKey(p.item) } }),
   'ruins.win': () => ({ key: 'ruins_win' }),
   'world.depleted': (p) => ({ key: 'depleted', keys: { item: `item.${p.resource}`, monster: `monster.${p.boss}` } }),
   'build.site': (p) => ({ key: 'build_site', keys: { kind: `building.${p.kind}` } }),

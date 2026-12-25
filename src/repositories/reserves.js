@@ -114,6 +114,22 @@ async function listDamage(db, bossId) {
   return rows;
 }
 
+/** Победа на охоте: счёт по видам решает, какой босс проснётся (GDD §3.6.1). */
+async function countKill(db, territoryId, monster, at) {
+  await db.query(
+    `INSERT INTO territory_kills (territory_id, monster, kills, last_at) VALUES ($1, $2, 1, $3)
+     ON CONFLICT (territory_id, monster) DO UPDATE SET kills = territory_kills.kills + 1, last_at = EXCLUDED.last_at`,
+    [territoryId, monster, at]
+  );
+}
+
+/** Счёт побед территории — и обнулить: босс проснулся, дальше заново. */
+async function takeKills(db, territoryId) {
+  const { rows } = await db.query('DELETE FROM territory_kills WHERE territory_id = $1 RETURNING monster, kills, last_at', [territoryId]);
+  return rows;
+}
+
 module.exports = {
+  countKill, takeKills,
   terrainCounts, boosted, lockReserve, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
 };

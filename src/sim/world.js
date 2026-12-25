@@ -5,7 +5,7 @@
 
 const { createRng } = require('./rng');
 const {
-  SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
+  SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS, MONSTER_MIGRATIONS,
   WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY, RESERVE_WARN_SHARE
 } = require('../constants/world');
 const { GATHERABLES } = require('../constants/gathering');
@@ -94,7 +94,7 @@ function effectsAt(date) {
     yieldMultiplier: (resource) => s.yield[resource] || 1,
     inSeason: (resource) => !s.unavailable.includes(resource),
     /** Водится ли монстр в регионе в этот сезон (миграции дичи). */
-    monsterHere: (monster, regionKey) => !MIGRATING_MONSTERS.includes(monster) || MIGRATIONS[season].includes(regionKey)
+    monsterHere: (monster, regionKey) => !MIGRATING_MONSTERS.includes(monster) || (MONSTER_MIGRATIONS[monster] || MIGRATIONS)[season].includes(regionKey)
   };
 }
 
@@ -166,10 +166,50 @@ function reserveRunsOut(amount, max) {
 }
 
 /** Рейд-босс ресурса и его здоровье (в стартовой зоне — слабый). */
-function raidBossFor(resource, isStarterZone) {
-  const key = RAID_BOSS_OF[resource];
+function raidBossFor(resource, isStarterZone, bossKey = null) {
+  const key = bossKey || RAID_BOSS_OF[resource];
   const hp = Math.round(RAID.bossHp[key] * (isStarterZone ? RAID.starterScale : 1));
   return { key, hp, scale: isStarterZone ? RAID.starterScale : 1 };
+}
+
+/** Молодой босс стартовой зоны — тот же вид: награда, вещь и шутки общие. */
+const adultBoss = (bossKey) => String(bossKey).replace(/_young$/, '');
+
+/**
+ * Босс выбитой дичи (GDD §3.6.1): группа зверей, которую били чаще; поровну — кого победили последним.
+ * @param {{ monster, kills, last_at }[]} kills — победы на территории с прошлого босса
+ */
+function gameBossOf(kills) {
+  const score = Object.entries(GAME.bosses).map(([key, b]) => {
+    const rows = kills.filter((k) => b.prey.includes(k.monster));
+    return { key, n: rows.reduce((s, k) => s + Number(k.kills), 0), last: Math.max(0, ...rows.map((k) => new Date(k.last_at).getTime())) };
+  });
+  return score.sort((a, b) => b.n - a.n || b.last - a.last)[0].key; // никого не били — первый в списке
+}
+
+/** Что дают участникам: сам ресурс, а за дичь — своё у каждого босса (дичь — не предмет). */
+function raidRewardItem(resource, bossKey) {
+  return resource === GAME.resource ? GAME.bosses[adultBoss(bossKey)]?.reward || GAME.rewardItem : resource;
+}
+
+/** Ключ имени босса, который проснётся: у дичи он зависит от того, кого били, — словами. */
+function nextBossName(resource) {
+  return resource === GAME.resource ? 'game_boss' : raidBossFor(resource, false).key;
+}
+
+/**
+ * Вещь с босса (GDD §3.6.1): выпала ли и кому — случайно, по доле урона.
+ * @returns {{ typeKey, slimeId }|null}
+ */
+function rollTrophy(rng, bossKey, damage) {
+  const typeKey = RAID.trophies[adultBoss(bossKey)];
+  const total = damage.reduce((s, d) => s + Number(d.damage), 0);
+  if (!typeKey || !total) return null;
+  if (rng.next() >= (adultBoss(bossKey) === bossKey ? RAID.trophyChance : RAID.trophyChanceStarter)) return null;
+  let left = rng.next() * total;
+  const hit = damage.filter((d) => Number(d.damage) > 0);
+  const winner = hit.find((d) => (left -= Number(d.damage)) < 0) || hit.at(-1);
+  return { typeKey, slimeId: winner.slime_id };
 }
 
 /**
@@ -193,5 +233,5 @@ function localHm(date) {
 
 module.exports = {
   localHm, seasonAt, nextSeasonStart, weatherAt, weatherDay, forecast, effectsAt, seasonalTerrain, seasonalYield,
-  reserveMax, resyncReserve, RESERVE_BOOST, reserveLevel, approxReserve, reserveRunsOut, scarcity, raidBossFor, raidRewards, DAY, HOUR
+  reserveMax, resyncReserve, RESERVE_BOOST, reserveLevel, approxReserve, reserveRunsOut, scarcity, raidBossFor, raidRewards, gameBossOf, raidRewardItem, nextBossName, rollTrophy, DAY, HOUR
 };

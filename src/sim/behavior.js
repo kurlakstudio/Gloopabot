@@ -18,6 +18,7 @@ const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { GEAR } = require('../constants/equipment');
+const equipment = require('./equipment');
 const { MILESTONES } = require('../constants/skills');
 const { GAME } = require('../constants/world');
 const { DECREES } = require('../constants/decrees');
@@ -38,9 +39,11 @@ function normalizeBehavior(behavior) {
 
 /** Навык, который нужно освоить для шага (null — не нужен). */
 function stepSkill(step) {
+  // Простое снаряжение и материалы на него по указу «🐉 Боссы» — без освоения (решения владельца
+  // 2026-12-21 и 2026-12-25, GDD §3.15.3).
+  if (step.anySkill) return null;
   if (step.type === 'gather') return GATHERABLES[step.resource]?.skill || null;
-  // Простое снаряжение по указу «🐉 Боссы» — без освоения (решение владельца 2026-12-21, GDD §3.15.3).
-  if (step.type === 'craft') return step.anySkill ? null : RECIPES[step.recipe]?.skill || null;
+  if (step.type === 'craft') return RECIPES[step.recipe]?.skill || null;
   if (step.type === 'hunt') return 'hunting';
   if (step.type === 'sell') return 'trading';
   if (step.type === 'build') return 'construction';
@@ -183,6 +186,8 @@ function evalStep(step, i, state, w) {
   }
 
   if (step.type === 'hunt') {
+    // Охота ради вещи (указ «🐉 Боссы»): пока в сумке не наберётся n.
+    if (step.until?.kind === 'have' && countOf(w.inventory, step.until.resource) >= step.until.n) return { done: true };
     if (step.until?.kind === 'wins' && started >= step.until.n) return { done: true };
     if (step.until?.kind === 'hp_above' && w.hpPct <= step.until.pct) return { done: true };
     const monsters = combatSim.monstersAt({ terrain: w.cell.terrain, isStarterZone: w.cell.is_starter_zone, regionKey: w.cell.region_key, town: w.cell.is_town, now: w.now });
@@ -259,12 +264,12 @@ function evalStep(step, i, state, w) {
     return { action: { type: 'quest', questId: step.questId } };
   }
 
-  // Надеть снаряжение слота из сумки (указ «🐉 Боссы», GDD §3.15.3) — рабочее, лучшее по прочности.
+  // Надеть снаряжение слота из сумки (указ «🐉 Боссы», GDD §3.15.3) — рабочее, самое полезное, при равной пользе — целее.
   if (step.type === 'equip') {
     if (started >= 1) return { done: true };
     const gear = w.inventory
       .filter((i) => GEAR[i.type_key]?.slot === step.slot && Number(i.durability) > 0)
-      .sort((a, b) => Number(b.durability) - Number(a.durability))[0];
+      .sort((a, b) => equipment.power(b) - equipment.power(a) || Number(b.durability) - Number(a.durability))[0];
     return gear ? { action: { type: 'equip', itemId: gear.id, slot: step.slot } } : { done: true };
   }
 

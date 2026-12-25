@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, type Item, type ItemsView, type Recipe } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { QUALITY_ICON } from '../lib/actions';
+import { QUALITY_ICON, stackName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -65,7 +65,7 @@ export function ItemsPage() {
       {v.equipped.length ? (
         <ul className="items">
           {v.equipped.map((it) => (
-            <li key={it.id}>{t('gear.slot_item', { slot: t(`slot.${it.equippedSlot}`), item: t(`item.${it.typeKey}`), dur: durText(t, it.durability, it.durMax), bonus: bonusText(t, it.bonus) })}</li>
+            <li key={it.id}>{t('gear.slot_item', { slot: t(`slot.${it.equippedSlot}`), item: stackName(t, it.typeKey, it.quality), dur: durText(t, it.durability, it.durMax), bonus: bonusText(t, it.bonus) })}</li>
           ))}
         </ul>
       ) : <p className="muted">{t('gear.empty')}</p>}

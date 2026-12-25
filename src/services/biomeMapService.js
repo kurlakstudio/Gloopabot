@@ -135,6 +135,26 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     return biomeMap.buildTitleLands(layout, named, await world.listRealmOwnership(db), slime.house_id);
   }
 
+  /**
+   * Земли чужих титулов (GDD §15.5): граница, чей титул и клетки. На карте района — только те, что в кадре.
+   * @returns {{ kind, name, house, title, edges, cells: {q,r}[] }[]}  name — подпись «Графство «…» — род «…»»
+   */
+  async function otherTitles(db, slime, lang, areaLayout = null) {
+    const titles = await realm.titlesOf(db, slime.house_id ?? null, { others: true });
+    const data = titles.length ? await loadCells(db) : null;
+    if (!data?.rows.length) return [];
+    const layout = areaLayout || layoutFor(lang, data).layout;
+    const own = await world.listRealmOwnership(db);
+    const houses = new Map(own.houses.map((h) => [Number(h.id), h]));
+    return titles.map((t) => {
+      const title = translate(lang, `map.title_${t.kind}`, { name: (lang === 'en' ? t.name_en || t.name_ru : t.name_ru || t.name_en) || '—' });
+      const h = houses.get(Number(t.house_id));
+      const house = h?.name ? translate(lang, 'map.realm_house', { name: h.name }) : translate(lang, 'common.house_nameless_full');
+      const [land] = biomeMap.buildTitleLands(layout, [{ kind: t.kind, unit_id: t.unit_id, name: `${title} — ${house}` }], own, t.house_id);
+      return { ...land, title, house };
+    }).filter((x) => x.cells.length);
+  }
+
   const areaLayoutOf = (data, slime, lang) => biomeMap.buildAreaLayout(data.rows, lang, { q: slime.q, r: slime.r }, { starterLabel: translate(lang, 'map.biome_starter_label') });
 
   /**
@@ -195,7 +215,8 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const countries = beasts ? [] : await realms(db, slime, lang, areaLayout);
     const realmsKey = JSON.stringify(countries.map((r) => [r.rulerId, r.name, r.own, r.cells.map((c) => `${c.q},${c.r}`).join(';')]));
     const titles = beasts ? [] : await titleLands(db, slime, lang, areaLayout);
-    const titlesKey = JSON.stringify(titles.map((x) => [x.name, x.free.map((c) => [Math.round(c.x), Math.round(c.y)])]));
+    const others = beasts ? [] : await otherTitles(db, slime, lang, areaLayout);
+    const titlesKey = JSON.stringify([titles.map((x) => [x.name, x.free.map((c) => [Math.round(c.x), Math.round(c.y)])]), others.map((x) => x.name)]);
     const afk = beasts ? [] : await afkRoutes(db, slime);
     const afkKey = JSON.stringify(afk.map((a) => [a.color, a.loop, a.cells.map((c) => `${c.q},${c.r}`).join(';'), a.stops.map((st) => st.acts.map((x) => x.asset))]));
     const signature = crypto.createHash('sha1')
@@ -208,7 +229,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk, titles, habitat);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk, titles, habitat, others);
     return { buffer: cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality }), fileId: null, signature };
   }
 
@@ -285,7 +306,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
   const area = { get: (db, slime, lang, opts = {}) => get(db, slime, lang, { ...opts, area: true }), remember, forget };
   const beasts = { get: (db, slime, lang, opts = {}) => get(db, slime, lang, { ...opts, area: true, beasts: true }), remember, forget };
 
-  return { area, beasts, beastsAround, territoriesAround, get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, titleLands, cacheSize: () => photos.size };
+  return { area, beasts, beastsAround, territoriesAround, get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, titleLands, otherTitles, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

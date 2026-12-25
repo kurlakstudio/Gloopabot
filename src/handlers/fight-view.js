@@ -5,6 +5,7 @@
 const { InlineKeyboard } = require('grammy');
 const { MONSTERS, COMBAT } = require('../constants/monsters');
 const { escapeHtml } = require('../utils/html');
+const { isTired } = require('../sim/combat');
 const { monsterJokeKind, fill } = require('../sim/digest');
 
 const ACTION_EMOJI = { melee: '💥', ranged: '💦', block: '🛡', flee: '🏃' };
@@ -31,7 +32,7 @@ function roundLine(t, round) {
 
 /** Выносливости хватает только на блок (дешевле любой атаки). */
 function onlyBlock(stamina) {
-  return stamina != null && stamina < Math.min(COMBAT.staminaCost.melee, COMBAT.staminaCost.ranged);
+  return stamina != null && isTired(stamina);
 }
 
 /**
@@ -67,7 +68,7 @@ function renderFight(t, p, random = Math.random) {
     lines.push(p.stamina == null ? t('fight.bars', bars)
       : t('fight.bars_stamina', { ...bars, stamina: Math.floor(p.stamina), staminaMax: Math.round(p.staminaMax) }));
     if (rl) lines.push(rl);
-    if (onlyBlock(p.stamina)) lines.push(t('fight.low_stamina', { attack: COMBAT.staminaCost.melee, block: COMBAT.staminaCost.block }));
+    if (onlyBlock(p.stamina)) lines.push(t('fight.low_stamina', { attack: COMBAT.staminaCost.melee, restore: COMBAT.tiredBlockRestore }));
     lines.push(t('fight.habit_hint'));
     lines.push(t('fight.choose', { seconds: COMBAT.manualTurnSeconds }));
     return { text: lines.join('\n'), keyboard: fightKeyboard(t) };
@@ -80,8 +81,14 @@ function renderFight(t, p, random = Math.random) {
   } else if (p.outcome === 'raid_over') {
     lines.push(t('raid.over', { name: escapeHtml(p.name), monster: monsterName }));
   } else if (p.outcome === 'fled') {
-    lines.push(t('fight.fled', { name: escapeHtml(p.name), monster: monsterName }));
-    joke('journal.fight_fled');
+    // Продержался против пня до конца — ушёл с добычей (GDD §3.5.7).
+    if (p.loot?.length) {
+      const loot = p.loot.map((l) => `${t(`item.${l.typeKey}`)} ×${l.quantity}`).join(', ');
+      lines.push(t('fight.held_out', { name: escapeHtml(p.name), monster: monsterName, loot }));
+    } else {
+      lines.push(t('fight.fled', { name: escapeHtml(p.name), monster: monsterName }));
+      joke('journal.fight_fled');
+    }
   } else if (p.outcome === 'dead') {
     lines.push(t('fight.dead', { name: escapeHtml(p.name), monster: monsterName }));
     joke('journal.death');

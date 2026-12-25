@@ -52,7 +52,7 @@ function jobOf(job) {
 /** Запас территории для показа (GDD §3.6.1): примерное число, максимум; boss — кто проснётся, если запас на исходе. */
 function reserveOf(resource, amount, max) {
   if (!max) return null;
-  return { amount: worldSim.approxReserve(amount), max, boss: worldSim.reserveRunsOut(amount, max) ? worldSim.raidBossFor(resource, false).key : null };
+  return { amount: worldSim.approxReserve(amount), max, boss: worldSim.reserveRunsOut(amount, max) ? worldSim.nextBossName(resource) : null };
 }
 
 /**
@@ -104,6 +104,7 @@ function fightOf(slime) {
     boss: a.raid_boss_id ? Number(a.raid_boss_id) : null, afk: Boolean(a.afk), tactic: a.tactic || null,
     last: a.last ? { me: a.last.slimeAction, it: a.last.monsterAction, dealt: a.last.damageToMonster, taken: a.last.damageToSlime, wanted: a.last.wanted || null } : null,
     turnUntil: a.turn_until || null, turnSeconds: COMBAT.manualTurnSeconds,
+    tiredRestore: COMBAT.tiredBlockRestore, // блок без сил возвращает ⚡
     staminaCost: { ...COMBAT.staminaCost } // ход дороже остатка ⚡ заменяется блоком (GDD §3.12.2)
   };
 }

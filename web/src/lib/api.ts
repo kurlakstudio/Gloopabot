@@ -160,6 +160,7 @@ export interface FightBlock {
   last: { me: FightAction; it: FightAction; dealt: number; taken: number; wanted: FightAction | null } | null; turnUntil: string | null; turnSeconds: number;
   /** Цена ходов в ⚡: не хватает — слайм ставит блок (GDD §3.12.2). */
   staminaCost: { melee: number; ranged: number; block: number };
+  tiredRestore: number;
 }
 
 /** Ответ действий hunt / raid / fight_turn: как сообщение боя у бота. */
@@ -357,6 +358,7 @@ export interface BiomeView {
   house: { slimes: number; buildings: number; sites: number };
   realms: { rulerId: number; name: string; own: boolean; color: string; cells: number }[];
   titles: { kind: string; name: string; held: number; total: number }[];
+  otherTitles: { kind: string; title: string; house: string }[];
   afkRoutes: { slimeId: number; name: string; color: string; loop: boolean; stops: number }[];
 }
 export interface GuestBiome { biome: Named; realms: BiomeView['realms'] }

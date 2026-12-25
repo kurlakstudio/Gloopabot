@@ -157,7 +157,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect((await players.getSlime(database, owner.id)).activity.minutes).toBeCloseTo(25 * 0.75);
     await finishActivity();
     const pick = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'copper_pick');
-    await database.query('UPDATE items SET durability = 100 WHERE id = $1', [pick.id]);
+    await database.query('UPDATE items SET durability = 100, quality = 1 WHERE id = $1', [pick.id]);
     await give(owner, 'coin_copper', 10);
     await activity.startRepair(owner.id, pick.id);
     expect(await count(owner, 'coin_copper')).toBe(3 + 4); // 3 пошлины в казне + 10 − 6 (7 × 0.75 → 6); монеты — казна (GDD §4.4.1)

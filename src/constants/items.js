@@ -47,6 +47,16 @@ const ITEM_TYPES = Object.freeze({
   reed_hat:   { kind: 'gear', weight: 0.5 },
   hide_armor: { kind: 'gear', weight: 4.0 },
   chitin_shoes: { kind: 'gear', weight: 0.6 },
+  // С рейд-боссов (GDD §3.13.1)
+  ent_club:   { kind: 'gear', weight: 4.0 },
+  pack_claws: { kind: 'gear', weight: 1.0 },
+  pike_maw:   { kind: 'gear', weight: 2.0 },
+  clay_shell: { kind: 'gear', weight: 5.0 },
+  bush_hat:   { kind: 'gear', weight: 0.5 },
+  ore_pick:   { kind: 'gear', weight: 3.5 },
+  queen_shoes: { kind: 'gear', weight: 0.8 },
+  toad_cloak: { kind: 'gear', weight: 1.0 },
+  crab_claw:  { kind: 'gear', weight: 4.0 },
   // Еда (готовка)
   baked_mushrooms: { kind: 'food', weight: 0.2 },
   fried_fish:      { kind: 'food', weight: 0.4 },

@@ -194,6 +194,15 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `steppe_wolf` | Степной волк | луг (восток) | a lean grey-tan steppe wolf, low stance, yellow eyes |
 | `coin_golem` | Монетный голем | холм, предгорье | a small golem made of stacked tin, copper and bronze coins, glinting |
 
+**Новые звери** (пожелание игроков M1). Сгенерированы 2026-12-25 в ChatGPT
+через Claude in Chrome одним чатом; образцы стиля — `slug_beetle` и `pack_leader`. Осу ChatGPT отдал на чёрном фоне:
+фон вырезан, тень дорисована:
+
+| key | Монстр | Где | Сюжет (en) |
+|---|---|---|---|
+| `meadow_wasp` | Луговая оса | луг | a plump fuzzy amber-and-brown striped wasp with big angry eyes, small mandibles, short translucent wings raised, striped abdomen curled under the body with an oversized curved stinger at its tip, hovering just above the ground |
+| `field_mouse` | Полевая мышь | поле | a stocky sandy-brown field mouse reared up on hind legs, huge round ears, sharp front teeth, gripping a wheat ear like a spear |
+
 ### Самоиграйка (1)
 Безобидный «монстр» для занятий Задиры и Менестреля (GDD §3.5.7): на охоте не встречается
 (`where.terrains` пуст), на карте окрестности не появляется — картинка для боя и экранов.
@@ -224,6 +233,15 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `ore_golem_young` | Рудный голёмчик | — | a small squat rock golem with a few shiny ore crystals on its back |
 | `pack_leader` | Вожак стаи | дичь | a pack leader raid boss: a huge grizzled alpha wolf with a thick grey-brown mane, an old scar over one eye, glowing amber eyes, standing proud and bracing to charge |
 | `pack_leader_young` | Молодой вожак | — | a young pack leader mini-boss: a scrappy young wolf with a small fluffy grey mane, cocky stance, bright amber eyes, smaller and less scarred |
+
+**Боссы выбитой дичи** (2026-12-25, тем же чатом; M2, GDD §3.6.1). Молодые (`*_young`) — взрослый спрайт ×0.7,
+сохранённый отдельным файлом: сайт берёт картинку по ключу босса:
+
+| key | Босс | Чья | Сюжет (en) |
+|---|---|---|---|
+| `beetle_queen` | Матка жуков | жуки, осы | a massive beetle queen, dark violet and bronze shell, tall crown-like horns, huge serrated mandibles, swollen glowing amber abdomen |
+| `toad_queen` | Царица жаб | жабы | an enormous swamp toad queen, dark teal warty skin, crown of water lilies and reeds, bulging glowing yellow throat |
+| `giant_crab` | Краб-великан | крабы, монетные големы | a colossal crab carrying a craggy mountain peak as a shell, one claw far larger than the other, glowing blue eyes |
 
 ### Страж руин (1)
 | key | Монстр | Где | Сюжет (en) |

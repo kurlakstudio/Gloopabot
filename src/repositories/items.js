@@ -178,10 +178,10 @@ async function wearItems(db, itemIds, amount) {
 
 /** Износ долей от максимума (штраф гибели): durability -= max * share. */
 /** Износ надетого на долю share от полной прочности. @returns [{ typeKey, from, to }] — что и как изношено */
-async function wearEquippedShare(db, slimeId, share, maxByType) {
+async function wearEquippedShare(db, slimeId, share, fullOf) {
   const worn = [];
   for (const it of await listEquipped(db, slimeId)) {
-    const max = maxByType[it.type_key];
+    const max = fullOf(it);
     if (!max || it.durability === null) continue;
     const from = Number(it.durability);
     const to = Math.max(0, from - max * share);

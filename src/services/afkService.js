@@ -336,15 +336,15 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       [slimeId]
     );
     const { rows } = await db.query(
-      "SELECT type, params FROM journal_entries WHERE slime_id = $1 AND id > $2 AND type IN ('fight.win', 'gather.success') ORDER BY id",
+      "SELECT type, params FROM journal_entries WHERE slime_id = $1 AND id > $2 AND type IN ('fight.win', 'fight.fled', 'gather.success') ORDER BY id",
       [slimeId, last?.id || 0]
     );
     let kills = 0;
     const loot = new Map();
     const add = (k, n) => { if (k && n > 0) loot.set(k, (loot.get(k) || 0) + Number(n)); };
     for (const e of rows) {
-      if (e.type === 'fight.win') {
-        kills++;
+      if (e.type === 'fight.win' || e.type === 'fight.fled') {
+        if (e.type === 'fight.win') kills++;
         for (const l of e.params.loot || []) add(l.typeKey, l.quantity);
       } else add(e.params.resource, e.params.quantity);
     }

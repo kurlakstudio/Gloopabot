@@ -720,7 +720,7 @@ async function itemsSection(db, ctx, slime, { category = null } = {}) {
       lines.push(ctx.t('inventory.gear_item', {
         item: ctx.t(`item.${it.typeKey}`), quality: qualityMark(ctx, it.quality), maker,
         dur: durText(ctx.t, it.durability, it.durMax),
-        bonus: gearBonus(ctx, it.typeKey) // что даёт (GDD §3.13.1)
+        bonus: gearBonus(ctx, it.typeKey, it.quality) // что даёт (GDD §3.13.1)
       }));
       if (has('equip', it.id)) kb.text(ctx.t('inventory.equip', { item: ctx.t(`item.${it.typeKey}`) }), `a:eq:${it.id}`).row();
       if (has('repair', it.id)) kb.text(repairLabel(ctx, { type_key: it.typeKey }, it.repair), `a:rp:${it.id}`).row();

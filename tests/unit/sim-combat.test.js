@@ -35,6 +35,7 @@ describe('бой (GDD §3.12)', () => {
     });
     expect(r.slimeAction).toBe('block');
     expect(r.wanted).toBe('melee'); // экран боя скажет, что натиск заменён блоком
+    expect(r.staminaSpent).toBe(-COMBAT.tiredBlockRestore); // передышка: следующим ходом снова можно бить
   });
 
   test('регрессия: хватает выносливости — ход как выбран, без пометки wanted', () => {
@@ -46,6 +47,9 @@ describe('бой (GDD §3.12)', () => {
     expect(r).not.toHaveProperty('wanted');
     const b = combat.resolveRound({ slime: { action: 'block', practice: 0, stamina: 0 }, monster: { key: 'slug_beetle', action: 'melee' } });
     expect(b).not.toHaveProperty('wanted');
+    expect(b.staminaSpent).toBe(-COMBAT.tiredBlockRestore);
+    // Силы на атаку есть — блок стоит как раньше.
+    expect(combat.staminaSpent('block', COMBAT.staminaCost.melee)).toBe(COMBAT.staminaCost.block);
   });
 
   test('повадка: при броске ниже 60 % монстр выбирает любимое действие', () => {
@@ -54,7 +58,8 @@ describe('бой (GDD §3.12)', () => {
   });
 
   test('где водятся: волк только на лугу Восточного поречья вне стартовой зоны', () => {
-    expect(combat.monstersAt({ terrain: 'meadow', isStarterZone: true, regionKey: 'mid' })).toEqual(['slug_beetle', 'biter_hare']);
+    expect(combat.monstersAt({ terrain: 'meadow', isStarterZone: true, regionKey: 'mid' })).toEqual(['slug_beetle', 'biter_hare', 'meadow_wasp']);
+    expect(combat.monstersAt({ terrain: 'field', isStarterZone: true, regionKey: 'mid' })).toContain('field_mouse');
     expect(combat.monstersAt({ terrain: 'meadow', isStarterZone: false, regionKey: 'steppe_bank' })).toContain('steppe_wolf');
     expect(combat.monstersAt({ terrain: 'grove', isStarterZone: false, regionKey: 'forest_bank' })).toEqual([]);
   });

@@ -23,13 +23,13 @@ const { RECIPES } = require('../constants/recipes');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { resolveSlime, unlockedFor, slimeCore, stoppable } = require('./common');
 
-/** Что даёт снаряжение (GDD §3.13.1) числами; текст — gear.bonus_* на клиенте (gearBonus у бота). */
-function gearBonusOf(typeKey) {
-  const g = GEAR[typeKey];
-  if (!g) return null;
-  const gatherSpeed = {};
-  for (const [skill, m] of Object.entries(g.gatherSpeed || {})) if (m < 1) gatherSpeed[skill] = Math.round((1 - m) * 100);
-  return { damage: { ...(g.damage || {}) }, armor: g.armor || 0, tool: g.tool?.skill || null, toolSlow: g.tool ? GATHER_RULES.noToolSlowdown : null, gatherSpeed, moveSpeed: g.moveSpeed && g.moveSpeed < 1 ? Math.round((1 - g.moveSpeed) * 100) : 0 };
+/** Что даёт снаряжение (GDD §3.13.1) числами, с учётом качества (без него — как ⚪: рецепт); текст — gear.bonus_* на клиенте (gearBonus у бота). */
+function gearBonusOf(typeKey, quality = 1) {
+  if (!GEAR[typeKey]) return null;
+  const e = equipment.effects(typeKey, quality);
+  const cut = (m) => Math.round((1 - m) * 100);
+  const gatherSpeed = Object.fromEntries(Object.entries(e.gatherSpeed).filter(([, m]) => m < 1).map(([skill, m]) => [skill, cut(m)]));
+  return { damage: e.damage, armor: e.armor, tool: e.tool, toolSlow: e.tool ? GATHER_RULES.noToolSlowdown : null, gatherSpeed, moveSpeed: cut(e.moveSpeed) };
 }
 
 function kindOf(it) {
@@ -46,7 +46,7 @@ function itemOf(it) {
     const plan = equipment.repairPlan(it);
     Object.assign(out, {
       slot: GEAR[it.type_key].slot, durability: equipment.shownDurability(it.durability), durMax: equipment.maxDurability(it),
-      bonus: gearBonusOf(it.type_key), repair: plan ? { material: plan.material, cost: plan.cost, skill: plan.skill } : null
+      bonus: gearBonusOf(it.type_key, it.quality), repair: plan ? { material: plan.material, cost: plan.cost, skill: plan.skill } : null
     });
   }
   if (out.kind === 'book') out.book = { skill: it.attrs?.skill, milestone: it.attrs?.milestone, author: it.attrs?.author || null, copyist: it.attrs?.copyist || null };

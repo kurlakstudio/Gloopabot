@@ -156,6 +156,7 @@ describeDb('самоиграйка: характеры второй волны (
     const after = await players.getSlime(database, b.id);
     expect(Number(after.hp)).toBeGreaterThanOrEqual(Math.min(hp0, 500) - 1e-6); // пень не бьёт
     expect((await journal(b.id, 'fight.fled')).length).toBeGreaterThanOrEqual(1); // ушёл «по очкам» и полез снова
+    expect((await journal(b.id, 'fight.fled'))[0].params.loot).toEqual([{ typeKey: 'wood', quantity: 1 }]); // продержался — 1 дерево
     expect((await journal(b.id, 'autoplay.stump')).length).toBeGreaterThanOrEqual(1);
   });
 
