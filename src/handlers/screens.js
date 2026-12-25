@@ -7,11 +7,14 @@ const coords = require('../sim/coords');
 const realm = require('../repositories/realm');
 const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
-const { describeNeighbourhood, bearing } = require('./map-describe');
+const { describeNeighbourhood, bearing, reserveText, reserveLow } = require('./map-describe');
+const { lastDoneLines } = require('./diary-view');
 const { InlineKeyboard } = require('grammy');
 const { stackName, qualityMark, poisonEffect, gearBonus, durText, sortedItems, filterRow, slowText } = require('./item-view');
 const { filterCategories } = require('../sim/itemOrder');
 const players = require('../repositories/players');
+const { withRelations } = require('../repositories/relations');
+const { DOTS } = require('../sim/relation');
 const pvpSim = require('../sim/pvp');
 const world = require('../repositories/world');
 const items = require('../repositories/items');
@@ -42,6 +45,7 @@ const { workModel, shelterOf } = require('../views/workView');
 const { arrowsOf } = require('../views/mapView');
 const { afkModel } = require('../views/afkView');
 const decreeService = require('../services/decreeService');
+const bellSim = require('../sim/bell');
 const { decreeLine } = require('./decree-view');
 const { itemsModel } = require('../views/itemsView');
 
@@ -205,6 +209,8 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date(), only
 /** Характер слайма и самоиграйка (GDD §3.5.7): «🎭 Характер: 🍽 Обжора · 🌀 самоиграйка уже 2 ч». */
 function temperamentLine(ctx, slime, now = new Date()) {
   const base = ctx.t('slime.temperament', { t: ctx.t(`temperament.${slime.temperament || 'glutton'}`) });
+  const call = bellSim.callOf(slime, now); // зов колокола (GDD §3.5.11)
+  if (call) return `${base}\n${call.waitUntil ? ctx.t('bell.line_wait', { left: untilText(call.waitUntil, now) }) : ctx.t('bell.line_go', coords.params(call))}`;
   if (slime.hold) return `${base}\n${ctx.t('slime.hold_line')}`; // «⚓ Стоять здесь» (GDD §3.5.9)
   return slime.autoplay_since ? `${base} · ${ctx.t('slime.autoplay_on', { left: leftText(ctx.t, now, new Date(slime.autoplay_since)) })}` : base;
 }
@@ -386,7 +392,8 @@ async function slimeSection(db, ctx, slime) {
     ...(job ? [jobLine(ctx, job)] : []),
     ...(await decreeLines(db, ctx, slime)),
     '',
-    await activityLine(db, ctx, slime, cell)
+    await activityLine(db, ctx, slime, cell),
+    ...(can(ctx, 'digest') ? await lastDoneLines(db, ctx, slime) : []) // что закончил последним (GDD §8.3)
   ];
   // Путь новичка (GDD §9.2): следующий шаг — над кнопками; интерфейс открывается поэтапно (§9.4).
   const tl = tutorialLine(ctx, tl0skills(ctx) ? await items.listSkills(db, slime.id) : null);
@@ -401,6 +408,7 @@ async function slimeSection(db, ctx, slime) {
   if (await decreeService.isRuler(db, slime.house_id)) kb.text(ctx.t(slime.decree_exempt ? 'decree.btn_exempt_on' : 'decree.btn_exempt_off'), 'dc:ex').row();
   const row = rowBuilder(kb);
   row(can(ctx, 'skills') && [ctx.t('action.btn_skills'), 'a:skills'], [ctx.t('slime.btn_rename'), 's:rename']);
+  row(can(ctx, 'digest') && [ctx.t('diary.btn_open'), 's:log'], can(ctx, 'holdings') && [ctx.t('house.btn_shelters'), 'h:hs']);
   row(can(ctx, 'hold') && [ctx.t(slime.hold ? 'slime.btn_hold_off' : 'slime.btn_hold_on'), 's:hold']);
   row(can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open'], can(ctx, 'slimes') && [ctx.t('slimes.btn_list'), 's:list']);
   row(can(ctx, 'books') && [ctx.t('book.btn_open'), 'bk:o'], can(ctx, 'quests') && [ctx.t('quest.btn_my'), 'qb:my']);
@@ -436,7 +444,8 @@ async function mapSection(db, ctx, slime) {
   lines.push('');
   if (nearby.length) {
     // Род без имени — «безфамильный» (GDD §3.7).
-    const list = nearby.map((s) => ctx.t('slime.nearby_item', {
+    // Кружок — цвет слайма на картинке (GDD §15.5).
+    const list = (await withRelations(db, slime.house_id, nearby)).map((s) => DOTS[s.relation] + ' ' + ctx.t('slime.nearby_item', {
       name: escapeHtml(s.name), house: s.house_name ? escapeHtml(s.house_name) : ctx.t(realm.NAMELESS_KEY)
     })).join(', ');
     lines.push(ctx.t('slime.nearby', { list }));
@@ -475,7 +484,7 @@ async function mapSection(db, ctx, slime) {
   }
   const row = rowBuilder(kb);
   row(can(ctx, 'goto') && [ctx.t('slime.btn_goto'), 's:goto'], can(ctx, 'forecast') && [ctx.t('world.btn_forecast'), 'w:fc']);
-  row(can(ctx, 'biome') && [ctx.t('map.btn_biome'), 'bm:o']);
+  row(can(ctx, 'biome') && [ctx.t('map.btn_area'), 'bm:d'], can(ctx, 'biome') && [ctx.t('map.btn_biome'), 'bm:o']);
   row([ctx.t('slime.btn_refresh'), 'm:map']);
   return { text: lines.join('\n'), keyboard: kb };
 }
@@ -531,20 +540,22 @@ async function natureLines(db, ctx, cell) {
   const counts = await reserves.terrainCounts(db, cell.territory_id);
   const fx = worldSim.effectsAt(new Date());
   const parts = [];
+  const low = []; // на исходе — предупредить о рейд-боссе (GDD §3.6.1)
   for (const res of Object.keys(GATHERABLES)) {
     const max = worldSim.reserveMax(res, counts);
     if (!max) continue;
     const r = known[res] || { amount: max, max };
-    const level = fx.inSeason(res) ? worldSim.reserveLevel(r.amount, r.max) : 'out_of_season';
-    parts.push(ctx.t('world.reserve_item', { resource: ctx.t(`item.${res}`), level: ctx.t(`world.level_${level}`) }));
+    parts.push(reserveText(ctx.t, res, r, fx.inSeason(res)));
+    if (fx.inSeason(res) && worldSim.reserveRunsOut(r.amount, r.max)) low.push(reserveLow(ctx.t, res, r));
   }
   // Дичь — тоже запас (GDD §3.6.1).
   const gameMax = worldSim.reserveMax(GAME.resource, counts);
   if (gameMax) {
     const g = known[GAME.resource] || { amount: gameMax, max: gameMax };
-    parts.push(ctx.t('world.reserve_item', { resource: ctx.t('item.game'), level: ctx.t(`world.level_${worldSim.reserveLevel(g.amount, g.max)}`) }));
+    parts.push(reserveText(ctx.t, GAME.resource, g));
+    if (worldSim.reserveRunsOut(g.amount, g.max)) low.push(reserveLow(ctx.t, GAME.resource, g));
   }
-  const lines = parts.length ? [ctx.t('world.reserves', { list: parts.join(', ') })] : [];
+  const lines = parts.length ? [ctx.t('world.reserves', { list: parts.join(', ') }), ...low] : [];
   const bosses = await reserves.listAliveBosses(db, cell.territory_id);
   for (const b of bosses) {
     if (b.resource === RUINS.resource) {
@@ -625,6 +636,9 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   // Почему дольше обычного — строкой на ресурс (GDD §3.6.1): «🐢 Камень — дольше: нет кирки, запас скуден».
   const slow = m.resources.filter((r) => r.slow.length && r.inSeason && !r.depleted);
   if (slow.length) lines.push('', ...slow.map((r) => ctx.t('gather.slow_line', { resource: ctx.t(`item.${r.resource}`), why: r.slow.map((k) => ctx.t(k)).join(', ') })));
+  // Запас на исходе — кто скоро проснётся (GDD §3.6.1).
+  const low = m.resources.filter((r) => r.reserve?.boss && r.inSeason && !r.depleted);
+  if (low.length) lines.push('', ...low.map((r) => reserveLow(ctx.t, r.resource, r.reserve)));
   if (m.monsters.length && hunting && can(ctx, 'hunt')) {
     kb.text(ctx.t('action.hunt', { monsters: m.monsters.map((x) => ctx.t(`monster.${x}`)).join(', ') }), 'a:hunt').row();
   }
@@ -778,6 +792,7 @@ async function afkSection(db, ctx, slime) {
     can(ctx, 'inspiration') && [ctx.t('inspiration.btn_open'), 'i:open']);
   m.scenarios.forEach((sc, i) => row([ctx.t('afk.btn_edit', { n: i + 1, name: sc.name }), `k:s:${sc.id}`]));
   if (has('scenario_add')) row([ctx.t('afk.btn_add'), 'k:add']);
+  row(can(ctx, 'slimes') && [ctx.t('afk.btn_shared'), 'hc:o']); // общие сценарии рода (GDD §3.5.10)
   row(has('reaction') && [ctx.t('afk.btn_reactions'), 'k:r'], [ctx.t('slime.btn_refresh'), 'm:afk']);
   return { text: lines.join('\n'), keyboard: kb };
 }

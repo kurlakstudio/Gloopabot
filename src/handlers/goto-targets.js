@@ -8,6 +8,7 @@ const coords = require('../sim/coords');
 const world = require('../repositories/world');
 const waypoints = require('../services/waypointService');
 const { bearing } = require('./map-describe');
+const { buildingLabel } = require('./building-view');
 
 const pick = (lang, ru, en) => (lang === 'en' ? (en || ru) : (ru || en));
 
@@ -32,7 +33,7 @@ async function gotoTargets(db, ctx, slime) {
   const spawn = await world.getSpawnCell(db);
   out.push({ key: 'start', label: `${ctx.t('slime.goto_starter')}${spawn ? ` (${coords.text(spawn)})` : ''}${wayTo(ctx, slime, spawn)}` });
   for (const b of await waypoints.houseBuildings(db, slime.house_id)) {
-    const kind = ctx.t(`building.${b.kind}`);
+    const kind = buildingLabel(ctx, b, { html: false });
     out.push({ key: `b${b.id}`, label: ctx.t(b.status === 'site' ? 'slime.goto_site' : 'slime.goto_building', { kind, ...coords.params(b) }) + wayTo(ctx, slime, b) });
   }
   for (const w of await waypoints.list(db, slime.house_id)) out.push({ key: `m${w.id}`, label: `📍 ${placeName(ctx, w)}${wayTo(ctx, slime, w)}` });

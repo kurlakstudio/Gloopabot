@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { InputFile } = require('grammy');
 const neighbourhood = require('../repositories/neighbourhood');
+const { withRelations } = require('../repositories/relations');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
 const hex = require('../sim/hex');
@@ -53,7 +54,7 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     // Клетки — с запасом до края кадра (фон-карта); постройки, слаймы и запасы — только острова.
     const cells = await neighbourhood.listCellsAround(db, q, r, view.contextRadius);
     const buildings = await neighbourhood.listBuildingsAround(db, q, r, radius);
-    const slimes = await neighbourhood.listSlimesAround(db, q, r, radius);
+    const slimes = await withRelations(db, slime.house_id, await neighbourhood.listSlimesAround(db, q, r, radius));
     const inner = cells.filter((c) => hex.distance({ q, r }, c) <= radius);
     const territories = await neighbourhood.territoriesInfo(db, inner.map((c) => c.territory_id));
     // Рейд-босс стоит на постоянной клетке своей территории (не «ходит» за слаймом): сцене нужны
@@ -88,7 +89,7 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
       shownSlimes = slimes.filter((s) => s.house_id === slime.house_id || !hidden.has(hex.key(s.q, s.r)));
     }
     return mapScene.buildMapScene({
-      center: { q, r }, self: { id: slime.id, house_id: slime.house_id }, selfOutlaw: !!me?.outlaw,
+      center: { q, r }, self: { id: slime.id, house_id: slime.house_id, temperament: slime.temperament }, selfOutlaw: !!me?.outlaw,
       cells, buildings: shownBuildings, slimes: shownSlimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now(), view, hidden
     });
   }

@@ -6,6 +6,7 @@
 // порядок отрисовки и ключи ассетов (docs/art/map-assets.md). Рисует её mapRenderer.
 
 const hex = require('../sim/hex');
+const { slimeAsset, slimeRelation } = require('../sim/relation');
 const worldSim = require('../sim/world');
 const combatSim = require('../sim/combat');
 const { TERRAINS } = require('../constants/terrain');
@@ -100,11 +101,12 @@ function slotPoint(tile, slot) {
 /**
  * @param {object} input
  * @param {{q,r}} input.center клетка слайма
- * @param {{id, house_id}} input.self
+ * @param {{id, house_id, temperament}} input.self
  * @param {object[]} input.cells клетки окрестности: q, r, terrain, territory_id, territory_ru/en,
  *   is_starter_zone, region_key
  * @param {object[]} [input.buildings] q, r, kind, status, upgrade_of, state, territory_id
- * @param {object[]} [input.slimes] слаймы в окрестности (кроме своего): id, q, r, house_id, outlaw
+ * @param {object[]} [input.slimes] слаймы в окрестности (кроме своего): id, q, r, house_id, outlaw, temperament,
+ *   relation (GDD §15.5 «Цвета слаймов»)
  * @param {boolean} [input.selfOutlaw]
  * @param {Object<number, {reserves, counts, bosses}>} [input.territories]
  * @param {Object<number, {rulerId, own, name}>} [input.realms] страна территории (правитель, своя ли, название) —
@@ -272,9 +274,21 @@ function buildMapScene(input) {
   const selfTile = tileAt.get(hex.key(center.q, center.r));
   if (selfTile) {
     place(selfTile, ['center', 'front', 'frontLeft', 'frontRight'], {
-      type: 'slime', asset: 'slimes/self', self: true, overlay: input.selfOutlaw ? 'slimes/_outlaw' : null, size: OBJECT_SIZE.self
+      type: 'slime', asset: slimeAsset('own', self?.temperament), self: true, overlay: input.selfOutlaw ? 'slimes/_outlaw' : null, size: OBJECT_SIZE.self
     });
   }
+
+  // Постройка клетки спереди-слева (sw) или спереди-справа (se) закрывает этот край: слаймы — на другом.
+  const openSlots = (t) => {
+    const built = (dir) => {
+      const n = hex.neighbor(t.q, t.r, dir);
+      return Boolean(tileAt.get(hex.key(n.q, n.r))?.objects.some((o) => o.type === 'building'));
+    };
+    const [sw, se] = [built('sw'), built('se')];
+    if (sw && !se) return ['frontRight', 'right', 'front', 'left', 'frontLeft'];
+    if (se && !sw) return ['frontLeft', 'left', 'front', 'right', 'frontRight'];
+    return ['frontLeft', 'frontRight', 'left', 'right', 'front'];
+  };
 
   // Чужие слаймы: до трёх фигурок на клетку, остальные — «+N».
   const slimesByCell = new Map();
@@ -289,11 +303,13 @@ function buildMapScene(input) {
     if (!t) continue;
     list.sort((a, b) => a.id - b.id);
     let shown = 0;
+    const slots = openSlots(t);
     for (const s of list.slice(0, MAX_SLIMES_SHOWN)) {
       const own = self && s.house_id === self.house_id;
-      if (place(t, ['frontLeft', 'frontRight', 'left', 'right', 'front'], {
-        type: 'slime', asset: own ? 'slimes/house' : 'slimes/other', overlay: s.outlaw ? 'slimes/_outlaw' : null,
-        size: OBJECT_SIZE.slime
+      const relation = own ? 'own' : s.relation || slimeRelation('stranger', s.outlaw);
+      if (place(t, slots, {
+        type: 'slime', asset: slimeAsset(relation, s.temperament), overlay: s.outlaw ? 'slimes/_outlaw' : null,
+        size: own ? OBJECT_SIZE.mate : OBJECT_SIZE.slime
       })) shown++;
     }
     if (list.length > shown) t.more = list.length - shown;

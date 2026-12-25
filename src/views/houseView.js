@@ -19,6 +19,9 @@ const world = require('../repositories/world');
 const jobs = require('../repositories/jobs');
 const inspirationRepo = require('../repositories/inspiration');
 const holdingsService = require('../services/holdingsService');
+const bellService = require('../services/bellService');
+const { BELL } = require('../constants/bell');
+const treasury = require('../repositories/treasury');
 const houseService = require('../services/houseService');
 const jobService = require('../services/jobService');
 const landService = require('../services/landService');
@@ -60,7 +63,7 @@ function jobBrief(j, now) {
 
 function buildingBrief(b, slime, now) {
   return {
-    id: Number(b.id), kind: b.kind, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime),
+    id: Number(b.id), kind: b.kind, name: b.name || null, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime),
     pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null,
     stalled: holdingsSim.stalled(b), job: jobBrief(b.job, now),
     raiders: (b.raiders || []).map((x) => ({ name: x.name, emoji: x.emoji, houseName: x.houseName, endsAt: x.endsAt }))
@@ -90,6 +93,17 @@ async function slimesOf(db, slimes, house, { now, inspiration }) {
   };
 }
 
+/** Колокол рода (GDD §3.5.11): цена, когда можно, куда и кого звать. */
+async function bellOf(db, houseId, now) {
+  const readyAt = await bellService.nextAt(db, houseId, now);
+  return {
+    cost: BELL.cost.amount, coin: BELL.cost.coin, have: await treasury.count(db, houseId, BELL.cost.coin), hours: BELL.cooldownHours, wait: BELL.waitMinutes,
+    readyAt: readyAt ? readyAt.toISOString() : null,
+    points: (await bellService.points(db, houseId)).map((p) => ({ key: p.key, kind: p.kind, name: p.name, territory: named(p.name_ru, p.name_en), xy: coords.display(p.q, p.r) })),
+    slimes: (await bellService.candidates(db, houseId)).map(({ slime: s, reason }) => ({ id: Number(s.id), name: s.name, emoji: s.emoji || null, reason }))
+  };
+}
+
 // ── Владения ──────────────────────────────────────────────────────────────────
 
 /** «Владения рода» (GDD §8.7) для сайта и бота: территории с постройками, что требует внимания, склады, запас. */
@@ -98,7 +112,7 @@ async function holdingsOf(db, slime, now) {
   return {
     territories: o.territories.map((t) => ({ territoryId: t.territoryId, name: named(t.ru, t.en), buildings: t.buildings.map((b) => buildingBrief(b, slime, now)) })),
     attention: o.attention,
-    storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
+    storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, name: s.building.name || null, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
     coins: o.coins.map((c) => ({ typeKey: c.type_key, quantity: Number(c.quantity) }))
   };
 }
@@ -242,6 +256,7 @@ async function shelterOf(db, slime, b, mine, now) {
   const price = def.shelter.rent ? houseService.tavernPrice(b) : null;
   return {
     occupants: await houseService.occupants(db, b.id, now), capacity: def.shelter.capacity, home,
+    residents: mine ? await houseService.residents(db, b.id, now) : [], // кто живёт — только в своей постройке
     mine: own ? { until: my.paid_until ? new Date(my.paid_until).toISOString() : null } : null,
     rent: price ? { coin: price.coin, price: price.price, forMe: !(home && mine), choices: { coins: [...LAND.tollCoins], prices: [...TAVERN.prices] } } : null
   };
@@ -255,6 +270,8 @@ async function shelterOf(db, slime, b, mine, now) {
 function buildingActions(slime, m, unlocked) {
   const a = [];
   const free = freeForWork(slime);
+  if (m.own && m.status !== 'abandoned' && unlocked('holdings')) a.push({ name: 'building_name', id: m.id }); // GDD §3.9.8
+  if (m.own && unlocked('holdings')) for (const r of m.shelter?.residents || []) if (!r.guest && !r.until) a.push({ name: 'evict', id: m.id, residentId: r.id, residentName: r.name });
   if (m.site) {
     if (m.here && unlocked('land')) {
       if (m.site.need.some((n) => n.have > 0 && n.used + n.stock < n.total)) a.push({ name: 'site_deliver', id: m.id, foreign: !m.own });
@@ -311,7 +328,7 @@ async function buildingModel(db, slime, buildingId, { now = new Date(), unlocked
   const houseName = mine ? null : (await db.query('SELECT name FROM houses WHERE id = $1', [b.house_id])).rows[0]?.name || null;
   const m = {
     now: now.toISOString(), slime: slimeCore(slime, now),
-    id: Number(b.id), kind: b.kind, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime), own: mine, houseId: Number(b.house_id), houseName,
+    id: Number(b.id), kind: b.kind, name: mine ? b.name || null : null, nameMax: LAND.nameMax, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime), own: mine, houseId: Number(b.house_id), houseName,
     territory: { id: Number(b.territory_id), name: named(t?.name_ru, t?.name_en) },
     durability: b.status === 'site' ? null : { value: Number(b.durability ?? def.durability) || 0, max: def.durability || 0 },
     upkeep: def.upkeep || null,
@@ -334,6 +351,7 @@ function houseActions(slime, { house, land: l }, unlocked) {
   const a = [];
   if (unlocked('slimes')) {
     a.push({ name: 'house_rename' });
+    a.push({ name: 'bell_ring' }); // колокол (GDD §3.5.11)
     for (const s of house.slimes) a.push({ name: 'slime_emoji', slimeId: s.id });
     if (house.nextSlime && !house.nextSlime.full) a.push({ name: 'slime_new', ready: house.nextSlime.ok });
   }
@@ -360,6 +378,7 @@ async function houseModel(db, slime, { now = new Date(), unlocked = () => true, 
   const m = {
     now: now.toISOString(), locked: null, slime: slimeCore(slime, now),
     house: unlocked('slimes') ? await slimesOf(db, slimes, h, { now, inspiration }) : null,
+    bell: unlocked('slimes') ? await bellOf(db, slime.house_id, now) : null,
     holdings: unlocked('holdings') ? await holdingsOf(db, slime, now) : null,
     land: unlocked('land') ? await landOf(db, slime) : null
   };

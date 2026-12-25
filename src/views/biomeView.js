@@ -23,7 +23,7 @@ async function biomeView(db, { user, house }, slimeId, { biome, lang = 'ru', now
     slime: slimeCore(slime, now),
     biome: await biomeNames(db, biome),
     where: { region: { ru: cell?.region_ru, en: cell?.region_en }, district: { ru: cell?.district_ru, en: cell?.district_en }, territory: { ru: cell?.territory_ru, en: cell?.territory_en } },
-    route: null, house: { slimes: 0, buildings: 0, sites: 0 }, realms: [], afkRoutes: []
+    route: null, house: { slimes: 0, buildings: 0, sites: 0 }, realms: [], titles: [], afkRoutes: []
   };
   const act = slime.activity;
   if (act?.type === 'move' && act.target && !act.dir) {
@@ -33,6 +33,7 @@ async function biomeView(db, { user, house }, slimeId, { biome, lang = 'ru', now
   if (biome) {
     out.house = (await biome.houseMarks(db, slime)).counts;
     out.realms = (await biome.realms(db, slime, lang)).map((r) => ({ rulerId: r.rulerId, name: r.name, own: Boolean(r.own), color: r.color.hex, cells: r.cells.length }));
+    out.titles = (await biome.titleLands(db, slime, lang)).map((x) => ({ kind: x.kind, name: x.name, held: x.held, total: x.total }));
     out.afkRoutes = (await biome.afkRoutes(db, slime)).map((a) => ({ slimeId: a.slimeId, name: a.name, color: a.color, loop: a.loop, stops: a.stops.length }));
   }
   return out;

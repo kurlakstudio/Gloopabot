@@ -77,8 +77,11 @@ export function WorkPage() {
       <h3>{t('web.here')}</h3>
       <p>{t('slime.terrain', { terrain: t(`terrain.${w.cell.terrain}`), x: w.cell.q, y: w.cell.r })}{w.cell.starterZone ? ` · ${t('slime.starter_zone')}` : ''}</p>
       {w.resources.length > 0 && (
-        <p>{t('web.resources')}: {w.resources.map((r) => `${t(`item.${r.resource}`)}${!r.inSeason ? ' 🍂' : r.depleted ? ' 🪫' : ''}`).join(', ')}</p>
+        <p>{t('web.resources')}: {w.resources.map((r) => `${t(`item.${r.resource}`)}${!r.inSeason ? ' 🍂' : r.depleted ? ' 🪫' : r.reserve ? ` (≈${r.reserve.amount}/${r.reserve.max})` : ''}`).join(', ')}</p>
       )}
+      {w.resources.filter((r) => r.reserve?.boss && r.inSeason && !r.depleted).map((r) => (
+        <p key={r.resource} className="err">{t('world.reserve_low', { resource: t(`item.${r.resource}`), n: r.reserve!.amount, max: r.reserve!.max, boss: t(`monster.${r.reserve!.boss}`) })}</p>
+      ))}
       {w.monsters.length > 0 && <p>{t('web.monsters')}: {w.monsters.map((m) => t(`monster.${m}`)).join(', ')}</p>}
       {!w.resources.length && !w.monsters.length && <p className="muted">{t('work.nothing_here')}</p>}
       {w.bosses.map((b) => (

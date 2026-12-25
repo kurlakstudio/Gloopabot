@@ -11,6 +11,7 @@ const { FOOD } = require('../constants/needs');
 const { RECIPES } = require('../constants/recipes');
 const { slowKeys } = require('../sim/gathering');
 const coords = require('../sim/coords');
+const bellSim = require('../sim/bell');
 const { remainingSteps } = require('../sim/movement');
 
 /**
@@ -94,11 +95,17 @@ function activityOf(act) {
   return out;
 }
 
+/** Зов колокола (GDD §3.5.11): куда идёт или до когда ждёт; не звали — null. */
+function bellOf(slime, now) {
+  const c = bellSim.callOf(slime, now);
+  return c ? { xy: coords.display(c.q, c.r), waitUntil: c.waitUntil ? c.waitUntil.toISOString() : null } : null;
+}
+
 /** Ядро слайма на любом экране: кто, где, состояние числами, занятие. */
 function slimeCore(slime, now) {
   return {
     id: slime.id, name: slime.name, emoji: slime.emoji || null, state: slime.state,
-    q: slime.q, r: slime.r, xy: coords.display(slime.q, slime.r), afk: Boolean(slime.afk), autoplay: Boolean(slime.autoplay_since && !slime.hold), hold: Boolean(slime.hold),
+    q: slime.q, r: slime.r, xy: coords.display(slime.q, slime.r), afk: Boolean(slime.afk), autoplay: Boolean(slime.autoplay_since && !slime.hold), hold: Boolean(slime.hold), bell: bellOf(slime, now),
     temperament: slime.temperament || null,
     status: statusOf(slime, now),
     activity: activityOf(slime.activity)

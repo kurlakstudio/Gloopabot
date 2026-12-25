@@ -64,7 +64,7 @@ export interface Activity {
 
 export interface SlimeCore {
   id: number; name: string; emoji: string | null; state: string; q: number; r: number; xy: XY;
-  afk: boolean; autoplay: boolean; hold?: boolean; temperament: string | null; status: Status; activity: Activity | null;
+  afk: boolean; autoplay: boolean; hold?: boolean; bell?: { xy: XY; waitUntil: string | null } | null; temperament: string | null; status: Status; activity: Activity | null;
 }
 
 export interface SlimeBrief { id: number; name: string; emoji: string | null; temperament?: string | null; state: string; afk: boolean; activityType: string | null; hp: number; hpMax: number }
@@ -94,6 +94,8 @@ export type Action =
   | { name: 'scenario_rename'; id: string; newName?: string } | { name: 'scenario_repeat'; id: string; repeat?: boolean }
   | { name: 'scenario_stop_hp'; id: string; n?: number } | { name: 'scenario_seasons'; id: string; seasons?: string[] }
   | { name: 'scenario_stock'; id: string; item?: string | null; op?: '>=' | '<'; n?: number }
+  | { name: 'scenario_share'; id: string; replace?: boolean } | { name: 'shared_apply'; id: number; slimeIds?: number[] } | { name: 'shared_delete'; id: number }
+  | { name: 'bell_ring'; point?: string; slimeIds?: number[] }
   | { name: 'step_add'; id: string; steps?: AfkStep[] } | { name: 'step_delete'; id: string; index: number }
   | { name: 'reaction'; key?: 'hpLow' | 'toolBroken' | 'attacked' | 'badFood' | 'sleepPlace'; value?: string | number }
   // 👪 Род (этап 5)
@@ -109,7 +111,7 @@ export type Action =
   | { name: 'storage_take'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
   | { name: 'storage_put'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
   | { name: 'storage_put_all'; storageId: number; mode: 'all' | 'nofood' }
-  | { name: 'settle'; id: number } | { name: 'rent'; id: number; coin: string; price: number }
+  | { name: 'settle'; id: number } | { name: 'evict'; id: number; residentId: number; residentName: string } | { name: 'building_name'; id: number; newName?: string } | { name: 'rent'; id: number; coin: string; price: number }
   | { name: 'room_price'; id: number; coin?: string; price?: number }
   | { name: 'job_open'; buildingId: number; post: string }
   | { name: 'job_terms'; jobId: number; minPractice?: number | null; salaryAmount?: number | null }
@@ -199,6 +201,7 @@ export type AfkStep =
   | { type: 'craft'; recipe: string; until: { kind: 'materials' } | { kind: 'times'; n: number } }
   | { type: 'hunt'; until: { kind: 'wins'; n: number } | { kind: 'hp_above'; pct: number }; tactic: string }
   | { type: 'eat' } | { type: 'collect' } | { type: 'deliver' } | { type: 'build' } | { type: 'siege' }
+  | { type: 'eat_store'; food: string; minQuality: number; slots: number }
   | { type: 'store'; resource: 'all' } | { type: 'fetch'; resource: string; n: number }
   | { type: 'sell'; resource: string; n: number; coin: string; price: number }
   | { type: 'quest'; questId: number } | { type: 'research'; until?: { kind: 'times'; n: number } }
@@ -212,12 +215,22 @@ export type XY = { x: number; y: number };
 
 export interface Tutorial { step: string; n: number; total: number }
 
+/** Запись «Последних дел» (src/sim/diary.js). */
+export interface DiaryEntry { at: string; key: string; params: Record<string, string | number>; keys: Record<string, string>; names: Record<string, string>; lists: Record<string, { typeKey: string; quantity: number }[]> }
+/** Кто живёт в убежище: until — снял за монеты до срока, guest — гость, пока спит. */
+export interface Resident { id: number; name: string; emoji: string | null; houseId: number; houseName: string | null; until: string | null; guest: boolean }
+export interface ShelterBrief { id: number; kind: string; name: string | null; q: number; r: number; xy: XY; steps: number; capacity: number; occupants: number; mine: boolean; residents: Resident[] }
+/** Запас территории: примерное число; boss — кто скоро проснётся. */
+export interface Reserve { amount: number; max: number; boss?: string | null }
+
 export interface SlimeView {
   now: string;
   selectedSlimeId: number | null;
   slime: SlimeCore;
   slimes: SlimeBrief[];
   tutorial: Tutorial | null;
+  diary: DiaryEntry[];
+  shelters: ShelterBrief[];
   actions: Action[];
 }
 
@@ -227,7 +240,7 @@ export interface WorkView {
   now: string;
   slime: SlimeCore;
   cell: { q: number; r: number; terrain: string; territoryId: number | null; starterZone: boolean; town: boolean };
-  resources: { resource: string; minutes: number; chance: number; slow: string[]; skill: string; inSeason: boolean; depleted: boolean }[];
+  resources: { resource: string; minutes: number; chance: number; slow: string[]; skill: string; inSeason: boolean; depleted: boolean; reserve: Reserve | null }[];
   monsters: string[];
   bosses: { id: number; bossKey: string; resource: string; hp: number; hpMax: number; ruins: boolean }[];
   fight: FightBlock | null;
@@ -327,7 +340,7 @@ export interface MapView {
     buildings: { id: number; kind: string; status: string; houseId: number; own: boolean }[];
   };
   climate?: { season: string; day: number; weather: string };
-  nearby?: { id: number; name: string; houseId: number; houseName: string | null; own: boolean }[];
+  nearby?: { relation: Relation; id: number; name: string; houseId: number; houseName: string | null; own: boolean }[];
   arrows?: { dir: Dir; q: number; r: number; xy: XY; terrain: string | null; passable: boolean; flooded: boolean; stepMs: number | null }[];
   overload?: boolean;
   route?: { q: number; r: number }[];
@@ -343,6 +356,7 @@ export interface BiomeView {
   route: { q: number; r: number; territory: Named; steps: number } | null;
   house: { slimes: number; buildings: number; sites: number };
   realms: { rulerId: number; name: string; own: boolean; color: string; cells: number }[];
+  titles: { kind: string; name: string; held: number; total: number }[];
   afkRoutes: { slimeId: number; name: string; color: string; loop: boolean; stops: number }[];
 }
 export interface GuestBiome { biome: Named; realms: BiomeView['realms'] }
@@ -361,15 +375,26 @@ export interface AfkEditor {
   goTargets: AfkGoTarget[];
   gatherables: { resource: string; skill: string; mastered: boolean }[];
   recipes: { key: string; output: string; quantity: number; skill: string; cooking: boolean; mastered: boolean }[];
-  tradeGoods: string[]; stockItems: string[];
+  tradeGoods: string[]; storeFoods: string[]; stockItems: string[];
   sites: { id: number; kind: string; q: number; r: number; xy: XY }[];
   quests: { id: number; template: string; title: Named }[];
   types: Record<string, boolean>;
   choices: {
-    gatherCount: number[]; gatherTimes: number[]; craftTimes: number[]; huntWins: number[]; huntHpAbove: number[]; sellQty: number[];
+    gatherCount: number[]; gatherTimes: number[]; craftTimes: number[]; huntWins: number[]; huntHpAbove: number[]; sellQty: number[]; eatQuality: number[]; eatSlots: number[];
     stock: { ge: number[]; lt: number[] }; tactics: string[]; stopHp: number[]; hpThresholds: number[]; badFood: string[]; sleepPlace: string[];
     seasons: string[]; coins: string[]; prices: number[]; cityRoles: string[];
   };
+}
+/** Общие сценарии рода (GDD §3.5.10): кому подойдут. */
+export interface SharedScenario {
+  id: number; name: string; repeat: boolean; steps: AfkStepView[];
+  slimes: { id: number; name: string; emoji: string | null; status: 'add' | 'replace' | 'limit' | 'steps'; max: number | null; missing: string[] }[];
+}
+/** Колокол рода (GDD §3.5.11). */
+export interface Bell {
+  cost: number; coin: string; have: number; hours: number; wait: number; readyAt: string | null;
+  points: { key: string; kind: 'manor' | 'waypoint'; name: string | null; territory: Named; xy: XY }[];
+  slimes: { id: number; name: string; emoji: string | null; reason: 'dead' | 'hold' | 'busy' | null }[];
 }
 export interface AfkView {
   now: string; locked: Tutorial | null; slime: SlimeCore;
@@ -378,6 +403,7 @@ export interface AfkView {
   scenarios?: AfkScenario[];
   reactions?: { hpLow: number; toolBroken: 'skip' | 'continue'; attacked: 'fight' | 'flee'; badFood: 'eat' | 'no_poor' | 'no_bad'; sleepPlace: 'near' | 'home' | 'here' };
   presets?: { key: string; resource: string | null; missing: string[] }[];
+  shared?: { max: number; list: SharedScenario[] } | null;
   editor?: AfkEditor | null;
   actions: Action[];
 }
@@ -394,11 +420,11 @@ export interface NextSlime { ok: boolean; mastered: number; need: number; notIns
 export interface JobBrief { id: number; post: string; slimeId: number | null; workerName: string | null; hours: number; quota: number; debt: number; salaryCoin: string; apps: number }
 /** Кто грабит постройку прямо сейчас (GDD §6.3.3). */
 export interface Raider { name: string; emoji: string | null; houseName: string | null; endsAt: string }
-export interface HoldingBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null; raiders?: Raider[] }
+export interface HoldingBuilding { id: number; kind: string; name: string | null; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null; raiders?: Raider[] }
 export interface Holdings {
   territories: { territoryId: number; name: Named; buildings: HoldingBuilding[] }[];
   attention: { neglected: number; stalled: number; applications: number; debt: number };
-  storages: { id: number; kind: string; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
+  storages: { id: number; kind: string; name: string | null; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
   coins: { typeKey: string; quantity: number }[];
 }
 export interface LandBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; here: boolean; own: boolean; houseId: number; houseName: string | null; pct: number | null }
@@ -417,6 +443,7 @@ export interface LandView {
 export interface HouseView {
   now: string; locked: Tutorial | null; slime: SlimeCore;
   house?: { id: number; name: string | null; nameRules: { min: number; max: number }; slimes: HouseSlime[]; nextSlime: NextSlime | null; emojis: string[]; emojiSet: number } | null;
+  bell?: Bell | null;
   holdings?: Holdings | null;
   land?: LandView | null;
   actions: Action[];
@@ -424,10 +451,10 @@ export interface HouseView {
 export interface Stack { durability?: number | null; durMax?: number | null; bonus?: GearBonus | null; category: ItemCategory; id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null }
 export interface BuildingView {
   now: string; slime: SlimeCore;
-  id: number; kind: string; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
+  id: number; kind: string; name: string | null; nameMax: number; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
   territory: { id: number; name: Named };
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
-  shelter: { occupants: number; capacity: number; home: boolean; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
+  shelter: { occupants: number; capacity: number; home: boolean; residents: Resident[]; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
   storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[] } | null;
   site: { pct: number; builder: number; need: { type: string; used: number; stock: number; total: number; have: number }[] } | null;
   jobPost: {
@@ -503,10 +530,14 @@ export interface RealmView {
 /** Кусок карты мира v2 (/api/world/chunk): туман войны — детали только у клеток seen (GDD §15.6). */
 export interface WorldCell {
   q: number; r: number; xy: XY; terrain: string; flooded: boolean; territoryId: number | null; seen: boolean;
-  town?: boolean; resources?: { key: string; level: string | null }[]; monsters?: string[];
+  town?: boolean; resources?: { key: string; level: string | null; amount?: number; max?: number }[]; monsters?: string[];
+  /** Клетка в тумане: виды, что здесь водятся по местности и сезону (GDD §15.6). */
+  habitat?: string[];
 }
 export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null }; attention: string[] }
-export interface WorldSlime { id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean; attention: string[]; route: { q: number; r: number }[] }
+/** Отношение рода слайма к роду игрока — цвет на карте (GDD §15.5). */
+export type Relation = 'own' | 'ally' | 'stranger' | 'enemy';
+export interface WorldSlime { relation: Relation; temperament: string | null; id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean; attention: string[]; route: { q: number; r: number }[] }
 export interface WorldBoss { id: number; q: number; r: number; key: string; hp: number; hpMax: number; ruins: boolean }
 export interface WorldChunk {
   now: string; center: { q: number; r: number }; radius: number; visionRadius: number; self: SlimeCore | null; season: string;

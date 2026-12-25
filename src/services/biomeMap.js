@@ -8,6 +8,7 @@
 const hex = require('../sim/hex');
 const { MAP_RENDER, AFK_ROUTE } = require('../constants/map-render');
 const { RECIPES } = require('../constants/recipes');
+const coords = require('../sim/coords');
 
 const SQRT3 = Math.sqrt(3);
 const VERTEX_ANGLES = [-90, -30, 30, 90, 150, 210];
@@ -30,7 +31,7 @@ function vertexAt(x, y, s, i) {
  * @param {object[]} cells listBiomeCells: q, r, terrain, district_id, region_id, region_ru/en, biome_ru/en
  * @param {string} lang
  */
-function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '' } = {}) {
+function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '', frame = null } = {}) {
   const name = (ru, en) => (lang === 'en' ? (en || ru) : (ru || en)) || '';
   const unit = cells.map((c) => ({ c, ux: SQRT3 * (c.q + c.r / 2), uy: 1.5 * c.r }));
   const minX = Math.min(...unit.map((u) => u.ux));
@@ -38,10 +39,11 @@ function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '' } = {}) {
   const minY = Math.min(...unit.map((u) => u.uy));
   const maxY = Math.max(...unit.map((u) => u.uy));
   const { width: W, pad, titleH } = BIOME_MAP;
-  const size = (W - 2 * pad) / (maxX - minX + SQRT3);
-  const height = Math.round(titleH + (maxY - minY + 2) * size + pad);
-  const ox = pad + (SQRT3 / 2) * size - minX * size;
-  const oy = titleH + size - minY * size;
+  // frame — готовый масштаб и сдвиг (карта района), без него весь набор клеток — в ширину листа.
+  const size = frame ? frame.size : (W - 2 * pad) / (maxX - minX + SQRT3);
+  const height = frame ? frame.height : Math.round(titleH + (maxY - minY + 2) * size + pad);
+  const ox = frame ? frame.ox : pad + (SQRT3 / 2) * size - minX * size;
+  const oy = frame ? frame.oy : titleH + size - minY * size;
 
   const out = unit.map(({ c, ux, uy }) => ({
     q: c.q, r: c.r, terrain: c.terrain, regionId: c.region_id ?? null, districtId: c.district_id ?? null,
@@ -109,6 +111,95 @@ function buildBiomeLayout(cells, lang = 'ru', { starterLabel = '' } = {}) {
   };
 }
 
+// Карта района (GDD §15.5): тот же рисунок, но крупно — клетки вокруг слайма до края листа.
+// mark — размер меток (маршруты, булавка): клетка здесь вдвое крупнее, метки — почти прежние.
+const AREA_MAP = Object.freeze({ radius: 6, width: BIOME_MAP.width, height: 900, size: 39, mark: 17 });
+
+/** Раскладка карты района: клетки в кадре вокруг center; labels — названия территорий. */
+function buildAreaLayout(cells, lang, center, { starterLabel = '' } = {}) {
+  const { width: W, height: H, size, mark } = AREA_MAP;
+  const ox = W / 2 - SQRT3 * (center.q + center.r / 2) * size;
+  const oy = (H + 40) / 2 - 1.5 * center.r * size;
+  const inFrame = (x, y, m) => x > -m && x < W + m && y > -m && y < H + m;
+  const shown = cells.filter((c) => inFrame(ox + SQRT3 * (c.q + c.r / 2) * size, oy + 1.5 * c.r * size, 2 * size));
+  const L = buildBiomeLayout(shown, lang, { starterLabel, frame: { size, height: H, ox, oy } });
+  const at = new Map(L.cells.map((t) => [hex.key(t.q, t.r), t]));
+  const name = (ru, en) => (lang === 'en' ? (en || ru) : (ru || en)) || '';
+  const byTerritory = new Map();
+  const territoryEdges = [];
+  for (const c of shown) {
+    const t = at.get(hex.key(c.q, c.r));
+    if (t.territoryId == null) continue;
+    for (const [dir, idx] of Object.entries(FORWARD)) {
+      const n = hex.neighbor(c.q, c.r, dir);
+      const o = at.get(hex.key(n.q, n.r));
+      if (!o || o.territoryId === t.territoryId) continue;
+      const a = vertexAt(t.x, t.y, size, idx[0]);
+      const b = vertexAt(t.x, t.y, size, idx[1]);
+      territoryEdges.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+    }
+    if (!inFrame(t.x, t.y, -size)) continue; // название — только если видна хотя бы целая клетка
+    if (!byTerritory.has(t.territoryId)) byTerritory.set(t.territoryId, { text: name(c.territory_ru, c.territory_en), list: [] });
+    byTerritory.get(t.territoryId).list.push(t);
+  }
+  const territories = [...byTerritory.entries()].map(([id, { text, list }]) => ({ id, text, cells: list }));
+  const here = cells.find((c) => c.q === center.q && c.r === center.r);
+  if (L.starter) {
+    L.starter.x = Math.min(Math.max(L.starter.x, 170), W - 170);
+    L.starter.y = Math.min(Math.max(L.starter.y, 100), H - 40);
+  }
+  return { ...L, labels: [], territories, territoryEdges, mark, area: true, title: here ? name(here.district_ru, here.district_en) : '' };
+}
+
+/** Слой «Звери» (GDD §15.5): значки видов в середине клетки; habitat — Map(ключ клетки → виды). */
+function drawHabitat(ctx, layout, habitat, kit) {
+  for (const c of layout.cells) {
+    const kinds = habitat.get(hex.key(c.q, c.r)) || [];
+    const w = kinds.length > 2 ? 21 : 27;
+    kinds.forEach((key, i) => {
+      const img = kit.loadAsset ? kit.loadAsset(`monsters/${key}`) : null;
+      if (!img) return;
+      const k = w / Math.max(img.width, img.height);
+      const x = c.x + (i - (kinds.length - 1) / 2) * w;
+      ctx.drawImage(img, x - (img.width * k) / 2, c.y + 3 - (img.height * k) / 2, img.width * k, img.height * k);
+    });
+  }
+}
+
+/**
+ * Названия территорий карты района — на свободном месте: на клетке территории, где нет меток.
+ * busy — занятые прямоугольники, дополняется.
+ */
+function drawTerritoryLabels(ctx, layout, kit, busy, offsets = [0, -0.55, 0.4]) {
+  ctx.font = `bold 13px ${kit.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const terr of layout.territories) {
+    const w = ctx.measureText(terr.text).width + 6;
+    const mx = terr.cells.reduce((sum, c) => sum + c.x, 0) / terr.cells.length;
+    const my = terr.cells.reduce((sum, c) => sum + c.y, 0) / terr.cells.length;
+    let best = null;
+    for (const { c, y } of terr.cells.flatMap((cell) => offsets.map((k) => ({ c: cell, y: cell.y + k * layout.size })))) {
+      const x = Math.min(Math.max(c.x, w / 2 + 18), layout.width - w / 2 - 18);
+      const r = { x0: x - w / 2, y0: y - 8, x1: x + w / 2, y1: y + 8 };
+      const cost = overlapArea(r, busy) * 10 + Math.hypot(c.x - mx, y - my);
+      if (!best || cost < best.cost) best = { r, x, y, cost };
+    }
+    busy.push(best.r);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(247, 239, 216, 0.9)';
+    ctx.strokeText(terr.text, best.x, best.y);
+    ctx.fillStyle = '#3d2b18';
+    ctx.fillText(terr.text, best.x, best.y);
+  }
+}
+
+/** Площадь, которую прямоугольник a делит с busy. */
+function overlapArea(a, busy) {
+  return busy.reduce((sum, b) => sum
+    + Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)), 0);
+}
+
 // Страны (GDD §3.8.3, §15.5): заливка цветом страны, граница, название под её землями.
 // Цвета — фиолетовые и синие: не похожи на землю (зелень, песок, поля, вода) и не красные (красное —
 // рамка окрестности и метка «Вы здесь»), иначе страну на карте не видно.
@@ -172,6 +263,107 @@ function territoryRulers({ territories, houses }, selfHouseId) {
   return { owner, selfRuler: selfHouseId ? rulerOf(selfHouseId) : null, byId };
 }
 
+/**
+ * Земли титулов рода (GDD §3.8.3, §15.5): район графства, регион герцогства. Титул — право на землю,
+ * а не владение, поэтому cells помечены held (земля рода и его вассалов) — остальные ещё чужие.
+ * Королевство — весь биом: без границы (edges пуст). Стартовая зона в титул не входит.
+ * @param {{kind, unit_id, name}[]} titles
+ * @returns {{ kind, name, held: number, total: number, free: {x,y}[], edges, label }[]}
+ */
+function buildTitleLands(layout, titles, own, selfHouseId) {
+  const liege = new Map(own.houses.map((h) => [Number(h.id), h.liege_house_id ? Number(h.liege_house_id) : null]));
+  const mine = (houseId) => {
+    const seen = new Set();
+    for (let id = Number(houseId); id && !seen.has(id); id = liege.get(id)) {
+      if (id === Number(selfHouseId)) return true;
+      seen.add(id);
+    }
+    return false;
+  };
+  const held = new Set(own.territories.filter((t) => mine(t.owner_house_id)).map((t) => Number(t.id)));
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  return titles.map(({ kind, unit_id: unitId, name }) => {
+    const inside = (c) => Boolean(c) && !c.starter && c.territoryId != null
+      && (kind === 'kingdom' || Number(kind === 'duchy' ? c.regionId : c.districtId) === Number(unitId));
+    const cells = layout.cells.filter(inside);
+    const territories = new Set(cells.map((c) => Number(c.territoryId)));
+    const out = { kind, name, held: [...territories].filter((t) => held.has(t)).length, total: territories.size, free: [], edges: [], label: null };
+    if (kind === 'kingdom' || !cells.length) return out;
+    out.free = cells.filter((c) => !held.has(Number(c.territoryId))).map((c) => ({ x: c.x, y: c.y }));
+    for (const c of cells) {
+      for (const dir of hex.DIRECTION_KEYS) {
+        const n = hex.neighbor(c.q, c.r, dir);
+        if (inside(at.get(hex.key(n.q, n.r)))) continue;
+        const idx = { ne: [0, 1], e: [1, 2], se: [2, 3], sw: [3, 4], w: [4, 5], nw: [5, 0] }[dir];
+        const a = vertexAt(c.x, c.y, layout.size, idx[0]);
+        const b = vertexAt(c.x, c.y, layout.size, idx[1]);
+        out.edges.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+      }
+    }
+    // Подпись — на верхнем крае земель: в середине стоят название страны и метка слайма.
+    const top = Math.min(...cells.map((c) => c.y));
+    const row = cells.filter((c) => c.y < top + layout.size);
+    out.label = { x: row.reduce((sum, c) => sum + c.x, 0) / row.length, y: Math.max(top - layout.size, layout.area ? 96 : 0) };
+    return out;
+  });
+}
+
+const TITLE_LOOK = Object.freeze({ line: '#b8860b', free: 'rgba(150, 100, 0, 0.6)', text: '#6b4a00' });
+
+/** Земли титулов рода: штриховка ещё чужой земли и золотой пунктир границы (под метками). */
+function drawTitleLands(ctx, layout, lands) {
+  for (const land of lands || []) {
+    // Ещё чужая земля — штриховкой: заливка терялась бы на жёлтых полях.
+    ctx.strokeStyle = TITLE_LOOK.free;
+    ctx.lineWidth = 1.3;
+    const s = layout.size;
+    for (const c of land.free) {
+      ctx.save();
+      hexPath(ctx, c.x, c.y, s + 0.5);
+      ctx.clip();
+      ctx.beginPath();
+      // Линии x + y = k·шаг — общие для соседних клеток.
+      const step = 7;
+      for (let k = Math.ceil((c.x + c.y - 2 * s) / step) * step; k <= c.x + c.y + 2 * s; k += step) {
+        ctx.moveTo(k - c.y + s, c.y - s);
+        ctx.lineTo(k - c.y - s, c.y + s);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 250, 225, 0.95)';
+    ctx.lineWidth = land.kind === 'duchy' ? 8 : 6.5;
+    strokeEdges(ctx, land.edges);
+    ctx.strokeStyle = TITLE_LOOK.line;
+    ctx.lineWidth = land.kind === 'duchy' ? 4.5 : 3.2;
+    ctx.setLineDash([9, 6]);
+    strokeEdges(ctx, land.edges);
+    ctx.setLineDash([]);
+  }
+}
+
+function drawTitleLabels(ctx, layout, lands, kit) {
+  ctx.font = `bold 15px ${kit.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const land of lands || []) {
+    if (!land.label) continue;
+    const w = ctx.measureText(land.name).width + 18;
+    const x = Math.min(Math.max(land.label.x, w / 2 + 20), layout.width - w / 2 - 20);
+    ctx.fillStyle = 'rgba(255, 244, 205, 0.96)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x - w / 2, land.label.y - 12, w, 24, 7);
+    else ctx.rect(x - w / 2, land.label.y - 12, w, 24);
+    ctx.fill();
+    ctx.strokeStyle = TITLE_LOOK.line;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = TITLE_LOOK.text;
+    ctx.fillText(land.name, x, land.label.y + 1);
+  }
+}
+
 function buildRealms(layout, own, selfHouseId, nameOf, center = null) {
   const { owner, selfRuler, byId } = territoryRulers(own, selfHouseId);
   const realms = new Map();
@@ -219,8 +411,32 @@ function buildRealms(layout, own, selfHouseId, nameOf, center = null) {
   return [...realms.values()].sort((a, b) => (a.own - b.own) || (a.rulerId - b.rulerId));
 }
 
+/**
+ * Место плашки w×h: первое из середины земель, под ними, над ними, где она не задевает busy
+ * ([{x0, y0, x1, y1}]); нигде — наименьшее перекрытие. Занятое место добавляется в busy.
+ */
+function placePlate(layout, realm, w, h, busy) {
+  const ys = realm.cells.map((c) => c.y);
+  const gap = layout.size + h / 2 + 4;
+  const { y } = realm.label;
+  const x = Math.min(Math.max(realm.label.x, w / 2 + 20), layout.width - w / 2 - 20);
+  const top = Math.min(...ys) - gap;
+  const bottom = Math.max(...ys) + gap;
+  const rect = (py) => ({ x0: x - w / 2, y0: py - h / 2, x1: x + w / 2, y1: py + h / 2 });
+  let best = null;
+  for (const py of [y, bottom, top, bottom + h + 4, top - h - 4]) {
+    if (py < h || py > layout.height - h) continue;
+    const cost = overlapArea(rect(py), busy);
+    if (!best || cost < best.cost) best = { y: py, cost };
+    if (!cost) break;
+  }
+  const py = best ? best.y : Math.min(Math.max(y, h), layout.height - h);
+  busy.push(rect(py));
+  return { x, y: py };
+}
+
 /** Страны поверх основы карты: заливка, граница, название на плашке цвета страны. */
-function drawRealms(ctx, layout, realms, kit) {
+function drawRealms(ctx, layout, realms, kit, busy = []) {
   if (!realms || !realms.length) return;
   const { font } = kit;
   const s = layout.size;
@@ -248,12 +464,13 @@ function drawRealms(ctx, layout, realms, kit) {
   drawRegionLabels(ctx, layout, kit);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const realm of realms) {
+  const taken = busy;
+  // Своя страна выбирает место первой.
+  for (const realm of [...realms].reverse()) {
     ctx.font = `bold ${realm.own ? 19 : 16}px ${font}`;
     const w = ctx.measureText(realm.name).width + 22;
     const h = realm.own ? 30 : 26;
-    const x = realm.label.x;
-    const y = realm.label.y;
+    const { x, y } = placePlate(layout, realm, w, h, taken);
     ctx.globalAlpha = realm.own ? 1 : 0.85;
     ctx.fillStyle = 'rgba(250, 244, 226, 0.95)';
     ctx.beginPath();
@@ -414,6 +631,28 @@ function drawStarterBadge(ctx, st, kit) {
   void INK;
 }
 
+/** Плашка с названием вверху листа. */
+function drawTitlePlate(ctx, layout, { font, INK }) {
+  const W = layout.width;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (layout.title) {
+    ctx.font = `bold 30px ${font}`;
+    const w = ctx.measureText(layout.title).width + 70;
+    const y = BIOME_MAP.titleH / 2 + 4;
+    ctx.fillStyle = 'rgba(247, 239, 216, 0.96)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(W / 2 - w / 2, y - 26, w, 52, 12);
+    else ctx.rect(W / 2 - w / 2, y - 26, w, 52);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${INK}, 0.85)`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#3d2b18';
+    ctx.fillText(layout.title, W / 2, y + 1);
+  }
+}
+
 /** Основа: бумага, клетки, значки гор и рощ, границы, названия регионов, плашка, рамка. */
 function drawBase(layout, kit) {
   const { canvasLib, font, seededRandom, PARCHMENT, INK, TERRAIN_COLORS } = kit;
@@ -430,7 +669,7 @@ function drawBase(layout, kit) {
 
   for (const t of layout.cells) {
     hexPath(ctx, t.x, t.y, s + 0.5);
-    ctx.fillStyle = muted(TERRAIN_COLORS[t.terrain] || '#999999', PARCHMENT, 0.3);
+    ctx.fillStyle = muted(TERRAIN_COLORS[t.terrain] || '#999999', PARCHMENT, layout.area ? 0.3 : 0.5);
     ctx.fill();
   }
   // Стартовая зона — мягкая зелёная заливка поверх её клеток.
@@ -443,7 +682,7 @@ function drawBase(layout, kit) {
   // Значки рельефа: горы — пики, роща — кроны, холмы — дуги.
   for (const t of layout.cells) {
     if (t.terrain === 'mountain') {
-      ctx.fillStyle = 'rgba(90, 80, 70, 0.75)';
+      ctx.fillStyle = 'rgba(90, 80, 70, 0.4)';
       ctx.beginPath();
       ctx.moveTo(t.x - s * 0.55, t.y + s * 0.35);
       ctx.lineTo(t.x, t.y - s * 0.55);
@@ -458,14 +697,14 @@ function drawBase(layout, kit) {
       ctx.closePath();
       ctx.fill();
     } else if (t.terrain === 'grove') {
-      ctx.fillStyle = 'rgba(40, 95, 50, 0.6)';
+      ctx.fillStyle = 'rgba(40, 95, 50, 0.3)';
       for (const [dx, dy] of [[-0.3, 0.1], [0.25, -0.15], [0.15, 0.3]]) {
         ctx.beginPath();
         ctx.arc(t.x + dx * s, t.y + dy * s, s * 0.22, 0, Math.PI * 2);
         ctx.fill();
       }
     } else if (t.terrain === 'hill' || t.terrain === 'foothill') {
-      ctx.strokeStyle = 'rgba(110, 85, 55, 0.6)';
+      ctx.strokeStyle = 'rgba(110, 85, 55, 0.3)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(t.x, t.y + s * 0.25, s * 0.4, Math.PI * 1.1, Math.PI * 1.9);
@@ -473,9 +712,20 @@ function drawBase(layout, kit) {
     }
   }
 
+  if (layout.area) {
+    // Координаты — у нижнего края клетки, границы территорий — тонкой сплошной.
+    ctx.font = `11px ${font}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = `rgba(${INK}, 0.55)`;
+    for (const t of layout.cells) ctx.fillText(coords.text(t), t.x, t.y + s * 0.68);
+    ctx.strokeStyle = `rgba(${INK}, 0.4)`;
+    ctx.lineWidth = 1.3;
+    strokeEdges(ctx, layout.territoryEdges);
+  }
   ctx.lineCap = 'round';
   ctx.strokeStyle = `rgba(${INK}, 0.35)`;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = layout.area ? 2.4 : 1;
   ctx.setLineDash([3, 3]);
   strokeEdges(ctx, layout.districtEdges);
   ctx.setLineDash([]);
@@ -497,21 +747,7 @@ function drawBase(layout, kit) {
 
   drawRegionLabels(ctx, layout, kit);
 
-  if (layout.title) {
-    ctx.font = `bold 30px ${font}`;
-    const w = ctx.measureText(layout.title).width + 70;
-    const y = BIOME_MAP.titleH / 2 + 4;
-    ctx.fillStyle = 'rgba(247, 239, 216, 0.96)';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(W / 2 - w / 2, y - 26, w, 52, 12);
-    else ctx.rect(W / 2 - w / 2, y - 26, w, 52);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(${INK}, 0.85)`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#3d2b18';
-    ctx.fillText(layout.title, W / 2, y + 1);
-  }
+  drawTitlePlate(ctx, layout, kit);
 
   const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
   v.addColorStop(0, 'rgba(90, 60, 30, 0)');
@@ -535,7 +771,7 @@ function drawRoute(ctx, layout, center, route) {
   const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
   const pts = [center, ...route].map((c) => at.get(hex.key(c.q, c.r))).filter(Boolean);
   if (pts.length < 2) return;
-  const s = layout.size;
+  const s = layout.mark || layout.size;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -594,68 +830,109 @@ function drawRoute(ctx, layout, center, route) {
   ctx.restore();
 }
 
-/**
- * Род на карте: постройки (своими картинками), стройки (леса и оранжевое кольцо) и другие слаймы
- * рода (синие). marks — { buildings: [{q, r, asset, site}], slimes: [{q, r}] }; рисуется под меткой
- * своего слайма. Нет PNG — кружки цвета.
- */
-function drawHouseMarks(ctx, layout, marks, kit) {
-  if (!marks) return;
+/** Радиус кружка с числом слаймов. */
+const groupR = (layout) => Math.max(11, (layout.mark || layout.size) * 1.05);
+
+/** Слаймы рода по клеткам (карта района): кружок — в правом верхнем углу клетки. */
+function cellGroups(layout, slimes) {
   const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
-  const s = layout.size;
-  const r = Math.max(13, s * 1.45);
-  // Значок: светлый кружок с цветной обводкой, внутри — картинка (или цветной кружок без PNG),
-  // сверху на ножке над клеткой, как булавка: клетку видно, значок не теряется на ландшафте.
-  const badge = (c, key, ring, dashed, fallback = null) => {
-    const cx = c.x;
-    const cy = c.y - r - 4;
-    ctx.save();
-    ctx.strokeStyle = ring;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(c.x, c.y);
-    ctx.lineTo(cx, cy + r);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = ring;
-    ctx.fill();
-    ctx.shadowColor = 'rgba(40, 25, 10, 0.4)';
-    ctx.shadowBlur = 5;
-    ctx.shadowOffsetY = 1.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(250, 244, 226, 0.97)';
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
+  const groups = new Map();
+  for (const m of slimes || []) {
+    const c = at.get(hex.key(m.q, m.r));
+    if (!c) continue;
+    const k = hex.key(c.q, c.r);
+    if (!groups.has(k)) groups.set(k, { x: c.x + layout.size * 0.42, y: c.y - layout.size * 0.42, n: 0 });
+    groups.get(k).n += 1;
+  }
+  return [...groups.values()];
+}
+
+/** Картинка постройки на клетке карты района; false — PNG нет, рисуется ромб. */
+function drawBuildingIcon(ctx, layout, b, c, kit) {
+  const img = kit.loadAsset ? (kit.loadAsset(b.asset) || (b.fallback && kit.loadAsset(b.fallback))) : null;
+  if (!img) return false;
+  const h = Math.min(layout.size * 1.25, (img.height / img.width) * layout.size * 1.35);
+  const w = (img.width / img.height) * h;
+  if (b.site) {
+    ctx.strokeStyle = '#e67e22';
     ctx.lineWidth = 2.5;
-    if (dashed) ctx.setLineDash([4, 3]);
+    ctx.setLineDash([5, 4]);
+    hexPath(ctx, c.x, c.y, layout.size * 0.9);
     ctx.stroke();
     ctx.setLineDash([]);
-    const img = kit.loadAsset ? (kit.loadAsset(key) || (fallback && kit.loadAsset(fallback))) : null;
-    if (img) {
-      const h = r * 1.75;
-      const w = Math.min(r * 1.75, (img.width / img.height) * h);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r - 1.5, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.drawImage(img, cx - w / 2, cy - h / 2 - r * 0.05, w, h);
-    } else {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.55, 0, Math.PI * 2);
-      ctx.fillStyle = ring;
-      ctx.fill();
-    }
-    ctx.restore();
-  };
+  }
+  ctx.drawImage(img, c.x - w / 2, c.y + layout.size * 0.42 - h, w, h);
+  return true;
+}
+
+/**
+ * Слаймы рода числом на территории (GDD §15.5): [{ x, y, n }]. Кружок — на клетке территории,
+ * ближайшей к её середине; клетки без территории — сами по себе. avoid — точка метки «Вы здесь»:
+ * кружок рядом с ней уходит влево под клетку. busyCells — занятые клетки (точки маршрута, постройки).
+ */
+function slimeGroups(layout, slimes, avoid = null, busyCells = new Set()) {
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const groups = new Map();
+  for (const m of slimes || []) {
+    const c = at.get(hex.key(m.q, m.r));
+    if (!c) continue;
+    const k = c.territoryId != null ? `t${c.territoryId}` : hex.key(c.q, c.r);
+    if (!groups.has(k)) groups.set(k, { cell: c, n: 0 });
+    groups.get(k).n += 1;
+  }
+  return [...groups.values()].map(({ cell, n }) => {
+    const list = cell.territoryId != null ? layout.cells.filter((c) => c.territoryId === cell.territoryId) : [cell];
+    const mx = list.reduce((sum, c) => sum + c.x, 0) / list.length;
+    const my = list.reduce((sum, c) => sum + c.y, 0) / list.length;
+    const spare = list.filter((c) => !busyCells.has(hex.key(c.q, c.r)));
+    const p = (spare.length ? spare : list).reduce((b, c) => (Math.hypot(c.x - mx, c.y - my) < Math.hypot(b.x - mx, b.y - my) ? c : b));
+    const near = avoid && Math.abs(p.x - avoid.x) < layout.size * 2 && p.y - avoid.y < layout.size && avoid.y - p.y < layout.size * 4;
+    return near ? { x: avoid.x - groupR(layout) - layout.size, y: avoid.y + groupR(layout) + layout.size, n } : { x: p.x, y: p.y, n };
+  });
+}
+
+/**
+ * Род на карте-схеме: постройки — маленький ромб на клетке (стройки — оранжевый, пустой), другие
+ * слаймы рода — синий кружок с числом на территории.
+ * marks — { buildings: [{q, r, site}], slimes: [{q, r}] }.
+ */
+function drawHouseMarks(ctx, layout, marks, kit, groups = slimeGroups(layout, marks?.slimes)) {
+  if (!marks) return;
+  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
+  const d = Math.max(5, (layout.mark || layout.size) * 0.55);
+  ctx.save();
   for (const b of marks.buildings || []) {
     const c = at.get(hex.key(b.q, b.r));
-    if (c) badge(c, b.asset, b.site ? '#e67e22' : '#8e5b34', b.site, b.fallback);
+    if (!c) continue;
+    if (layout.area && drawBuildingIcon(ctx, layout, b, c, kit)) continue;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y - d);
+    ctx.lineTo(c.x + d, c.y);
+    ctx.lineTo(c.x, c.y + d);
+    ctx.lineTo(c.x - d, c.y);
+    ctx.closePath();
+    ctx.fillStyle = b.site ? '#fff7e6' : '#8e5b34';
+    ctx.fill();
+    ctx.strokeStyle = b.site ? '#e67e22' : '#ffffff';
+    ctx.lineWidth = b.site ? 2.4 : 1.4;
+    ctx.stroke();
   }
-  for (const m of marks.slimes || []) {
-    const c = at.get(hex.key(m.q, m.r));
-    if (c) badge(c, 'slimes/house', '#3f7fd6', false);
+  const r = groupR(layout);
+  ctx.font = `bold ${Math.round(r * 1.25)}px ${kit.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const g of groups) {
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#3f7fd6';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(g.n), g.x, g.y + 1);
   }
+  ctx.restore();
 }
 
 /**
@@ -666,7 +943,7 @@ function drawHouseMarks(ctx, layout, marks, kit) {
 function drawAfkRoutes(ctx, layout, routes, kit) {
   if (!routes || !routes.length) return;
   const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
-  const s = layout.size;
+  const s = layout.mark || layout.size;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -761,17 +1038,19 @@ function drawAfkRoutes(ctx, layout, routes, kit) {
  * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
  * подпись. route — оставшиеся клетки пути (необязательно).
  */
-function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null) {
+function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null, titles = null, habitat = null) {
   const { font, INK } = kit;
-  const s = layout.size;
+  const cellSize = layout.size;
+  const s = layout.mark || layout.size;
   const p = cellPoint(layout, center.q, center.r);
   if (!p) return;
   // Окрестность радиуса экрана «Карта» — светлая подсветка с обводкой.
   ctx.save();
   ctx.fillStyle = 'rgba(255, 252, 235, 0.45)';
   const near = layout.cells.filter((c) => hex.distance(center, c) <= MAP_RENDER.radius);
+  if (layout.area) ctx.fillStyle = 'rgba(255, 252, 235, 0.18)';
   for (const c of near) {
-    hexPath(ctx, c.x, c.y, s);
+    hexPath(ctx, c.x, c.y, cellSize);
     ctx.fill();
   }
   // Красная рамка по внешнему краю окрестности.
@@ -784,8 +1063,8 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
     for (const dir of hex.DIRECTION_KEYS) {
       const n = hex.neighbor(c.q, c.r, dir);
       if (hex.distance(center, n) <= MAP_RENDER.radius) continue;
-      const a = vertexAt(c.x, c.y, s, IDX[dir][0]);
-      const b = vertexAt(c.x, c.y, s, IDX[dir][1]);
+      const a = vertexAt(c.x, c.y, cellSize, IDX[dir][0]);
+      const b = vertexAt(c.x, c.y, cellSize, IDX[dir][1]);
       ctx.moveTo(a[0], a[1]);
       ctx.lineTo(b[0], b[1]);
     }
@@ -793,9 +1072,36 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
   ctx.stroke();
   ctx.restore();
   // Страны — поверх подсветки окрестности (иначе своя страна вокруг слайма выцветает), под метками.
-  drawRealms(ctx, layout, realms, kit);
-  drawHouseMarks(ctx, layout, marks, kit);
-  // Маршруты АФК — поверх значков рода (те над клеткой, дела — под ней) и подписей стран.
+  const stops = (afkRoutes || []).flatMap((a) => a.stops);
+  const groups = layout.area ? cellGroups(layout, marks?.slimes) : slimeGroups(layout, marks?.slimes, p, new Set([...stops, ...(marks?.buildings || [])].map((m) => hex.key(m.q, m.r))));
+  const gr = groupR(layout);
+  const busy = groups.map((g) => ({ x0: g.x - gr, y0: g.y - gr, x1: g.x + gr, y1: g.y + gr }));
+  busy.push({ x0: p.x - 130, y0: p.y - 42, x1: p.x + 130, y1: p.y + 6 }); // булавка и «Вы здесь»
+  for (const st of stops) {
+    const c = cellPoint(layout, st.q, st.r);
+    const half = Math.max(1, st.acts.length) * (s * 1.2 + 2);
+    if (c) busy.push({ x0: c.x - half, y0: c.y - 6, x1: c.x + half, y1: c.y + s * 3 });
+  }
+  for (const x of titles || []) if (x.label) busy.push({ x0: x.label.x - 110, y0: x.label.y - 12, x1: x.label.x + 110, y1: x.label.y + 12 });
+  for (const l of layout.labels) busy.push({ x0: l.x - 90, y0: l.y - 13, x1: l.x + 90, y1: l.y + 13 });
+  if (layout.area) {
+    for (const b of marks?.buildings || []) {
+      const c = cellPoint(layout, b.q, b.r);
+      if (c) busy.push({ x0: c.x - 24, y0: c.y - 30, x1: c.x + 24, y1: c.y + 16 });
+    }
+    busy.push({ x0: layout.width / 2 - 170, y0: 0, x1: layout.width / 2 + 170, y1: 78 }); // плашка района
+    if (layout.starter) busy.push({ x0: layout.starter.x - 145, y0: layout.starter.y - 16, x1: layout.starter.x + 145, y1: layout.starter.y + 16 });
+  }
+  drawRealms(ctx, layout, realms, kit, busy);
+  drawTitleLands(ctx, layout, titles);
+  drawTitleLabels(ctx, layout, titles, kit);
+  if (habitat) drawHabitat(ctx, layout, habitat, kit);
+  drawHouseMarks(ctx, layout, marks, kit, groups);
+  if (layout.area) {
+    drawTerritoryLabels(ctx, layout, kit, busy, habitat ? [-0.55] : undefined);
+    drawTitlePlate(ctx, layout, kit); // ещё раз — поверх заливки стран
+  }
+  // Маршрут АФК — поверх значков рода и подписей стран.
   drawAfkRoutes(ctx, layout, afkRoutes, kit);
   drawRoute(ctx, layout, center, route);
   // Пульс и булавка.
@@ -830,11 +1136,9 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
   if (!text) return;
   ctx.font = `bold 18px ${font}`;
   const w = ctx.measureText(text).width + 20;
-  // Справа от булавки, если влезает и не закрывает значок рода (слайма, постройки) — иначе слева.
-  const at = new Map(layout.cells.map((c) => [hex.key(c.q, c.r), c]));
-  const badgeR = Math.max(13, s * 1.45);
-  const badges = [...(marks?.buildings || []), ...(marks?.slimes || [])]
-    .map((m) => at.get(hex.key(m.q, m.r))).filter(Boolean).map((c) => ({ x: c.x, y: c.y - badgeR - 4 }));
+  // Справа от булавки, если влезает и не закрывает число слаймов рода — иначе слева.
+  const badgeR = groupR(layout);
+  const badges = groups;
   const ly0 = p.y - h * 0.78 - 14;
   const covers = (lx) => badges.some((b) => b.x + badgeR > lx && b.x - badgeR < lx + w && b.y + badgeR > ly0 && b.y - badgeR < ly0 + 28);
   const rightX = p.x + h * 0.55;
@@ -857,6 +1161,6 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
   ctx.fillText(text, lx + 10, ly + 15);
 }
 
-module.exports = { BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute,
+module.exports = { AREA_MAP, buildAreaLayout, buildTitleLands, drawTitleLands, slimeGroups, BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute,
   afkAct, afkRoute, drawAfkRoutes, territoryRulers
 };

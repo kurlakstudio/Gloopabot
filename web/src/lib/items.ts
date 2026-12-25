@@ -26,6 +26,13 @@ export function filterCategories(list: Sortable[]): ItemCategory[] {
   return has.length < 2 ? [] : has;
 }
 
+/** «Ягоды — мало, ≈40 из 120»; кончился или не сезон — без числа (GDD §3.6.1). */
+export function reserveText(t: T, resource: string, level: string | null, r?: { amount: number; max: number } | null): string {
+  const params = { resource: t(`item.${resource}`), level: t(`world.level_${level}`), n: r?.amount, max: r?.max };
+  if (!level) return params.resource;
+  return t(r && level !== 'depleted' && level !== 'out_of_season' ? 'world.reserve_item_n' : 'world.reserve_item', params);
+}
+
 /** «36/40» или «💔 сломано, не действует». */
 export function durText(t: T, durability: number | null | undefined, durMax: number | null | undefined): string {
   return (durability ?? 0) <= 0 ? t('gear.broken') : `${durability}/${durMax}`;

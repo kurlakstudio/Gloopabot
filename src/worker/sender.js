@@ -3,7 +3,7 @@
 // Отправитель исходящих сообщений из outbox (техдизайн слоя 1, §2).
 // Текст переводится на языке игрока в момент отправки; троттлинг — в api бота.
 
-const { tagData } = require('../sim/slime-tag');
+const { tagData, keepData } = require('../sim/slime-tag');
 const { fitCaption } = require('../utils/caption');
 const { InlineKeyboard } = require('grammy');
 const events = require('../repositories/events');
@@ -109,6 +109,11 @@ function tagKeyboard(keyboard, slimeId) {
   return keyboard;
 }
 
+/** Сообщение, которое жалко затирать: с шуткой, сводка, заметка АФК (GDD §8.1.3) — экран придёт новым. */
+function keepsText(payload) {
+  return Boolean(payload.joke || payload.text || String(payload.key || '').startsWith('afk.'));
+}
+
 /** Кнопки сообщения: payload.buttons = [{ key, data }]. */
 function renderButtons(payload, language) {
   if (!payload.buttons || !payload.buttons.length) return undefined;
@@ -120,7 +125,7 @@ function renderButtons(payload, language) {
     if (!b.sameRow && inRow) { kb.row(); inRow = 0; }
     // params и keys — подстановки подписи, как у текста сообщения (keys — ключи локали).
     const names = Object.fromEntries(Object.entries(b.keys || {}).map(([k, key]) => [k, translate(lang, key)]));
-    kb.text(b.text || translate(lang, b.key, { ...(b.params || {}), ...names }), b.data);
+    kb.text(b.text || translate(lang, b.key, { ...(b.params || {}), ...names }), keepsText(payload) ? keepData(b.data) : b.data);
     if (b.sameRow && ++inRow < 3) continue;
     kb.row();
     inRow = 0;

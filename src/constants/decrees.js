@@ -6,6 +6,7 @@ const DECREES = Object.freeze({
   kinds: Object.freeze(['build', 'food', 'materials', 'boss', 'rally']),
   icons: Object.freeze({ build: '🏗', food: '🍖', materials: '🪵', boss: '🐉', rally: '📍' }),
   materials: Object.freeze(['wood', 'stone', 'clay']), // стройматериалы (§3.15.3)
+  cost: Object.freeze({ coin: 'coin_copper', issue: 10, upkeep: 5, upkeepHours: 24 }), // из казны рода (GDD §3.15.1, §4.2)
   foodGoal: 100,          // «Еда»: на складах рода еды ≥ 100 — цель достигнута
   materialsGoal: 200,     // «Стройматериалы»: каждого ≥ 200 — цель достигнута
   maxCells: 15,           // клетка работы дальше 15 клеток от слайма — указ для него пропускается

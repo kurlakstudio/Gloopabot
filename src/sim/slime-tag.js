@@ -5,6 +5,7 @@
 // слайма выбранным и передаёт нажатие обычным обработчикам. Чистые функции — без БД.
 
 const TAG = '@';
+const KEEP = '~'; // кнопка сообщения, которое нельзя затирать экраном (шутка, сводка): «data~id» или «data~»
 const MAX_CALLBACK = 64; // предел Telegram на callback_data (байты)
 
 /** «🪵 Лесник» — значок и имя (без значка — просто имя). */
@@ -19,10 +20,18 @@ function tagData(data, slimeId) {
   return Buffer.byteLength(tagged) <= MAX_CALLBACK ? tagged : data;
 }
 
-/** Разобрать «data@id» → { data, slimeId } (без метки — slimeId null). */
-function untagData(data) {
-  const m = /^(.*)@(\d+)$/.exec(data || '');
-  return m ? { data: m[1], slimeId: Number(m[2]) } : { data, slimeId: null };
+/** Кнопка сообщения с шуткой: нажатие ответит новым сообщением, а это останется (GDD §8.1.3). */
+function keepData(data) {
+  if (!data || data.includes(KEEP)) return data;
+  const kept = /@\d+$/.test(data) ? data.replace(/@(\d+)$/, `${KEEP}$1`) : `${data}${KEEP}`;
+  return Buffer.byteLength(kept) <= MAX_CALLBACK ? kept : data;
 }
 
-module.exports = { slimeLabel, tagData, untagData, TAG };
+/** Разобрать «data@id» / «data~id» / «data~» → { data, slimeId, keep } (без метки — slimeId null). */
+function untagData(data) {
+  const m = /^(.*)([@~])(\d*)$/.exec(data || '');
+  if (!m || (m[2] === TAG && !m[3])) return { data, slimeId: null, keep: false };
+  return { data: m[1], slimeId: m[3] ? Number(m[3]) : null, keep: m[2] === KEEP };
+}
+
+module.exports = { slimeLabel, tagData, keepData, untagData, TAG, KEEP };

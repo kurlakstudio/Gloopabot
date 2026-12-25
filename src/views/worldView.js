@@ -4,7 +4,7 @@
 // Клетки в радиусе от центра: базовый ландшафт и территория — всегда; детали (чужие слаймы и
 // постройки, монстры, боссы, ресурсы с запасом) — только в поле зрения рода: радиус
 // MAP_RENDER.radius от каждого живого слайма рода. Свои постройки и слаймы видны всегда.
-// Скрытое туманом сервер не отдаёт.
+// Скрытое туманом сервер не отдаёт; habitat — какие виды водятся на клетке по местности и сезону.
 
 const hex = require('../sim/hex');
 const coords = require('../sim/coords');
@@ -13,6 +13,7 @@ const combatSim = require('../sim/combat');
 const gathering = require('../sim/gathering');
 const neighbourhood = require('../repositories/neighbourhood');
 const players = require('../repositories/players');
+const { withRelations } = require('../repositories/relations');
 const { buildingAssets, bossCell } = require('../services/mapScene');
 const { RUINS } = require('../constants/ruins');
 const { MAP_RENDER } = require('../constants/map-render');
@@ -73,14 +74,14 @@ function slimeAttention(s) {
   return [];
 }
 
-/** Уровень запаса ресурса территории (как на картинке окрестности): plenty | medium | low | out_of_season | null. */
-function reserveLevel(res, info, fx) {
-  if (!info) return null;
-  if (!fx.inSeason(res)) return 'out_of_season';
+/** Запас ресурса территории: level — как на картинке окрестности (plenty | medium | low | out_of_season | null), amount ≈ и max. */
+function reserveInfo(res, info, fx) {
+  if (!info) return { level: null };
+  if (!fx.inSeason(res)) return { level: 'out_of_season' };
   const max = worldSim.reserveMax(res, info.counts || {});
-  if (!max) return null;
+  if (!max) return { level: null };
   const known = (info.reserves || []).find((x) => x.resource === res) || { amount: max, max };
-  return worldSim.reserveLevel(known.amount, known.max);
+  return { level: worldSim.reserveLevel(known.amount, known.max), amount: worldSim.approxReserve(known.amount), max: Number(known.max) };
 }
 
 /**
@@ -110,10 +111,14 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
     }
     const flooded = fx.flooded.includes(c.terrain);
     const cell = { q: c.q, r: c.r, xy: coords.display(c.q, c.r), terrain: c.terrain, flooded, territoryId: c.territory_id ?? null, seen: isSeen(c) };
-    if (!cell.seen) return cell;
+    if (!cell.seen) {
+      // Ареал — знание справочника (GDD §15.6). Город не учитываем: он выдал бы чужую ратушу в тумане.
+      cell.habitat = combatSim.monstersAt({ terrain: c.terrain, isStarterZone: c.is_starter_zone, regionKey: c.region_key, now });
+      return cell;
+    }
     const town = Boolean(c.is_town);
     cell.town = town;
-    cell.resources = gathering.gatherablesAt(c.terrain, { town }).map((key) => ({ key, level: reserveLevel(key, info[c.territory_id], fx) }));
+    cell.resources = gathering.gatherablesAt(c.terrain, { town }).map((key) => ({ key, ...reserveInfo(key, info[c.territory_id], fx) }));
     cell.monsters = combatSim.monstersAt({ terrain: c.terrain, isStarterZone: c.is_starter_zone, regionKey: c.region_key, town, now });
     return cell;
   });
@@ -129,7 +134,7 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
     .filter((b) => b.asset);
 
   const mineIds = new Set(mine.map((s) => s.id));
-  const foreign = slimes.filter((s) => !mineIds.has(s.id) && isSeen(s));
+  const foreign = await withRelations(db, house.id, slimes.filter((s) => !mineIds.has(s.id) && isSeen(s)));
   const names = foreign.length
     ? Object.fromEntries((await db.query(
       `SELECT s.id, s.name, s.emoji, h.name AS house_name FROM slimes s JOIN houses h ON h.id = s.house_id WHERE s.id = ANY($1::bigint[])`,
@@ -139,12 +144,12 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
   const inChunk = (s) => hex.distance(center, s) <= rad;
   const outSlimes = [
     ...mine.filter(inChunk).map((s) => ({
-      id: s.id, q: s.q, r: s.r, name: s.name, emoji: s.emoji || null, own: true, selected: s.id === Number(slimeId ?? user.selected_slime_id),
+      id: s.id, q: s.q, r: s.r, name: s.name, emoji: s.emoji || null, relation: 'own', temperament: s.temperament || null, own: true, selected: s.id === Number(slimeId ?? user.selected_slime_id),
       houseName: house.name || null, outlaw: false, state: s.state, activityType: s.activity?.type || null, afk: Boolean(s.afk),
       attention: slimeAttention(s), route: remainingRoute(s.activity)
     })),
     ...foreign.map((s) => ({
-      id: Number(s.id), q: s.q, r: s.r, name: names[s.id]?.name ?? '?', emoji: names[s.id]?.emoji || null, own: false, selected: false,
+      id: Number(s.id), q: s.q, r: s.r, name: names[s.id]?.name ?? '?', emoji: names[s.id]?.emoji || null, relation: s.relation, temperament: null, own: false, selected: false,
       houseName: names[s.id]?.house_name || null, outlaw: Boolean(s.outlaw), state: null, activityType: null, afk: false,
       attention: [], route: []
     }))

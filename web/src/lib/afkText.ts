@@ -1,5 +1,6 @@
 import type { AfkStepView, Named } from './api';
 import type { Params } from './i18n';
+import { QUALITY_ICON } from './actions';
 
 // Текст шага сценария АФК — те же ключи afk.step_* / afk.until_*, что stepText в src/handlers/afk-view.js.
 
@@ -39,6 +40,10 @@ export function stepText(t: T, lang: Lang, step: AfkStepView): string {
       return t('afk.step_hunt', { until, tactic: t(`afk.tactic_${step.tactic || 'counter'}`) });
     }
     case 'eat': return t('afk.step_eat');
+    case 'eat_store': return t('afk.step_eat_store', {
+      food: step.food === 'any' ? t('afk.eat_store_any', { n: step.slots }) : t(`item.${step.food}`),
+      quality: step.minQuality > 1 ? t('afk.eat_store_quality', { icon: QUALITY_ICON[step.minQuality] ?? '' }) : ''
+    });
     case 'store': return t('afk.step_store', { what: t('afk.all_but_food') });
     case 'fetch': return t('afk.step_fetch', { item: t(`item.${step.resource}`), n: step.n });
     case 'sell': return t('afk.step_sell', { item: t(`item.${step.resource}`), n: step.n, price: step.price, coin: t(`item.${step.coin}`) });

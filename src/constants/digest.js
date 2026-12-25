@@ -80,4 +80,7 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'item.dropped': 5
 });
 
-module.exports = { DIGEST_HOURS, DIGEST, DEFAULT_TZ_BY_LANG, ALERT_CATEGORIES, DEFAULT_SETTINGS, HIGHLIGHT_WEIGHT };
+// «📖 Последние дела» слайма (GDD §8.3): сколько записей на экране.
+const DIARY = Object.freeze({ entries: 20 });
+
+module.exports = { DIARY, DIGEST_HOURS, DIGEST, DEFAULT_TZ_BY_LANG, ALERT_CATEGORIES, DEFAULT_SETTINGS, HIGHLIGHT_WEIGHT };

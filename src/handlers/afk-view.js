@@ -6,6 +6,7 @@ const inspirationSim = require('../sim/inspiration');
 
 const behaviorSim = require('../sim/behavior');
 const { RECIPES } = require('../constants/recipes');
+const { QUALITY_ICON } = require('../constants/items');
 const { escapeHtml } = require('../utils/html');
 
 /** Шаг сценария одной строкой. */
@@ -36,6 +37,10 @@ function stepText(t, step, targetsNames = {}) {
     return t('afk.step_hunt', { until, tactic: t(`afk.tactic_${step.tactic || 'counter'}`) });
   }
   if (step.type === 'eat') return t('afk.step_eat');
+  if (step.type === 'eat_store') {
+    const food = step.food === 'any' ? t('afk.eat_store_any', { n: step.slots }) : t(`item.${step.food}`);
+    return t('afk.step_eat_store', { food, quality: step.minQuality > 1 ? t('afk.eat_store_quality', { icon: QUALITY_ICON[step.minQuality] }) : '' });
+  }
   if (step.type === 'store') return t('afk.step_store', { what: step.resource === 'all' ? t('afk.all_but_food') : t(`item.${step.resource}`) });
   if (step.type === 'fetch') return t('afk.step_fetch', { item: t(`item.${step.resource}`), n: step.n });
   if (step.type === 'sell') return t('afk.step_sell', { item: t(`item.${step.resource}`), n: step.n, price: step.price, coin: t(`item.${step.coin}`) });

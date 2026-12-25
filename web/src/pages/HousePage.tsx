@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api, type Action, type BuildingView, type HouseSlime, type HouseView, type LandView, type Named, type Stack } from '../lib/api';
+import { api, type Action, type Bell, type BuildingView, type HouseSlime, type HouseView, type LandView, type Named, type Stack } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { actionErrorText, stackName } from '../lib/actions';
+import { actionErrorText, buildingName, stackName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
 import { useItemFilter } from '../components/ItemFilter';
 import { SlimeSummary } from '../components/SlimeSummary';
+import { SlimePicker } from '../components/SlimePicker';
 import { bonusText, durText } from '../lib/items';
 import { Timer } from '../components/Timer';
 import type { Params } from '../lib/i18n';
@@ -88,6 +89,7 @@ function HouseBlock({ m, action }: { m: HouseView; action: Act }) {
         {h.slimes.map((s) => <SlimeRow key={s.id} s={s} canEmoji={m.actions.some((a) => a.name === 'slime_emoji' && a.slimeId === s.id)} onEmoji={() => { setEmojiFor(emojiFor === s.id ? null : s.id); setEmojiPage(0); }} />)}
       </ul>
       {h.slimes.length > 1 && <SlimeSummary slimes={h.slimes} />}
+      {m.bell && <BellBlock b={m.bell} action={action} />}
       {emojiFor != null && (
         <div className="wizard">
           <p>{t('slimes.emoji_title', { name: h.slimes.find((s) => s.id === emojiFor)?.name ?? '' })}</p>
@@ -118,6 +120,38 @@ function HouseBlock({ m, action }: { m: HouseView; action: Act }) {
         </>
       )}
     </>
+  );
+}
+
+/** 🔔 Колокол (GDD §3.5.11): куда и кого созвать. */
+function BellBlock({ b, action }: { b: Bell; action: Act }) {
+  const { t, lang } = useLocale();
+  const able = b.slimes.filter((s) => !s.reason).map((s) => s.id);
+  const [point, setPoint] = useState(b.points[0]?.key ?? '');
+  const [picked, setPicked] = useState<number[]>(able);
+  const chosen = picked.filter((id) => able.includes(id));
+  const ring = () => action.act({ name: 'bell_ring', point, slimeIds: chosen });
+  return (
+    <details>
+      <summary>{t('bell.btn_open')}</summary>
+      <p className="muted">{t('bell.hint', { wait: b.wait, hours: b.hours })}</p>
+      <p>{t('bell.cost', { n: b.cost, coin: t(`item.${b.coin}`), have: b.have })}</p>
+      {b.readyAt ? <WithTimer k="bell.cooldown" endsAt={b.readyAt} /> : !b.points.length ? <p className="muted">{t('bell.no_points')}</p> : (
+        <>
+          <label>{t('bell.pick_point')}{' '}
+            <select value={point} onChange={(e) => setPoint(e.target.value)}>
+              {b.points.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.kind === 'manor' ? t('decree.btn_point_manor', { territory: pick(lang, p.territory), x: p.xy.x, y: p.xy.y }) : t('decree.btn_point_waypoint', { name: p.name || pick(lang, p.territory), x: p.xy.x, y: p.xy.y })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <SlimePicker picked={chosen} onChange={setPicked} rows={b.slimes.map((s) => ({ id: s.id, name: s.name, emoji: s.emoji, disabled: Boolean(s.reason), note: s.reason ? t(`bell.reason_${s.reason}`) : '' }))} />
+          <button type="button" className="btn action" disabled={action.pendingKey != null || !chosen.length} onClick={ring}>{t('bell.btn_ring', { n: chosen.length, cost: b.cost })}</button>
+        </>
+      )}
+    </details>
   );
 }
 
@@ -159,7 +193,7 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
                 {tr.buildings.map((b) => (
                   <li key={b.id} className={b.id === openId ? 'ready' : ''}>
                     <button type="button" className="link" onClick={() => onOpen(b.id)}>
-                      {t(`holdings.line_${b.status}`, { kind: t(`building.${b.kind}`), pct: b.pct ?? 0, where: where(t, b.steps), x: b.xy.x, y: b.xy.y })}{b.stalled ? t('holdings.stalled') : ''}
+                      {t(`holdings.line_${b.status}`, { kind: buildingName(t, b.kind, b.name), pct: b.pct ?? 0, where: where(t, b.steps), x: b.xy.x, y: b.xy.y })}{b.stalled ? t('holdings.stalled') : ''}
                     </button>
                     {(b.raiders ?? []).map((x, i) => (
                       <div key={`r${i}`} className="muted" data-testid="raider">
@@ -182,7 +216,7 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
       )}
       {(h.storages.length > 0 || h.coins.length > 0) && <h4>{t('holdings.storages')}</h4>}
       {h.storages.map((s) => (
-        <p key={s.id}><button type="button" className="link" onClick={() => onOpen(s.id)}>{t('holdings.storage_line', { kind: t(`building.${s.kind}`), n: s.types, max: s.max, x: s.xy.x, y: s.xy.y })}</button> · {where(t, s.steps)}</p>
+        <p key={s.id}><button type="button" className="link" onClick={() => onOpen(s.id)}>{t('holdings.storage_line', { kind: buildingName(t, s.kind, s.name), n: s.types, max: s.max, x: s.xy.x, y: s.xy.y })}</button> · {where(t, s.steps)}</p>
       ))}
       {h.coins.length > 0 && <p>{t('holdings.coins', { list: h.coins.map((c) => `${t(`item.${c.typeKey}`)} ×${c.quantity}`).join(', ') })}</p>}
     </>
@@ -287,6 +321,23 @@ function LandBlock({ m, land: l, action, openId, onOpen }: { m: HouseView; land:
 }
 
 // ── Карточка постройки ────────────────────────────────────────────────────────
+/** Своё название постройки (GDD §3.9.8): форма вместо текстового ввода бота. */
+function NameForm({ b, busy, onSave }: { b: BuildingView; busy: boolean; onSave: (name: string) => void }) {
+  const { t } = useLocale();
+  const [name, setName] = useState<string | null>(null);
+  if (name === null) return <p><button type="button" className="btn small" onClick={() => setName(b.name ?? '')}>{t('house.btn_name')}</button></p>;
+  return (
+    <>
+      <form className="wp-form" onSubmit={(e) => { e.preventDefault(); onSave(name); setName(null); }}>
+        <input value={name} autoFocus maxLength={b.nameMax} aria-label={t('web.building_name')} placeholder={t('web.building_name')} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="btn small" disabled={busy}>{t('web.building_name_save')}</button>
+        <button type="button" className="btn small" onClick={() => setName(null)}>{t('web.afk_cancel')}</button>
+      </form>
+      <p className="hint">{t('web.building_name_hint', { max: b.nameMax })}</p>
+    </>
+  );
+}
+
 export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: number | null; onClose: () => void }) {
   const { t, lang } = useLocale();
   const view = useQuery({ queryKey: ['building', id, slimeId], queryFn: () => api<BuildingView>(`/house/building/${id}${slimeId ? `?slime=${slimeId}` : ''}`) });
@@ -304,11 +355,12 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
   return (
     <div className="scenario building-card">
       <div className="scenario-head">
-        <h4>{b.status === 'site' ? t('land.site_title', { kind: t(`building.${b.kind}`), pct: b.site?.pct ?? 0 }) : t('house.building_title', { kind: t(`building.${b.kind}`), x: b.xy.x, y: b.xy.y })}</h4>
+        <h4>{b.status === 'site' ? t('land.site_title', { kind: t(`building.${b.kind}`), pct: b.site?.pct ?? 0 }) : t('house.building_title', { kind: buildingName(t, b.kind, b.name), x: b.xy.x, y: b.xy.y })}</h4>
         <button type="button" className="btn small" onClick={onClose}>{t('web.house_close')}</button>
       </div>
       <p>{t('land.owner_of', { whose: whose(t, b.own, b.houseName) })} · {pick(lang, b.territory.name)} · {where(t, b.steps)}</p>
       {b.status !== 'site' && <p>{t(`building.desc_${b.kind}`)}</p>}
+      {find('building_name') && <NameForm b={b} busy={busy} onSave={(name) => act({ name: 'building_name', id: b.id, newName: name })} />}
       {b.durability && <p>{t('house.durability', { dur: b.durability.value, max: b.durability.max })} · {b.upkeep ? t('house.upkeep', { list: costText(t, b.upkeep) }) : t('house.upkeep_none')}</p>}
       {b.status === 'neglected' && <p className="err">{t('house.neglected')}</p>}
       {b.hutUntil && <p><WithTimer k="house.hut_left" endsAt={b.hutUntil} /></p>}
@@ -342,6 +394,22 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
       {b.shelter && (
         <>
           <p>{t('house.occupants', { n: b.shelter.occupants, max: b.shelter.capacity })}{b.shelter.mine && <> · {b.shelter.mine.until ? <WithTimer k="house.my_room_until" endsAt={b.shelter.mine.until} /> : t('house.my_home')}</>}</p>
+          {b.shelter.residents.length > 0 && (
+            <>
+              <p>{t('web.residents')}:</p>
+              <ul className="items">
+                {b.shelter.residents.map((r) => {
+                  const ev = acts.find((a): a is Extract<Action, { name: 'evict' }> => a.name === 'evict' && a.residentId === r.id);
+                  return (
+                    <li key={`${r.id}:${r.guest}`}>
+                      {r.emoji ? `${r.emoji} ` : ''}{r.name}{r.guest ? ` — ${t('web.resident_guest')}` : r.until ? ` — ${t('web.resident_paid', { until: new Date(r.until).toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' }) })}` : ''}
+                      {ev && !r.guest && <> <button type="button" className="btn small" disabled={busy} onClick={() => { if (window.confirm(t('web.evict_confirm', { name: r.name }))) act(ev); }}>🚪 {t('web.evict')}</button></>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
           {b.shelter.rent && <p>{t(b.shelter.home ? 'house.manor_rent_price' : 'house.room_price', { price: b.shelter.rent.price, coin: t(`item.${b.shelter.rent.coin}`) })}</p>}
           <div className="refine">
             <ActionButtons actions={acts} only={['settle', 'rent']} onAct={act} pendingKey={action.pendingKey} />

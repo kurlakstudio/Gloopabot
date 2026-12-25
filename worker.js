@@ -19,6 +19,7 @@ const { createInspirationService } = require('./src/services/inspirationService'
 const worldService = require('./src/services/worldService');
 const landService = require('./src/services/landService');
 const jobService = require('./src/services/jobService');
+const decreeService = require('./src/services/decreeService');
 const houseService = require('./src/services/houseService');
 const settlementService = require('./src/services/settlementService');
 const questService = require('./src/services/questService');
@@ -70,6 +71,7 @@ async function main() {
       [houseService.UPKEEP_EVENT]: (db, event) => houseService.handleUpkeepEvent(db, event, systemClock.now()),
       [settlementService.TICK_EVENT]: (db, event) => settlementService.handleTickEvent(db, event, systemClock.now()),
       [landService.LAND_CHECK_EVENT]: (db, event) => landService.handleLandCheckEvent(db, event, systemClock.now()),
+      [decreeService.UPKEEP_EVENT]: (db, event) => decreeService.handleUpkeepEvent(db, event, systemClock.now()),
       [jobService.CHECK_EVENT]: (db, event) => jobService.handleCheckEvent(db, event, systemClock.now()),
       [worldService.SEASON_EVENT]: (db, event) => worldService.handleSeasonEvent(db, event, systemClock.now())
     }

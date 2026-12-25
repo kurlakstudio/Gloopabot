@@ -13,8 +13,9 @@ const decreeService = require('../services/decreeService');
 const coords = require('../sim/coords');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
-const { decreeName, decreeAbout, decreeProgress } = require('./decree-view');
+const { decreeName, decreeAbout, decreeProgress, decreeWho } = require('./decree-view');
 const { DECREES } = require('../constants/decrees');
+const treasury = require('../repositories/treasury');
 
 function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
@@ -38,6 +39,11 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     return house;
   }
 
+  /** «Издать — 10, поддерживать — 5 в сутки; в казне — N» (GDD §3.15.1). */
+  const costLine = async (ctx, house) => ctx.t('decree.cost', {
+    issue: DECREES.cost.issue, upkeep: DECREES.cost.upkeep, coin: ctx.t(`item.${DECREES.cost.coin}`), have: await treasury.count(database, house.id, DECREES.cost.coin)
+  });
+
   async function show(ctx, house) {
     const now = new Date();
     const d = await decreeService.activeDecree(database, house.id);
@@ -47,10 +53,11 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
       // Насколько род близок к цели; полное описание — по кнопке указа (GDD §3.15.4).
       const progress = decreeProgress(ctx, await decreeService.progressFor(database, house.id, d.kind));
       if (progress) lines.push(progress);
+      if (d.paidUntil) lines.push(ctx.t('decree.paid_until', { left: untilText(d.paidUntil, now), n: DECREES.cost.upkeep }));
     } else lines.push(ctx.t('decree.none'));
     const wait = await decreeService.nextIssueAt(database, house.id, now);
     if (wait) lines.push(ctx.t('decree.cooldown', { left: untilText(wait, now) }));
-    lines.push('', `<i>${ctx.t('decree.hint', { cells: DECREES.maxCells })}</i>`);
+    lines.push('', await costLine(ctx, house), '', `<i>${ctx.t('decree.hint', { cells: DECREES.maxCells })}</i>`);
     const kb = new InlineKeyboard();
     for (const kind of DECREES.kinds) {
       const mark = d?.kind === kind ? '✅ ' : '';
@@ -69,24 +76,29 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     const lines = [`📜 <b>${decreeName(ctx, kind)}</b>`];
     if (active) lines.push(ctx.t('decree.view_active'));
     lines.push('', decreeAbout(ctx, kind, await decreeService.progressFor(database, house.id, kind)));
+    lines.push('', ...decreeWho(ctx, await decreeService.previewFor(database, house.id, kind, now), active), '', await costLine(ctx, house));
     const wait = active ? null : await decreeService.nextIssueAt(database, house.id, now);
     if (wait) lines.push('', ctx.t('decree.cooldown', { left: untilText(wait, now) }));
     const kb = new InlineKeyboard();
     // Сбор: место выбирают при издании; действующий сбор можно перенести в другое место.
     if (kind === 'rally') kb.text(ctx.t('decree.btn_rally_pick'), 'dc:r').row();
-    else if (!active) kb.text(ctx.t('decree.btn_issue'), `dc:k:${kind}`).row();
+    else if (!active) kb.text(ctx.t('decree.btn_issue', { n: DECREES.cost.issue }), `dc:k:${kind}`).row();
     kb.text(ctx.t('common.back'), 'dc:o');
     return edit(ctx, lines.join('\n'), kb);
   }
 
   async function issue(ctx, house, kind, point = null) {
+    let joined = 0;
     try {
-      await database.transaction((db) => decreeService.issue(db, house.id, kind, { point }));
+      joined = await database.transaction(async (db) => {
+        await decreeService.issue(db, house.id, kind, { point });
+        return decreeService.joinFree(db, house.id, kind); // свободные — сразу, не ждут часа простоя (GDD §3.15.2)
+      });
     } catch (err) {
       if (!(err instanceof decreeService.DecreeError)) throw err;
-      return ctx.answerCallbackQuery({ text: ctx.t(`decree.error_${err.code}`), show_alert: true });
+      return ctx.answerCallbackQuery({ text: ctx.t(`decree.error_${err.code}`, { n: DECREES.cost.issue }), show_alert: true });
     }
-    await ctx.answerCallbackQuery(ctx.t('decree.issued', { name: decreeName(ctx, kind) }));
+    await ctx.answerCallbackQuery(ctx.t(joined ? 'decree.issued_joined' : 'decree.issued', { name: decreeName(ctx, kind), n: joined }));
     return show(ctx, house);
   }
 

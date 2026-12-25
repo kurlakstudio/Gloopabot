@@ -35,6 +35,9 @@ const autoplaySim = require('../sim/autoplay');
 const { isAuto } = autoplaySim;
 const bedSim = require('../sim/bed');
 const bedService = require('./bedService');
+const bellSim = require('../sim/bell');
+const bellService = require('./bellService');
+const { BELL } = require('../constants/bell');
 const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 const combatSim = require('../sim/combat');
 const { isPassable } = require('../sim/terrain');
@@ -223,10 +226,14 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const all = (await houseService.storagesHere(db, slime)).filter((b) => !houseService.storageOnly(b));
     if (all.length) {
       const counts = {};
+      const foods = []; // стопки еды — для «Поесть со склада» (GDD §3.5.3)
       for (const st of all) {
-        for (const i of await houseService.listStorage(db, st.id)) counts[i.type_key] = (counts[i.type_key] || 0) + i.quantity;
+        for (const i of await houseService.listStorage(db, st.id)) {
+          counts[i.type_key] = (counts[i.type_key] || 0) + i.quantity;
+          if (FOODS[i.type_key]) foods.push({ id: Number(i.id), type_key: i.type_key, quality: i.quality, quantity: i.quantity });
+        }
       }
-      out.storage = { id: all[0].id, counts };
+      out.storage = { id: all[0].id, counts, foods };
     }
     // На клетке может быть несколько построек (кварталы ратуши, шалаш, стройка улучшения).
     for (const b of await land.buildingsAt(db, slime.q, slime.r)) {
@@ -423,10 +430,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       here: await hereInfo(database, slime),
       shelter: await bedService.shelterForBed(database, slime, behavior.reactions, now),
       stock: await stockOf(database, slime, behavior),
+      call: await callFor(slime, now),
       work: await jobService.workPlan(database, slime.id, now),
       decree,
       now
     });
+    if (decision.arrived) await waitForCall(slime, now);
 
     // Повторы заметок — см. shouldNotify. Память о заметках живёт, пока слайм ходит кругами.
     let memory = notesOf(slime.afk_state, now);
@@ -452,11 +461,45 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         memory = remember(memory, note, now);
       }
       // Указ не начался — тоже пропуск на время, иначе слайм бился бы в него каждые 15 мин.
+      if (decision.bell) await players.setBellCall(database, slime.id, null); // пути нет — зов отменяется
       await players.setAfkState(database, slime.id, withDecreeSkip(withNotes(null, memory), slime.afk_state, { decreeFailed: Boolean(decision.decree) }, now));
       await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes)));
       return `failed:${err.code}`;
     }
     return a.type;
+  }
+
+  /** Действующий зов колокола (GDD §3.5.11); отстоял своё или не успел — зов снимается. */
+  async function callFor(slime, now) {
+    const call = bellSim.callOf(slime, now);
+    if (!call && slime.bell_until) await players.setBellCall(database, slime.id, null);
+    return call;
+  }
+
+  /** Пришёл на зов — час ожидания пошёл. */
+  const waitForCall = (slime, now) => players.setBellWait(database, slime.id, new Date(now.getTime() + BELL.waitMinutes * 60000));
+
+  /**
+   * Ударить в колокол (GDD §3.5.11). @returns {{ point, called: number, failed: number }} failed —
+   * слаймы без вдохновения, которым не проложить путь.
+   */
+  async function ringBell(houseId, pointKey, slimeIds) {
+    const res = await database.transaction((db) => bellService.ring(db, houseId, pointKey, slimeIds, clock.now()));
+    let failed = 0;
+    for (const id of res.walk) {
+      try {
+        await movement.startMove(id, { q: res.point.q, r: res.point.r });
+      } catch (err) {
+        if (!err.code) throw err;
+        failed += 1;
+      }
+    }
+    const called = res.called.length + res.walk.length - failed;
+    if (!called) { // никто не смог пойти — монеты и срок возвращаются
+      await database.transaction((db) => bellService.refund(db, houseId));
+      throw new bellService.BellError('nobody');
+    }
+    return { point: res.point, called, failed };
   }
 
   /** Указ для слайма, который он может выполнить сейчас ({kind, scenario, targets}|{kind, rally}), или null. */
@@ -478,7 +521,10 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     if (a.type === 'sleep') await activity.startSleep(slime.id);
     else if (a.type === 'gather') await activity.startGather(slime.id, a.resource);
     else if (a.type === 'craft') await activity.startCraft(slime.id, a.recipe);
-    else if (a.type === 'move' && a.toShelter) {
+    else if (a.type === 'eat_store') {
+      await activity.eatFromStorage(slime.id, a.itemId);
+      await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
+    } else if (a.type === 'move' && a.toShelter) {
       // Не дошёл до убежища (нет пути) — спать где стоит, а не стоять без сна.
       try {
         await movement.startMove(slime.id, a.to, { bed: {} }); // дошёл — сразу спит (GDD §3.5.8)
@@ -564,14 +610,16 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       monstersHere: !blocked[GAME.resource]
         && combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
     };
+    w.call = await callFor(slime, now); // колокол (GDD §3.5.11)
     w.work = await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
     if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr) => GATHERABLES.fish.terrains.includes(tr), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
     if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
     const decreePlan = await autoplayDecree(slime, state, { cell, inventory, counts, limits, blocked, reactions: w.reactions, now });
     w.decree = decreePlan?.action ? decreePlan : null;
     const decision = autoplaySim.decide(kind, w);
-    // На работе — прогулки от постройки, а не от места, где самоиграйка началась.
-    const nextState = { ...state, origin: decision.work ? { q: w.work.q, r: w.work.r } : origin };
+    if (decision.arrived) await waitForCall(slime, now);
+    // На работе — прогулки от постройки, по зову колокола — от места сбора, а не от места, где самоиграйка началась.
+    const nextState = { ...state, origin: decision.bell ? { q: w.call.q, r: w.call.r } : decision.work ? { q: w.work.q, r: w.work.r } : origin };
     if (decision.nextWanderAt) nextState.next_wander_at = decision.nextWanderAt;
     if (decision.lastNap !== undefined) nextState.last_nap = decision.lastNap;
     if (decision.braveAt) nextState.brave_at = decision.braveAt;
@@ -630,6 +678,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       else await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(a.minutes)));
     } catch (err) {
       if (!err.code) throw err;
+      if (decision.bell) await players.setBellCall(database, slime.id, null); // пути нет — зов отменяется
       if (decision.decree) {
         // Указ не начался — пропуск на время и сценарий указа заново.
         const skipped = withDecreeSkip(null, state, { decreeFailed: true }, now);
@@ -1119,7 +1168,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
   }
 
   return {
-    think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
+    ringBell, think, handleThinkEvent, setAfk, addPreset, toggleScenario, moveScenarioUp, deleteScenario,
     addStep, deleteStep, toggleRepeat, toggleSeason, setSeasons, setStockCondition, cycleStopHp, setStopHp, renameScenario, setReaction,
     cycleHpReaction, toggleToolReaction, toggleAttackedReaction, cycleBadFoodReaction, cycleSleepPlace, setHold,
     autoplayThink, autoplayTick, autoplayNews, handleAutoplayTick, sing, THINK_EVENT, AUTOPLAY_TICK

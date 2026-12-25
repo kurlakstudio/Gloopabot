@@ -109,7 +109,8 @@ async function slimesScreen(db, ctx, user, house, status, { page = null } = {}) 
     lines.push(ctx.t('slimes.next_inspired', { mark: status.notInspired.length ? '▫️' : '✅' }));
     if (status.notInspired.length) lines.push(ctx.t('slimes.next_missing', { names: status.notInspired.map(escapeHtml).join(', ') }));
   }
-  if (slimes.length > 1) kb.text(ctx.t('slimes.btn_summary'), 's:sum:where').row();
+  if (slimes.length > 1) kb.text(ctx.t('slimes.btn_summary'), 's:sum:where');
+  kb.text(ctx.t('bell.btn_open'), 'bl:o').row(); // колокол (GDD §3.5.11)
   if (!status.full) kb.text(ctx.t('slimes.btn_new'), 's:new');
   kb.text(ctx.t('slimes.btn_house_name'), 's:hn').row().text(ctx.t('common.back'), 'm:slime');
   return { text: lines.join('\n'), keyboard: kb };

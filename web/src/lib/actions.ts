@@ -49,6 +49,10 @@ export function actionLabel(t: T, a: Action): string {
     case 'scenario_delete': return t('afk.btn_delete');
     case 'scenario_rename': return t('web.afk_rename');
     case 'scenario_repeat': return t(a.repeat ? 'afk.btn_repeat_on' : 'afk.btn_repeat_off');
+    case 'scenario_share': return t('afk.btn_share');
+    case 'shared_apply': return t('afk.btn_shared_apply');
+    case 'shared_delete': return t('afk.btn_delete');
+    case 'bell_ring': return t('bell.btn_open');
     case 'step_add': return t('afk.btn_add_step');
     case 'step_delete': return t('afk.btn_del_step', { n: a.index + 1 });
     case 'house_rename': return t('slimes.btn_house_name');
@@ -67,6 +71,8 @@ export function actionLabel(t: T, a: Action): string {
     case 'storage_put': return `${stackName(t, a.typeKey, a.quality)} ×${a.quantity ?? a.max}`;
     case 'storage_put_all': return t(a.mode === 'nofood' ? 'house.btn_put_all_but_food' : 'house.btn_put_all');
     case 'settle': return t('house.btn_settle');
+    case 'evict': return `🚪 ${t('web.evict')}: ${a.residentName}`;
+    case 'building_name': return t('house.btn_name');
     case 'rent': return t('house.btn_rent', { price: a.price, coin: t(`item.${a.coin}`) });
     case 'room_price': return t('house.btn_price', { price: a.price ?? '' });
     case 'job_open': return t('job.btn_open');
@@ -144,6 +150,11 @@ export function actionLabel(t: T, a: Action): string {
   }
 }
 
+/** «🏰 Усадьба «Тихий угол»» — вид и своё название постройки (GDD §3.9.8). */
+export function buildingName(t: T, kind: string, name: string | null | undefined): string {
+  return name ? t('house.named', { kind: t(`building.${kind}`), name }) : t(`building.${kind}`);
+}
+
 /** Значки ходов боя — как у кнопок бота (pvp-view). */
 export const PVP_EMOJI: Record<string, string> = { melee: '💥', ranged: '💦', block: '🛡', flee: '🏃' };
 
@@ -186,9 +197,15 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'scenario_stop_hp': body.id = a.id; body.n = a.n; break;
     case 'scenario_seasons': body.id = a.id; body.seasons = a.seasons; break;
     case 'scenario_stock': body.id = a.id; body.item = a.item ?? null; body.op = a.op; body.n = a.n; break;
+    case 'scenario_share': body.id = a.id; body.replace = a.replace === true; break;
+    case 'shared_apply': body.id = a.id; body.slimeIds = a.slimeIds; break;
+    case 'shared_delete': body.id = a.id; break;
+    case 'bell_ring': body.point = a.point; body.slimeIds = a.slimeIds; break;
     case 'step_add': body.id = a.id; body.steps = a.steps; break;
     case 'step_delete': body.id = a.id; body.index = a.index; break;
     case 'reaction': body.key = a.key; body.value = a.value; break;
+    case 'evict': body.id = a.id; body.residentId = a.residentId; break;
+    case 'building_name': body.id = a.id; body.name = a.newName ?? ''; break;
     case 'house_rename': body.name = a.newName ?? ''; break;
     case 'slime_emoji': body.slimeId = a.slimeId; body.emoji = a.emoji ?? null; break;
     case 'slime_new': body.lang = a.lang; break;
@@ -311,7 +328,7 @@ export function actionErrorText(t: T, code: string, details: Record<string, unkn
     const missing = Array.isArray(details.missing) ? (details.missing as string[]).map((s) => t(`skill.${s}`)).join(', ') : undefined;
     return t(details.key, {
       max: details.max as number | undefined, min: details.min as number | undefined, missing, amount: details.amount as number | undefined,
-      name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined,
+      left: details.left as string | undefined, name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined,
       days: details.days as number | undefined, done: details.done as number | undefined, n: details.n as number | undefined,
       fee: details.fee as number | undefined, feeCoin: details.feeCoin ? t(`item.${String(details.feeCoin)}`) : undefined, seconds: details.seconds as number | undefined,
       milestone: details.milestone as number | undefined

@@ -17,6 +17,7 @@ const { remainingRoute } = require('../services/biomeMap');
 const mapScene = require('../services/mapScene');
 const world = require('../repositories/world');
 const players = require('../repositories/players');
+const { withRelations } = require('../repositories/relations');
 const items = require('../repositories/items');
 const land = require('../repositories/land');
 const waypoints = require('../services/waypointService');
@@ -157,7 +158,7 @@ async function gotoTargetsOf(db, slime, cell) {
   const spawn = await world.getSpawnCell(db);
   if (spawn) out.push({ key: 'start', kind: 'start', ...at(spawn) });
   for (const b of await waypoints.houseBuildings(db, slime.house_id)) {
-    out.push({ key: `b${b.id}`, kind: 'building', ...at(b), buildingKind: b.kind, status: b.status });
+    out.push({ key: `b${b.id}`, kind: 'building', ...at(b), name: b.name || null, buildingKind: b.kind, status: b.status });
   }
   for (const w of await waypoints.list(db, slime.house_id)) {
     out.push({ key: `m${w.id}`, kind: 'waypoint', ...at(w), name: w.name || null, terrain: w.terrain || null, territory: { ru: w.name_ru, en: w.name_en } });
@@ -249,7 +250,7 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
       buildings: here.filter((b) => b.status !== 'abandoned').map((b) => ({ id: b.id, kind: b.kind, status: b.status, houseId: b.house_id, own: b.house_id === slime.house_id }))
     },
     climate: climateOf(now),
-    nearby: nearby.map((s) => ({ id: s.id, name: s.name, houseId: s.house_id, houseName: s.house_name || null, own: s.house_id === slime.house_id })),
+    nearby: (await withRelations(db, slime.house_id, nearby)).map((s) => ({ id: s.id, relation: s.relation, name: s.name, houseId: s.house_id, houseName: s.house_name || null, own: s.house_id === slime.house_id })),
     arrows,
     overload: load.over,
     route: remainingRoute(slime.activity),

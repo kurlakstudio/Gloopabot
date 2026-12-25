@@ -16,12 +16,14 @@ const { gotoTargets, wayTo } = require('./goto-targets');
 const { starterExit } = require('../services/starterExitService');
 const WAYPOINT_NAME_MAX = require('../constants/waypoints').WAYPOINTS.nameMax;
 const { mainKeyboard } = require('../keyboards/main-keyboard');
-const { SECTION_BUILDERS } = require('./screens');
+const { SECTION_BUILDERS, slimeSwitcher } = require('./screens');
+const { diaryScreen } = require('./diary-view');
 const { ACTIVE_INDICATOR, SECTIONS } = require('../constants/menu');
 const tutorialService = require('../services/tutorialService');
 const { attachTutorial } = require('../middlewares/tutorial');
 const { can } = require('./screens');
 const hex = require('../sim/hex');
+const worldSim = require('../sim/world');
 const { remainingSteps } = require('../sim/movement');
 const { escapeHtml } = require('../utils/html');
 const { SLIME_NAME } = require('../constants/sim');
@@ -130,6 +132,20 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       return null;
     }
   }
+
+  // «📖 Последние дела» (GDD §8.3).
+  bot.callbackQuery('s:log', async (ctx) => {
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    await ctx.answerCallbackQuery();
+    const { text, keyboard } = await diaryScreen(database, ctx, slime, (kb) => slimeSwitcher(database, kb, ctx, slime, 's:log'));
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (notModified(err)) return undefined;
+      throw err;
+    }
+  });
 
   /** Совместимость: экран слайма (используется уведомлениями и ремеслом). */
   function showScreen(ctx, opts = {}) {
@@ -340,6 +356,12 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return out;
   }
 
+  /** «Графство «…» — держишь 7 из 12 территорий» (GDD §15.5); титулов нет — []. */
+  async function titleLines(ctx, slime) {
+    const list = biomePhoto?.titleLands ? await biomePhoto.titleLands(database, slime, ctx.lang) : [];
+    return list.map((x) => ctx.t('map.biome_title_land', { name: escapeHtml(x.name), held: x.held, total: x.total }));
+  }
+
   /**
    * Маршруты АФК рода словами (для незрячих): у каждого слайма — точки по порядку, что он там
    * делает и куда до неё идти от своего слайма.
@@ -362,6 +384,61 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     return out;
   }
 
+  // Карта района (GDD §15.5): 6 клеток вокруг слайма — территории, страны, свои постройки и слаймы.
+  // bm:z — она же со слоем «Звери»: где какой вид водится в этот сезон (GDD §15.6).
+  bot.callbackQuery(/^bm:(d|z)$/, async (ctx) => {
+    const beasts = ctx.match[1] === 'z';
+    await ctx.answerCallbackQuery();
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime) return ctx.reply(ctx.t('start.need_start'));
+    const cell = await world.getCellInfo(database, slime.q, slime.r);
+    const pick = (ru, en) => escapeHtml((ctx.lang === 'en' ? (en || ru) : (ru || en)) || '—');
+    const lines = [
+      ctx.t('map.area_title', { district: pick(cell?.district_ru, cell?.district_en) }),
+      ctx.t('map.biome_where', {
+        name: escapeHtml(slime.name), region: pick(cell?.region_ru, cell?.region_en),
+        district: pick(cell?.district_ru, cell?.district_en), territory: pick(cell?.territory_ru, cell?.territory_en)
+      }),
+      ...(await routeLine(ctx, slime))
+    ];
+    if (beasts) {
+      const list = biomePhoto?.beastsAround ? await biomePhoto.beastsAround(database, slime) : [];
+      lines.push('', ctx.t(list.length ? 'map.area_beasts' : 'map.area_beasts_none', { season: ctx.t(`season.${worldSim.seasonAt(new Date()).key}`) }),
+        ...list.map((x) => ctx.t(x.rare ? 'map.area_beast_rare' : 'map.area_beast', { name: ctx.t(`monster.${x.key}`), way: bearing(ctx.t, slime, x) })));
+    }
+    // Незрячим, а без картинки — всем: территории вокруг словами.
+    const words = async () => {
+      if (beasts) return [];
+      const list = biomePhoto?.territoriesAround ? await biomePhoto.territoriesAround(database, slime, ctx.lang) : [];
+      return ['', ctx.t('map.area_around'), ...list.map((x) => ctx.t('map.area_territory', {
+        name: escapeHtml(x.name), way: bearing(ctx.t, slime, x),
+        owner: x.own ? ctx.t('map.area_owner_own') : x.realm ? ctx.t('map.area_owner', { name: escapeHtml(x.realm) }) : ctx.t('map.area_owner_none')
+      }))];
+    };
+    const keyboard = new InlineKeyboard();
+    if (can(ctx, 'goto')) keyboard.text(ctx.t('slime.btn_goto'), 's:goto');
+    keyboard.text(ctx.t(beasts ? 'map.btn_lands' : 'map.btn_beasts'), beasts ? 'bm:d' : 'bm:z').row()
+      .text(ctx.t('map.btn_biome'), 'bm:o').row()
+      .text(ctx.t('common.back'), 'm:map').text(ctx.t('slime.btn_refresh'), beasts ? 'bm:z' : 'bm:d');
+    if (biomePhoto?.area && !ctx.accessible) {
+      const titled = !beasts && (await titleLines(ctx, slime)).length > 0;
+      const text = [...lines, '', ctx.t(beasts ? 'map.area_beasts_hint' : 'map.area_hint'), ...(titled ? [ctx.t('map.biome_title_hint')] : [])].join('\n');
+      const sent = await showPhotoScreen(ctx, beasts ? biomePhoto.beasts : biomePhoto.area, slime, { text, keyboard, edit: true });
+      if (sent !== null) return sent;
+    }
+    const text = [...lines, ...(await words())].join('\n');
+    if (ctx.callbackQuery.message?.photo) {
+      await deleteCurrent(ctx);
+      return ctx.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    }
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
+    } catch (err) {
+      if (notModified(err)) return undefined;
+      throw err;
+    }
+  });
+
   // Карта биома (GDD §15.5): весь биом и метка слайма; «Назад» — на экран «Карта».
   bot.callbackQuery('bm:o', async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -372,6 +449,7 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
     const pick = (ru, en) => escapeHtml((lang === 'en' ? (en || ru) : (ru || en)) || '—');
     const biome = biomePhoto ? await biomePhoto.biomeName(database, lang) : '';
     const afkRoutes = biomePhoto?.afkRoutes ? await biomePhoto.afkRoutes(database, slime) : [];
+    const titleLand = ctx.accessible ? [] : await titleLines(ctx, slime);
     const text = [
       ctx.t('map.biome_title', { biome: escapeHtml(biome || '—') }),
       ctx.t('map.biome_where', {
@@ -382,9 +460,10 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       }),
       ...(await routeLine(ctx, slime)),
       ...(ctx.accessible
-        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime)), ...(await afkRouteLines(ctx, slime, afkRoutes))]
+        ? [...(await biomeWords(ctx, slime)), ...(await realmLines(ctx, slime)), ...(await titleLines(ctx, slime)), ...(await afkRouteLines(ctx, slime, afkRoutes))]
         : [...(await houseLine(ctx, slime)), '', ctx.t('map.biome_starter'),
           ...((biomePhoto?.realms && (await biomePhoto.realms(database, slime, lang)).length) ? [ctx.t('map.biome_realms')] : []),
+          ...(titleLand.length ? [...titleLand, ctx.t('map.biome_title_hint')] : []),
           ...(afkRoutes.length ? [ctx.t('map.biome_afk')] : []),
           ctx.t('map.biome_hint')])
     ].join('\n');

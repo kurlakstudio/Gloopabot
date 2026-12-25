@@ -12,6 +12,7 @@ const combatSim = require('./combat');
 const hex = require('./hex');
 const worldSim = require('./world');
 const { bedAction } = require('./bed');
+const bellSim = require('./bell');
 const { AFK, LIMITS, DEFAULT_REACTIONS, BAD_FOOD } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES, INVENTORY } = require('../constants/recipes');
@@ -280,6 +281,17 @@ function evalStep(step, i, state, w) {
     return food ? { action: { type: 'eat', itemId: food.id } } : { done: true };
   }
 
+  // «Поесть со склада» (GDD §3.5.3): прямо со своего склада на клетке, по порции за раз.
+  if (step.type === 'eat_store') {
+    if (!w.here?.storage) return { fail: 'no_storage' };
+    const any = step.food === 'any';
+    if (started >= (any ? step.slots : 1)) return { done: true };
+    if (any && needs.activeSlots(w.foodSlots, w.now).length >= step.slots) return { done: true };
+    const foods = (w.here.storage.foods || []).filter((i) => (any || i.type_key === step.food) && (i.quality ?? 3) >= step.minQuality);
+    const food = bestFood(foods, w.foodSlots, w.now, w.reactions);
+    return food ? { action: { type: 'eat_store', itemId: food.id } } : { done: true };
+  }
+
   return { fail: 'unknown_step' };
 }
 
@@ -291,6 +303,7 @@ function evalStep(step, i, state, w) {
  *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть,
  *   limits — лимиты сумки, shelter {q,r}|null — убежище,
  *   here { storage: {counts}|null, market: {money}|null, site: {id, hasStock}|null } — что на клетке,
+ *   call {q, r, waitUntil}|null — зов колокола (GDD §3.5.11),
  *   work {q, r, left}|null — должность слайма (GDD §3.14.6),
  *   decree {kind, scenario}|{kind, rally:{q,r}}|null — указ правителя, который слайм может выполнить
  *   (GDD §3.15); сценарий указа собирает сервис указов, его клетки «Идти» — в targets;
@@ -328,6 +341,12 @@ function decide(w) {
   if (needsFirst && needs.activeSlots(w.foodSlots, w.now).length < 3) {
     const food = bestFood(w.inventory, w.foodSlots, w.now, behavior.reactions);
     if (food) return { action: { type: 'eat', itemId: food.id }, state, note };
+  }
+
+  // 3¼. Колокол (GDD §3.5.11): идёт на зов и ждёт там; потом сценарий начнётся заново.
+  if (needsFirst && w.call) {
+    const c = bellSim.callAction(w.call, w, w.now);
+    return { action: c.action, state: null, note, bell: true, arrived: Boolean(c.arrived) };
   }
 
   // 3½. Работа (GDD §3.14.6): потребность, как сон и еда — до сценариев. Сценарий начнётся

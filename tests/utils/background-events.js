@@ -13,10 +13,11 @@ const { END_EVENT: AUCTION_END } = require('../../src/services/auctionService');
 const { TICK_EVENT: WAR_TICK } = require('../../src/services/warService');
 const { TICK_EVENT: SETTLEMENT_TICK } = require('../../src/services/settlementService');
 const { CHECK_EVENT: JOBS_CHECK } = require('../../src/services/jobService');
+const { UPKEEP_EVENT: DECREE_UPKEEP } = require('../../src/services/decreeService');
 
 const noop = async () => 'done';
 const BACKGROUND_NOOP = Object.freeze({
-  [DIGEST_EVENT]: noop, [END_EVENT]: noop, [WARN_EVENT]: noop, [SEASON_EVENT]: noop, [EXPIRE_EVENT]: noop, [LAND_CHECK_EVENT]: noop, [UPKEEP_EVENT]: noop, [questService.EXPIRE_EVENT]: noop, [PVP_TURN]: noop, [AUCTION_END]: noop, [WAR_TICK]: noop, [SETTLEMENT_TICK]: noop, [JOBS_CHECK]: noop
+  [DIGEST_EVENT]: noop, [END_EVENT]: noop, [WARN_EVENT]: noop, [SEASON_EVENT]: noop, [EXPIRE_EVENT]: noop, [LAND_CHECK_EVENT]: noop, [UPKEEP_EVENT]: noop, [questService.EXPIRE_EVENT]: noop, [PVP_TURN]: noop, [AUCTION_END]: noop, [WAR_TICK]: noop, [SETTLEMENT_TICK]: noop, [JOBS_CHECK]: noop, [DECREE_UPKEEP]: noop
 });
 
 module.exports = { BACKGROUND_NOOP };

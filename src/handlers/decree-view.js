@@ -4,6 +4,8 @@
 
 const decreeService = require('../services/decreeService');
 const coords = require('../sim/coords');
+const { slimeLabel } = require('../sim/slime-tag');
+const { escapeHtml } = require('../utils/html');
 const { DECREES } = require('../constants/decrees');
 
 /** «🏗 Стройка» — название указа со значком. */
@@ -43,6 +45,25 @@ function decreeAbout(ctx, kind, progress = null) {
   return lines.join('\n');
 }
 
+/**
+ * Кто пойдёт по указу и кто нет (GDD §3.15.4); list — decreeService.previewFor. Указ уже действует
+ * (active) — свободные подключатся, как обычно, через час простоя.
+ */
+function decreeWho(ctx, list, active = false) {
+  const label = ({ slime }) => escapeHtml(slimeLabel(slime));
+  const lines = [ctx.t('decree.who_title')];
+  const statusOf = (x) => (active && x.status === 'join' ? 'later' : x.status);
+  for (const status of ['go', 'join', 'later']) {
+    const who = list.filter((x) => statusOf(x) === status);
+    if (who.length) lines.push(ctx.t(`decree.who_${status}`, { n: who.length, list: who.map(label).join(', ') }));
+  }
+  const skip = new Map();
+  for (const x of list.filter((y) => y.status === 'skip')) skip.set(x.reason, [...(skip.get(x.reason) || []), label(x)]);
+  if (skip.size) lines.push(ctx.t('decree.who_skip', { n: list.filter((x) => x.status === 'skip').length }));
+  for (const [reason, names] of skip) lines.push(ctx.t('decree.who_skip_line', { reason: ctx.t(`decree.reason_${reason}`), list: names.join(', ') }));
+  return lines;
+}
+
 /** «Сейчас: еды на складах — 40/100» и т. п. (progress — decreeService.progressFor); нечего — null. */
 function decreeProgress(ctx, progress) {
   if (progress?.goal && 'food' in progress) return ctx.t('decree.progress_food', { n: progress.food, goal: progress.goal });
@@ -55,4 +76,4 @@ function decreeProgress(ctx, progress) {
   return null;
 }
 
-module.exports = { decreeLine, decreeLineOf, decreeName, decreeAbout, decreeProgress };
+module.exports = { decreeLine, decreeLineOf, decreeName, decreeAbout, decreeProgress, decreeWho };

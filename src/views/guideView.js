@@ -10,7 +10,8 @@ const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH, UPKEEP } = requir
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
-const { AFK, BED, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
+const { BELL } = require('../constants/bell');
+const { AFK, BED, SHARED_SCENARIOS_MAX, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { INSPIRATION, NEXT_SLIME } = require('../constants/inspiration');
 const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp');
@@ -70,6 +71,7 @@ const SECTIONS = Object.freeze({
     scBase: LIMITS.scenarios.base, scMax: LIMITS.scenarios.max, stBase: LIMITS.steps.base, stMax: LIMITS.steps.max,
     recheck: AFK.idleRecheckMinutes, note: AFK.noteRepeatHours, round: AFK.roundMinutes, hpLow: DEFAULT_REACTIONS.hpLow.threshold,
     sleep: AFK.sleepAtFatigue, idle: AUTOPLAY.idleMinutes, wander: AUTOPLAY.wanderMinutes, radius: AUTOPLAY.radius,
+    shared: SHARED_SCENARIOS_MAX, bellCost: BELL.cost.amount, bellHours: BELL.cooldownHours, bellWait: BELL.waitMinutes,
     scName: SCENARIO_NAME_MAX, holdIdle: AUTOPLAY.holdIdleMinutes
   }),
   // Характеры самоиграйки (GDD §3.5.7): числа — из TEMPERAMENTS.
@@ -116,7 +118,7 @@ const SECTIONS = Object.freeze({
   realm: (t) => ({
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
     holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
-    decreeCells: DECREES.maxCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
+    decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, decreeCells: DECREES.maxCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes })

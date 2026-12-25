@@ -5,6 +5,7 @@
 // транзакции вызывающего.
 
 const coords = require('../sim/coords');
+const hex = require('../sim/hex');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
 const land = require('../repositories/land');
@@ -27,7 +28,7 @@ const DAY = 24 * HOUR;
 class HouseError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // no_storage | full | only_kind | no_item | no_room | not_here | no_access | capacity | no_coins | season | field_empty | field_full | no_seed | already_watered
+    this.code = code; // no_storage | full | only_kind | no_item | no_room | not_here | no_access | capacity | no_coins | season | field_empty | field_full | no_seed | already_watered | bad_name | not_resident | paid_guest
     this.details = details;
   }
 }
@@ -366,6 +367,77 @@ async function occupants(db, buildingId, now) {
   return rows[0].n;
 }
 
+/**
+ * Кто живёт в постройке (GDD §3.5.1): жильцы (свои — бессрочно, гости за плату — до срока) и
+ * слаймы рода, занявшие место на один сон (guest). Свои — первыми.
+ */
+async function residents(db, buildingId, now) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.name, s.emoji, s.house_id, h.name AS house_name, r.paid_until, r.guest
+       FROM (SELECT slime_id, paid_until, false AS guest FROM shelters WHERE building_id = $1 AND (paid_until IS NULL OR paid_until > $2)
+             UNION ALL
+             SELECT id, NULL, true FROM slimes WHERE activity->>'type' = 'sleep' AND activity->>'guest' = $1::text) r
+       JOIN slimes s ON s.id = r.slime_id JOIN houses h ON h.id = s.house_id
+      ORDER BY r.guest, r.paid_until NULLS FIRST, s.id`,
+    [buildingId, now]
+  );
+  return rows.map((r) => ({
+    id: Number(r.id), name: r.name, emoji: r.emoji || null, houseId: Number(r.house_id), houseName: r.house_name || null,
+    until: r.paid_until ? new Date(r.paid_until).toISOString() : null, guest: r.guest
+  }));
+}
+
+/**
+ * Выселить своего слайма из постройки рода (GDD §3.5.1) — издалека. Снявшего комнату за плату — нельзя
+ * до конца оплаченного срока. Спит прямо сейчас — досыпает гостем: место занято, пока не проснётся.
+ */
+async function evict(db, owner, buildingId, slimeId, now) {
+  const b = await land.getBuilding(db, buildingId, { forUpdate: true });
+  if (!b || Number(b.house_id) !== Number(owner.house_id)) throw new HouseError('no_access');
+  const { rows: [r] } = await db.query('SELECT paid_until FROM shelters WHERE slime_id = $1 AND building_id = $2 FOR UPDATE', [slimeId, b.id]);
+  if (!r) throw new HouseError('not_resident');
+  if (r.paid_until && new Date(r.paid_until) > now) throw new HouseError('paid_guest');
+  await db.query('DELETE FROM shelters WHERE slime_id = $1', [slimeId]);
+  await db.query(
+    `UPDATE slimes SET activity = activity || jsonb_build_object('guest', $2::bigint)
+      WHERE id = $1 AND activity->>'type' = 'sleep' AND (activity->>'shelter')::boolean AND q = $3 AND r = $4`,
+    [slimeId, b.id, b.q, b.r]
+  );
+}
+
+/**
+ * Убежища слайма (GDD §3.5.8): все жилые постройки рода и своё снятое место, ближние первыми.
+ * mine — «ночует здесь»; residents — кто живёт.
+ */
+async function sheltersFor(db, slime, now) {
+  const own = await activeShelter(db, slime.id, now);
+  const { rows } = await db.query(
+    `SELECT * FROM buildings WHERE upgrade_of IS NULL AND status = 'active'
+       AND ((house_id = $1 AND kind = ANY($2::text[])) OR id = $3)`,
+    [slime.house_id, HOME_KINDS, own?.building_id ?? null]
+  );
+  const out = [];
+  for (const b of rows) {
+    out.push({
+      id: Number(b.id), kind: b.kind, name: Number(b.house_id) === Number(slime.house_id) ? b.name || null : null, q: Number(b.q), r: Number(b.r),
+      steps: hex.distance(slime, b), capacity: BUILDINGS[b.kind].shelter.capacity, occupants: await occupants(db, b.id, now),
+      mine: Number(own?.building_id) === Number(b.id), residents: await residents(db, b.id, now)
+    });
+  }
+  return out.sort((a, b) => a.steps - b.steps || a.id - b.id);
+}
+
+/** Своё название постройки (GDD §3.9.8); пустая строка или null — убрать. @returns {string|null} */
+async function renameBuilding(db, slime, buildingId, text) {
+  const b = await land.getBuilding(db, buildingId, { forUpdate: true });
+  if (!b || ['ruined', 'cancelled', 'abandoned'].includes(b.status)) throw new HouseError('no_item');
+  if (Number(b.house_id) !== Number(slime.house_id)) throw new HouseError('no_access');
+  const name = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if ([...name].length > LAND.nameMax) throw new HouseError('bad_name', { max: LAND.nameMax });
+  await db.query('UPDATE buildings SET name = $2 WHERE id = $1', [b.id, name || null]);
+  return name || null;
+}
+
 /** Убежища рода, где свои живут бесплатно: усадьба, (старый) дом рода, шалаш. */
 const HOME_KINDS = Object.freeze(['manor', 'house_home', 'hut']);
 /** Убежища, где чужие снимают комнату за плату владельцу. */
@@ -514,6 +586,6 @@ async function handleUpkeepEvent(db, event, now) {
 module.exports = {
   storageSlots, dropItem, slimesAtStorage,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
-  shelterOf, shelterActive, activeShelter, occupants, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
+  shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

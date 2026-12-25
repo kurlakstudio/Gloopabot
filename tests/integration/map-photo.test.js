@@ -148,6 +148,44 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(info[cell.territory_id].counts).toBeTruthy();
   });
 
+  test('цвета слаймов из БД: посторонний, союзник, преступник, враг в войне, своя страна (K4)', async () => {
+    const { withRelations } = require('../../src/repositories/relations');
+    const me = await slimeOf(3001);
+    const other = await slimeOf(3002);
+    const of = async (houseId, s) => (await withRelations(database, houseId, [s]))[0].relation;
+    const brief = { id: other.id, house_id: other.house_id };
+    expect(await of(me.house_id, me)).toBe('own');
+    expect(await of(me.house_id, brief)).toBe('stranger');
+    const pair = [me.house_id, other.house_id].sort((a, b) => a - b);
+    await database.query('INSERT INTO alliances (a_house_id, b_house_id) VALUES ($1, $2)', pair);
+    expect(await of(me.house_id, brief)).toBe('ally');
+    await database.query("INSERT INTO outlaws (slime_id, until) VALUES ($1, now() + interval '1 day')", [other.id]);
+    expect(await of(me.house_id, brief)).toBe('enemy');
+    await database.query("UPDATE outlaws SET until = now() - interval '1 minute' WHERE slime_id = $1", [other.id]); // метка истекла
+    expect(await of(me.house_id, brief)).toBe('ally');
+    await database.query('DELETE FROM outlaws WHERE slime_id = $1', [other.id]);
+
+    const { rows: [t] } = await database.query('SELECT id FROM territories LIMIT 1');
+    const { rows: [war] } = await database.query(
+      `INSERT INTO wars (attacker_house_id, defender_house_id, casus, target_territory_id, last_presence_at, started_at)
+       VALUES ($1, $2, 'title', $3, now(), now()) RETURNING id`, [me.house_id, other.house_id, t.id]);
+    await database.query("INSERT INTO war_participants (war_id, house_id, side, role) VALUES ($1, $2, 'attacker', 'main'), ($1, $3, 'defender', 'main')",
+      [war.id, me.house_id, other.house_id]);
+    expect(await of(me.house_id, brief)).toBe('enemy');
+    expect(await of(other.house_id, { id: me.id, house_id: me.house_id })).toBe('enemy');
+    const scene = await mapPhoto.sceneFor(database, me, 'ru');
+    const assets = scene.tiles.flatMap((x) => x.objects).filter((o) => o.type === 'slime').map((o) => o.asset);
+    expect(assets).toEqual(expect.arrayContaining([`slimes/own_${me.temperament}`, 'slimes/enemy']));
+    await database.query("UPDATE wars SET status = 'ended' WHERE id = $1", [war.id]);
+    await database.query('DELETE FROM alliances WHERE a_house_id = $1 AND b_house_id = $2', pair);
+    expect(await of(me.house_id, brief)).toBe('stranger');
+    await database.query('UPDATE houses SET liege_house_id = $1 WHERE id = $2', [me.house_id, other.house_id]);
+    expect(await of(me.house_id, brief)).toBe('ally');
+    await database.query('UPDATE houses SET liege_house_id = NULL WHERE id = $1', [other.house_id]);
+    await database.query('DELETE FROM war_participants WHERE war_id = $1', [war.id]);
+    await database.query('DELETE FROM wars WHERE id = $1', [war.id]);
+  });
+
   test('сцена из БД: остров — 19 клеток, за ним — клетки фона-карты', async () => {
     const me = await slimeOf(3001);
     const scene = await mapPhoto.sceneFor(database, me, 'ru');
@@ -357,7 +395,112 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(caption).toContain(`Род на карте: постройки — ${n(['active', 'neglected'])}, стройки — ${n(['site'])}, слаймы — 0`);
   });
 
-  test('карта биома: маршруты АФК рода — точки «Идти», дела у них, путь по клеткам; чужой род не виден', async () => {
+  test('карта района: кнопка на «Карте», своя картинка и кеш, словами для незрячих — чья земля вокруг (K2)', async () => {
+    const me = await slimeOf(3001);
+    const ctx = createCtx(3001);
+    ctx.under({ photo: [{ file_id: 'map' }] });
+    await bot.sendCallback(ctx, 'bm:d');
+    const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
+    const cell = await world.getCellInfo(database, me.q, me.r);
+    expect(e[0] === 'editMedia' ? e[2].caption : e[1]).toContain(`<b>${cell.district_ru}</b> — карта района`);
+    const service = createBiomeMapService();
+    const biome = await service.render(database, me, 'ru');
+    if (biome) {
+      const shot = await service.area.get(database, me, 'ru');
+      expect(shot.signature).not.toBe(biome.signature);
+      service.area.remember(shot.signature, { photo: [{ file_id: 'area' }] });
+      expect(await service.area.get(database, me, 'ru')).toMatchObject({ media: 'area', cached: true });
+      expect((await service.get(database, me, 'ru')).cached).toBe(false);
+    }
+    const around = await service.territoriesAround(database, me, 'ru');
+    expect(around[0]).toMatchObject({ name: cell.territory_ru, steps: 0 });
+    expect(around.every((x) => x.steps <= 6)).toBe(true);
+    const a11y = createCtx(3001);
+    a11y.accessible = true;
+    a11y.under({ text: 'map' });
+    await bot.sendCallback(a11y, 'bm:d');
+    const text = a11y.out.log.filter((x) => x[0] === 'editText' || x[0] === 'reply').pop()[1];
+    expect(text).toContain('Территории вокруг');
+    expect(text).toContain(`• ${cell.territory_ru} — `);
+  });
+
+  test('слой «Звери»: своя картинка, ближайшая клетка каждого вида; свой город без зверей, чужой не выдаётся (K3)', async () => {
+    const combatSim = require('../../src/sim/combat');
+    const me = await slimeOf(3001);
+    const service = createBiomeMapService();
+    const list = await service.beastsAround(database, me);
+    const { rows } = await database.query(`SELECT c.q, c.r, c.terrain, t.is_starter_zone AS starter, g.key AS region_key
+      FROM cells c JOIN territories t ON t.id = c.territory_id JOIN districts d ON d.id = t.district_id JOIN regions g ON g.id = d.region_id`);
+    const hexSim = require('../../src/sim/hex');
+    const expected = {};
+    for (const c of rows) {
+      const steps = hexSim.distance(me, c);
+      if (steps > 6) continue;
+      for (const k of combatSim.monstersAt({ terrain: c.terrain, isStarterZone: c.starter, regionKey: c.region_key, now: new Date() })) expected[k] = Math.min(expected[k] ?? 99, steps);
+    }
+    expect(Object.keys(expected).length).toBeGreaterThan(0);
+    expect(Object.fromEntries(list.map((x) => [x.key, x.steps]))).toEqual(expected);
+    const lands = await service.area.get(database, me, 'ru');
+    if (lands) expect((await service.beasts.get(database, me, 'ru')).signature).not.toBe(lands.signature);
+
+    // Ратуша на ближайшей клетке вида: своя — зверей там нет, чужая — ареал прежний.
+    const first = list[0];
+    const { rows: [cell] } = await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [first.q, first.r]);
+    const { rows: [other] } = await database.query('SELECT id FROM houses WHERE id <> $1 LIMIT 1', [me.house_id]);
+    const hall = async (houseId) => Number((await database.query(
+      "INSERT INTO buildings (territory_id, q, r, kind, house_id, status) VALUES ($1, $2, $3, 'town_hall', $4, 'active') RETURNING id",
+      [cell.territory_id, first.q, first.r, houseId])).rows[0].id);
+    const at = async () => (await service.beastsAround(database, me)).find((x) => x.key === first.key);
+    let id = await hall(other.id);
+    expect(await at()).toMatchObject({ q: first.q, r: first.r });
+    await database.query('DELETE FROM buildings WHERE id = $1', [id]);
+    id = await hall(me.house_id);
+    const moved = await at();
+    expect(moved && moved.q === first.q && moved.r === first.r).toBeFalsy();
+    await database.query('DELETE FROM buildings WHERE id = $1', [id]);
+
+    for (const accessible of [false, true]) {
+      const ctx = createCtx(3001);
+      ctx.accessible = accessible;
+      ctx.under(accessible ? { text: 'map' } : { photo: [{ file_id: 'map' }] });
+      await bot.sendCallback(ctx, 'bm:z');
+      const e = ctx.out.log.filter((x) => ['editMedia', 'editText', 'reply'].includes(x[0])).pop();
+      const text = e[0] === 'editMedia' ? e[2].caption : e[1];
+      expect(text).toContain('Кто водится рядом');
+      expect(text).not.toContain('Территории вокруг');
+      if (e[0] === 'editMedia') expect(e[2].reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toContain('bm:d'); // обратно к слою земель
+    }
+  });
+
+  test('карта биома: земли титула — «держишь N из M» в подписи, на картинке и словами (K5)', async () => {
+    const me = await slimeOf(3001);
+    const { rows: terr } = await database.query(`SELECT t.id, t.district_id, t.owner_house_id FROM territories t
+      WHERE NOT t.is_starter_zone AND t.district_id = (SELECT district_id FROM territories WHERE NOT is_starter_zone GROUP BY district_id HAVING count(*) >= 3 ORDER BY district_id LIMIT 1) ORDER BY t.id`);
+    const service = createBiomeMapService();
+    const before = (await service.render(database, me, 'ru'))?.signature;
+    await database.query("INSERT INTO titles (kind, unit_id, house_id, since) VALUES ('county', $1, $2, now())", [terr[0].district_id, me.house_id]);
+    await database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [terr[0].id, me.house_id]);
+    try {
+      const [land] = await service.titleLands(database, me, 'ru');
+      expect(land).toMatchObject({ kind: 'county', total: terr.length });
+      expect(land.held).toBeGreaterThanOrEqual(1);
+      const line = translate('ru', 'map.biome_title_land', { name: land.name, held: land.held, total: land.total });
+      for (const accessible of [false, true]) {
+        const ctx = createCtx(3001);
+        ctx.accessible = accessible;
+        ctx.under(accessible ? { text: 'map' } : { photo: [{ file_id: 'map' }] });
+        await bot.sendCallback(ctx, 'bm:o');
+        const e = ctx.out.log.filter((x) => ['editMedia', 'editText', 'reply'].includes(x[0])).pop();
+        expect([e[1], e[2]?.caption].filter((x) => typeof x === 'string').join('\n')).toContain(line);
+      }
+      if (before) expect((await service.render(database, me, 'ru')).signature).not.toBe(before);
+    } finally {
+      await database.query('DELETE FROM titles WHERE house_id = $1', [me.house_id]);
+      await database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [terr[0].id, terr[0].owner_house_id]);
+    }
+  });
+
+  test('карта биома: маршрут АФК выбранного слайма — точки «Идти», дела у них, путь по клеткам; других слаймов не видно', async () => {
     const me = await slimeOf(3001);
     const other = await slimeOf(3002);
     const { rows: [terr] } = await database.query('SELECT id FROM territories WHERE NOT is_starter_zone ORDER BY id LIMIT 1');
@@ -371,7 +514,8 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     try {
       const service = createBiomeMapService();
       const routes = await service.afkRoutes(database, await slimeOf(3001));
-      expect(routes).toHaveLength(1);   // только свой род
+      expect(routes).toHaveLength(1);
+      expect(await service.afkRoutes(database, { ...(await slimeOf(3001)), afk: false })).toEqual([]); // выбран не он — маршрута нет (K1)
       const [r] = routes;
       const center = await world.getTerritoryCenterCell(database, terr.id);
       const spawn = await world.getSpawnCell(database);

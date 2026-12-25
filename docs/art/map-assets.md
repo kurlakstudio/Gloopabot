@@ -344,9 +344,10 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 
 | key | Что | Сюжет (en) |
 |---|---|---|
-| `self` | свой слайм (центр картинки) | a cute glossy translucent mint-green slime blob with big friendly eyes and a highlight, happy |
-| `house` | слаймы своего рода | the same cute slime blob, soft blue color |
-| `other` | чужие слаймы | the same cute slime blob, warm orange color |
+| `own_<характер>`, `ally`, `stranger`, `enemy` | свои по характеру; своя страна и союзники; посторонние; враги (GDD §15.5) | не генерируются: их собирает `node scripts/build-slime-sprites.js` перекраской портретов сайта, `self` и `other` |
+| `self` | исходник для `ally` | a cute glossy translucent mint-green slime blob with big friendly eyes and a highlight, happy |
+| `house` | запасная картинка своего слайма | the same cute slime blob, soft blue color |
+| `other` | исходник для `stranger` и `enemy` | the same cute slime blob, warm orange color |
 | `_outlaw.png` (наложение) | метка «преступник» | overlay only: a small red bandit mask over the eyes of a slime, transparent elsewhere, same framing |
 
 Под своим слаймом код рисует светящееся кольцо. Если чужих на клетке больше трёх, видны три

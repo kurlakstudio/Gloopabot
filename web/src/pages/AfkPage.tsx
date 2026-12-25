@@ -1,3 +1,4 @@
+import { Html } from '../components/Html';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type AfkScenario, type AfkView } from '../lib/api';
@@ -7,6 +8,8 @@ import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
 import { StepWizard } from '../components/StepWizard';
+import { SlimePicker } from '../components/SlimePicker';
+import { actionErrorText } from '../lib/actions';
 import { Timer } from '../components/Timer';
 
 type Act = ReturnType<typeof useAction>;
@@ -26,6 +29,9 @@ export function AfkPage() {
   const insp = m.inspiration!;
   const inspText = insp.mode === 'test' ? t('afk.inspiration_test') : insp.mode === 'none' ? t('afk.inspiration_none') : null;
   const active = m.scenarios!.find((s) => s.current);
+  // Заготовки без освоенного навыка — отдельно, под «Ещё не открыто» (GDD §3.5.6).
+  const lockedPresets = m.presets!.filter((p) => p.missing.length);
+  const presetName = (key: string, resource?: string | null) => (resource ? t('afk.preset_forage_res', { resource: t(`item.${resource}`) }) : t(`afk.preset_${key}`));
   return (
     <>
       <p>{t(m.afk ? 'afk.status_on' : 'afk.status_off')}</p>
@@ -38,14 +44,21 @@ export function AfkPage() {
       {m.scenarios!.map((sc) => <ScenarioCard key={sc.id} sc={sc} m={m} action={action} />)}
       {has('scenario_add') && (
         <div className="action-grid">
-          {m.actions.filter((a): a is Extract<Action, { name: 'scenario_add' }> => a.name === 'scenario_add').map((a) => {
-            const preset = m.presets!.find((p) => p.key === a.preset);
-            const ok = !preset || !preset.missing.length;
-            const label = a.preset === null ? t('web.afk_scenario_new') : `${ok ? '✅' : '🔒'} ${a.resource ? t('afk.preset_forage_res', { resource: t(`item.${a.resource}`) }) : t(`afk.preset_${a.preset}`)}`;
+          {m.actions.filter((a): a is Extract<Action, { name: 'scenario_add' }> => a.name === 'scenario_add' && !lockedPresets.some((p) => p.key === a.preset)).map((a) => {
+            const label = a.preset === null ? t('web.afk_scenario_new') : `✅ ${presetName(a.preset, a.resource)}`;
             return <button key={a.preset ?? 'own'} type="button" className="btn action" disabled={action.pendingKey != null} onClick={() => action.act({ ...a, lang })}>{label}</button>;
           })}
         </div>
       )}
+      {has('scenario_add') && lockedPresets.length > 0 && (
+        <details>
+          <summary>{t('web.presets_locked', { n: lockedPresets.length })}</summary>
+          <ul className="items">
+            {lockedPresets.map((p) => <li key={p.key}><Html text={t('afk.preset_locked_line', { name: presetName(p.key, p.resource), skills: p.missing.map((s) => t(`skill.${s}`)).join(', ') })} /></li>)}
+          </ul>
+        </details>
+      )}
+      {m.shared && <SharedBlock m={m} action={action} />}
       <p className="hint">{t('afk.hint')}</p>
       <p className="muted">{m.mastered!.length ? t('afk.mastered_list', { list: m.mastered!.map((s) => t(`skill.${s}`)).join(', ') }) : t('afk.mastered_none')}</p>
 
@@ -63,6 +76,11 @@ function ScenarioCard({ sc, m, action }: { sc: AfkScenario; m: AfkView; action: 
   const for_ = (name: Action['name']) => m.actions.find((a) => a.name === name && 'id' in a && a.id === sc.id);
   const mark = sc.missing.length ? t('afk.mark_locked', { skills: sc.missing.map((s) => t(`skill.${s}`)).join(', ') }) : sc.enabled ? '✅' : '⏸';
   const busy = action.pendingKey != null;
+  // Общий сценарий с таким именем уже есть — спросить, заменить ли (GDD §3.5.10).
+  const share = () => {
+    const replace = Boolean(m.shared?.list.some((x) => x.name === sc.name));
+    if (!replace || window.confirm(t('afk.shared_replace_confirm', { name: sc.name }))) action.act({ name: 'scenario_share', id: sc.id, replace });
+  };
   const seasons = sc.seasons ?? ch.seasons;
   const toggleSeason = (s: string) => {
     const next = seasons.includes(s) ? seasons.filter((x) => x !== s) : [...seasons, s];
@@ -81,6 +99,7 @@ function ScenarioCard({ sc, m, action }: { sc: AfkScenario; m: AfkView; action: 
           {for_('scenario_toggle') && <button type="button" className="btn small" disabled={busy} onClick={() => action.act({ name: 'scenario_toggle', id: sc.id })}>{t(sc.enabled ? 'afk.btn_disable' : 'afk.btn_enable')}</button>}
           {for_('scenario_up') && <button type="button" className="btn small" disabled={busy} onClick={() => action.act({ name: 'scenario_up', id: sc.id })}>{t('afk.btn_up')}</button>}
           {for_('scenario_rename') && <button type="button" className="btn small" onClick={() => setRenaming(sc.name)}>{t('web.afk_rename')}</button>}
+          {for_('scenario_share') && <button type="button" className="btn small" disabled={busy} onClick={share}>{t('afk.btn_share')}</button>}
           {for_('scenario_delete') && <button type="button" className="btn small danger" disabled={busy} onClick={() => { if (window.confirm(t('afk.delete_confirm'))) action.act({ name: 'scenario_delete', id: sc.id }); }}>{t('afk.btn_delete')}</button>}
         </span>
       </div>
@@ -126,6 +145,44 @@ function ScenarioCard({ sc, m, action }: { sc: AfkScenario; m: AfkView; action: 
         )}
       </div>
     </div>
+  );
+}
+
+/** 📚 Сценарии рода (GDD §3.5.10): раздать копии слаймам, удалить. */
+function SharedBlock({ m, action }: { m: AfkView; action: Act }) {
+  const { t, lang } = useLocale();
+  const [open, setOpen] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number[]>([]);
+  const busy = action.pendingKey != null;
+  const { list, max } = m.shared!;
+  return (
+    <>
+      <h3>{t('afk.btn_shared')} ({list.length}/{max})</h3>
+      <p className="muted">{t('afk.shared_hint')}</p>
+      {list.map((sc) => (
+        <div key={sc.id} className="scenario">
+          <div className="scenario-head">
+            <h4>📚 {sc.name}</h4>
+            <span className="wp-btns">
+              <button type="button" className="btn small" onClick={() => { setOpen(open === sc.id ? null : sc.id); setPicked([]); }}>{t('afk.btn_shared_apply')}</button>
+              <button type="button" className="btn small danger" disabled={busy} onClick={() => { if (window.confirm(t('afk.shared_delete_confirm'))) action.act({ name: 'shared_delete', id: sc.id }); }}>{t('afk.btn_delete')}</button>
+            </span>
+          </div>
+          <ol className="steps">{sc.steps.map((s, i) => <li key={i}><span>{stepText(t, lang, s)}</span></li>)}</ol>
+          {open === sc.id && (
+            <>
+              <SlimePicker picked={picked} onChange={setPicked} rows={sc.slimes.map((s) => ({
+                id: s.id, name: s.name, emoji: s.emoji, disabled: s.status === 'limit' || s.status === 'steps',
+                note: [s.status === 'replace' && t('afk.shared_note_replace'), (s.status === 'limit' || s.status === 'steps') && t(`afk.shared_skip_${s.status}`, { max: s.max ?? 0 }),
+                  s.missing.length > 0 && t('afk.shared_note_locked', { skills: s.missing.map((k) => t(`skill.${k}`)).join(', ') })].filter(Boolean).join('; ')
+              }))} />
+              <button type="button" className="btn action" disabled={busy || !picked.length} onClick={() => { action.act({ name: 'shared_apply', id: sc.id, slimeIds: picked }); setOpen(null); }}>{t('afk.btn_shared_go', { n: picked.length })}</button>
+            </>
+          )}
+        </div>
+      ))}
+      {action.error && <p className="err" role="alert">{actionErrorText(t, action.error.code, action.error.details)}</p>}
+    </>
   );
 }
 

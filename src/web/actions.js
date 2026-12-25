@@ -18,6 +18,9 @@ const { MovementError } = require('../services/movementService');
 const waypoints = require('../services/waypointService');
 const { starterExit } = require('../services/starterExitService');
 const { AfkError } = require('../services/afkService');
+const { untilText } = require('../handlers/screens');
+const { BellError } = require('../services/bellService');
+const sharedScenarios = require('../services/sharedScenarioService');
 const { validateSteps, StepError } = require('../sim/behaviorSteps');
 const { PRESETS } = require('../constants/afk');
 const { ITEM_TYPES } = require('../constants/items');
@@ -79,6 +82,7 @@ const FEATURE_OF = Object.freeze({
   step: 'map_move', move: 'map_move', goto: 'goto', waypoint_add: 'waypoints', waypoint_remove: 'waypoints', waypoint_rename: 'waypoints',
   afk_on: 'afk_on', scenario_add: 'scenarios', scenario_toggle: 'scenarios', scenario_up: 'scenarios', scenario_delete: 'scenarios',
   scenario_rename: 'scenarios', scenario_repeat: 'scenarios', step_add: 'scenarios', step_delete: 'scenarios',
+  scenario_share: 'slimes', shared_apply: 'slimes', shared_delete: 'slimes', bell_ring: 'slimes',
   scenario_stop_hp: 'scenario_extras', scenario_seasons: 'scenario_extras', scenario_stock: 'scenario_extras', reaction: 'reactions', hold: 'hold',
   house_rename: 'slimes', slime_emoji: 'slimes', slime_new: 'slimes',
   site_new: 'land', site_deliver: 'land', site_cancel: 'land', build: 'land', land_access: 'land', land_pk: 'land',
@@ -92,7 +96,7 @@ const FEATURE_OF = Object.freeze({
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
-  hunt: 'hunt', raid: 'bosses', demolish: 'land',
+  hunt: 'hunt', raid: 'bosses', demolish: 'land', evict: 'holdings', building_name: 'holdings',
   book_literacy: 'books', book_read: 'books', book_copy: 'books', book_write: 'books',
   inspiration_activate: 'inspiration', inspiration_auto: 'inspiration', inspiration_seen: 'inspiration',
   digest_now: 'digest', notify_freq: 'notify', notify_category: 'notify', notify_dnd: 'notify', notify_dnd_hours: 'notify', notify_tz: 'notify'
@@ -112,6 +116,12 @@ function id(v, name) {
   const n = Number(v);
   if (!Number.isInteger(n) || n <= 0) throw new ActionError('bad_request', { param: name }, 400);
   return n;
+}
+
+/** Список id (слаймы рода): до 100. */
+function idList(v, name) {
+  if (!Array.isArray(v) || !v.length || v.length > 100) throw new ActionError('bad_request', { param: name }, 400);
+  return v.map((x) => id(x, name));
 }
 
 function int(v, name) {
@@ -246,6 +256,15 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       }
       return afk.addStep(slime.id, scenarioId(body), steps).then(() => ({ added: steps.length }));
     },
+    // Общие сценарии рода (GDD §3.5.10).
+    scenario_share: (slime, body) => database.transaction((db) => sharedScenarios.save(db, slime, scenarioId(body), { replace: body.replace === true })),
+    shared_apply: (slime, body) => database.transaction((db) => sharedScenarios.apply(db, slime.house_id, id(body.id, 'id'), idList(body.slimeIds, 'slimeIds'))),
+    shared_delete: async (slime, body) => { await sharedScenarios.remove(database, slime.house_id, id(body.id, 'id')); return { removed: true }; },
+    // Колокол (GDD §3.5.11).
+    bell_ring: async (slime, body) => {
+      const { called, failed } = await afk.ringBell(slime.house_id, str(body.point, 'point'), idList(body.slimeIds, 'slimeIds'));
+      return { called, failed };
+    },
     step_delete: (slime, body) => afk.deleteStep(slime.id, scenarioId(body), int(body.index, 'index')),
     reaction: (slime, body) => {
       if (!['hpLow', 'toolBroken', 'attacked', 'badFood', 'sleepPlace'].includes(body.key)) throw new ActionError('bad_request', { param: 'key' }, 400);
@@ -347,6 +366,9 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       });
     },
     settle: (slime, body) => database.transaction(async (db) => { await houseService.settleHome(db, slime, id(body.id, 'id'), new Date()); return { settled: true }; }),
+    // Выселить своего и назвать постройку — издалека (GDD §3.5.1, §3.9.8).
+    evict: (slime, body) => database.transaction(async (db) => { await houseService.evict(db, slime, id(body.id, 'id'), id(body.residentId, 'residentId'), new Date()); return { evicted: true }; }),
+    building_name: (slime, body) => database.transaction(async (db) => ({ name: await houseService.renameBuilding(db, slime, id(body.id, 'id'), typeof body.name === 'string' ? body.name : null) })),
     rent: (slime, body) => database.transaction(async (db) => ({ until: (await houseService.rentRoom(db, slime, id(body.id, 'id'), new Date())).toISOString() })),
     room_price: (slime, body) => {
       const coin = str(body.coin, 'coin');
@@ -664,6 +686,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       if (err instanceof ActivityError) throw new ActionError(err.code, err.details?.theory != null ? { ...err.details, theory: MILESTONES[err.details.theory] ?? '—' } : err.details);
       if (err instanceof MovementError) throw new ActionError(err.code, {}, 409, `move.error_${err.code}`);
       if (err instanceof waypoints.WaypointError) throw new ActionError(err.code, err.details, 409, `slime.wp_error_${err.code}`);
+      if (err instanceof BellError) throw new ActionError(err.code, { ...err.details, left: err.details.readyAt ? untilText(err.details.readyAt) : undefined }, 409, `bell.error_${err.code}`);
       if (err instanceof AfkError) throw new ActionError(err.code, err.details, 409, `afk.error_${err.code}`);
       if (err instanceof landService.LandError) throw new ActionError(err.code, err.details, 409, `land.error_${err.code}`);
       if (err instanceof houseService.HouseError) throw new ActionError(err.code, err.details, 409, `house.error_${err.code}`);

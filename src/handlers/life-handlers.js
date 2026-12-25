@@ -59,8 +59,8 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     }
   }
 
-  // Добыть ресурс: из раздела «Дела» (a:g) или «Ещё раз» из уведомления (a:ga). В обоих случаях
-  // нажатое сообщение сразу превращается в «Дела» с новым занятием — обратная связь на месте.
+  // Добыть ресурс: из раздела «Дела» (a:g) — экран обновляется на месте; «Ещё раз» из уведомления
+  // (a:ga) — «Дела» новым сообщением, шутка остаётся (middlewares/slime-tag.js, GDD §8.1.3).
   bot.callbackQuery(/^a:(g|ga):([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const ok = await run(ctx, () => activity.startGather(slime.id, ctx.match[2]), 'action.started');
     if (ok) await showSection(ctx, 'work', { edit: true });

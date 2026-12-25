@@ -7,6 +7,8 @@
 
 const coords = require('../sim/coords');
 const neighbourhood = require('../repositories/neighbourhood');
+const { withRelations } = require('../repositories/relations');
+const { DOTS } = require('../sim/relation');
 const worldRepo = require('../repositories/world');
 const hex = require('../sim/hex');
 const worldSim = require('../sim/world');
@@ -51,9 +53,21 @@ function sectorOf(center, cell) {
 async function loadAround(db, slime, radius = 2) {
   const cells = await neighbourhood.listCellsAround(db, slime.q, slime.r, radius);
   const buildings = await neighbourhood.listBuildingsAround(db, slime.q, slime.r, radius);
-  const slimes = (await neighbourhood.listSlimesAround(db, slime.q, slime.r, radius)).filter((s) => s.id !== slime.id);
+  const slimes = await withRelations(db, slime.house_id, (await neighbourhood.listSlimesAround(db, slime.q, slime.r, radius)).filter((s) => s.id !== slime.id));
   const info = await neighbourhood.territoriesInfo(db, cells.map((c) => c.territory_id));
   return { cells, buildings, slimes, info };
+}
+
+/** «Ягоды — мало, ≈40 из 120»; кончился или не сезон — без числа (GDD §3.6.1). */
+function reserveText(t, resource, r, inSeason = true) {
+  const level = inSeason ? worldSim.reserveLevel(r.amount, r.max) : 'out_of_season';
+  const params = { resource: t(`item.${resource}`), level: t(`world.level_${level}`), n: worldSim.approxReserve(r.amount), max: r.max };
+  return t(level === 'depleted' || level === 'out_of_season' ? 'world.reserve_item' : 'world.reserve_item_n', params);
+}
+
+/** «⚠️ Ягоды на исходе (≈8 из 120): кончатся — проснётся Терновый великан». */
+function reserveLow(t, resource, r) {
+  return t('world.reserve_low', { resource: t(`item.${resource}`), n: worldSim.approxReserve(r.amount), max: r.max, boss: t(`monster.${worldSim.raidBossFor(resource, false).key}`) });
 }
 
 /** Ресурсы клетки словами с уровнем запаса территории. */
@@ -65,7 +79,7 @@ function resourcesText(t, cell, info, now) {
     if (!fx.inSeason(res)) { parts.push(`${t(`item.${res}`)} — ${t('world.level_out_of_season')}`); continue; }
     const max = tInfo ? worldSim.reserveMax(res, tInfo.counts) : 0;
     const r = tInfo?.reserves.find((x) => x.resource === res) || { amount: max, max };
-    parts.push(max ? `${t(`item.${res}`)} — ${t(`world.level_${worldSim.reserveLevel(r.amount, r.max)}`)}` : t(`item.${res}`));
+    parts.push(max ? reserveText(t, res, r) : t(`item.${res}`));
   }
   return parts;
 }
@@ -89,11 +103,11 @@ function thingsAt(t, q, r, data, self) {
     out.push(`🏠 ${t(`building.${b.kind}`)}${state ? ` (${state})` : ''}, ${whose}`);
   }
   const here = data.slimes.filter((s) => s.q === q && s.r === r);
-  const ours = here.filter((s) => s.house_id === self.house_id).length;
-  const theirs = here.length - ours;
   const outlaws = here.filter((s) => s.outlaw).length;
-  if (ours) out.push(`🟢 ${t('a11y.slimes_ours', { n: ours })}`);
-  if (theirs) out.push(`🔵 ${t('a11y.slimes_theirs', { n: theirs })}`);
+  for (const rel of ['own', 'ally', 'stranger', 'enemy']) {
+    const n = here.filter((s) => s.relation === rel).length;
+    if (n) out.push(`${DOTS[rel]} ${t(`a11y.slimes_${rel}`, { n })}`);
+  }
   if (outlaws) out.push(`☠️ ${t('a11y.outlaws', { n: outlaws })}`);
   return out;
 }
@@ -169,4 +183,4 @@ function bearing(t, from, to) {
   return t('a11y.bearing', { dir: t(`a11y.dirw_${dir}`), n: steps });
 }
 
-module.exports = { describeNeighbourhood, bearing, sectorOf, CLOCKWISE };
+module.exports = { describeNeighbourhood, reserveText, reserveLow, bearing, sectorOf, CLOCKWISE };

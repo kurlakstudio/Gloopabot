@@ -13,6 +13,7 @@ const { createAfkService } = require('../../src/services/afkService');
 const { createScheduler } = require('../../src/worker/scheduler');
 const { ensurePlayer } = require('../../src/services/playerService');
 const decreeService = require('../../src/services/decreeService');
+const treasury = require('../../src/repositories/treasury');
 const { DECREES } = require('../../src/constants/decrees');
 const houseService = require('../../src/services/houseService');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
@@ -106,6 +107,7 @@ describeDb('указы правителя (PostgreSQL)', () => {
     await database.transaction((db) => require('../../src/services/tutorialService').skip(db, nextUser));
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, t.clay.q, t.clay.r]);
     await database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [t.id, slime.house_id]);
+    await treasury.add(database, slime.house_id, 'coin_copper', 100); // указы платные (GDD §3.15.1)
     for (const skill of mastered) {
       await items.saveSkill(database, slime.id, skill, { practice: 5, manual_successes: 5, mastered_at: clock.now() }, clock.now());
     }

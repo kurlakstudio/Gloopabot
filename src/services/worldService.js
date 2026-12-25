@@ -42,7 +42,7 @@ async function takeFromReserve(db, cell, resource, quantity, now) {
   const left = r.amount - taken;
   if (left > 0 || r.amount === 0) {
     if (taken) await reserves.setReserve(db, cell.territory_id, resource, left);
-    return { taken, depleted: r.amount === 0, boss: null };
+    return { taken, depleted: r.amount === 0, boss: null, left, max: Number(r.max) };
   }
   await reserves.setReserve(db, cell.territory_id, resource, 0, { depletedAt: now });
   const def = worldSim.raidBossFor(resource, cell.is_starter_zone);

@@ -326,7 +326,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(m.scene.tint).toMatch(/^#[0-9a-f]{6}$/);
       const self = m.scene.objects.filter((o) => o.self);
       expect(self).toHaveLength(1);
-      expect(self[0]).toMatchObject({ type: 'slime', h: expect.any(Number), sprite: expect.stringMatching(/^\/api\/map\/sprite\?t=slime&a=slimes%2Fself/) });
+      expect(self[0]).toMatchObject({ type: 'slime', h: expect.any(Number), sprite: expect.stringMatching(/^\/api\/map\/sprite\?t=slime&a=slimes%2Fown_[a-z]+/) });
       expect(self[0].sprite).toMatch(/&v=/);
       expect(self[0].shadow).toContain('p=shadow');
       expect((await get('/api/map/image?lang=ru&layer=sky')).status).toBe(400);
@@ -436,7 +436,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
     test('карта биома: JSON с названием и адресом, картинка; гостю — биом и картинка без cookie', async () => {
       const b = await get('/api/map/biome?lang=ru');
       expect(b.status).toBe(200);
-      expect(b.body).toMatchObject({ biome: { ru: expect.any(String) }, where: { territory: { ru: expect.any(String) } }, realms: [], afkRoutes: [] });
+      expect(b.body).toMatchObject({ biome: { ru: expect.any(String) }, where: { territory: { ru: expect.any(String) } }, realms: [], titles: [], afkRoutes: [] });
       const guest = await request(app).get('/api/guest/biome?lang=en');
       expect(guest.status).toBe(200);
       expect(guest.body.biome.en).toBeTruthy();
@@ -481,6 +481,19 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       scId = added.body.result.id;
       let m = (await get('/api/afk')).body;
       expect(m.scenarios[0]).toMatchObject({ id: scId, name: '🧺 Собирать: 🫐 Ягоды', enabled: false, steps: [{ type: 'gather', resource: 'berries', locked: false }], repeat: true, missing: [] });
+      // Общие сценарии рода (GDD §3.5.10): сохранить, имя занято, раздать, удалить.
+      expect(m.actions).toContainEqual({ name: 'scenario_share', id: scId });
+      const kept = (await post('scenario_share', { id: scId })).body.result;
+      expect((await post('scenario_share', { id: scId })).body).toMatchObject({ error: 'shared_name', key: 'afk.error_shared_name' });
+      expect((await post('scenario_share', { id: scId, replace: true })).body.result).toEqual({ id: kept.id, replaced: true });
+      m = (await get('/api/afk')).body;
+      expect(m.shared).toMatchObject({ max: 10, list: [{ id: kept.id, steps: [{ type: 'gather' }], slimes: [{ id: slime.id, status: 'replace' }] }] });
+      expect((await post('shared_apply', { id: kept.id, slimeIds: [slime.id] })).body.result).toEqual({ applied: 1, locked: 0, skipped: 0 });
+      expect((await post('shared_delete', { id: kept.id })).body.ok).toBe(true);
+      m = (await get('/api/afk')).body;
+      expect(m.shared.list).toEqual([]);
+      scId = m.scenarios[0].id; // копия — новый сценарий, уже включённый
+      expect((await post('scenario_toggle', { id: scId })).body.result).toEqual({ enabled: false });
       expect((await post('scenario_toggle', { id: scId })).body.result).toEqual({ enabled: true });
       expect((await post('afk_on')).body.ok).toBe(true);
       m = (await get('/api/afk')).body;
@@ -567,7 +580,10 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(m.land).toMatchObject({ starterZone: true, owner: null, can: { hut: true, manor: false, building: false, access: false }, kinds: [], hutAsk: null });
       expect(m.land.exit).toMatchObject({ xy: { x: expect.any(Number) } });
       const names = m.actions.map((a) => a.name);
-      expect(names).toEqual(expect.arrayContaining(['house_rename', 'slime_emoji', 'slime_new', 'site_new', 'goto']));
+      expect(names).toEqual(expect.arrayContaining(['house_rename', 'slime_emoji', 'slime_new', 'site_new', 'goto', 'bell_ring']));
+      expect(m.bell).toMatchObject({ cost: 5, coin: 'coin_copper', hours: 12, wait: 60, readyAt: null, points: [], slimes: [{ id: slime.id, reason: null }] });
+      expect((await post('bell_ring', { point: 'm1', slimeIds: [slime.id] })).body).toMatchObject({ error: 'no_point', key: 'bell.error_no_point' });
+      expect((await post('bell_ring', { point: 'm1', slimeIds: 'x' })).status).toBe(400);
       expect(names).not.toContain('land_access');
       expect(m.actions.find((a) => a.name === 'site_new')).toMatchObject({ kind: 'hut', cost: { herbs: 30 }, ask: false });
     });
@@ -594,11 +610,11 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(m.land.can.hut).toBe(false);
       let b = (await get(`/api/house/building/${hutId}`)).body;
       expect(b).toMatchObject({ kind: 'hut', status: 'site', own: true, here: true, site: { pct: 0, builder: 0, need: [{ type: 'herbs', used: 0, stock: 0, total: 30, have: 30 }] }, storage: null, jobPost: null });
-      expect(b.actions.map((a) => a.name)).toEqual(['site_deliver', 'site_cancel']);
+      expect(b.actions.map((a) => a.name)).toEqual(['building_name', 'site_deliver', 'site_cancel']);
       expect((await post('site_deliver', { id: hutId, type: 'herbs', quantity: 10 })).body.result).toEqual({ moved: { herbs: 10 } });
       b = (await get(`/api/house/building/${hutId}`)).body;
       expect(b.site.need[0]).toMatchObject({ stock: 10, have: 20 });
-      expect(b.actions.map((a) => a.name)).toEqual(['site_deliver', 'build', 'site_cancel']);
+      expect(b.actions.map((a) => a.name)).toEqual(['building_name', 'site_deliver', 'build', 'site_cancel']);
       expect((await post('build', { id: hutId })).body.ok).toBe(true);
       expect((await players.getSlime(database, slime.id)).activity.type).toBe('build');
       await post('stop');
@@ -1095,14 +1111,17 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
         if (!c.seen) {
           expect(c.resources).toBeUndefined();
           expect(c.monsters).toBeUndefined();
-        }
+          expect(Array.isArray(c.habitat)).toBe(true); // ареал — знание справочника (GDD §15.6, K3)
+        } else expect(c.habitat).toBeUndefined();
       }
+      expect(w.cells.some((c) => c.habitat?.length)).toBe(true);
       const ids = w.slimes.map((x) => x.id);
       expect(ids).toContain(slime.id);
       expect(ids).toContain(near.id);
       expect(ids).not.toContain(far.id);
       expect(w.buildings.map((b) => b.id)).not.toContain(farBuilding);
-      expect(w.slimes.find((x) => x.id === near.id)).toMatchObject({ own: false, name: near.name });
+      expect(w.slimes.find((x) => x.id === near.id)).toMatchObject({ own: false, name: near.name, relation: 'stranger', temperament: null });
+      expect(w.slimes.find((x) => x.id === slime.id)).toMatchObject({ relation: 'own', temperament: expect.any(String) });
       expect(Object.keys(w.territories).length).toBeGreaterThan(0);
     });
 

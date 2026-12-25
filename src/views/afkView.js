@@ -15,15 +15,16 @@ const waypoints = require('../services/waypointService');
 const knowledgeService = require('../services/knowledgeService');
 const { questTitle } = require('../handlers/quest-view');
 const { translate } = require('../locales');
-const { PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, BED } = require('../constants/afk');
+const { PRESETS, SHARED_SCENARIOS_MAX, STEP_CHOICES, STOCK_CHOICES, TACTICS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, BED } = require('../constants/afk');
 const { sleepPlace } = require('../sim/bed');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
 const { MARKET } = require('../constants/buildings');
 const { SETTLEMENT } = require('../constants/settlement');
-const { TRADE_GOODS } = require('../sim/behaviorSteps');
+const { TRADE_GOODS, STORE_FOODS } = require('../sim/behaviorSteps');
 const { gotoTargetsOf } = require('./mapView');
+const sharedScenarios = require('../services/sharedScenarioService');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore } = require('./common');
 
 /** Навыки, нужные шагам каждого вида мастера (как typeSkills в afk-handlers). */
@@ -97,6 +98,21 @@ function scenarioView(sc, index, names, mastered, afkState) {
   };
 }
 
+/** Общие сценарии рода (GDD §3.5.10): шаги и кому подойдут. */
+async function sharedOf(db, houseId) {
+  const list = await sharedScenarios.list(db, houseId);
+  const names = await goTargetNames(db, list, houseId);
+  const fits = await sharedScenarios.previewAll(db, houseId, list);
+  return {
+    max: SHARED_SCENARIOS_MAX,
+    list: list.map((sc) => ({
+      id: sc.id, name: sc.name, repeat: Boolean(sc.refine?.repeat),
+      steps: sc.steps.map((s) => ({ ...stepView(s, names, new Set()), locked: false })),
+      slimes: fits.get(sc.id).map((x) => ({ id: Number(x.slime.id), name: x.slime.name, emoji: x.slime.emoji || null, status: x.status, max: x.max ?? null, missing: x.missing }))
+    }))
+  };
+}
+
 /** Справочники мастера шага: списки и варианты — те же, что у кнопок бота. */
 async function editorOf(db, slime, cell, mastered) {
   const goTargets = await gotoTargetsOf(db, slime, cell);
@@ -126,6 +142,7 @@ async function editorOf(db, slime, cell, mastered) {
     gatherables: Object.keys(GATHERABLES).map((resource) => ({ resource, skill: GATHERABLES[resource].skill, mastered: mastered.has(GATHERABLES[resource].skill) })),
     recipes: Object.keys(RECIPES).map((key) => ({ key, output: RECIPES[key].output, quantity: RECIPES[key].quantity || 1, skill: RECIPES[key].skill, cooking: RECIPES[key].skill === 'cooking', mastered: mastered.has(RECIPES[key].skill) })),
     tradeGoods: [...TRADE_GOODS],
+    storeFoods: [...STORE_FOODS],
     stockItems: stockRows.map((r) => r.type_key),
     sites: sites.map((b) => ({ id: b.id, kind: b.kind, q: b.q, r: b.r, xy: coords.display(b.q, b.r) })),
     quests: questRows.map((q) => ({ id: q.id, template: q.template, title: { ru: questTitle((k, p) => translate('ru', k, p), q), en: questTitle((k, p) => translate('en', k, p), q) } })),
@@ -138,10 +155,14 @@ async function editorOf(db, slime, cell, mastered) {
  * Действия экрана АФК. Включение — с шага «afk» пути новичка, сценарии — с шага «scenario», реакции,
  * порог здоровья, сезоны и склад — после пути (sim/tutorial.js UNLOCK). Выключение — всегда.
  */
-function afkActions(slime, { scenarios, limits, presets }, unlocked) {
+function afkActions(slime, { scenarios, limits, presets, shared = null }, unlocked) {
   const actions = [];
   if (slime.afk) actions.push({ name: 'afk_off' });
   else if (unlocked('afk_on')) actions.push({ name: 'afk_on' });
+  if (unlocked('slimes')) {
+    for (const sc of scenarios) if (sc.steps.length) actions.push({ name: 'scenario_share', id: sc.id });
+    for (const sc of shared?.list || []) actions.push({ name: 'shared_apply', id: sc.id }, { name: 'shared_delete', id: sc.id });
+  }
   if (!unlocked('scenarios')) return actions;
   if (scenarios.length < limits.scenarios) {
     actions.push({ name: 'scenario_add', preset: null });
@@ -181,6 +202,7 @@ async function afkModel(db, slime, { now = new Date(), unlocked = () => true, us
     const steps = key === 'forage_eat' ? [{ ...preset.steps[0], resource: forage }] : preset.steps;
     return { key, resource: key === 'forage_eat' ? forage : null, missing: behaviorSim.missingMastery({ steps }, mastered) };
   });
+  const shared = unlocked('slimes') ? await sharedOf(db, slime.house_id) : null;
   const r = behavior.reactions;
   return {
     now: now.toISOString(),
@@ -193,8 +215,9 @@ async function afkModel(db, slime, { now = new Date(), unlocked = () => true, us
     scenarios,
     reactions: { hpLow: r.hpLow.threshold, toolBroken: r.toolBroken.action, attacked: r.attacked?.action || 'fight', badFood: r.badFood?.action || 'eat', sleepPlace: sleepPlace(r) },
     presets,
+    shared,
     editor: editor ? await editorOf(db, slime, cell, mastered) : null,
-    actions: afkActions(slime, { scenarios, limits, presets }, unlocked)
+    actions: afkActions(slime, { scenarios, limits, presets, shared }, unlocked)
   };
 }
 

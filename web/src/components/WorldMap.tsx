@@ -1,3 +1,4 @@
+import { reserveText } from '../lib/items';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api, type BuildView, type Config, type Named, type PathPreview, type SlimeView, type WorldChunk } from '../lib/api';
@@ -7,7 +8,7 @@ import { actionErrorText } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { fromWorld, hexDistance, screenToWorld, toWorld, zoomAt, type Camera } from '../lib/worldGeom';
-import { ATTENTION, cellAt, drawWorld, type ImageGetter } from '../lib/worldRender';
+import { ATTENTION, cellAt, drawWorld, RELATION_DOT, type ImageGetter } from '../lib/worldRender';
 import { UiIcon } from './UiIcon';
 import { Html } from './Html';
 import { MapCanvas, canLive } from './MapCanvas';
@@ -74,6 +75,7 @@ function WorldOverview({ focus, onOpenBuilding, buildKind = null, onBuildPick, o
   const [hover, setHover] = useState<{ q: number; r: number } | null>(null);
   const [picked, setPicked] = useState<{ q: number; r: number } | null>(null);
   const [tick, setTick] = useState(0);
+  const [beasts, setBeasts] = useState(false); // слой «Звери» (GDD §15.5)
   const redraw = useCallback(() => setTick((n) => n + 1), []);
   const img = useSprites(config.data?.spritesVersion, redraw);
 
@@ -143,9 +145,9 @@ function WorldOverview({ focus, onOpenBuilding, buildKind = null, onBuildPick, o
     if (!ctx) return;
     drawWorld(ctx, {
       chunk: chunk.data ?? null, cam: { ...cam, zoom: cam.zoom * dpr }, detail: cam.zoom >= DETAIL_ZOOM, vp: { w: vp.w * dpr, h: vp.h * dpr },
-      hover, picked, selectedId: self?.id ?? null, target, preview: buildKind ? null : previewPath?.path ?? null, build: buildCells, dropAt
+      hover, picked, selectedId: self?.id ?? null, target, preview: buildKind ? null : previewPath?.path ?? null, build: buildCells, dropAt, beasts
     }, img);
-  }, [chunk.data, cam, vp, hover, picked, self?.id, target, previewPath, buildCells, dropAt, buildKind, img, tick]);
+  }, [chunk.data, cam, vp, hover, picked, self?.id, target, previewPath, buildCells, dropAt, beasts, buildKind, img, tick]);
 
   // Мышь и пальцы: перетаскивание — панорама, колесо и щипок — зум, клик — клетка.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -194,6 +196,7 @@ function WorldOverview({ focus, onOpenBuilding, buildKind = null, onBuildPick, o
         {self && <button type="button" className="btn small" onClick={centerOnSelf} title={t('web.world_center')} aria-label={t('web.world_center')}><UiIcon group="menu2" name="center" emoji="🎯" size={22} /></button>}
         <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 1.25))} aria-label="+"><UiIcon group="menu2" name="zoom_in" emoji="＋" size={22} /></button>
         <button type="button" className="btn small" onClick={() => setCam((c) => zoomAt(c, vp, vp.w / 2, vp.h / 2, 0.8))} aria-label="−"><UiIcon group="menu2" name="zoom_out" emoji="－" size={22} /></button>
+        <button type="button" className={`btn small${beasts ? ' on' : ''}`} aria-pressed={beasts} onClick={() => setBeasts((v) => !v)} title={t('web.world_beasts_hint')}>{t('map.btn_beasts')}</button>
         <span className="world-chip">{t('web.world_zoom', { n: Math.round(cam.zoom * 100) })}</span>
         {chunk.isFetching && <span className="world-chip">{t('web.loading')}</span>}
         {onLive && <button type="button" className="btn small" onClick={onLive}>{t('web.world_live')}</button>}
@@ -369,9 +372,10 @@ function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, err
       </div>
       <p className="muted">{cell.territoryId != null ? pick(lang, chunk.territories[cell.territoryId]) : '—'}{cell.territoryId != null && chunk.territories[cell.territoryId]?.starter ? ` · ${t('slime.starter_zone')}` : ''}</p>
       {!cell.seen && <p className="hint">{t('web.world_fog', { n: chunk.visionRadius })}</p>}
+      {!!cell.habitat?.length && <p>{t('web.world_habitat')}: {cell.habitat.map((m) => t(`monster.${m}`)).join(', ')}</p>}
       {cell.seen && (
         <>
-          {!!cell.resources?.length && <p>{t('web.resources')}: {cell.resources.map((r) => `${t(`item.${r.key}`)}${r.level ? ` (${t(`world.level_${r.level}`)})` : ''}`).join(', ')}</p>}
+          {!!cell.resources?.length && <p>{t('web.resources')}: {cell.resources.map((r) => reserveText(t, r.key, r.level, r.max ? { amount: r.amount ?? 0, max: r.max } : null)).join('; ')}</p>}
           {!!cell.monsters?.length && <p>{t('web.monsters')}: {cell.monsters.map((m) => t(`monster.${m}`)).join(', ')}</p>}
           {here.bosses.map((b) => <p key={b.id}>👹 {b.ruins ? t('monster.ruin_guardian') : t(`monster.${b.key}`)} ❤️ {b.hp}/{b.hpMax}</p>)}
         </>
@@ -385,7 +389,7 @@ function CellPanel({ chunk, at, lang, selfId, onClose, onSelect, onGo, busy, err
       ))}
       {here.slimes.map((s) => (
         <p key={s.id}>
-          {s.own ? '🟢' : s.outlaw ? '☠️' : '🔵'} {s.emoji ? `${s.emoji} ` : ''}{s.name}{!s.own ? ` · ${s.houseName ?? t('common.house_nameless')}` : ''}
+          {RELATION_DOT[s.relation]}{s.outlaw ? ' ☠️' : ''} {s.emoji ? `${s.emoji} ` : ''}{s.name}{!s.own ? ` · ${s.houseName ?? t('common.house_nameless')}` : ''}
           {s.own && s.id !== selfId && <> <button type="button" className="btn small" onClick={() => onSelect(s.id)}>{t('web.world_select')}</button></>}
           {s.attention.map((a) => <span key={a} className="world-att">{ATTENTION[a]?.icon} {t(`web.att_${a}`)}</span>)}
         </p>

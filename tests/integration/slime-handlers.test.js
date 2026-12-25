@@ -635,7 +635,8 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(screen.text).toContain('Уже освоено: Кулинария');
     const labels = screen.extra.reply_markup.inline_keyboard.flat().map((b) => b.text);
     expect(labels).toContain('✅ 🍳 Готовить, пока есть материалы');
-    expect(labels.some((l) => l.startsWith('🔒 🧺 Собирать: '))).toBe(true);
+    expect(labels.some((l) => l.includes('🧺 Собирать: '))).toBe(false); // закрытые — под «Ещё не открыто»
+    expect(labels.some((l) => l.startsWith('🔒 Ещё не открыто'))).toBe(true);
 
     // Свой сценарий: пустой — и сразу мастер первого шага.
     await bot.sendCallback(ctx, 'k:p:own');

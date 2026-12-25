@@ -123,7 +123,7 @@ async function rename(db, slime, id, text) {
 /** Свои постройки и стройки рода — цели «Идти к…». */
 async function houseBuildings(db, houseId) {
   const { rows } = await db.query(
-    `SELECT b.id, b.kind, b.status, b.q, b.r FROM buildings b
+    `SELECT b.id, b.kind, b.status, b.name, b.q, b.r FROM buildings b
       WHERE b.house_id = $1 AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected', 'site') ORDER BY b.id`,
     [houseId]
   );

@@ -10,8 +10,12 @@ const { InputFile } = require('grammy');
 const world = require('../repositories/world');
 const players = require('../repositories/players');
 const land = require('../repositories/land');
+const realm = require('../repositories/realm');
 const { resolveGoTargets } = require('./afkService');
 const { findPath } = require('../sim/pathfind');
+const hex = require('../sim/hex');
+const combatSim = require('../sim/combat');
+const { MONSTERS } = require('../constants/monsters');
 const { AFK_ROUTE } = require('../constants/map-render');
 const { buildingAssets } = require('./mapScene');
 const biomeMap = require('./biomeMap');
@@ -76,10 +80,10 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
    * Страны на карте (GDD §15.5): правитель, название, своя ли, клетки и граница.
    * Название — realm_name правителя; нет — «род «имя рода»» (имя рода или первого слайма).
    */
-  async function realms(db, slime, lang) {
+  async function realms(db, slime, lang, areaLayout = null) {
     const data = await loadCells(db);
     if (!data.rows.length) return [];
-    const { layout } = layoutFor(lang, data);
+    const layout = areaLayout || layoutFor(lang, data).layout;
     const own = await world.listRealmOwnership(db);
     const nameOf = (h) => (h?.realm_name
       ? h.realm_name
@@ -88,16 +92,15 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
   }
 
   /**
-   * Маршруты АФК рода (GDD §15.5): у каждого живого слайма рода в АФК — его текущий сценарий
+   * Маршрут АФК слайма (GDD §15.5; только выбранного — маршруты всего рода закрывали карту): его текущий сценарий
    * (идущий сейчас, иначе первый включённый): точки «Идти к…», дела у них и путь по клеткам.
    * @returns {{slimeId, name, color, loop, stops: {q,r,acts}[], cells: {q,r}[]}[]}
    */
   async function afkRoutes(db, slime) {
     if (!slime.house_id) return [];
-    const mates = (await players.listSlimesOfHouse(db, slime.house_id)).filter((s) => s.afk && s.state !== 'dead');
     const out = [];
     let terrainAt = null;
-    for (const [idx, s] of mates.entries()) {
+    for (const s of slime.afk && slime.state !== 'dead' ? [slime] : []) {
       const scenarios = Array.isArray(s.behavior?.scenarios) ? s.behavior.scenarios : [];
       const sc = scenarios.find((x) => x.id === s.afk_state?.scenario_id) || scenarios.find((x) => x.enabled);
       if (!sc) continue;
@@ -113,9 +116,44 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
         cells.push(...(p ? p.path : [{ q: to.q, r: to.r }]));
         from = to;
       }
-      out.push({ slimeId: s.id, name: s.name, color: AFK_ROUTE.colors[idx % AFK_ROUTE.colors.length], loop, stops, cells });
+      out.push({ slimeId: s.id, name: s.name, color: AFK_ROUTE.color, loop, stops, cells });
     }
     return out;
+  }
+
+  /** Земли титулов рода (GDD §3.8.3, §15.5): граница и сколько территорий род держит. */
+  async function titleLands(db, slime, lang, areaLayout = null) {
+    if (!slime.house_id) return [];
+    const titles = await realm.titlesOf(db, slime.house_id);
+    const data = titles.length ? await loadCells(db) : null;
+    if (!data?.rows.length) return [];
+    const layout = areaLayout || layoutFor(lang, data).layout;
+    const named = titles.map((t) => ({
+      kind: t.kind, unit_id: t.unit_id,
+      name: translate(lang, `map.title_${t.kind}`, { name: (lang === 'en' ? t.name_en || t.name_ru : t.name_ru || t.name_en) || '—' })
+    }));
+    return biomeMap.buildTitleLands(layout, named, await world.listRealmOwnership(db), slime.house_id);
+  }
+
+  const areaLayoutOf = (data, slime, lang) => biomeMap.buildAreaLayout(data.rows, lang, { q: slime.q, r: slime.r }, { starterLabel: translate(lang, 'map.biome_starter_label') });
+
+  /**
+   * Территории в радиусе карты района (GDD §15.5) — ближайшие первыми: ближайшая клетка и страна.
+   * @returns {{ id, name, q, r, steps, realm: string|null, own: boolean }[]}
+   */
+  async function territoriesAround(db, slime, lang) {
+    const { rows } = await loadCells(db);
+    const near = new Map();
+    for (const c of rows) {
+      if (c.territory_id == null) continue;
+      const steps = hex.distance(slime, c);
+      if (steps > biomeMap.AREA_MAP.radius || steps >= (near.get(c.territory_id)?.steps ?? Infinity)) continue;
+      near.set(c.territory_id, { id: c.territory_id, name: (lang === 'en' ? c.territory_en || c.territory_ru : c.territory_ru || c.territory_en) || '—', q: c.q, r: c.r, steps, realm: null, own: false });
+    }
+    const owners = new Map();
+    for (const r of await realms(db, slime, lang)) for (const c of r.cells) owners.set(c.territoryId, r);
+    return [...near.values()].map((t) => ({ ...t, realm: owners.get(t.id)?.name ?? null, own: Boolean(owners.get(t.id)?.own) }))
+      .sort((a, b) => a.steps - b.steps || a.id - b.id);
   }
 
   /** Название биома по языку (для подписи, в том числе без картинки). */
@@ -130,8 +168,8 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
    * Медиа: file_id из кеша или свежий рендер. @returns {Promise<{media, signature, cached}|null>}
    * null — картинки не будет (нет canvas или мир пуст).
    */
-  async function get(db, slime, lang, { fresh = false } = {}) {
-    const drawn = await render(db, slime, lang, { cached: !fresh });
+  async function get(db, slime, lang, { fresh = false, area: inArea = false, beasts = false } = {}) {
+    const drawn = await render(db, slime, lang, { cached: !fresh, area: inArea, beasts });
     if (!drawn) return null;
     if (drawn.fileId) return { media: drawn.fileId, signature: drawn.signature, cached: true };
     return { media: new InputFile(drawn.buffer, 'biome.jpg'), signature: drawn.signature, cached: false };
@@ -142,28 +180,35 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
    * есть (тогда buffer не рисуется). null — нет canvas или мир пуст.
    * @returns {Promise<{ buffer: Buffer|null, fileId: string|null, signature: string }|null>}
    */
-  async function render(db, slime, lang, { cached = false } = {}) {
+  async function render(db, slime, lang, { cached = false, area: inArea = false, beasts = false } = {}) {
     if (!renderer.isAvailable()) return null;
     const data = await loadCells(db);
     if (!data.rows.length) return null;
+    const areaLayout = inArea ? areaLayoutOf(data, slime, lang) : null;
     const route = biomeMap.remainingRoute(slime.activity);
     const routeKey = route.map((c) => `${c.q},${c.r}`).join(';');
-    const marks = await houseMarks(db, slime);
+    const allMarks = await houseMarks(db, slime);
+    // Слой «Звери»: страны, титулы, постройки и АФК скрыты — иначе значков не видно.
+    const marks = beasts ? { ...allMarks, buildings: [] } : allMarks;
+    const habitat = beasts ? habitatOf(data.rows, slime, allMarks) : null;
     const marksKey = JSON.stringify([marks.slimes, marks.buildings]);
-    const countries = await realms(db, slime, lang);
+    const countries = beasts ? [] : await realms(db, slime, lang, areaLayout);
     const realmsKey = JSON.stringify(countries.map((r) => [r.rulerId, r.name, r.own, r.cells.map((c) => `${c.q},${c.r}`).join(';')]));
-    const afk = await afkRoutes(db, slime);
+    const titles = beasts ? [] : await titleLands(db, slime, lang, areaLayout);
+    const titlesKey = JSON.stringify(titles.map((x) => [x.name, x.free.map((c) => [Math.round(c.x), Math.round(c.y)])]));
+    const afk = beasts ? [] : await afkRoutes(db, slime);
     const afkKey = JSON.stringify(afk.map((a) => [a.color, a.loop, a.cells.map((c) => `${c.q},${c.r}`).join(';'), a.stops.map((st) => st.acts.map((x) => x.asset))]));
     const signature = crypto.createHash('sha1')
-      .update(`${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}|${afkKey}`).digest('hex');
+      .update(`${inArea ? 'area|' : ''}${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}|${afkKey}|${titlesKey}${habitat ? `|${JSON.stringify([...habitat])}` : ''}`).digest('hex');
     const hit = cached ? photos.get(signature) : null;
     if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { buffer: null, fileId: hit.fileId, signature };
-    const { layout, base } = layoutFor(lang, data);
     const kit = renderer.drawingKit();
+    // Основа карты района своя у каждой клетки — не хранится, рисуется вместе с метками.
+    const { layout, base } = inArea ? { layout: areaLayout, base: biomeMap.drawBase(areaLayout, kit) } : layoutFor(lang, data);
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk, titles, habitat);
     return { buffer: cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality }), fileId: null, signature };
   }
 
@@ -201,7 +246,46 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     photos.delete(signature);
   }
 
-  return { get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, cacheSize: () => photos.size };
+  /**
+   * Ареалы в кадре карты района (GDD §15.6): Map(ключ клетки → виды в текущий сезон). Чужой город не
+   * учитывается — пустая клетка выдала бы ратушу в тумане; в своём городе зверей нет.
+   */
+  function habitatOf(rows, slime, marks, now = new Date()) {
+    const towns = new Set(marks.buildings.filter((b) => b.asset?.includes('town_hall') && !b.site).map((b) => hex.key(b.q, b.r)));
+    const out = new Map();
+    for (const c of rows) {
+      if (hex.distance(slime, c) > biomeMap.AREA_MAP.radius + 2) continue;
+      const kinds = combatSim.monstersAt({
+        terrain: c.terrain, isStarterZone: c.starter, regionKey: c.region_key, town: towns.has(hex.key(c.q, c.r)), now
+      });
+      if (kinds.length) out.set(hex.key(c.q, c.r), kinds);
+    }
+    return out;
+  }
+
+  /**
+   * Кто водится в радиусе карты района — ближайшие первыми: вид и ближайшая клетка.
+   * @returns {{ key, q, r, steps, rare }[]}
+   */
+  async function beastsAround(db, slime, now = new Date()) {
+    const { rows } = await loadCells(db);
+    const habitat = habitatOf(rows, slime, await houseMarks(db, slime), now);
+    const near = new Map();
+    for (const c of rows) {
+      const steps = hex.distance(slime, c);
+      if (steps > biomeMap.AREA_MAP.radius) continue;
+      for (const key of habitat.get(hex.key(c.q, c.r)) || []) {
+        if (steps < (near.get(key)?.steps ?? Infinity)) near.set(key, { key, q: c.q, r: c.r, steps, rare: MONSTERS[key].rarity != null });
+      }
+    }
+    return [...near.values()].sort((a, b) => a.steps - b.steps);
+  }
+
+  // «Карта района» — тот же сервис для showPhotoScreen, другая картинка.
+  const area = { get: (db, slime, lang, opts = {}) => get(db, slime, lang, { ...opts, area: true }), remember, forget };
+  const beasts = { get: (db, slime, lang, opts = {}) => get(db, slime, lang, { ...opts, area: true, beasts: true }), remember, forget };
+
+  return { area, beasts, beastsAround, territoriesAround, get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, titleLands, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

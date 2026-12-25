@@ -188,19 +188,31 @@ async function presence(db, war, side) {
   return rows.length;
 }
 
-async function end(db, war, outcome, now) {
+async function end(db, war, outcome, now, extra = {}) {
   await db.query("UPDATE wars SET status = 'ended', outcome = $2, ended_at = $3 WHERE id = $1", [war.id, outcome, now]);
   await db.query("UPDATE war_calls SET status = 'declined' WHERE war_id = $1 AND status = 'pending'", [war.id]);
   const winnerSide = ['captured'].includes(outcome) ? 'attacker' : outcome === 'peace' ? null : 'defender';
   for (const h of [war.attacker_house_id, war.defender_house_id]) {
-    await realmService.notifyHouse(db, h, `war.end_${outcome}`, { war: Number(war.id) });
+    await realmService.notifyHouse(db, h, `war.end_${outcome}`, { war: Number(war.id) }, extra);
   }
   await worldFeed.onWarEnd(db, war, outcome);
   return winnerSide;
 }
 
-/** Усадьба цели разрушена: территория — нападающему на срок закрепления. */
+/** Что переходит победителю вместе с землёй: { territory, kinds: { вид: сколько } } — шалаши остаются хозяевам. */
+async function spoilsOf(db, territoryId) {
+  const { rows: [t] } = await db.query('SELECT name_ru, name_en FROM territories WHERE id = $1', [territoryId]);
+  const { rows } = await db.query(
+    `SELECT kind, count(*)::int AS n FROM buildings
+      WHERE territory_id = $1 AND status IN ('active', 'neglected', 'site') AND kind <> 'hut' AND upgrade_of IS NULL GROUP BY kind ORDER BY kind`,
+    [territoryId]
+  );
+  return { territory: { ru: t?.name_ru, en: t?.name_en }, kinds: Object.fromEntries(rows.map((r) => [r.kind, r.n])) };
+}
+
+/** Усадьба цели разрушена: территория — нападающему на срок закрепления. Обеим сторонам — что отошло. */
 async function capture(db, war, now) {
+  const spoils = await spoilsOf(db, war.target_territory_id);
   await realmService.transferTerritory(db, war.target_territory_id, war.attacker_house_id, now);
   await db.query('UPDATE territories SET hold_until = $2 WHERE id = $1', [war.target_territory_id, new Date(now.getTime() + WAR.holdDays * DAY)]);
   if (war.casus === 'rebellion') {
@@ -211,7 +223,12 @@ async function capture(db, war, now) {
     await realm.recomputeTitles(db);
   }
   await worldFeed.announceTitles(db); // земля перешла — титулы могли смениться
-  return end(db, war, 'captured', now);
+  const kinds = Object.entries(spoils.kinds);
+  await end(db, war, 'captured', now, {
+    localized: { territory: spoils.territory },
+    lines: kinds.length ? [{ key: 'war.spoils' }, ...kinds.map(([kind, n]) => ({ key: 'war.spoils_item', params: { n }, keys: { kind: `building.${kind}` } }))] : []
+  });
+  return spoils;
 }
 
 /** Война на территории клетки слайма, где его род нападает. */
@@ -236,7 +253,7 @@ async function targetManor(db, war) {
 
 /**
  * Удар осады (по окончании занятия «Осада»): пока на цели нет слаймов защитника.
- * @returns {{ damage, left, captured }|null}
+ * @returns {{ damage, left, captured, territory? }|null}
  */
 async function siegeHit(db, war, practiceValue, now) {
   if (war.status !== 'active') return null;
@@ -251,8 +268,8 @@ async function siegeHit(db, war, practiceValue, now) {
     return { damage, left, captured: false };
   }
   await db.query("UPDATE buildings SET durability = 0, status = 'ruined' WHERE id = $1", [manor.id]);
-  await capture(db, war, now);
-  return { damage, left: 0, captured: true };
+  const spoils = await capture(db, war, now);
+  return { damage, left: 0, captured: true, territory: spoils.territory };
 }
 
 /** Мир: предлагает и подтверждает главная сторона; обе согласны — война окончена. */

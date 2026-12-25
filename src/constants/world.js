@@ -73,6 +73,9 @@ const GAME = Object.freeze({
   rewardItem: 'meat'   // награда за вожака стаи — мясо
 });
 
+// Запаса меньше 10 % — предупредить, что скоро проснётся рейд-босс (GDD §3.6.1).
+const RESERVE_WARN_SHARE = 0.1;
+
 // Дефицит (GDD §3.6.1): чем меньше запас, тем дольше искать и чаще провал. По уровню запаса.
 const SCARCITY = Object.freeze({
   plenty: { time: 1, fail: 0 },
@@ -100,5 +103,5 @@ const RAID = Object.freeze({
 module.exports = {
   SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
   WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS,
-  RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY
+  RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY, RESERVE_WARN_SHARE
 };

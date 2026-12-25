@@ -6,6 +6,8 @@
 //
 // Callback-данные: k:on | k:off | k:add | k:p:<preset|own> (own — свой сценарий с первого шага) | k:s:<id> | k:en|up|rep|hp|del|delok:<id>
 //   k:ren:<id> — переименовать сценарий (имя следующим сообщением)
+//   hc:* — общие сценарии рода (GDD §3.5.10): hc:o список, hc:v:<id> сценарий, hc:s|sr:<сценарий слайма> сохранить|заменить,
+//   hc:a:<id>[:<отметки>] кому раздать, hc:g:<id>:<отметки> раздать, hc:d|dy:<id> удалить
 //   k:sd:<id>:<i> — удалить шаг; мастер шага: k:as:<id> → k:at:<id>:<type> → k:a?:<id>:…
 //   k:r | k:rh | k:rt — реакции; k:sea:<id> — сезоны сценария, k:sz:<id>:<season> — вкл/выкл сезон.
 
@@ -23,14 +25,18 @@ const { AfkError } = require('../services/afkService');
 const { pendingInput } = require('../services/pendingInput');
 const { stepText, scenarioMark } = require('./afk-view');
 const { escapeHtml } = require('../utils/html');
-const { AFK, SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
+const { AFK, SHARED_SCENARIOS_MAX, SCENARIO_NAME_MAX, PRESETS, STEP_CHOICES, STOCK_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const gatheringSim = require('../sim/gathering');
 const { RECIPES } = require('../constants/recipes');
 const { SEASONS } = require('../constants/world');
 const { MARKET } = require('../constants/buildings');
 const { questTitle } = require('./quest-view');
-const { ITEM_TYPES } = require('../constants/items');
+const { ITEM_TYPES, QUALITY_ICON } = require('../constants/items');
+const { STORE_FOODS } = require('../sim/behaviorSteps');
+const shared = require('../services/sharedScenarioService');
+const { slimeLabel } = require('../sim/slime-tag');
+const pickMask = require('../utils/pick-mask');
 
 // Что возят и продают сценарии (слой 7c): ресурсы, еда и монеты — без снаряжения.
 const TRADE_GOODS = Object.keys(ITEM_TYPES).filter((k) => ITEM_TYPES[k].kind !== 'gear');
@@ -102,18 +108,36 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     return here.find((r) => mastered.has(GATHERABLES[r].skill)) || here[0] || 'berries';
   }
 
+  /** Заготовки сценариев: { key, label, missing } — missing — каких навыков не хватает. */
+  function presetsFor(ctx, mastered, forage) {
+    return Object.entries(PRESETS).map(([key, preset]) => {
+      const steps = key === 'forage_eat' ? [{ ...preset.steps[0], resource: forage }] : preset.steps;
+      const label = key === 'forage_eat' ? ctx.t('afk.preset_forage_res', { resource: ctx.t(`item.${forage}`) }) : ctx.t(`afk.preset_${key}`);
+      return { key, label, missing: behaviorSim.missingMastery({ steps }, mastered) };
+    });
+  }
+
+  // «🔒 Ещё не открыто» (GDD §3.5.6): заготовки, для которых не освоен навык, — и какой.
+  bot.callbackQuery('k:addl', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const mastered = await masteredOf(slime.id);
+    const lines = [ctx.t('afk.presets_locked_title'), ''];
+    for (const p of presetsFor(ctx, mastered, await forageResource(slime, mastered)).filter((x) => x.missing.length)) {
+      lines.push(ctx.t('afk.preset_locked_line', { name: p.label, skills: p.missing.map((s) => ctx.t(`skill.${s}`)).join(', ') }));
+    }
+    await edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), 'k:add'));
+  }));
+
   // ➕: свой сценарий с первого шага — или заготовка (её потом можно править).
   bot.callbackQuery('k:add', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const mastered = await masteredOf(slime.id);
     const forage = await forageResource(slime, mastered);
     const kb = new InlineKeyboard().text(ctx.t('afk.btn_own_scenario'), 'k:p:own').row();
-    for (const [key, preset] of Object.entries(PRESETS)) {
-      const steps = key === 'forage_eat' ? [{ ...preset.steps[0], resource: forage }] : preset.steps;
-      const ok = !behaviorSim.missingMastery({ steps }, mastered).length;
-      const label = key === 'forage_eat' ? ctx.t('afk.preset_forage_res', { resource: ctx.t(`item.${forage}`) }) : ctx.t(`afk.preset_${key}`);
-      kb.text(`${mark(ok)} ${label}`, `k:p:${key}`).row();
-    }
+    const list = presetsFor(ctx, mastered, forage);
+    for (const p of list.filter((x) => !x.missing.length)) kb.text(`✅ ${p.label}`, `k:p:${p.key}`).row();
+    const locked = list.filter((x) => x.missing.length).length;
+    if (locked) kb.text(ctx.t('afk.btn_presets_locked', { n: locked }), 'k:addl').row();
     kb.text(ctx.t('common.back'), 'm:afk');
     await edit(ctx, [ctx.t('afk.presets_title'), '', masteredLine(ctx, mastered), ctx.t('afk.legend')].join('\n'), kb);
   }));
@@ -177,7 +201,9 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     if (extras) kb.text(ctx.t('afk.btn_stop_hp', { n: stopHp || '—' }), `k:hp:${id}`);
     kb.row();
     if (extras) kb.text(ctx.t('afk.btn_seasons'), `k:sea:${id}`).text(ctx.t('afk.btn_stock'), `k:stk:${id}`).row();
-    kb.text(ctx.t('afk.btn_rename'), `k:ren:${id}`).row();
+    kb.text(ctx.t('afk.btn_rename'), `k:ren:${id}`);
+    if (sc.steps.length && screens.can(ctx, 'slimes')) kb.text(ctx.t('afk.btn_share'), `hc:s:${id}`);
+    kb.row();
     kb.text(ctx.t('afk.btn_delete'), `k:del:${id}`).text(ctx.t('common.back'), 'm:afk');
     return edit(ctx, lines.join('\n'), kb);
   }
@@ -366,6 +392,123 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
     }
   }));
 
+  // ── Общие сценарии рода (GDD §3.5.10) ───────────────────────────────────────
+  async function showShared(ctx, slime) {
+    const list = await shared.list(database, slime.house_id);
+    const kb = new InlineKeyboard();
+    for (const sc of list) kb.text(`📚 ${sc.name}`, `hc:v:${sc.id}`).row();
+    kb.text(ctx.t('common.back'), 'm:afk');
+    const lines = [ctx.t('afk.shared_title', { n: list.length, max: SHARED_SCENARIOS_MAX }), ''];
+    if (!list.length) lines.push(ctx.t('afk.shared_empty_list'), '');
+    lines.push(`<i>${ctx.t('afk.shared_hint')}</i>`);
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  /** Общий сценарий по id; уже удалён — предупреждение и список. */
+  async function findShared(ctx, slime, id) {
+    const sc = (await shared.list(database, slime.house_id)).find((x) => x.id === Number(id));
+    if (sc) return sc;
+    await ctx.answerCallbackQuery({ text: ctx.t('afk.error_shared_gone'), show_alert: true });
+    await showShared(ctx, slime);
+    return null;
+  }
+
+  async function showSharedOne(ctx, slime, sc) {
+    const names = await territoryNames(sc, ctx, slime.house_id);
+    const lines = [ctx.t('afk.shared_one', { name: escapeHtml(sc.name) }), ''];
+    sc.steps.forEach((step, i) => lines.push(`${i + 1}. ${stepText(ctx.t, step, names)}`));
+    const stopHp = (sc.refine?.stop_if || []).find((c) => c.field === 'hp_pct')?.n || 0;
+    lines.push('', ctx.t(sc.refine?.repeat ? 'afk.repeat_on' : 'afk.repeat_off'));
+    lines.push(stopHp ? ctx.t('afk.stop_hp', { n: stopHp }) : ctx.t('afk.stop_none'));
+    lines.push(ctx.t('afk.seasons_line', { seasons: seasonsText(ctx, sc) }), stockText(ctx, sc));
+    const kb = new InlineKeyboard().text(ctx.t('afk.btn_shared_apply'), `hc:a:${sc.id}`).row()
+      .text(ctx.t('afk.btn_delete'), `hc:d:${sc.id}`).text(ctx.t('common.back'), 'hc:o');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery('hc:o', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showShared(ctx, slime);
+  }));
+
+  bot.callbackQuery(/^hc:v:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const sc = await findShared(ctx, slime, ctx.match[1]);
+    if (!sc) return undefined;
+    await ctx.answerCallbackQuery();
+    return showSharedOne(ctx, slime, sc);
+  }));
+
+  // Сохранить сценарий слайма для рода; имя занято — спросить, заменить ли.
+  bot.callbackQuery(/^hc:(s|sr):(\w+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const [, op, id] = ctx.match;
+    let res;
+    const save = () => database.transaction(async (db) => { res = await shared.save(db, slime, id, { replace: op === 'sr' }); });
+    try {
+      await save();
+    } catch (err) {
+      if (err.code === 'shared_name') {
+        await ctx.answerCallbackQuery();
+        const kb = new InlineKeyboard().text(ctx.t('afk.btn_shared_replace'), `hc:sr:${id}`).row().text(ctx.t('common.back'), `k:s:${id}`);
+        return edit(ctx, ctx.t('afk.shared_replace_confirm', { name: escapeHtml(err.details.name) }), kb);
+      }
+      if (!(err instanceof AfkError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`afk.error_${err.code}`, { max: err.details.max }), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t(res.replaced ? 'afk.shared_replaced' : 'afk.shared_saved'));
+    return showSharedOne(ctx, slime, (await shared.list(database, slime.house_id)).find((x) => x.id === res.id));
+  }));
+
+  bot.callbackQuery(/^hc:d:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard().text(ctx.t('afk.btn_delete_yes'), `hc:dy:${ctx.match[1]}`).text(ctx.t('common.back'), `hc:v:${ctx.match[1]}`);
+    return edit(ctx, ctx.t('afk.shared_delete_confirm'), kb);
+  });
+
+  bot.callbackQuery(/^hc:dy:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await shared.remove(database, slime.house_id, ctx.match[1]);
+    await ctx.answerCallbackQuery(ctx.t('afk.deleted'));
+    return showShared(ctx, slime);
+  }));
+
+  // Кому раздать: слаймы, которым подходит, — отметками; остальные — строкой с причиной.
+  bot.callbackQuery(/^hc:a:(\d+)(?::([0-9a-z]+))?$/, (ctx) => withSlime(ctx, async (slime) => {
+    const sc = await findShared(ctx, slime, ctx.match[1]);
+    if (!sc) return undefined;
+    await ctx.answerCallbackQuery();
+    const list = await shared.preview(database, slime.house_id, sc);
+    const ids = list.map((x) => x.slime.id);
+    const mask = ctx.match[2] || '0';
+    const picked = pickMask.decode(ids, mask);
+    const lines = [ctx.t('afk.shared_apply_title', { name: escapeHtml(sc.name) }), ''];
+    const kb = new InlineKeyboard();
+    const ok = list.filter(shared.fits);
+    ok.forEach((x, i) => {
+      const notes = [x.status === 'replace' && ctx.t('afk.shared_note_replace'), x.missing.length && ctx.t('afk.shared_note_locked', { skills: x.missing.map((s) => ctx.t(`skill.${s}`)).join(', ') })].filter(Boolean);
+      if (notes.length) lines.push(`• ${escapeHtml(slimeLabel(x.slime))}: ${notes.join('; ')}`);
+      kb.text(`${picked.includes(Number(x.slime.id)) ? '✅' : '▫️'} ${slimeLabel(x.slime)}`, `hc:a:${sc.id}:${pickMask.toggle(ids, mask, x.slime.id)}`);
+      if (i % 2 === 1) kb.row();
+    });
+    kb.row();
+    for (const x of list.filter((y) => !shared.fits(y))) lines.push(`❌ ${escapeHtml(slimeLabel(x.slime))}: ${ctx.t(`afk.shared_skip_${x.status}`, { max: x.max })}`);
+    const all = pickMask.encode(ids, ok.map((x) => x.slime.id));
+    if (ok.length > 1) kb.text(ctx.t(mask === all ? 'afk.btn_pick_none' : 'afk.btn_pick_all'), `hc:a:${sc.id}:${mask === all ? '0' : all}`).row();
+    if (picked.length) kb.text(ctx.t('afk.btn_shared_go', { n: picked.length }), `hc:g:${sc.id}:${mask}`).row();
+    kb.text(ctx.t('common.back'), `hc:v:${sc.id}`);
+    return edit(ctx, lines.join('\n'), kb);
+  }));
+
+  bot.callbackQuery(/^hc:g:(\d+):([0-9a-z]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const ids = (await players.listSlimesOfHouse(database, slime.house_id)).map((s) => s.id);
+    let res;
+    if (!(await attempt(ctx, async () => {
+      res = await database.transaction((db) => shared.apply(db, slime.house_id, ctx.match[1], pickMask.decode(ids, ctx.match[2])));
+    }))) return undefined;
+    const lines = [ctx.t('afk.shared_applied', { n: res.applied })];
+    if (res.locked) lines.push(ctx.t('afk.shared_applied_locked', { n: res.locked }));
+    if (res.skipped) lines.push(ctx.t('afk.shared_applied_skipped', { n: res.skipped }));
+    return edit(ctx, lines.join('\n'), new InlineKeyboard().text(ctx.t('common.back'), `hc:v:${ctx.match[1]}`));
+  }));
+
   // ── Мастер шага ─────────────────────────────────────────────────────────────
   // Навыки, нужные шагам каждого вида: есть хоть один освоенный — вид отмечен ✅.
   const isCook = (rec) => RECIPES[rec].skill === 'cooking';
@@ -391,6 +534,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
       .text(ctx.t('afk.type_go'), `k:at:${id}:go`).text(t('gather'), `k:at:${id}:gather`).row()
       .text(t('cook'), `k:at:${id}:cook`).text(t('craft'), `k:at:${id}:craft`).row()
       .text(t('hunt'), `k:at:${id}:hunt`).text(ctx.t('afk.type_eat'), `k:ae:${id}`).row()
+      .text(ctx.t('afk.type_eat_store'), `k:es:${id}`).row()
       .text(ctx.t('afk.type_storage'), `k:at:${id}:storage`).text(t('market'), `k:at:${id}:market`).row()
       .text(t('site'), `k:at:${id}:site`).text(ctx.t('afk.type_quest'), `k:at:${id}:quest`).row()
       .text(`${mark(mastered.has('siege'))} ${ctx.t('afk.type_siege')}`, `k:lsg:${id}`)
@@ -561,6 +705,40 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
   })));
 
   bot.callbackQuery(/^k:ae:(\w+)$/, (ctx) => withSlime(ctx, (slime) => addStep(ctx, slime.id, ctx.match[1], { type: 'eat' })));
+
+  // «Поесть со склада» (GDD §3.5.3): всё по умолчанию — или вид → качество → сколько слотов.
+  bot.callbackQuery(/^k:es:(\w+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const id = ctx.match[1];
+    const kb = new InlineKeyboard().text(ctx.t('afk.btn_eat_default'), `k:ev:${id}:any:1:3`).row()
+      .text(ctx.t('afk.btn_eat_any'), `k:eq:${id}:any`).row();
+    STORE_FOODS.forEach((f, i) => { kb.text(ctx.t(`item.${f}`), `k:eq:${id}:${f}`); if (i % 2 === 1) kb.row(); });
+    kb.row().text(ctx.t('common.back'), `k:as:${id}`);
+    return edit(ctx, ctx.t('afk.wizard_eat_store'), kb);
+  });
+  bot.callbackQuery(/^k:eq:(\w+):([a-z_]+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, food] = ctx.match;
+    const kb = new InlineKeyboard();
+    for (const q of STEP_CHOICES.eatQuality) {
+      kb.text(q === 1 ? ctx.t('afk.eat_quality_any') : ctx.t('afk.eat_quality_min', { icon: QUALITY_ICON[q] }), food === 'any' ? `k:en2:${id}:${q}` : `k:ev:${id}:${food}:${q}:1`);
+    }
+    kb.row().text(ctx.t('common.back'), `k:es:${id}`);
+    return edit(ctx, ctx.t('afk.wizard_eat_quality'), kb);
+  });
+  bot.callbackQuery(/^k:en2:(\w+):([1-3])$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const [, id, q] = ctx.match;
+    const kb = new InlineKeyboard();
+    for (const n of STEP_CHOICES.eatSlots) kb.text(`${n}`, `k:ev:${id}:any:${q}:${n}`);
+    kb.row().text(ctx.t('common.back'), `k:eq:${id}:any`);
+    return edit(ctx, ctx.t('afk.wizard_eat_slots'), kb);
+  });
+  bot.callbackQuery(/^k:ev:(\w+):([a-z_]+):([1-3]):([1-3])$/, (ctx) => withSlime(ctx, (slime) => {
+    const [, id, food, q, n] = ctx.match;
+    if (food !== 'any' && !STORE_FOODS.includes(food)) return ctx.answerCallbackQuery();
+    return addStep(ctx, slime.id, id, { type: 'eat_store', food, minQuality: Number(q), slots: Number(n) });
+  }));
 
   bot.callbackQuery(/^k:ag:(\w+):(start|origin|shelter|storage|t\d+|b\d+|m\d+)$/, (ctx) => withSlime(ctx, (slime) => {
     const v = ctx.match[2];

@@ -115,6 +115,7 @@ const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
 const LAND = Object.freeze({
   extraBuildings: 3,         // усадьба + 3 постройки на территорию
   hutsPerHouse: 3,           // шалашей у рода (по одному на территорию)
+  nameMax: 24,               // своё название постройки — до 24 символов (GDD §3.9.8)
   hutDays: 7,                // шалаш — временный: через 7 дней реального времени сносится сам
   unclaimAfterDays: 3,       // земля без вдохновения рода — ничья через 3 дня
   checkHours: 6,             // как часто worker проверяет землю

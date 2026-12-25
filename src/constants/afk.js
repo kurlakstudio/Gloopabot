@@ -58,7 +58,9 @@ const STEP_CHOICES = Object.freeze({
   craftTimes: [1, 3, 5],
   huntWins: [1, 3, 5],
   huntHpAbove: [50],
-  sellQty: [5, 10, 20]
+  sellQty: [5, 10, 20],
+  eatQuality: [1, 2, 3], // «Поесть со склада» (GDD §3.5.3): не хуже ⚪ / 🟢 / 🔵 (выше качества пока нет)
+  eatSlots: [1, 2, 3]
 });
 
 // Условие запуска «на складе рода»: варианты порога (кнопки).
@@ -93,4 +95,7 @@ const PRESETS = Object.freeze({
 // Имя сценария от игрока (GDD §3.5.6): 1–24 символа, как имя метки.
 const SCENARIO_NAME_MAX = 24;
 
-module.exports = { FAIL_REASONS, AFK, BED, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };
+// Общих сценариев у рода (GDD §3.5.10).
+const SHARED_SCENARIOS_MAX = 10;
+
+module.exports = { SHARED_SCENARIOS_MAX, FAIL_REASONS, AFK, BED, SCENARIO_NAME_MAX, LIMITS, DEFAULT_REACTIONS, HP_THRESHOLDS, STOP_HP_CHOICES, STEP_CHOICES, STOCK_CHOICES, TACTICS, PRESETS, BAD_FOOD };

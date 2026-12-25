@@ -160,7 +160,7 @@ async function setBehavior(db, slimeId, behavior) {
 }
 
 async function setAfk(db, slimeId, afk) {
-  await db.query('UPDATE slimes SET afk = $2, afk_state = NULL WHERE id = $1', [slimeId, afk]);
+  await db.query('UPDATE slimes SET afk = $2, afk_state = NULL, bell_until = NULL, bell_wait_until = NULL WHERE id = $1', [slimeId, afk]);
 }
 
 /** Самоиграйка (GDD §3.5.7): since — начало (null — выкл.), state — { origin, next_wander_at }. */
@@ -171,12 +171,23 @@ async function setAutoplay(db, slimeId, since, state = null) {
 
 /** Ручное действие с слаймом: простой — заново, самоиграйка — выкл. */
 async function touchBusy(db, slimeId) {
-  await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL WHERE id = $1', [slimeId]);
+  await db.query('UPDATE slimes SET last_busy_at = now(), autoplay_since = NULL, autoplay_state = NULL, bell_until = NULL, bell_wait_until = NULL WHERE id = $1', [slimeId]);
+}
+
+/** Зов колокола (GDD §3.5.11): { q, r, until } или null — отменить. Приказ игрока зов тоже отменяет. */
+async function setBellCall(db, slimeId, call) {
+  await db.query('UPDATE slimes SET bell_q = $2, bell_r = $3, bell_until = $4, bell_wait_until = NULL WHERE id = $1',
+    [slimeId, call?.q ?? null, call?.r ?? null, call?.until ?? null]);
+}
+
+/** Пришёл на зов: ждёт до until. */
+async function setBellWait(db, slimeId, until) {
+  await db.query('UPDATE slimes SET bell_until = $2, bell_wait_until = $2 WHERE id = $1', [slimeId, until]);
 }
 
 /** «⚓ Стоять здесь» (GDD §3.5.9). */
 async function setHold(db, slimeId, hold) {
-  await db.query('UPDATE slimes SET hold = $2 WHERE id = $1', [slimeId, hold]);
+  await db.query('UPDATE slimes SET hold = $2, bell_until = NULL, bell_wait_until = NULL WHERE id = $1', [slimeId, hold]);
 }
 
 /** Когда игроку написали «выбился из сил» (GDD §3.5.8); null — выспался. */
@@ -221,5 +232,5 @@ module.exports = {
   setNotificationSettings, setTimezoneOffset,
   upsertUser, touchActive, getUser, setSelectedSlime, getHouseByUser, createHouse, createSlime, getSlime,
   listSlimesOfHouse, listSlimesAtCell, isSlimeNameTaken, renameSlime, updateSlimeState, updateSlimeNeeds, getSlimeOwner,
-  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy, setHold, setWearyAt
+  setBehavior, setAfk, setAfkState, setSlimeEmoji, setAutoplay, touchBusy, setBellCall, setBellWait, setHold, setWearyAt
 };

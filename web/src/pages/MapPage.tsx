@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type BiomeView, type Dir, type GotoTarget, type MapView, type Named } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { ARROWS, actionLabel, msText, placeName } from '../lib/actions';
+import { ARROWS, actionLabel, msText, placeName, buildingName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
 import { MapCanvas, canLive } from '../components/MapCanvas';
 import { clockOffset } from '../lib/motion';
+import { RELATION_DOT } from '../lib/worldRender';
 import { Html } from '../components/Html';
 
 const pick = (lang: 'ru' | 'en', n: Named | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
@@ -20,7 +21,7 @@ function targetLabel(t: (k: string, p?: Record<string, string | number | undefin
   switch (g.kind) {
     case 'exit': return t('slime.goto_exit', { x: g.xy.x, y: g.xy.y });
     case 'start': return `${t('slime.goto_starter')} (${g.xy.x}, ${g.xy.y})`;
-    case 'building': return t(g.status === 'site' ? 'slime.goto_site' : 'slime.goto_building', { kind: t(`building.${g.buildingKind}`), x: g.xy.x, y: g.xy.y });
+    case 'building': return t(g.status === 'site' ? 'slime.goto_site' : 'slime.goto_building', { kind: buildingName(t, g.buildingKind ?? '', g.name), x: g.xy.x, y: g.xy.y });
     case 'waypoint': return `📍 ${placeName(t, lang, g)}`;
     default: return `${pick(lang, g.territory)} (${g.xy.x}, ${g.xy.y})`;
   }
@@ -81,7 +82,7 @@ export function MapPage({ inWindow = false }: { inWindow?: boolean } = {}) {
       <p>{t('slime.terrain', { terrain: t(`terrain.${cell.terrain}`), x: cell.xy.x, y: cell.xy.y })} · {ownerLine()}</p>
       {cell.buildings.length > 0 && <p>{t('slimes.buildings_here', { list: cell.buildings.map((b) => `${t(`building.${b.kind}`)}${b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} (${b.own ? t('slimes.house_own') : '…'})`).join(', ') })}</p>}
       <p className="muted">{t('world.season_line', { season: t(`season.${m.climate!.season}`), day: m.climate!.day, weather: t(`weather.${m.climate!.weather}`) })}</p>
-      <p>{m.nearby!.length ? t('slime.nearby', { list: m.nearby!.map((s) => t('slime.nearby_item', { name: s.name, house: s.houseName || t('common.house_nameless') })).join(', ') }) : t('slime.nearby_none')}</p>
+      <p>{m.nearby!.length ? t('slime.nearby', { list: m.nearby!.map((s) => RELATION_DOT[s.relation] + ' ' + t('slime.nearby_item', { name: s.name, house: s.houseName || t('common.house_nameless') })).join(', ') }) : t('slime.nearby_none')}</p>
       {m.overload && <p className="err">{t('web.map_overload')}</p>}
 
       {m.description ? (
@@ -178,6 +179,8 @@ function BiomePanel({ slimeId, lang }: { slimeId: number; lang: 'ru' | 'en' }) {
       <img className="biome-img" src={`/api/map/biome/image/${slimeId}?lang=${lang}&t=${encodeURIComponent(b.now)}`} alt="" />
       <p className="hint">{t('map.biome_starter')}</p>
       {b.realms.length > 0 && <p className="hint">{t('map.biome_realms')} {b.realms.map((r) => <span key={r.rulerId} className="realm" style={{ borderColor: r.color }}>{r.name}{r.own ? ' ★' : ''}</span>)}</p>}
+      {b.titles.map((x) => <p key={x.name}>{t('map.biome_title_land', { name: x.name, held: x.held, total: x.total })}</p>)}
+      {b.titles.length > 0 && <p className="hint">{t('map.biome_title_hint')}</p>}
       {b.afkRoutes.length > 0 && <p className="hint">{t('map.biome_afk')}</p>}
     </div>
   );

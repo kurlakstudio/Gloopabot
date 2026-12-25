@@ -621,7 +621,7 @@ function drawRealmBorders(ctx, t) {
 
 // ── Объекты ─────────────────────────────────────────────────────────────────
 const FALLBACK_COLORS = {
-  building: '#e0574a', boss: '#7b3fa0', monster: '#c8463a', self: '#2fc79a', house: '#4f8fe0', other: '#f08a3c'
+  building: '#e0574a', boss: '#7b3fa0', monster: '#c8463a', own: '#4f8fe0', ally: '#4cc35a', stranger: '#f5cf3a', enemy: '#d8342c'
 };
 
 /** PNG объекта с опорой в низ-центр; ширина по пропорциям. */
@@ -724,7 +724,7 @@ function drawObjectShadow(ctx, o) {
 function drawFallback(ctx, o) {
   const { x, y, size } = o;
   if (o.type === 'slime') {
-    const color = o.self ? FALLBACK_COLORS.self : o.asset.endsWith('house') ? FALLBACK_COLORS.house : FALLBACK_COLORS.other;
+    const color = FALLBACK_COLORS[o.asset.replace('slimes/', '')] || FALLBACK_COLORS.own;
     const w = size * 0.95;
     ctx.beginPath();
     ctx.moveTo(x - w / 2, y);

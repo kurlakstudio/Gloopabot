@@ -6,11 +6,13 @@
 
 const realm = require('../repositories/realm');
 const events = require('../repositories/events');
+const treasury = require('../repositories/treasury');
 const world = require('../repositories/world');
 const worldService = require('./worldService');
 const waypointService = require('./waypointService');
 const land = require('../repositories/land');
 const items = require('../repositories/items');
+const players = require('../repositories/players');
 const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
 const gathering = require('../sim/gathering');
@@ -26,18 +28,19 @@ const { isPassable } = require('../sim/terrain');
 class DecreeError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // not_ruler | bad_kind | cooldown | no_point
+    this.code = code; // not_ruler | bad_kind | cooldown | no_point | no_money
   }
 }
 
 const HOUR_MS = 3600 * 1000;
+const UPKEEP_EVENT = 'decree.upkeep'; // сутки указа (GDD §3.15.1)
 
 /** Действующий указ рода: { kind, at, changedAt, point } или null. */
 async function getDecree(db, houseId) {
-  const { rows: [h] } = await db.query('SELECT decree_kind, decree_at, decree_changed_at, decree_q, decree_r FROM houses WHERE id = $1', [houseId]);
+  const { rows: [h] } = await db.query('SELECT decree_kind, decree_at, decree_changed_at, decree_q, decree_r, decree_paid_until FROM houses WHERE id = $1', [houseId]);
   if (!h?.decree_kind) return null;
   return {
-    kind: h.decree_kind, at: h.decree_at, changedAt: h.decree_changed_at,
+    kind: h.decree_kind, at: h.decree_at, changedAt: h.decree_changed_at, paidUntil: h.decree_paid_until,
     point: h.decree_q != null ? { q: Number(h.decree_q), r: Number(h.decree_r) } : null
   };
 }
@@ -65,11 +68,41 @@ async function issue(db, houseId, kind, { point = null, now = new Date() } = {})
   if (!(await isRuler(db, houseId))) throw new DecreeError('not_ruler');
   if (await nextIssueAt(db, houseId, now)) throw new DecreeError('cooldown');
   if (kind === 'rally' && !point) throw new DecreeError('no_point');
+  const { coin, issue: price } = DECREES.cost;
+  if (!(await treasury.take(db, houseId, coin, price))) throw new DecreeError('no_money');
   const p = kind === 'rally' ? point : null;
   await db.query(
     'UPDATE houses SET decree_kind = $2, decree_at = $3, decree_changed_at = $3, decree_q = $4, decree_r = $5 WHERE id = $1',
     [houseId, kind, now, p ? p.q : null, p ? p.r : null]
   );
+  await scheduleUpkeep(db, houseId, now);
+}
+
+/** Оплачено до — через сутки; тогда же событие следующей платы (GDD §3.15.1). */
+async function scheduleUpkeep(db, houseId, now) {
+  const paidUntil = new Date(now.getTime() + DECREES.cost.upkeepHours * HOUR_MS);
+  await db.query('UPDATE houses SET decree_paid_until = $2 WHERE id = $1', [houseId, paidUntil]);
+  await events.scheduleEvent(db, { type: UPKEEP_EVENT, dueAt: paidUntil, payload: { houseId: Number(houseId) } });
+}
+
+/**
+ * Сутки указа кончились: взять плату из казны или снять указ с сообщением правителю. Событие
+ * отменённого или заменённого указа ничего не делает — у нового указа свой срок.
+ */
+async function handleUpkeepEvent(db, event, now = new Date()) {
+  const { houseId } = event.payload;
+  const { rows: [h] } = await db.query('SELECT user_id, decree_kind, decree_paid_until FROM houses WHERE id = $1 FOR UPDATE', [houseId]);
+  if (!h?.decree_kind || (h.decree_paid_until && new Date(h.decree_paid_until) > now)) return 'stale';
+  const d = await activeDecree(db, houseId); // страны больше нет — указ снят, платить не за что
+  if (!d) return 'gone';
+  const { coin, upkeep } = DECREES.cost;
+  if (await treasury.take(db, houseId, coin, upkeep)) {
+    await scheduleUpkeep(db, houseId, now);
+    return 'paid';
+  }
+  await cancel(db, houseId);
+  await events.enqueueMessage(db, { chatId: h.user_id, payload: { key: 'decree.no_upkeep', params: { icon: DECREES.icons[d.kind], n: upkeep }, keys: { kind: `decree.kind_${d.kind}` } } });
+  return 'unpaid';
 }
 
 /** Отменить указ — в любой момент (перерыв не сбрасывается). */
@@ -422,24 +455,80 @@ async function bossPlan(db, slime, w) {
   ]);
 }
 
+/** Земля страны рода для указа: клетки, склады с содержимым, запас — общие для всех слаймов рода. */
+async function realmLandOf(db, houseId) {
+  const cells = await realmCells(db, houseId);
+  return { cells, storages: await realmStorages(db, houseId, [...new Set(cells.map((c) => c.territory_id))]), stock: await houseStock(db, houseId) };
+}
+
+/** Что умеет и несёт слайм — для planFor. */
+async function carryOf(db, slime) {
+  const mastered = new Set((await items.listSkills(db, slime.id)).filter((x) => x.mastered_at).map((x) => x.skill));
+  const [counts, inventory, limits] = await Promise.all([items.countByType(db, slime.id), items.listInventory(db, slime.id), items.inventoryLimits(db, slime.id)]);
+  return { mastered, counts, canCarry: (r) => !gathering.inventoryFits(inventory, r, 1, limits) };
+}
+
+/**
+ * Кто возьмётся за указ kind (GDD §3.15.4) — до издания: по каждому слайму рода { slime, status, reason }.
+ * status: go — в АФК или самоиграйке, возьмётся; join — свободен, подключится сразу при издании;
+ * later — занят по приказу игрока; skip — не пойдёт (reason: как у planFor, или hold, dead, no_inspiration).
+ */
+async function previewFor(db, houseId, kind, now = new Date()) {
+  const { inspirationActive } = require('./afkService');
+  const realmLand = kind === 'rally' ? null : await realmLandOf(db, houseId);
+  const out = [];
+  for (const slime of await players.listSlimesOfHouse(db, houseId)) {
+    const add = (status, reason = null) => out.push({ slime, status, reason });
+    if (slime.decree_exempt) { add('skip', 'exempt'); continue; }
+    if (slime.state === 'dead') { add('skip', 'dead'); continue; }
+    if (slime.hold) { add('skip', 'hold'); continue; }
+    const auto = Boolean(slime.afk || slime.autoplay_since);
+    if (!inspirationActive(slime, now)) { add('skip', 'no_inspiration'); continue; }
+    if (kind !== 'rally') {
+      const plan = await planFor(db, slime, { ...(await carryOf(db, slime)), afkState: null, now, decree: { kind, point: null }, realmLand });
+      if (plan?.skip) { add('skip', plan.skip); continue; }
+    }
+    add(auto ? 'go' : slime.activity ? 'later' : 'join');
+  }
+  return out;
+}
+
+/**
+ * Свободные слаймы рода берутся за изданный указ сразу, не дожидаясь часа простоя (GDD §3.15.2):
+ * у них начинается самоиграйка. Любое ручное действие, как всегда, возвращает слайма игроку.
+ * @returns {number} сколько подключилось
+ */
+async function joinFree(db, houseId, kind, now = new Date()) {
+  const { scheduleThink } = require('./afkService');
+  let joined = 0;
+  for (const { slime, status } of await previewFor(db, houseId, kind, now)) {
+    if (status !== 'join') continue;
+    await players.setAutoplay(db, slime.id, now, { origin: { q: slime.q, r: slime.r }, next_wander_at: null });
+    await events.addJournalEntry(db, { houseId, slimeId: slime.id, type: 'autoplay.on', params: { temperament: slime.temperament } });
+    await scheduleThink(db, slime.id, now);
+    joined += 1;
+  }
+  return joined;
+}
+
 /**
  * Что делать слайму по указу рода (GDD §3.15). @returns {null — указа нет |
  *   { kind, skip: reason } | { kind, rally: {q,r} } | { kind, scenario, targets }}
  * reason: exempt | not_mastered | builder_skill | bag_full | goal_reached | no_storage | no_place | too_far | no_sites | paused_sites | nothing_to_do
  *   | no_bosses | raid_novice | no_gear | no_food («🐉 Боссы»)
+ * decree — указ для примерки до издания ({ kind, point }), realmLand — готовая земля страны (realmLandOf).
  * canCarry(resource) — влезет ли в сумку ещё единица (иначе слайм ходил бы впустую туда-обратно).
  */
-async function planFor(db, slime, { mastered, counts = {}, afkState = null, now = new Date(), canCarry = () => true }) {
-  const d = await activeDecree(db, slime.house_id);
+async function planFor(db, slime, { mastered, counts = {}, afkState = null, now = new Date(), canCarry = () => true, decree = null, realmLand = null }) {
+  const d = decree || await activeDecree(db, slime.house_id);
   if (!d) return null;
   if (slime.decree_exempt) return { kind: d.kind, skip: 'exempt' };
   if (d.kind === 'rally') return d.point ? { kind: 'rally', rally: d.point } : null;
-  const cells = await realmCells(db, slime.house_id);
+  const { cells, storages, stock } = realmLand || await realmLandOf(db, slime.house_id);
   const w = {
     mastered, counts, afkState, now, cells,
     canCarry: (r) => (counts[r] || 0) > 0 || canCarry(r), // уже несёт — сначала отнесёт на склад
-    storages: await realmStorages(db, slime.house_id, [...new Set(cells.map((c) => c.territory_id))]),
-    stock: await houseStock(db, slime.house_id)
+    storages, stock
   };
   const plans = { build: buildPlan, food: foodPlan, materials: materialsPlan, boss: bossPlan };
   const plan = await (plans[d.kind] || materialsPlan)(db, slime, w);
@@ -465,11 +554,8 @@ async function statusFor(db, slime, now = new Date()) {
   if (slime.hold) return { ...base, status: 'hold' }; // «⚓ Стоять здесь» (GDD §3.5.9)
   if (!slime.afk && !slime.autoplay_since) return { ...base, status: 'manual' };
   if (busyByDecree(slime)) return { ...base, status: 'busy' };
-  const mastered = new Set((await items.listSkills(db, slime.id)).filter((x) => x.mastered_at).map((x) => x.skill));
-  const counts = await items.countByType(db, slime.id);
+  const { mastered, counts, canCarry } = await carryOf(db, slime);
   const afkState = slime.afk ? slime.afk_state : slime.autoplay_state?.decree;
-  const [inventory, limits] = await Promise.all([items.listInventory(db, slime.id), items.inventoryLimits(db, slime.id)]);
-  const canCarry = (r) => !gathering.inventoryFits(inventory, r, 1, limits);
   const plan = await planFor(db, slime, { mastered, counts, afkState, now, canCarry });
   if (plan?.skip) return { ...base, status: 'skip', reason: plan.skip };
   // Указ не вышел недавно (некуда дойти, нечего делать) — пропуск на время.
@@ -502,7 +588,7 @@ async function progressFor(db, houseId, kind) {
   return null;
 }
 
-module.exports = {
-  DecreeError, progressFor, getDecree, activeDecree, isRuler, nextIssueAt, issue, cancel, rallyPoints, planFor, statusFor, busyByDecree, toggleExempt,
+module.exports = { UPKEEP_EVENT, handleUpkeepEvent,
+  DecreeError, progressFor, getDecree, activeDecree, isRuler, nextIssueAt, issue, cancel, rallyPoints, planFor, previewFor, joinFree, statusFor, busyByDecree, toggleExempt,
   realmCells, houseStock
 };

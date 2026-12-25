@@ -1,11 +1,13 @@
+import { buildingName } from '../lib/actions';
 import { useState } from 'react';
 import type { AfkEditor, AfkStep } from '../lib/api';
 import { useLocale } from '../lib/locale';
+import { QUALITY_ICON } from '../lib/actions';
 
 type Lang = 'ru' | 'en';
-type Kind = 'go' | 'gather' | 'cook' | 'craft' | 'hunt' | 'eat' | 'storage' | 'market' | 'site' | 'quest' | 'siege' | 'research' | 'city';
+type Kind = 'go' | 'gather' | 'cook' | 'craft' | 'hunt' | 'eat' | 'eat_store' | 'storage' | 'market' | 'site' | 'quest' | 'siege' | 'research' | 'city';
 
-const KINDS: Kind[] = ['go', 'gather', 'cook', 'craft', 'hunt', 'eat', 'storage', 'market', 'site', 'quest', 'siege', 'research', 'city'];
+const KINDS: Kind[] = ['go', 'gather', 'cook', 'craft', 'hunt', 'eat', 'eat_store', 'storage', 'market', 'site', 'quest', 'siege', 'research', 'city'];
 
 const pick = (lang: Lang, n: { ru: string | null; en: string | null } | undefined) => (n ? (lang === 'en' ? n.en || n.ru : n.ru || n.en) || '—' : '—');
 
@@ -17,6 +19,7 @@ export function StepWizard({ editor, onAdd, onCancel, busy }: { editor: AfkEdito
   const { t, lang } = useLocale();
   const [kind, setKind] = useState<Kind | null>(null);
   const [pickKey, setPickKey] = useState<string | null>(null);  // ресурс / рецепт / товар / стройка
+  const [eatQ, setEatQ] = useState<number | null>(null); // «Поесть со склада»: качество
   const [sellN, setSellN] = useState<number | null>(null);
   const [sellCoin, setSellCoin] = useState<string | null>(null);
   const [huntUntil, setHuntUntil] = useState<{ kind: 'wins'; n: number } | { kind: 'hp_above'; pct: number } | null>(null);
@@ -26,7 +29,7 @@ export function StepWizard({ editor, onAdd, onCancel, busy }: { editor: AfkEdito
   const btn = (label: string, onClick: () => void, key?: string) => (
     <button key={key ?? label} type="button" className="btn action" disabled={busy} onClick={onClick}>{label}</button>
   );
-  const reset = () => { setKind(null); setPickKey(null); setSellN(null); setSellCoin(null); setHuntUntil(null); };
+  const reset = () => { setKind(null); setPickKey(null); setEatQ(null); setSellN(null); setSellCoin(null); setHuntUntil(null); };
 
   if (!kind) {
     return (
@@ -47,7 +50,7 @@ export function StepWizard({ editor, onAdd, onCancel, busy }: { editor: AfkEdito
         {editor.goTargets.map((g) => {
           const label = g.kind === 'starter' ? t('afk.target_starter') : g.kind === 'origin' ? t('afk.target_origin')
             : g.kind === 'shelter' ? t('afk.target_shelter') : g.kind === 'storage' ? t('afk.target_storage')
-              : g.kind === 'building' ? t('afk.target_building', { name: `${t(`building.${g.buildingKind}`)} (${g.xy.x}, ${g.xy.y})${g.foreign ? ` · ${t('web.afk_markets')}` : ''}` })
+              : g.kind === 'building' ? t('afk.target_building', { name: `${buildingName(t, g.buildingKind ?? '', g.name)} (${g.xy.x}, ${g.xy.y})${g.foreign ? ` · ${t('web.afk_markets')}` : ''}` })
                 : g.kind === 'waypoint' ? `📍 ${g.name || `${pick(lang, g.territory)} · ${t(`terrain.${g.terrain || 'field'}`)}`} (${g.xy.x}, ${g.xy.y})`
                   : `${pick(lang, g.territory)} (${g.xy.x}, ${g.xy.y})`;
           const target: AfkStep = ['building', 'waypoint', 'territory'].includes(g.kind)
@@ -95,6 +98,25 @@ export function StepWizard({ editor, onAdd, onCancel, busy }: { editor: AfkEdito
     );
   } else if (kind === 'eat') {
     body = <div className="action-grid">{btn(t('afk.type_eat'), () => onAdd([{ type: 'eat' }]))}</div>;
+  } else if (kind === 'eat_store') {
+    body = !pickKey ? (
+      <div className="action-grid">
+        {btn(t('afk.btn_eat_default'), () => onAdd([{ type: 'eat_store', food: 'any', minQuality: 1, slots: 3 }]))}
+        {btn(t('afk.btn_eat_any'), () => setPickKey('any'))}
+        {editor.storeFoods.map((f) => btn(t(`item.${f}`), () => setPickKey(f), f))}
+      </div>
+    ) : eatQ === null ? (
+      <>
+        <p>{t('afk.wizard_eat_quality')}</p>
+        <div className="action-grid">{ch.eatQuality.map((q) => btn(q === 1 ? t('afk.eat_quality_any') : t('afk.eat_quality_min', { icon: QUALITY_ICON[q] ?? '' }),
+          () => (pickKey === 'any' ? setEatQ(q) : onAdd([{ type: 'eat_store', food: pickKey, minQuality: q, slots: 1 }])), `q${q}`))}</div>
+      </>
+    ) : (
+      <>
+        <p>{t('afk.wizard_eat_slots')}</p>
+        <div className="action-grid">{ch.eatSlots.map((n) => btn(String(n), () => onAdd([{ type: 'eat_store', food: 'any', minQuality: eatQ, slots: n }]), `n${n}`))}</div>
+      </>
+    );
   } else if (kind === 'storage') {
     body = !pickKey ? (
       <div className="action-grid">

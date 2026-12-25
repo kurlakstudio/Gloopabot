@@ -4,6 +4,7 @@
 //
 // Callback-данные: h:bd:<id> — экран постройки; h:sh:<id> — дом рода убежищем; h:rent:<id> —
 //   снять комнату в таверне; h:tc:<id> / h:tp:<id> — металл и цена комнаты (владелец);
+//   h:ev:<id>[:<slimeId>] — выселить своего; h:hs — убежища слайма; h:nm:<id> / h:nmx:<id> — назвать / убрать название;
 //   h:st[:<storageId>[:<page>]] — склад рода (по страницам); h:pt[:<storageId>[:<page>]] — что положить; h:p:<itemId>:<1|all> — положить;
 //   h:tk:<itemId>:<1|all> — взять; h:tn / h:pn:<itemId>:<storageId> — взять / положить число текстом; h:pa:<all|nofood> — положить всё (или всё, кроме еды); h:f:<id>:<sow|water|harvest> — ферма;
 //   h:rs:<id> — сдать из сумки на содержание / ремонт (GDD §3.9.5);
@@ -15,6 +16,9 @@ const { InlineKeyboard } = require('grammy');
 const { stackName, stackButton, qualityMark, parseQuantity, sortedItems, stackLine, filterRow } = require('./item-view');
 const { pageOf, pageSuffix, parseTail } = require('./paging');
 const { slimeSwitcher } = require('./screens');
+const { buildingLabel } = require('./building-view');
+const { slimeLabel } = require('../sim/slime-tag');
+const { escapeHtml } = require('../utils/html');
 const { categoryOf, filterCategories } = require('../sim/itemOrder');
 const { pendingInput } = require('../services/pendingInput');
 const land = require('../repositories/land');
@@ -103,7 +107,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const here = b.q === slime.q && b.r === slime.r;
     const now = new Date();
     const lines = [
-      ctx.t('house.building_title', { kind: ctx.t(`building.${b.kind}`), ...coords.params(b) }),
+      ctx.t('house.building_title', { kind: buildingLabel(ctx, b, { own: mine }), ...coords.params(b) }),
       ctx.t('land.owner_of', { whose: await whose(database, ctx, b, slime.house_id) }),
       ctx.t(`building.desc_${b.kind}`),
       ctx.t('house.durability', { dur: b.durability ?? def.durability, max: def.durability }),
@@ -130,6 +134,10 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
 
     if (def.shelter) {
       lines.push(ctx.t('house.occupants', { n: await houseService.occupants(database, b.id, now), max: def.shelter.capacity }));
+      // Кто живёт — только в своей постройке (GDD §3.5.1); своих можно выселить издалека.
+      const residents = mine ? await houseService.residents(database, b.id, now) : [];
+      for (const r of residents) lines.push(residentLine(ctx, r, slime.house_id, now));
+      if (residents.some((r) => !r.guest && !r.until)) kb.text(ctx.t('house.btn_evict'), `h:ev:${b.id}`).row();
       const my = await houseService.shelterOf(database, slime.id);
       if (Number(my?.building_id) === Number(b.id)) {
         lines.push(my.paid_until ? ctx.t('house.my_room_until', { left: leftText(ctx.t, my.paid_until, now) }) : ctx.t('house.my_home'));
@@ -217,11 +225,102 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     if (post) kb.text(ctx.t('job.btn_building', { post: ctx.t(`job.post_${post.post}`) }), `j:o:${b.id}`).row();
     if (!here) lines.push('', `<i>${ctx.t('house.go_there')}</i>`);
     if (!here && mine) kb.text(ctx.t('holdings.btn_goto'), `s:goto:b:${b.id}`).row(); // путь к своей постройке
+    if (mine && b.status !== 'abandoned') kb.text(ctx.t('house.btn_name'), `h:nm:${b.id}`).row(); // своё название (GDD §3.9.8)
     // Снос (GDD §3.9.7): своя постройка, кроме усадьбы и ратуши; издалека, с подтверждением.
     if (mine && demolishService.demolishable(b)) kb.text(ctx.t('house.btn_demolish'), `h:dm:${b.id}`).row();
     kb.text(ctx.t('common.back'), await backTarget(database, slime, b));
     return edit(ctx, lines.join('\n'), kb);
   }
+
+  /** «• 🪵 Лесник», «• Буль (род «Слизни») — ещё 5:20», «• Капля — гость до пробуждения». */
+  function residentLine(ctx, r, houseId, now) {
+    const name = escapeHtml(slimeLabel(r));
+    if (r.guest) return ctx.t('house.resident_guest', { name });
+    if (!r.until) return ctx.t('house.resident', { name });
+    const house = r.houseId === Number(houseId) ? '' : ` (${r.houseName ? escapeHtml(r.houseName) : ctx.t('common.house_nameless')})`;
+    return ctx.t('house.resident_paid', { name: `${name}${house}`, left: leftText(ctx.t, r.until, now) });
+  }
+
+  // Выселить (GDD §3.5.1): выбор жильца (h:ev:<id>) → выселить (h:ev:<id>:<slimeId>).
+  async function showEvict(ctx, slime, id) {
+    const b = await land.getBuilding(database, id);
+    const list = b && b.house_id === slime.house_id ? (await houseService.residents(database, id, new Date())).filter((r) => !r.guest && !r.until) : [];
+    if (!list.length) return showBuilding(ctx, slime, id);
+    const kb = new InlineKeyboard();
+    for (const r of list) kb.text(`🚪 ${slimeLabel(r)}`, `h:ev:${id}:${r.id}`).row();
+    kb.text(ctx.t('common.back'), `h:bd:${id}`);
+    return edit(ctx, ctx.t('house.evict_title', { kind: buildingLabel(ctx, b) }), kb);
+  }
+
+  bot.callbackQuery(/^h:ev:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    return showEvict(ctx, slime, Number(ctx.match[1]));
+  }));
+
+  bot.callbackQuery(/^h:ev:(\d+):(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    await attempt(ctx, () => database.transaction((db) => houseService.evict(db, slime, id, Number(ctx.match[2]), new Date())), 'house.evicted');
+    return showEvict(ctx, slime, id);
+  }));
+
+  // «🛏 Убежища» слайма (GDD §3.5.8): где можно спать, ближние первыми, и кто где живёт.
+  bot.callbackQuery('h:hs', (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const now = new Date();
+    const list = await houseService.sheltersFor(database, slime, now);
+    const lines = [ctx.t('house.shelters_title', { name: escapeHtml(slimeLabel(slime)) })];
+    if (!list.length) lines.push('', ctx.t('house.shelters_none'));
+    const kb = new InlineKeyboard();
+    await slimeSwitcher(database, kb, ctx, slime, 'h:hs', now);
+    for (const s of list) {
+      lines.push('', ctx.t('house.shelters_line', {
+        kind: buildingLabel(ctx, s), ...coords.params(s), n: s.occupants, max: s.capacity,
+        where: s.steps ? ctx.t('holdings.steps', { n: s.steps }) : ctx.t('holdings.here')
+      }) + (s.mine ? ctx.t('house.shelters_mine') : ''));
+      if (s.residents.length) lines.push(ctx.t('house.shelters_who', { list: s.residents.map((r) => escapeHtml(slimeLabel(r))).join(', ') }));
+      kb.text(`${s.mine ? '✅ ' : ''}${buildingLabel(ctx, s, { html: false })} (${coords.text(s)})`, `h:bd:${s.id}`).row();
+    }
+    if (list.length) lines.push('', `<i>${ctx.t('house.shelters_hint')}</i>`);
+    kb.text(ctx.t('common.back'), 'm:slime');
+    return edit(ctx, lines.join('\n'), kb);
+  }));
+
+  // Своё название постройки (GDD §3.9.8): h:nm — ждать текст, h:nmx — убрать название.
+  const awaitingName = pendingInput(database, 'building_name');
+  bot.callbackQuery(/^h:nm:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const b = await land.getBuilding(database, Number(ctx.match[1]));
+    if (!b || b.house_id !== slime.house_id) return ctx.answerCallbackQuery({ text: ctx.t('house.error_no_access'), show_alert: true });
+    await ctx.answerCallbackQuery();
+    await awaitingName.set(ctx.from.id, { id: Number(b.id) });
+    const kb = b.name ? new InlineKeyboard().text(ctx.t('house.btn_name_clear'), `h:nmx:${b.id}`) : undefined;
+    return ctx.reply(ctx.t('house.name_prompt', { kind: buildingLabel(ctx, b), max: LAND.nameMax }), { parse_mode: 'HTML', reply_markup: kb });
+  }));
+
+  bot.callbackQuery(/^h:nmx:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    await awaitingName.delete(ctx.from.id);
+    if (await attempt(ctx, () => database.transaction((db) => houseService.renameBuilding(db, slime, id, null)), 'house.name_cleared')) return showBuilding(ctx, slime, id);
+    return undefined;
+  }));
+
+  bot.on('message:text', async (ctx, next) => {
+    const w = ctx.message.text.startsWith('/') ? null : await awaitingName.get(ctx.from.id);
+    if (!w) return next();
+    const slime = await currentSlime(database, ctx.from.id);
+    if (!slime || !ctx.message.text.trim()) return next();
+    try {
+      const name = await database.transaction((db) => houseService.renameBuilding(db, slime, w.id, ctx.message.text));
+      await awaitingName.delete(ctx.from.id);
+      const b = await land.getBuilding(database, w.id);
+      return ctx.reply(ctx.t(name ? 'house.name_saved' : 'house.name_cleared', { kind: buildingLabel(ctx, b) }), {
+        parse_mode: 'HTML', reply_markup: new InlineKeyboard().text(ctx.t('house.btn_to_building', { kind: buildingLabel(ctx, b, { html: false }) }), `h:bd:${w.id}`)
+      });
+    } catch (err) {
+      if (!(err instanceof houseService.HouseError)) throw err;
+      if (err.code !== 'bad_name') await awaitingName.delete(ctx.from.id); // постройки больше нет — ждать нечего
+      return ctx.reply(ctx.t(`house.error_${err.code}`, { max: err.details.max }));
+    }
+  });
 
   const needText = (ctx, need) => Object.entries(need).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
 

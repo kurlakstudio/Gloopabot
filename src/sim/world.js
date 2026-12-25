@@ -6,7 +6,7 @@
 const { createRng } = require('./rng');
 const {
   SEASONS, YEAR, SEASON_EFFECTS, MIGRATIONS, MIGRATING_MONSTERS,
-  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY
+  WEATHER_SEGMENTS, WEATHER_WEIGHTS, WEATHER_EFFECTS, RESERVE_PER_CELL, RESERVE_BOOST, RAID_BOSS_OF, RAID, GAME, SCARCITY, RESERVE_WARN_SHARE
 } = require('../constants/world');
 const { GATHERABLES } = require('../constants/gathering');
 
@@ -154,6 +154,17 @@ function scarcity(reserve) {
   return { level, ...(SCARCITY[level] || SCARCITY.plenty) };
 }
 
+/** Число запаса для игрока — примерное: до 10 точно, дальше с шагом 5 («≈40 из 120», GDD §3.6.1). */
+function approxReserve(amount) {
+  const n = Math.max(0, Math.floor(Number(amount)));
+  return n <= 10 ? n : Math.round(n / 5) * 5;
+}
+
+/** Запас на исходе: ещё не кончился, но меньше RESERVE_WARN_SHARE — скоро проснётся рейд-босс. */
+function reserveRunsOut(amount, max) {
+  return Number(amount) > 0 && Number(amount) < Number(max) * RESERVE_WARN_SHARE;
+}
+
 /** Рейд-босс ресурса и его здоровье (в стартовой зоне — слабый). */
 function raidBossFor(resource, isStarterZone) {
   const key = RAID_BOSS_OF[resource];
@@ -182,5 +193,5 @@ function localHm(date) {
 
 module.exports = {
   localHm, seasonAt, nextSeasonStart, weatherAt, weatherDay, forecast, effectsAt, seasonalTerrain, seasonalYield,
-  reserveMax, resyncReserve, RESERVE_BOOST, reserveLevel, scarcity, raidBossFor, raidRewards, DAY, HOUR
+  reserveMax, resyncReserve, RESERVE_BOOST, reserveLevel, approxReserve, reserveRunsOut, scarcity, raidBossFor, raidRewards, DAY, HOUR
 };

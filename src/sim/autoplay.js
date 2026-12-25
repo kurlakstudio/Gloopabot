@@ -7,6 +7,7 @@ const needs = require('./needs');
 const crafting = require('./crafting');
 const { bestFood, workAction } = require('./behavior');
 const { bedAction } = require('./bed');
+const bellSim = require('./bell');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { FOOD } = require('../constants/needs');
@@ -210,6 +211,15 @@ const DECIDERS = Object.freeze({
  * правителя (GDD §3.15.2), если он есть, — тоже до характера.
  */
 function decide(temperament, w) {
+  // Колокол (GDD §3.5.11): после здоровья, сна и еды — выше работы, указа и характера.
+  if (w.call) {
+    const b = basics(w);
+    if (b.action) return b;
+    const meal = eatIfHungry(b);
+    if (meal) return meal;
+    const c = bellSim.callAction(w.call, w.here, w.now);
+    return { action: c.action, bell: true, arrived: Boolean(c.arrived) };
+  }
   if (w.work?.left > 0) {
     const b = basics(w);
     if (b.action) return b;

@@ -7,7 +7,7 @@
 const { STEP_CHOICES, TACTICS } = require('../constants/afk');
 const { GATHERABLES } = require('../constants/gathering');
 const { RECIPES } = require('../constants/recipes');
-const { ITEM_TYPES } = require('../constants/items');
+const { ITEM_TYPES, FOODS } = require('../constants/items');
 const { MARKET } = require('../constants/buildings');
 const { SETTLEMENT } = require('../constants/settlement');
 
@@ -21,6 +21,8 @@ class StepError extends Error {
 
 /** Что возят и продают сценарии (слой 7c): ресурсы и еда — без снаряжения и монет (монеты — в казне, GDD §4.4.1). */
 const TRADE_GOODS = Object.freeze(Object.keys(ITEM_TYPES).filter((k) => !['gear', 'coin'].includes(ITEM_TYPES[k].kind)));
+/** Еда шага «Поесть со склада» (GDD §3.5.3): без хлама. */
+const STORE_FOODS = Object.freeze(Object.keys(FOODS).filter((k) => !FOODS[k].junk));
 const GO_KINDS = new Set(['starter', 'origin', 'shelter', 'storage', 'building', 'waypoint', 'territory']);
 const CITY_ROLES = Object.keys(SETTLEMENT.roles);
 
@@ -68,6 +70,11 @@ function validateStep(step) {
     }
     case 'eat': case 'collect': case 'deliver': case 'build': case 'siege':
       return { type: step.type };
+    case 'eat_store': {
+      const food = oneOf(step.food, ['any', ...STORE_FOODS], 'food');
+      const minQuality = oneOf(int(step.minQuality), STEP_CHOICES.eatQuality, 'quality');
+      return { type: 'eat_store', food, minQuality, slots: food === 'any' ? oneOf(int(step.slots), STEP_CHOICES.eatSlots, 'slots') : 1 };
+    }
     case 'store':
       return { type: 'store', resource: 'all' };
     case 'fetch':
@@ -95,4 +102,4 @@ function validateSteps(steps) {
   return list.map(validateStep);
 }
 
-module.exports = { validateStep, validateSteps, StepError, TRADE_GOODS, GO_KINDS, CITY_ROLES };
+module.exports = { validateStep, validateSteps, StepError, TRADE_GOODS, STORE_FOODS, GO_KINDS, CITY_ROLES };

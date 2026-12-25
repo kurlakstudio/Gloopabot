@@ -89,7 +89,7 @@ const DECOR_JITTER = 0.1;
 
 // Высота объекта на картинке, px (ширина — по пропорциям PNG; без PNG — заглушка такой высоты).
 const OBJECT_SIZE = Object.freeze({
-  building: 120, boss: 100, monster: 55, self: 60, slime: 40, decor: 45, mountain: 110, resource: 26,
+  building: 120, boss: 100, monster: 55, self: 68, mate: 52, slime: 40, decor: 45, mountain: 110, resource: 26,
   quarter: 54, hutBeside: 62        // квартал у ратуши; шалаш рядом с основной постройкой клетки
 });
 
@@ -100,7 +100,7 @@ const COORDS = Object.freeze({ size: 13, outline: 3.5, rise: 0.86, fill: '#fffff
 // Маршруты АФК рода на карте биома (GDD §15.5): цвет линии по порядку слайма в роду, значок дела
 // у точки маршрута — картинка из ассетов карты. Мастерить — по навыку рецепта.
 const AFK_ROUTE = Object.freeze({
-  colors: ['#0f7f86', '#b4631a', '#2b62b0', '#8a3f8f'],
+  color: '#0f7f86',
   maxActsPerStop: 4,
   acts: {
     hunt: 'monsters/biter_hare',

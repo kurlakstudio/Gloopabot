@@ -625,6 +625,51 @@ describe('карта биома', () => {
     jest.restoreAllMocks();
   });
 
+  test('карта района: слайм в середине листа, масштаб один и у края мира; названия территорий в кадре (K2)', () => {
+    const cells = biomeCells().map((c) => ({ ...c, territory_id: c.district_id, territory_ru: `Т${c.district_id}`, district_ru: `Р${c.district_id}` }));
+    const a = biomeMap.buildAreaLayout(cells, 'ru', { q: 0, r: 0 });
+    const edge = cells[0];
+    const b = biomeMap.buildAreaLayout(cells, 'ru', { q: edge.q, r: edge.r });
+    for (const [L, c] of [[a, { q: 0, r: 0 }], [b, edge]]) {
+      expect([L.width, L.height, L.size]).toEqual([900, 900, biomeMap.AREA_MAP.size]);
+      const p = biomeMap.cellPoint(L, c.q, c.r);
+      expect(p.x).toBeCloseTo(450);
+      expect(p.y).toBeCloseTo(470);
+    }
+    expect(a.title).toMatch(/^Р/);
+    expect(a.labels).toEqual([]);
+    expect(a.territories.map((t) => t.text)).toEqual(expect.arrayContaining(['Т11']));
+    expect(a.territoryEdges.length).toBeGreaterThan(0);
+    // 6 клеток в каждую сторону помещаются по ширине.
+    expect(Math.sqrt(3) * a.size * (biomeMap.AREA_MAP.radius + 0.5)).toBeLessThanOrEqual(450);
+  });
+
+  test('схема: слаймы — числом на территории, кружок не на занятой клетке (K1)', () => {
+    const L = biomeMap.buildBiomeLayout(biomeCells().map((c) => ({ ...c, territory_id: c.district_id })), 'ru');
+    const [a, b] = L.cells.filter((c) => c.territoryId === 11);
+    const other = L.cells.find((c) => c.territoryId === 22);
+    const groups = biomeMap.slimeGroups(L, [a, b, other, { q: 99, r: 99 }]);
+    expect(groups.map((g) => g.n)).toEqual([2, 1]);
+    const cell = L.cells.find((c) => c.x === groups[0].x && c.y === groups[0].y);
+    expect(cell.territoryId).toBe(11);
+    const moved = biomeMap.slimeGroups(L, [a], null, new Set([`${cell.q},${cell.r}`]))[0];
+    expect([moved.x, moved.y]).not.toEqual([cell.x, cell.y]);
+  });
+
+  test('земли титула: граница района, своё и вассалов — «держит», остальное — ещё нет; королевство без границы (K5)', () => {
+    const all = biomeCells().map((c) => ({ ...c, territory_id: c.district_id * 10 + (c.q % 2 ? 1 : 0) }));
+    const L = biomeMap.buildBiomeLayout(all, 'ru');
+    const houses = [{ id: 1, liege_house_id: null }, { id: 2, liege_house_id: 1 }, { id: 3, liege_house_id: null }];
+    const own = { houses, territories: [{ id: 110, owner_house_id: 2 }, { id: 111, owner_house_id: 3 }] };
+    const lands = biomeMap.buildTitleLands(L, [{ kind: 'county', unit_id: 11, name: 'Г' }, { kind: 'kingdom', unit_id: 1, name: 'К' }], own, 1);
+    expect(lands[0]).toMatchObject({ name: 'Г', held: 1, total: 2, label: { x: expect.any(Number) } });
+    expect(lands[0].free).toHaveLength(all.filter((c) => c.territory_id === 111).length);
+    expect(lands[0].edges.length).toBeGreaterThan(5);
+    expect(lands[1]).toMatchObject({ held: 1, edges: [], free: [], label: null });
+    expect(biomeMap.buildTitleLands(L, [{ kind: 'county', unit_id: 11, name: 'Г' }], own, 2)[0].held).toBe(1);
+    expect(biomeMap.buildTitleLands(L, [], own, 1)).toEqual([]);
+  });
+
   testCanvas('значки рода рисуются; появилась стройка — другая картинка', async () => {
     const world = require('../../src/repositories/world');
     const players = require('../../src/repositories/players');
@@ -632,6 +677,7 @@ describe('карта биома', () => {
     jest.spyOn(world, 'listBiomeCells').mockResolvedValue(biomeCells());
     jest.spyOn(world, 'listRealmOwnership').mockResolvedValue({ territories: [], houses: [] });
     jest.spyOn(players, 'listSlimesOfHouse').mockResolvedValue([{ id: 1, q: 0, r: 0 }, { id: 2, q: 3, r: 1 }]);
+    jest.spyOn(require('../../src/repositories/realm'), 'titlesOf').mockResolvedValue([]);
     const sites = jest.spyOn(land, 'listHouseBuildings').mockResolvedValue([]);
     const { createBiomeMapService } = require('../../src/services/biomeMapService');
     const svc = createBiomeMapService();

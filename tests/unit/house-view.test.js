@@ -16,7 +16,7 @@ describe('houseActions', () => {
 
   test('имя рода, значок каждому слайму, новый слайм, шалаш, выход из стартовой зоны', () => {
     const a = houseActions(free, { house, land }, all);
-    expect(names(a)).toEqual(['house_rename', 'slime_emoji', 'slime_emoji', 'slime_new', 'site_new', 'goto']);
+    expect(names(a)).toEqual(['house_rename', 'bell_ring', 'slime_emoji', 'slime_emoji', 'slime_new', 'site_new', 'goto']);
     expect(a.find((x) => x.name === 'site_new')).toMatchObject({ kind: 'hut', cost: { herbs: 30 }, ask: false });
     expect(a.find((x) => x.name === 'goto')).toMatchObject({ target: 'exit', steps: 1 });
     expect(names(houseActions(free, { house: { ...house, nextSlime: { ok: true, full: true } }, land }, all))).not.toContain('slime_new');
@@ -57,49 +57,55 @@ describe('buildingActions', () => {
 
   test('стройка: сдать — когда в сумке есть нужное, строить — когда на стройке что-то лежит и слайм свободен; отменить — свою', () => {
     const site = { ...base, status: 'site', site: { need: [{ type: 'herbs', used: 0, stock: 0, total: 30, have: 30 }] } };
-    expect(names(buildingActions(free, site, all))).toEqual(['site_deliver', 'site_cancel']);
+    expect(names(buildingActions(free, site, all))).toEqual(['building_name', 'site_deliver', 'site_cancel']);
     const stocked = { ...site, site: { need: [{ type: 'herbs', used: 0, stock: 10, total: 30, have: 0 }] } };
-    expect(names(buildingActions(free, stocked, all))).toEqual(['build', 'site_cancel']);
-    expect(names(buildingActions({ ...free, activity: { type: 'gather' } }, stocked, all))).toEqual(['site_cancel']);
+    expect(names(buildingActions(free, stocked, all))).toEqual(['building_name', 'build', 'site_cancel']);
+    expect(names(buildingActions({ ...free, activity: { type: 'gather' } }, stocked, all))).toEqual(['building_name', 'site_cancel']);
     const foreign = { ...stocked, own: false, site: { need: [{ type: 'herbs', used: 0, stock: 10, total: 30, have: 5 }] } };
     expect(buildingActions(free, foreign, all)).toEqual([{ name: 'site_deliver', id: 7, foreign: true }, { name: 'build', id: 7, kind: 'hut', foreign: true }]);
-    expect(names(buildingActions(free, { ...stocked, here: false }, all))).toEqual(['site_cancel']);
+    expect(names(buildingActions(free, { ...stocked, here: false }, all))).toEqual(['building_name', 'site_cancel']);
   });
 
   test('склад на месте: взять каждую стопку, положить каждую из сумки, всё/кроме еды; издалека — только «Идти сюда»', () => {
     const storage = { content: [{ id: 1, typeKey: 'wood', quality: 3, quantity: 2 }], inventory: [{ id: 9, typeKey: 'berries', quality: 1, quantity: 5 }], usable: true };
     const a = buildingActions(free, { ...base, storage }, all);
     expect(a).toEqual([
+      { name: 'building_name', id: 7 }, // своя постройка — назвать (GDD §3.9.8)
       { name: 'storage_take', storageId: 7, itemId: 1, typeKey: 'wood', quality: 3, max: 2 },
       { name: 'storage_put', storageId: 7, itemId: 9, typeKey: 'berries', quality: 1, max: 5 },
       { name: 'storage_put_all', storageId: 7, mode: 'all' }, { name: 'storage_put_all', storageId: 7, mode: 'nofood' },
       { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } } // своя постройка — снос (GDD §3.9.7)
     ]);
     const far = buildingActions({ ...free, q: 3 }, { ...base, here: false, steps: 3, storage: { ...storage, usable: false } }, all);
-    expect(far).toEqual([{ name: 'goto', target: 'b7', kind: 'building', q: 0, r: 0, steps: 3 }, { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } }]);
+    expect(far).toEqual([{ name: 'building_name', id: 7 }, { name: 'goto', target: 'b7', kind: 'building', q: 0, r: 0, steps: 3 }, { name: 'demolish', id: 7, kind: 'hut', refund: { herbs: 15 } }]);
     expect(buildingActions(free, { ...base, storage }, unlockedFor({ tutorial: { steps: { name: 1 } } }))).toEqual([]);
   });
 
   test('ночлег: своя усадьба — заселиться, чужая/таверна — снять, владельцу — цена', () => {
     const manor = { ...base, kind: 'manor', shelter: { home: true, mine: null, rent: { coin: 'coin_copper', price: 2, forMe: false } } };
-    expect(names(buildingActions(free, manor, all))).toEqual(['settle', 'room_price']);
-    expect(names(buildingActions(free, { ...manor, shelter: { ...manor.shelter, mine: { until: null } } }, all))).toEqual(['room_price']);
+    expect(names(buildingActions(free, manor, all))).toEqual(['building_name', 'settle', 'room_price']);
+    expect(names(buildingActions(free, { ...manor, shelter: { ...manor.shelter, mine: { until: null } } }, all))).toEqual(['building_name', 'room_price']);
     const tavern = { ...base, kind: 'tavern', own: false, shelter: { home: false, mine: null, rent: { coin: 'coin_copper', price: 2, forMe: true } } };
     expect(buildingActions(free, tavern, all)).toEqual([{ name: 'rent', id: 7, coin: 'coin_copper', price: 2 }]);
     expect(names(buildingActions(free, { ...tavern, here: false, steps: 2 }, all))).toEqual([]);
+    // Выселить — только своих: не снявших за монеты и не гостей (GDD §3.5.1).
+    const residents = [{ id: 1, name: 'Я', until: null, guest: false }, { id: 2, name: 'Съёмщик', until: '2026-12-24T00:00:00Z', guest: false }, { id: 3, name: 'Гость', until: null, guest: true }];
+    expect(buildingActions(free, { ...manor, here: false, shelter: { ...manor.shelter, residents } }, all).filter((a) => a.name === 'evict'))
+      .toEqual([{ name: 'evict', id: 7, residentId: 1, residentName: 'Я' }]);
   });
 
   test('должность: открыть — владельцу; вакансия — условия, заявки, свои слаймы, закрыть; работник — уволить; чужому на месте — заявка; работнику — уволиться и смена', () => {
     const post = { post: 'storekeeper', job: null, myApplication: false };
     const demolishStorage = { name: 'demolish', id: 7, kind: 'storage', refund: { wood: 25, stone: 15 } };
-    expect(buildingActions(free, { ...base, kind: 'storage', jobPost: post }, all)).toEqual([{ name: 'job_open', buildingId: 7, post: 'storekeeper' }, demolishStorage]);
+    expect(buildingActions(free, { ...base, kind: 'storage', jobPost: post }, all)).toEqual([{ name: 'building_name', id: 7 }, { name: 'job_open', buildingId: 7, post: 'storekeeper' }, demolishStorage]);
     const vacancy = { ...post, job: { id: 3, slimeId: null, order: null, applications: [{ id: 11, name: 'Гость' }], candidates: [{ id: 2, name: 'Свой' }] } };
     expect(buildingActions(free, { ...base, kind: 'storage', jobPost: vacancy }, all)).toEqual([
+      { name: 'building_name', id: 7 },
       { name: 'job_terms', jobId: 3 }, { name: 'job_decide', applicationId: 11, slimeName: 'Гость' },
       { name: 'job_hire_own', jobId: 3, workerId: 2, workerName: 'Свой' }, { name: 'job_close', jobId: 3 }, demolishStorage
     ]);
     const taken = { ...post, job: { ...vacancy.job, slimeId: 1, workerName: 'Я', order: { recipe: null, left: 0 } } };
-    expect(names(buildingActions(free, { ...base, kind: 'smithy', jobPost: taken }, all))).toEqual(['job_terms', 'job_order', 'job_fire', 'job_quit', 'shift', 'demolish']);
+    expect(names(buildingActions(free, { ...base, kind: 'smithy', jobPost: taken }, all))).toEqual(['building_name', 'job_terms', 'job_order', 'job_fire', 'job_quit', 'shift', 'demolish']);
     expect(buildingActions(free, { ...base, kind: 'storage', own: false, jobPost: vacancy }, all)).toEqual([{ name: 'job_apply', jobId: 3, post: 'storekeeper' }]);
     expect(buildingActions(free, { ...base, kind: 'storage', own: false, jobPost: { ...vacancy, myApplication: true } }, all)).toEqual([]);
   });

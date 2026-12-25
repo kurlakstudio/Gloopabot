@@ -119,9 +119,32 @@ describe('mapScene', () => {
     const s = scene({ slimes });
     const figures = objectsAt(s, 1, 0).filter((o) => o.type === 'slime');
     expect(figures).toHaveLength(3);
-    expect(figures.map((o) => o.asset).sort()).toEqual(['slimes/house', 'slimes/other', 'slimes/other']);
+    expect(figures.map((o) => o.asset).sort()).toEqual(['slimes/enemy', 'slimes/house', 'slimes/stranger']);
     expect(figures.find((o) => o.overlay === 'slimes/_outlaw')).toBeTruthy();
     expect(tileAt(s, 1, 0).more).toBe(2);
+  });
+
+  test('цвета слаймов: свой — по характеру, чужой — по отношению (K4)', () => {
+    const s = scene({
+      self: { id: 1, house_id: 10, temperament: 'sleepy' },
+      slimes: [
+        { id: 2, q: 1, r: 0, house_id: 10, temperament: 'minstrel', relation: 'own' },
+        { id: 3, q: 1, r: 0, house_id: 11, temperament: 'glutton', relation: 'ally' },
+        { id: 4, q: 0, r: 1, house_id: 12, relation: 'enemy' }, { id: 5, q: 0, r: 1, house_id: 13, relation: 'stranger' }
+      ]
+    });
+    const assets = (q, r) => objectsAt(s, q, r).filter((o) => o.type === 'slime').map((o) => o.asset).sort();
+    expect(assets(0, 0)).toEqual(['slimes/own_sleepy']);
+    expect(assets(1, 0)).toEqual(['slimes/ally', 'slimes/own_minstrel']); // характер чужого на карте не виден
+    expect(assets(0, 1)).toEqual(['slimes/enemy', 'slimes/stranger']);
+  });
+
+  test('слайм не прячется за постройкой клетки спереди (K4)', () => {
+    const slot = (buildings) => objectsAt(scene({ buildings, slimes: [{ id: 3, q: 0, r: -1, house_id: 11 }] }), 0, -1).find((o) => o.type === 'slime').slot;
+    const at = (dir) => ({ ...hex.neighbor(0, -1, dir), kind: 'tavern', status: 'active' });
+    expect(slot([])).toBe('frontLeft');
+    expect(slot([at('sw')])).toBe('frontRight');
+    expect(slot([at('se')])).toBe('frontLeft');
   });
 
   test('свой слайм в списке чужих не дублируется', () => {

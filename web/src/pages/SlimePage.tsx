@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type Config, type ProfileView, type SlimeView } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { actionErrorText, actionLabel } from '../lib/actions';
+import { actionErrorText, actionLabel, buildingName } from '../lib/actions';
+import { diaryText } from '../lib/diary';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -33,10 +34,13 @@ export function SlimePage() {
     <>
       <p className="muted">{t('slime.temperament', { t: t(`temperament.${s.temperament ?? 'glutton'}`) })}</p>
       {s.hold && <p>{t('slime.hold_line')}</p>}
+      {s.bell && <p>{s.bell.waitUntil ? <>{t('bell.line_wait', { left: '' })}<Timer endsAt={s.bell.waitUntil} /></> : t('bell.line_go', s.bell.xy)}</p>}
       <p className="muted">{t('web.position', { x: s.xy.x, y: s.xy.y })}</p>
       <ActionButtons actions={view.data!.actions} onAct={action.act} pendingKey={action.pendingKey} error={null} />
       {p && <TutorialBlock p={p} action={action} />}
       {p && <NameBlock p={p} action={action} />}
+      <DiaryBlock v={view.data!} />
+      <SheltersBlock v={view.data!} />
       {p?.books && <BooksBlock p={p} action={action} />}
       {p?.inspiration && <InspirationBlock p={p} action={action} bot={config.data?.botUsername ?? null} />}
       {action.error && <p className="err" role="alert">{actionErrorText(t, action.error.code, action.error.details)}</p>}
@@ -79,6 +83,44 @@ function TutorialBlock({ p, action }: { p: ProfileView; action: Act }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** 📖 Последние дела (GDD §8.3); у свободного слайма последнее видно сразу. */
+function DiaryBlock({ v }: { v: SlimeView }) {
+  const { t, lang } = useLocale();
+  if (!v.diary.length) return null;
+  const time = (at: string) => new Date(at).toLocaleString(lang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return (
+    <>
+      {!v.slime.activity && <p>{t('diary.last', { time: time(v.diary[0].at), text: diaryText(t, v.diary[0]) })}</p>}
+      <details className="scenario">
+        <summary>{t('diary.btn_open')}</summary>
+        <ul className="items">
+          {v.diary.map((e, i) => <li key={i}>{t('diary.line', { time: time(e.at), text: diaryText(t, e) })}</li>)}
+        </ul>
+      </details>
+    </>
+  );
+}
+
+/** 🛏 Убежища (GDD §3.5.8): ближние первыми, кто где живёт. */
+function SheltersBlock({ v }: { v: SlimeView }) {
+  const { t } = useLocale();
+  if (!v.shelters.length) return null;
+  return (
+    <details className="scenario">
+      <summary>{t('house.btn_shelters')}</summary>
+      <ul className="items">
+        {v.shelters.map((s) => (
+          <li key={s.id}>
+            <Html text={t('house.shelters_line', { kind: buildingName(t, s.kind, s.name), x: s.xy.x, y: s.xy.y, n: s.occupants, max: s.capacity, where: s.steps ? t('holdings.steps', { n: s.steps }) : t('holdings.here') }) + (s.mine ? t('house.shelters_mine') : '')} />
+            {s.residents.length > 0 && <span className="muted">{t('house.shelters_who', { list: s.residents.map((r) => r.name).join(', ') })}</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="hint">{t('house.shelters_hint')}</p>
+    </details>
   );
 }
 

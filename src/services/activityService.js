@@ -58,6 +58,7 @@ const tutorial = require('./tutorialService');
 const realmRepo = require('../repositories/realm');
 const intruders = require('../sim/intruders');
 const { slimeLabel } = require('../sim/slime-tag');
+const { stacks } = require('../sim/diary');
 const { escapeHtml } = require('../utils/html');
 
 const ACTIVITY_EVENT = 'slime.activity';
@@ -703,13 +704,32 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   }
 
   /** Съесть предмет (в транзакции вызывающего, слайм заблокирован): сытость или отравление. */
-  async function eatItem(db, slime, item, now) {
+  /** «Поесть со склада» (GDD §3.5.3): порция прямо со своего склада на клетке, минуя сумку. */
+  async function eatFromStorage(slimeId, itemId) {
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new ActivityError('not_found');
+      if (slime.state === 'dead') throw new ActivityError('dead');
+      const ids = (await houseService.storagesHere(db, slime)).filter((b) => !houseService.storageOnly(b)).map((b) => Number(b.id));
+      const { rows: [item] } = await db.query(
+        "SELECT * FROM items WHERE id = $1 AND container_type = 'storage' AND container_id = ANY($2::bigint[]) FOR UPDATE", [itemId, ids]
+      );
+      if (!item) throw new ActivityError('not_food');
+      return eatItem(db, slime, item, now, async () => {
+        if (Number(item.quantity) > 1) await db.query('UPDATE items SET quantity = quantity - 1 WHERE id = $1', [item.id]);
+        else await db.query('DELETE FROM items WHERE id = $1', [item.id]);
+      });
+    });
+  }
+
+  async function eatItem(db, slime, item, now, take = () => items.takeOneById(db, slime.id, item.id)) {
     {
       // Во сне слайм не ест (GDD §3.5.1) — ни сам, ни с руки игрока.
       if (slime.activity?.type === 'sleep') throw new ActivityError('sleeping');
       const refusal = needs.eatRefusal(slime.food_slots, item.type_key, now);
       if (refusal) throw new ActivityError(refusal);
-      await items.takeOneById(db, slime.id, item.id);
+      await take();
       // Выносливость и здоровье фиксируем на «сейчас» до смены максимума.
       const v = vitalsAt(slime, now);
       // Иначе время при полном здоровье задним числом засчитывалось бы к новому максимуму (баг
@@ -891,7 +911,12 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       });
       await finish(db, slime);
       const kind = roll.success ? 'gather_success' : 'gather_fail';
+      // Запас на исходе — предупредить, пока рейд-босс не проснулся (GDD §3.6.1).
+      const lines = exhausted?.left != null && worldSim.reserveRunsOut(exhausted.left, exhausted.max)
+        ? [{ key: 'world.reserve_low', params: { n: worldSim.approxReserve(exhausted.left), max: exhausted.max }, keys: { resource: `item.${act.resource}`, boss: `monster.${worldSim.raidBossFor(act.resource, false).key}` } }]
+        : undefined;
       await notify(db, slime, roll.success ? 'gather.success' : 'gather.fail', { quantity }, {
+        ...(lines ? { lines } : {}),
         keys: { resource: `item.${act.resource}`, item: `item.${act.resource}`, skill: `skill.${g.skill}` },
         // Своя шутка у каждого ресурса — те же, что в сводке (journal.gather_*_<ресурс>).
         joke: { key: `journal.${kind}_${act.resource}`, fallback: `journal.${kind}`, i: Math.floor(Math.random() * 1e6) },
@@ -1082,7 +1107,9 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       await finish(db, slime);
       const key = !hit ? 'war.siege_over' : hit.blocked ? 'war.siege_blocked' : hit.captured ? 'war.siege_captured' : 'war.siege_hit';
-      await notify(db, slime, key, { damage: hit?.damage || 0, left: hit?.left ?? 0 }, { buttons: [{ key: 'war.btn_siege', data: 'wr:s' }] });
+      await notify(db, slime, key, { damage: hit?.damage || 0, left: hit?.left ?? 0 }, {
+        buttons: [{ key: 'war.btn_siege', data: 'wr:s' }], ...(hit?.captured ? { localized: { territory: hit.territory } } : {})
+      });
       await afterSkillNotes(db, slime, 'siege', after, {});
       return 'done';
     }
@@ -1119,18 +1146,20 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         }
       }
       const after = await applySkill(db, slime, 'ambush', taken.length > 0, now);
+      // Что именно унесли — обеим сторонам (GDD §6.3.3).
+      const loot = { list: stacks(taken) };
       await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'banditry.done', params: { kind: act.kind, taken } });
       if (b) {
         const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
         await events.addJournalEntry(db, { houseId: b.house_id, type: 'banditry.suffered', params: { by: slime.name, kind: act.kind, taken } });
         await events.enqueueMessage(db, {
           chatId: house.user_id,
-          payload: { key: 'banditry.robbed', params: { name: slime.name, n: taken.reduce((s, x) => s + x.quantity, 0) }, keys: { kind: `building.${act.kind}` } }
+          payload: { key: taken.length ? 'banditry.robbed' : 'banditry.robbed_empty', params: { name: escapeHtml(slimeLabel(slime)) }, keys: { kind: `building.${act.kind}` }, lists: loot }
         });
       }
       await finish(db, slime);
-      await notify(db, slime, 'banditry.done', { n: taken.reduce((s, x) => s + x.quantity, 0) }, {
-        keys: { kind: `building.${act.kind}` }
+      await notify(db, slime, taken.length ? 'banditry.done' : 'banditry.done_empty', {}, {
+        keys: { kind: `building.${act.kind}` }, lists: loot
       });
       await afterSkillNotes(db, slime, 'ambush', after, {});
       return 'done';
@@ -1225,7 +1254,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, startCityWork, startShift, interrupt, startSleep, eat, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, startCityWork, startShift, interrupt, startSleep, eat, eatFromStorage, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

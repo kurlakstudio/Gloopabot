@@ -17,6 +17,7 @@ const { sortedItems, stackLine } = require('./item-view');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
 const { slimeLabel } = require('../sim/slime-tag');
+const { buildingLabel } = require('./building-view');
 
 /** Сколько построек показать на одном экране (лимит длины сообщения Telegram). */
 const MAX_BUILDINGS = 40;
@@ -34,7 +35,7 @@ function raiderLine(ctx, x, now = new Date()) {
 
 /** Строки постройки (из read-модели views/houseView.holdingsOf): сама постройка и её должность. */
 function buildingLines(ctx, b) {
-  const kind = ctx.t(`building.${b.kind}`);
+  const kind = buildingLabel(ctx, b);
   const params = { kind, pct: b.pct, where: whereText(ctx, b.steps), ...coords.params(b) };
   const out = [ctx.t(`holdings.line_${b.status}`, params) + (b.stalled ? ctx.t('holdings.stalled') : '')];
   for (const x of b.raiders || []) out.push(raiderLine(ctx, x)); // разбой идёт прямо сейчас (GDD §6.3.3)
@@ -78,7 +79,7 @@ async function holdingsScreen(db, ctx, slime, now = new Date()) {
         if (shown >= MAX_BUILDINGS) break;
         shown += 1;
         lines.push(...buildingLines(ctx, b));
-        const label = ctx.t('holdings.btn_building', { kind: ctx.t(`building.${b.kind}`), ...coords.params(b) });
+        const label = ctx.t('holdings.btn_building', { kind: buildingLabel(ctx, b, { html: false }), ...coords.params(b) });
         if (b.status === 'site') kb.text(`🏗 ${label}`, `l:s:${b.id}`).row();
         else if (b.status !== 'abandoned') kb.text(label, `h:bd:${b.id}`).row();
       }
@@ -87,9 +88,9 @@ async function holdingsScreen(db, ctx, slime, now = new Date()) {
   }
   if (o.storages.length || o.coins.length) lines.push('', ctx.t('holdings.storages'));
   for (const s of o.storages) {
-    const p = { kind: ctx.t(`building.${s.kind}`), n: s.types, max: s.max, ...coords.params(s) };
-    lines.push(ctx.t('holdings.storage_line', p));
-    kb.text(ctx.t('holdings.btn_storage', p), `ho:s:${s.id}`).row();
+    const p = { n: s.types, max: s.max, ...coords.params(s) };
+    lines.push(ctx.t('holdings.storage_line', { ...p, kind: buildingLabel(ctx, s) }));
+    kb.text(ctx.t('holdings.btn_storage', { ...p, kind: buildingLabel(ctx, s, { html: false }) }), `ho:s:${s.id}`).row();
   }
   if (o.coins.length) {
     lines.push(ctx.t('holdings.coins', { list: o.coins.map((c) => `${ctx.t(`item.${c.typeKey}`)} ×${c.quantity}`).join(', ') }));
@@ -104,7 +105,7 @@ async function storageScreen(db, ctx, slime, id) {
   if (!s) return null;
   const b = s.building;
   const lines = [ctx.t('holdings.storage_title', {
-    kind: ctx.t(`building.${b.kind}`), n: new Set(s.content.map((i) => i.type_key)).size, max: s.max, ...coords.params(b)
+    kind: buildingLabel(ctx, b), n: new Set(s.content.map((i) => i.type_key)).size, max: s.max, ...coords.params(b)
   })];
   if (!s.content.length) lines.push(ctx.t('holdings.storage_empty'));
   for (const it of sortedItems(ctx, s.content)) lines.push(stackLine(ctx, it));

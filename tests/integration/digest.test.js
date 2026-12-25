@@ -109,7 +109,7 @@ describeDb('слой 4: сводки и уведомления (PostgreSQL)', ()
     await players.setNotificationSettings(database, USER, { categories: { results: false } });
     await sender.runOnce();
     expect(api.sent).toHaveLength(1);
-    expect(buttons(api.sent[0].extra)).toEqual(['s:open', 'n:new']);
+    expect(buttons(api.sent[0].extra)).toEqual(['s:open~', 'n:new~']);
     const { rows } = await database.query('SELECT status FROM outbox ORDER BY id');
     expect(rows.map((r) => r.status)).toEqual(['sent', 'skipped']);
 
@@ -140,7 +140,7 @@ describeDb('слой 4: сводки и уведомления (PostgreSQL)', ()
     expect(api.sent.length).toBeGreaterThan(1);
     for (const m of api.sent) expect(m.text.length).toBeLessThanOrEqual(4096);
     expect(api.sent.slice(0, -1).every((m) => !m.extra.reply_markup)).toBe(true);
-    expect(buttons(api.sent[api.sent.length - 1].extra)).toEqual(['s:open']);
+    expect(buttons(api.sent[api.sent.length - 1].extra)).toEqual(['s:open~']);
     const { rows } = await database.query("SELECT status FROM outbox WHERE kind = 'digest' ORDER BY id DESC LIMIT 1");
     expect(rows[0].status).toBe('sent');
   });
@@ -188,7 +188,7 @@ describeDb('слой 4: сводки и уведомления (PostgreSQL)', ()
     await createSender({ database, api, clock, logger: { error: () => {} } }).runOnce();
     expect(api.sent.length).toBeGreaterThan(1);
     expect(api.sent.slice(0, -1).every((m) => !m.extra.reply_markup)).toBe(true);
-    expect(buttons(api.sent.at(-1).extra)).toContain('n:new');
+    expect(buttons(api.sent.at(-1).extra)).toContain('n:new~');
 
     ctx.match = 'x';
     await bot.sendCommand(ctx, 'admin_digest');

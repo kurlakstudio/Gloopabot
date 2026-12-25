@@ -16,9 +16,10 @@ class RealmError extends Error {
   }
 }
 
-async function notifyHouse(db, houseId, key, params = {}) {
+/** extra — прочие части сообщения (localized, lines…). */
+async function notifyHouse(db, houseId, key, params = {}, extra = {}) {
   const { rows: [h] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [houseId]);
-  if (h) await events.enqueueMessage(db, { chatId: h.user_id, payload: { key, params, buttons: [{ key: 'realm.btn_open', data: 'rl:o' }] } });
+  if (h) await events.enqueueMessage(db, { chatId: h.user_id, payload: { key, params, buttons: [{ key: 'realm.btn_open', data: 'rl:o' }], ...extra } });
 }
 
 /**
@@ -155,7 +156,8 @@ async function taxOn(db, territory, gathererHouseId, quantity, random) {
 async function transferTerritory(db, territoryId, houseId, now) {
   await land.setOwner(db, territoryId, houseId, now);
   await db.query(
-    "UPDATE buildings SET house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') AND kind <> 'hut'",
+    // Своё название (GDD §3.9.8) давал прежний владелец — новому оно не достаётся.
+    "UPDATE buildings SET name = CASE WHEN house_id = $2 THEN name END, house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') AND kind <> 'hut'",
     [territoryId, houseId]
   );
   // Усадьба и дом рода — бесплатно только своему роду; снявшие место за плату остаются до срока.

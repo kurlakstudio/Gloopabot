@@ -3,7 +3,7 @@
 // местности (верх — текстура сверху, сжатая; боковые грани — цвет), туман — затемнённый вариант той же
 // плитки без объектов (GDD §15.6). Нет картинки — цветная заливка или кружок.
 
-import type { WorldChunk, WorldCell } from './api';
+import type { WorldChunk, WorldCell, WorldSlime, Relation } from './api';
 import { S, SQ, SIDE, SQRT3, hexCorners, key, NEIGHBOURS, toWorld, worldToScreen, type Camera, type Viewport } from './worldGeom';
 
 // Зеркало src/constants/map-render.js (TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, OBJECT_SIZE).
@@ -14,7 +14,7 @@ const TERRAIN_COLORS: Record<string, string> = {
 };
 const TERRAIN_SIDE: Record<string, string> = { foothill: 'rock', mountain: 'rock', river: 'water', sea: 'water' };
 const SIDE_COLORS: Record<string, string> = { earth: '#8a6a48', rock: '#7d7670', water: '#2d6fa8' };
-const SIZE = { building: 120, boss: 100, monster: 55, self: 60, slime: 44, other: 40, resource: 26 };
+const SIZE = { building: 120, boss: 100, monster: 55, self: 70, slime: 56, other: 40, resource: 26 };
 /** Опора спрайта 512×512: низ-центр ≈ (256, 470) — доля высоты. */
 const ANCHOR_Y = 470 / 512;
 
@@ -143,7 +143,19 @@ function route(ctx: CanvasRenderingContext2D, from: { q: number; r: number }, pa
   ctx.restore();
 }
 
-export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null; preview: { q: number; r: number }[] | null; build?: { q: number; r: number; here: boolean }[] | null; dropAt?: { q: number; r: number } | null }
+export interface DrawState { chunk: WorldChunk | null; cam: Camera; detail: boolean; vp: Viewport; hover: { q: number; r: number } | null; picked: { q: number; r: number } | null; selectedId: number | null; target: { q: number; r: number } | null; preview: { q: number; r: number }[] | null; build?: { q: number; r: number; here: boolean }[] | null; dropAt?: { q: number; r: number } | null; beasts?: boolean }
+
+/** Цвета слаймов (GDD §15.5): кружок в тексте и запасной цвет фигуры. */
+export const RELATION_DOT: Record<Relation, string> = { own: '🔵', ally: '🟢', stranger: '🟡', enemy: '🔴' };
+const RELATION_COLOR: Record<Relation, string> = { own: '#4f8fe0', ally: '#4cc35a', stranger: '#f5cf3a', enemy: '#d8342c' };
+/** Картинка слайма: свой — по характеру, чужой — по отношению. */
+export function slimeSprite(s: Pick<WorldSlime, 'relation' | 'temperament'>): string {
+  if (s.relation !== 'own') return `slimes/${s.relation}`;
+  return s.temperament ? `slimes/own_${s.temperament}` : 'slimes/house';
+}
+
+/** Слой «Звери» (GDD §15.5): кто водится на клетке — в поле зрения по факту, в тумане по ареалу. */
+export function beastsOf(c: WorldCell): string[] { return (c.seen ? c.monsters : c.habitat) ?? []; }
 
 /** Нарисовать кадр. Порядок: плитки сзади вперёд, границы территорий, объекты по глубине, выделение. */
 export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: ImageGetter): void {
@@ -199,6 +211,22 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
       if (im && im.naturalWidth) ctx.drawImage(im, x - SIZE.resource / 2, y - SIZE.resource / 2, SIZE.resource, SIZE.resource);
       ctx.globalAlpha = 1;
     });
+  }
+
+  // Слой «Звери»: значки всех видов клетки, и в тумане.
+  if (st.beasts) {
+    for (const c of cells) {
+      const kinds = beastsOf(c);
+      const p = toWorld(c.q, c.r);
+      if (!kinds.length || !onScreen(p.x, p.y)) continue;
+      const w = S * (kinds.length > 2 ? 0.52 : 0.68);
+      kinds.forEach((m, i) => {
+        const im = img(`monsters/${m}`, 128);
+        if (!im || !im.naturalWidth) return;
+        const h = w * (im.naturalHeight / im.naturalWidth);
+        ctx.drawImage(im, p.x + (i - (kinds.length - 1) / 2) * w - w / 2, p.y - h / 2, w, h);
+      });
+    }
   }
 
   // Режим стройки: клетки, где можно заложить, — зелёные; клетка слайма — ярче; клетка под курсором при перетаскивании.
@@ -260,7 +288,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     } });
   }
   for (const c of cells) {
-    if (!st.detail || !c.seen || !c.monsters?.length) continue;
+    if (st.beasts || !st.detail || !c.seen || !c.monsters?.length) continue;
     const p = toWorld(c.q, c.r);
     if (!onScreen(p.x, p.y)) continue;
     const m = c.monsters[(Math.abs(c.q * 7 + c.r * 13)) % c.monsters.length];
@@ -277,16 +305,16 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     slimesAt.set(k, n + 1);
     if (n > 5) continue;
     const selected = s.id === st.selectedId;
-    const x = p.x + ((n % 3) - 1) * S * 0.3 + (selected ? 0 : S * 0.1);
+    const x = p.x + (1 - (n % 3)) * S * 0.3 + S * 0.1; // справа налево: слева стоит зверь клетки
     const y = p.y + S * SQ * (0.1 + Math.floor(n / 3) * 0.3);
     const w = selected ? SIZE.self : s.own ? SIZE.slime : SIZE.other;
-    const asset = selected ? 'slimes/self' : s.own ? 'slimes/house' : 'slimes/other';
+    const asset = slimeSprite(s);
     objs.push({ y: y + 0.1, draw: () => {
       if (selected) {
         ctx.beginPath(); ctx.ellipse(x, y, w * 0.55, w * 0.55 * SQ, 0, 0, Math.PI * 2);
         ctx.strokeStyle = '#2fc79a'; ctx.lineWidth = 3; ctx.stroke();
       }
-      sprite(ctx, img(asset, 128), x, y, w, selected ? '#2fc79a' : s.own ? '#4f8fe0' : '#f08a3c');
+      sprite(ctx, img(asset, 128), x, y, w, RELATION_COLOR[s.relation]);
       if (s.outlaw) sprite(ctx, img('slimes/_outlaw', 64), x + w * 0.35, y - w * 0.6, w * 0.45, 'transparent');
       if (s.attention?.length) bubble(ctx, x, y - w * 1.15, s.attention, img);
     } });

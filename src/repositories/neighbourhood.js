@@ -49,7 +49,7 @@ async function listBuildingsAround(db, q, r, radius) {
 /** Слаймы с родом и меткой «преступник». */
 async function listSlimesAround(db, q, r, radius) {
   const { rows } = await db.query(
-    `SELECT s.id, s.q, s.r, s.house_id, (o.slime_id IS NOT NULL) AS outlaw
+    `SELECT s.id, s.q, s.r, s.house_id, s.temperament, (o.slime_id IS NOT NULL) AS outlaw
        FROM slimes s
        LEFT JOIN outlaws o ON o.slime_id = s.id AND o.until > now()
       WHERE ${box('s.')}

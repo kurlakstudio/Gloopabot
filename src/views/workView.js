@@ -49,6 +49,12 @@ function jobOf(job) {
   return { buildingId: job.building_id, post: job.post, kind: job.kind, q: job.q, r: job.r, dayStartedAt: new Date(job.day_started_at).toISOString(), dayMinutes: Number(job.day_minutes), here: null };
 }
 
+/** Запас территории для показа (GDD §3.6.1): примерное число, максимум; boss — кто проснётся, если запас на исходе. */
+function reserveOf(resource, amount, max) {
+  if (!max) return null;
+  return { amount: worldSim.approxReserve(amount), max, boss: worldSim.reserveRunsOut(amount, max) ? worldSim.raidBossFor(resource, false).key : null };
+}
+
 /**
  * Ресурсы клетки: ключ и навык, сезон и запас территории (🍂 / 🪫 у бота); minutes и chance —
  * настоящие для этого слайма, slow — почему дольше (GDD §3.6.1).
@@ -61,7 +67,9 @@ async function resourcesOf(db, cell, slime, now) {
   const equipped = await items.listEquipped(db, slime.id);
   const practice = Object.fromEntries((await items.listSkills(db, slime.id)).map((s) => [s.skill, s.practice]));
   const staminaEnough = statusOf(slime, now).stamina >= GATHER_RULES.heavyStaminaCost;
+  const counts = cell.territory_id ? await reserves.terrainCounts(db, cell.territory_id) : null;
   return keys.map((resource) => {
+    const max = Number(known[resource]?.max ?? (counts ? worldSim.reserveMax(resource, counts) : 0)) || 0;
     const { skill } = GATHERABLES[resource];
     const plan = gathering.gatherPlan({
       resource, equipped, staminaEnough, practice: practice[skill] || 0, scarce: worldSim.scarcity(known[resource]),
@@ -69,7 +77,8 @@ async function resourcesOf(db, cell, slime, now) {
     });
     return {
       resource, skill, minutes: Math.max(1, Math.round(plan.minutes)), chance: Math.round(plan.chance * 100), slow: gathering.slowKeys(resource, plan.slow),
-      inSeason: fx.inSeason(resource), depleted: Boolean(known[resource]) && known[resource].amount <= 0
+      inSeason: fx.inSeason(resource), depleted: Boolean(known[resource]) && known[resource].amount <= 0,
+      reserve: reserveOf(resource, known[resource]?.amount ?? max, max)
     };
   });
 }

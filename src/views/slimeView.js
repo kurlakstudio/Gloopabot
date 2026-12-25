@@ -1,5 +1,8 @@
 'use strict';
 
+const diaryService = require('../services/diaryService');
+const houseService = require('../services/houseService');
+const coords = require('../sim/coords');
 const { statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable } = require('./common');
 
 // Read-модель экрана «🟢 Слайм» (GDD §13.8, docs/tech/web-client.md §3.1): числа и ключи,
@@ -22,18 +25,21 @@ function slimeActions(slime, unlocked = () => true) {
 
 /**
  * Экран слайма для игрока user. slimeId — выбранный слайм рода; чужой или несуществующий → свой.
- * @returns {Promise<null | { now, selectedSlimeId, slime, slimes, tutorial, actions }>}
+ * @returns {Promise<null | { now, selectedSlimeId, slime, slimes, tutorial, diary, shelters, actions }>}
  */
 async function slimeView(db, { user, house }, slimeId, now = new Date()) {
   const { slime, slimes } = await resolveSlime(db, { user, house }, slimeId);
   if (!slime) return null;
+  const unlocked = unlockedFor(user);
   return {
     now: now.toISOString(),
     selectedSlimeId: user.selected_slime_id,
     slime: slimeCore(slime, now),
     slimes: slimes.map((s) => brief(s, now)),
     tutorial: tutorialOf(user),
-    actions: slimeActions(slime, unlockedFor(user))
+    diary: unlocked('digest') ? await diaryService.recent(db, slime) : [], // «Последние дела» (GDD §8.3)
+    shelters: unlocked('holdings') ? (await houseService.sheltersFor(db, slime, now)).map((s) => ({ ...s, xy: coords.display(s.q, s.r) })) : [], // GDD §3.5.8
+    actions: slimeActions(slime, unlocked)
   };
 }
 

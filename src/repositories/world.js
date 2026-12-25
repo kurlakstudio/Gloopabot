@@ -122,7 +122,8 @@ async function getStarterTerritory(db) {
  */
 async function listBiomeCells(db) {
   const { rows } = await db.query(
-    `SELECT c.q, c.r, c.terrain, c.territory_id, t.district_id, d.region_id, COALESCE(t.is_starter_zone, false) AS starter,
+    `SELECT c.q, c.r, c.terrain, c.territory_id, t.name_ru AS territory_ru, t.name_en AS territory_en,
+            t.district_id, d.name_ru AS district_ru, d.name_en AS district_en, d.region_id, COALESCE(t.is_starter_zone, false) AS starter,
             g.key AS region_key, g.name_ru AS region_ru, g.name_en AS region_en,
             b.name_ru AS biome_ru, b.name_en AS biome_en
        FROM cells c
