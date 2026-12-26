@@ -121,6 +121,13 @@ function withDecreeSkip(state, prev, decision, now) {
   return { ...(state || {}), decree_skip_until: skip };
 }
 
+/** С какого времени сценариям нечего делать (GDD §3.5.7); since = null — отметки нет. */
+function withIdle(state, since) {
+  const { idle_since: _old, ...rest } = state || {};
+  if (since) rest.idle_since = since;
+  return Object.keys(rest).length ? rest : null;
+}
+
 /**
  * Слать ли заметку (баг 2026-12-08: спам «запас истощён» при сценарии «идти → … → истощено»):
  * та же заметка — не чаще AFK.noteRepeatHours, что бы слайм ни делал между кругами и какие бы
@@ -135,11 +142,12 @@ function shouldNotify(note, memory) {
 /** Активно ли вдохновение слайма (техдизайн слоя 5). */
 const inspirationActive = (slime, now) => inspirationSim.isActive(slime, now);
 
-/** Убежище слайма, если действует (цель «Идти: к убежищу»). */
+/** Убежище слайма, если действует, иначе рабочее место (GDD §3.14.8) — цель «Идти: к убежищу». */
 async function shelterCell(db, slime, now) {
   const s = await houseService.shelterOf(db, slime.id);
-  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return null;
-  return { q: s.q, r: s.r };
+  if (houseService.shelterActive(s, now)) return { q: s.q, r: s.r };
+  const work = await houseService.workBedOf(db, slime.id);
+  return work && { q: work.q, r: work.r };
 }
 
 /**
@@ -466,11 +474,19 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     let afkState = slime.afk_state;
     let order = decree;
     let memory = notesOf(afkState, now);
+    // Простой (GDD §3.5.7): сценариям нечего делать с idleSince; play — уже живёт по характеру.
+    let idleSince = afkState?.idle_since || null;
+    const play = slime.autoplay_since ? slime.autoplay_state || {} : null;
+    const spot = play?.origin || null; // место, где сценарии встали: с него они и продолжатся
+    const away = Boolean(spot) && (Number(spot.q) !== Number(slime.q) || Number(spot.r) !== Number(slime.r));
     for (;;) {
-      const decision = behaviorSim.decide({
-        ...w, afkState, failed, decree: order,
-        targets: { ...(await resolveTargets(database, behavior, afkState, slime)), ...(order?.targets || {}) }
+      const targets = { ...(await resolveTargets(database, behavior, afkState, slime)), ...(order?.targets || {}) };
+      let decision = behaviorSim.decide({
+        ...w, ...(away ? { behavior: { ...behavior, scenarios: [] } } : {}), afkState, failed, decree: order, targets
       });
+      if (decision.idle && away && await scenarioReadyAt(spot, { slime, w, behavior, failed, now })) {
+        decision = { action: { type: 'move', to: spot }, state: null, back: true, ...(decision.decreeFailed ? { decreeFailed: true } : {}) };
+      }
       if (decision.arrived) await waitForCall(slime, now);
 
       // Повторы заметок — см. shouldNotify. Память о заметках живёт, пока слайм ходит кругами.
@@ -482,11 +498,15 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       } else if (!['wait', 'move', 'eat', 'sleep'].includes(decision.action.type)) {
         next = { ...memory, worked: true }; // занялся делом после заметки
       }
-      await players.setAfkState(database, slime.id, withDecreeSkip(withNotes(decision.state, next), afkState, decision, now));
+      if (decision.idle) idleSince ||= now.toISOString();
+      await players.setAfkState(database, slime.id, withIdle(withDecreeSkip(withNotes(decision.state, next), afkState, decision, now), decision.scenarioId ? null : idleSince));
 
       const a = decision.action;
       try {
+        if (decision.idle && (play || now - new Date(idleSince) >= minutesToMs(AFK.idlePlayMinutes))) return await idlePlay(slime, now);
         await execute(slime, a, now, { decree: decision.decree ? decree.kind : null });
+        // Взялся за сценарий (или пошёл на зов колокола) — самоиграйка простоя кончилась.
+        if (play && (decision.scenarioId || decision.bell)) await players.setAutoplay(database, slime.id, null);
         return a.type;
       } catch (err) {
         // Занятие не началось (занят, нет пути, полный инвентарь…): причину — игроку.
@@ -499,7 +519,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         }
         // Указ не начался — тоже пропуск на время, иначе слайм бился бы в него каждые 15 мин.
         if (decision.bell) await players.setBellCall(database, slime.id, null); // пути нет — зов отменяется
-        afkState = withDecreeSkip(withNotes(null, memory), afkState, { decreeFailed: Boolean(decision.decree || decision.decreeFailed) }, now);
+        // К месту сценариев не пройти — начнёт их там, где стоит.
+        if (decision.back) await players.setAutoplay(database, slime.id, slime.autoplay_since, { ...play, origin: { q: slime.q, r: slime.r } });
+        afkState = withIdle(withDecreeSkip(withNotes(null, memory), afkState, { decreeFailed: Boolean(decision.decree || decision.decreeFailed) }, now), idleSince);
         await players.setAfkState(database, slime.id, afkState);
         if (!SLIME_BLOCKED.has(err.code) && (decision.decree || decision.scenarioId)) {
           if (decision.decree) order = null;
@@ -511,6 +533,33 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         return `failed:${err.code}`;
       }
     }
+  }
+
+  /**
+   * Нашлось ли дело сценариям на месте, где они встали (spot): слайм в самоиграйке мог отойти, а
+   * «Собирать» без шага «Идти» работает только там.
+   */
+  async function scenarioReadyAt(spot, { slime, w, behavior, failed, now }) {
+    // Унесло дальше прогулок (указ, смена) — сначала вернуться.
+    const radius = TEMPERAMENTS[slime.temperament]?.radius || AUTOPLAY.radius;
+    if (hex.distance(slime, spot) > radius) return true;
+    const there = { ...slime, q: Number(spot.q), r: Number(spot.r) };
+    const cell = await world.getCellInfo(database, there.q, there.r);
+    const d = behaviorSim.decide({
+      ...w, q: there.q, r: there.r, cell, failed, afkState: null, decree: null, call: null, work: null, shelter: null,
+      blocked: await blockedResources(cell, now, there), here: await hereInfo(database, there),
+      targets: await resolveTargets(database, behavior, null, there)
+    });
+    return Boolean(d.scenarioId);
+  }
+
+  /** Простой в АФК (GDD §3.5.7): АФК остаётся включённым, а занятие выбирает характер. */
+  async function idlePlay(slime, now) {
+    if (slime.autoplay_since) return autoplayThink(slime, now);
+    const state = { origin: { q: slime.q, r: slime.r }, next_wander_at: null };
+    await players.setAutoplay(database, slime.id, now, state);
+    await events.addJournalEntry(database, { houseId: slime.house_id, slimeId: slime.id, type: 'autoplay.on', params: { temperament: slime.temperament } });
+    return autoplayThink({ ...slime, autoplay_since: now, autoplay_state: state }, now);
   }
 
   /** Действующий зов колокола (GDD §3.5.11); отстоял своё или не успел — зов снимается. */
@@ -627,6 +676,11 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     for (const i of inventory) counts[i.type_key] = (counts[i.type_key] || 0) + Number(i.quantity);
     const blocked = await blockedResources(cell, now, slime);
     const gatherAll = gathering.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled }).filter((r) => !blocked[r]);
+    // Простой в АФК: потребности, работу, указ и зов уже решил think(); сумку не забивать — она для сценариев.
+    const idleAfk = Boolean(slime.afk);
+    const bag = gathering.inventoryLoad(inventory);
+    const roomy = !idleAfk || (bag.weight < limits.baseWeightKg * AFK.idlePlayBag && bag.slots < limits.baseSlots * AFK.idlePlayBag);
+    if (!roomy) gatherAll.length = 0;
     const gatherHere = gatherAll.filter((r) => !gathering.inventoryFits(inventory, r, 1, limits));
     // Куда шагнуть: проходимо, не на чужую закрытую землю, не дальше радиуса от начала.
     const fx = worldSim.effectsAt(now);
@@ -648,19 +702,19 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       gatherHere, gatherAll, steps, shelter, here: { q: slime.q, r: slime.r },
       reactions,
       now, nextWanderAt: state.next_wander_at || null, rng: { next: random }, lastNap: Boolean(state.last_nap), braveAt: state.brave_at || null,
-      loadRatio: gathering.inventoryLoad(inventory).weight / limits.baseWeightKg,
+      loadRatio: bag.weight / limits.baseWeightKg,
       // Дичь выбита — зверей нет (как в АФК, GDD §3.6.1): иначе Задира/Трус искал бы по кругу,
       // и каждый поиск мимо вожака давал бы «Скрытность».
-      monstersHere: !blocked[GAME.resource]
+      monstersHere: roomy && !blocked[GAME.resource]
         && combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now }).length > 0
     };
-    w.call = await callFor(slime, now); // колокол (GDD §3.5.11)
-    w.work = await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
+    w.call = idleAfk ? null : await callFor(slime, now); // колокол (GDD §3.5.11)
+    w.work = idleAfk ? null : await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
     // Клетки, где рыбу погубила переработка (GDD §3.9.9), рыбаку не подходят.
     const noFish = kind === 'fisher' ? await world.spoiledCells(database, 'fish') : null;
-    if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr, c) => GATHERABLES.fish.terrains.includes(tr) && !noFish.has(hex.key(c.q, c.r)), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
+    if (kind === 'fisher' && roomy) w.fishTarget = nearestCell(slime, terrainAt, (tr, c) => GATHERABLES.fish.terrains.includes(tr) && !noFish.has(hex.key(c.q, c.r)), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
     if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
-    const decreePlan = await autoplayDecree(slime, state, { cell, inventory, counts, limits, blocked, reactions: w.reactions, now });
+    const decreePlan = idleAfk ? null : await autoplayDecree(slime, state, { cell, inventory, counts, limits, blocked, reactions: w.reactions, now });
     w.decree = decreePlan?.action ? decreePlan : null;
     const decision = autoplaySim.decide(kind, w);
     if (decision.arrived) await waitForCall(slime, now);
@@ -720,7 +774,11 @@ function createAfkService({ database, clock, movement, activity, combat, random 
           if (!err.code || !a.toShelter) throw err;
           await activity.startSleep(slime.id); // до убежища не дойти — спать где стоит
         }
-      } else if (a.type === 'wait_until') await scheduleThink(database, slime.id, new Date(a.at));
+      } else if (a.type === 'wait_until') {
+        // В АФК ждёт не дольше перепроверки сценариев.
+        const recheck = new Date(now.getTime() + minutesToMs(AFK.idleRecheckMinutes));
+        await scheduleThink(database, slime.id, idleAfk && recheck < new Date(a.at) ? recheck : new Date(a.at));
+      }
       else await scheduleThink(database, slime.id, new Date(now.getTime() + minutesToMs(a.minutes)));
     } catch (err) {
       if (!err.code) throw err;

@@ -244,11 +244,12 @@ describeDb('слой 7c: рынки и караваны (PostgreSQL)', () => {
     await database.query("DELETE FROM items WHERE container_type = 'storage' AND type_key = 'flax'");
     await afk.setAfk(caravan.id, true);
     await run(60, 5);
-    expect((await reload(caravan)).activity).toBeNull(); // льна нет — стоит, не идёт к рынку
+    expect((await reload(caravan)).afk_state?.scenario_id).toBeFalsy(); // льна нет — сценарий не начат, к рынку не идёт
     expect(await count(caravan, 'flax')).toBe(0);
 
     await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('flax', 10, 'storage', $1)", [storage.id]);
-    await run(20, 5);
+    // Гулял по характеру (GDD §3.5.7) — вернулся и взял лён.
+    for (let i = 0; i < 24 && !(await count(caravan, 'flax')); i++) await run(5, 5);
     const moved = await reload(caravan);
     expect(await count(moved, 'flax')).toBe(10);
     expect(moved.activity?.type === 'move' || (moved.q === cells[1].q && moved.r === cells[1].r)).toBe(true);

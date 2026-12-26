@@ -34,12 +34,16 @@ const { statusOf, resolveSlime, unlockedFor, slimeCore, stoppable } = require('.
 /** Ходы боя — те же, что кнопки бота (fight-view.js). */
 const FIGHT_ACTIONS = Object.freeze(['melee', 'ranged', 'block', 'flee']);
 
-/** Действующее убежище слайма (GDD §3.5.1): постройка, где оно, стоит ли слайм на его клетке. */
+/**
+ * Где слайм ночует: действующее убежище (GDD §3.5.1), без него — рабочее место (§3.14.8, work: true);
+ * постройка, где оно, стоит ли слайм на его клетке.
+ */
 async function shelterOf(db, slime, now) {
-  const s = await houseService.shelterOf(db, slime.id);
-  if (!s || s.status !== 'active' || (s.paid_until && new Date(s.paid_until) <= now)) return null;
+  const own = await houseService.activeShelter(db, slime.id, now);
+  const s = own || await houseService.workBedOf(db, slime.id);
+  if (!s) return null;
   const here = Number(s.q) === Number(slime.q) && Number(s.r) === Number(slime.r);
-  return { buildingId: s.building_id, kind: s.kind, q: s.q, r: s.r, here, steps: here ? 0 : hex.distance(slime, s) };
+  return { buildingId: s.building_id, kind: s.kind, q: s.q, r: s.r, here, steps: here ? 0 : hex.distance(slime, s), work: !own };
 }
 
 /** Отдых после сна в убежище (GDD §3.5.1): +pct % к практике до until, иначе null. */
@@ -143,7 +147,7 @@ function fightOf(slime) {
  * ресурса клетки, охота (есть звери; с конца пути), бой с боссом или стражем руин территории
  * (с конца пути) и сон (где заснёт — по убежищу). Сбор и сон открыты с рождения.
  */
-function workActions(slime, { resources, shelter, monsters = [], bosses = [], beds = [], sites = [], roads = [] }, unlocked = () => true) {
+function workActions(slime, { resources, shelter, workHere = null, monsters = [], bosses = [], beds = [], sites = [], roads = [] }, unlocked = () => true) {
   const actions = [];
   if (slime.activity?.type === 'fight') return FIGHT_ACTIONS.map((action) => ({ name: 'fight_turn', action }));
   if (stoppable(slime)) actions.push({ name: 'stop' });
@@ -155,7 +159,10 @@ function workActions(slime, { resources, shelter, monsters = [], bosses = [], be
   for (const b of bosses) actions.push({ name: 'raid', bossId: b.id, bossKey: b.bossKey, ruins: b.ruins });
   // «Идти и спать» (GDD §3.5.8): домой или в ближайшее место у рода; дома — просто «Поспать».
   for (const b of beds) actions.push({ name: 'bed', where: b.where, kind: b.kind, steps: b.steps, time: bedService.hoursText(b.minutes) });
-  actions.push({ name: 'sleep', shelter: Boolean(shelter?.here), kind: shelter?.kind || null, hasShelter: Boolean(shelter) });
+  // На рабочем месте (GDD §3.14.8) — ночлег как в шалаше; workHere — вид постройки под слаймом, где он нанят.
+  const home = shelter?.here && !shelter.work;
+  const work = !home && Boolean(workHere);
+  actions.push({ name: 'sleep', shelter: Boolean(home || work), work, kind: (work ? workHere : shelter?.kind) || null, hasShelter: Boolean(shelter) });
   return actions;
 }
 
@@ -172,7 +179,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
   const jobView = jobOf(job);
   if (jobView) jobView.here = Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r);
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? new Date(slime.sick_until).toISOString() : null;
-  const tired = !slime.activity && slime.state !== 'dead' && Number(slime.fatigue) >= AFK.sleepAtFatigue && !shelter?.here;
+  const tired = !slime.activity && slime.state !== 'dead' && Number(slime.fatigue) >= AFK.sleepAtFatigue && !(shelter?.here && !shelter.work);
   const beds = tired ? await bedService.bedOptions(db, slime, now) : [];
   const sites = !slime.activity && slime.state !== 'dead' && unlocked('land') ? await deliverableSites(db, slime) : [];
   // Мощёные дороги из клетки (GDD §3.9.10): построить, починить, разрушить.
@@ -193,7 +200,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
     overload: load.over ? { weight: Math.round(load.weight * 10) / 10, max: load.max, multiplier: OVERLOAD.stepMultiplier } : null,
     fleeSeconds: pvpSim.fleeProtectionLeft(slime.fled_until, now) || 0,
     job: jobView,
-    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses, beds, sites, roads }, unlocked)
+    actions: workActions(slime, { resources, shelter, workHere: jobView?.here ? job.kind : null, monsters, bosses: shownBosses, beds, sites, roads }, unlocked)
   };
 }
 

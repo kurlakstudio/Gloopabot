@@ -154,7 +154,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
 
     // Освободил место — слайм снова собирает (память о заметке не мешает работе).
     await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1 AND type_key = 'stone'", [slime.id]);
-    await run(30, 5);
+    await run(3 * 60, 5); // пока ждал, гулял по характеру (GDD §3.5.7) — сначала вернётся
     expect((await items.countByType(database, slime.id)).berries).toBeGreaterThan(0);
   });
 
@@ -235,10 +235,10 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
       throw Object.assign(new Error('x'), { code: n++ % 2 ? 'builder_skill' : 'some_new_code' });
     });
     await afk.setAfk(slime.id, true);
-    await run(3 * 60, 5);
+    await run(4 * 60, 5);
     await afk.setAfk(slime.id, false);
     spy.mockRestore();
-    expect(n).toBeGreaterThan(5);
+    expect(n).toBeGreaterThan(3); // между попытками гуляет по характеру (GDD §3.5.7)
     const { rows } = await database.query(
       "SELECT o.payload FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1 AND o.payload->>'key' = 'afk.fail_start' ORDER BY o.id", [slime.house_id]
     );
@@ -286,6 +286,98 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await afk.setAfk(slime.id, false);
     await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'berries'", [cellB.territory_id]);
     await database.query('DELETE FROM buildings WHERE id IN ($1, $2)', [a.id, b.id]);
+  });
+
+  describe('простой в АФК (GDD §3.5.7, решение владельца 2026-12-26)', () => {
+    const get = (id) => players.getSlime(database, id);
+
+    /** Слайм в АФК со сценарием «ягоды», которых здесь сейчас не добыть (blocked = true). */
+    async function stuck(temperament = 'tourist') {
+      const slime = await slimeAt(meadow, ['foraging']);
+      await database.query('UPDATE slimes SET temperament = $2, food_slots = $3, fatigue = 0 WHERE id = $1', [slime.id, temperament,
+        JSON.stringify(['fried_fish', 'flatbread', 'fried_meat'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() })))]);
+      const id = await afk.addPreset(slime.id, 'forage_eat', 'Ягоды');
+      await afk.toggleScenario(slime.id, id);
+      return slime;
+    }
+
+    const worldService = require('../../src/services/worldService');
+    let blocked;
+    beforeEach(() => {
+      blocked = true;
+      const real = worldService.gatherBlocker;
+      jest.spyOn(worldService, 'gatherBlocker').mockImplementation((db, cell, res, now) => (blocked ? 'depleted' : real(db, cell, res, now)));
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test('ресурс кончился — 15 мин стоит, потом самоиграйка; АФК включён; заметка одна', async () => {
+      const slime = await stuck();
+      await afk.setAfk(slime.id, true);
+      await run(10);
+      expect(await get(slime.id)).toMatchObject({ afk: true, autoplay_since: null, activity: null });
+      await run(10);
+      const s = await get(slime.id);
+      expect(s.afk).toBe(true);
+      expect(s.autoplay_since).toBeTruthy();
+      expect(s.activity?.type).toBe('move'); // Турист пошёл гулять
+      await run(120);
+      const { rows } = await database.query("SELECT o.payload->>'key' AS key FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1", [slime.house_id]);
+      expect(rows.filter((r) => String(r.key).startsWith('afk.fail'))).toEqual([{ key: 'afk.fail_depleted' }]);
+      expect((await get(slime.id)).autoplay_since).toBeTruthy();
+    });
+
+    test('ресурс вернулся — слайм возвращается на место и продолжает сценарий, самоиграйка кончилась', async () => {
+      const slime = await stuck();
+      await afk.setAfk(slime.id, true);
+      await run(20);
+      for (let i = 0; i < 40; i++) { // отошёл от места
+        const s = await get(slime.id);
+        if (s.q !== meadow.q || s.r !== meadow.r) break;
+        await run(5);
+      }
+      const away = await get(slime.id);
+      expect([away.q, away.r]).not.toEqual([meadow.q, meadow.r]);
+      blocked = false;
+      let s;
+      for (let i = 0; i < 60; i++) {
+        await run(2);
+        s = await get(slime.id);
+        if (s.activity?.type === 'gather') break;
+      }
+      expect(s).toMatchObject({ afk: true, autoplay_since: null, q: meadow.q, r: meadow.r });
+      expect(s.activity).toMatchObject({ type: 'gather', resource: 'berries' });
+      expect(s.afk_state.idle_since).toBeUndefined();
+    });
+
+    test('сумка занята больше половины — по характеру не собирает (Хомяк гуляет): место сценариям', async () => {
+      const slime = await stuck('hamster');
+      await database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ('wood', 11, 3, 'slime', $1)", [slime.id]);
+      blocked = false;
+      await database.query("UPDATE slimes SET behavior = jsonb_set(behavior, '{scenarios,0,steps,0,resource}', '\"mushrooms\"') WHERE id = $1", [slime.id]); // здесь не растут
+      await afk.setAfk(slime.id, true);
+      await run(180);
+      expect((await get(slime.id)).autoplay_since).toBeTruthy();
+      const { rows } = await database.query("SELECT 1 FROM journal_entries WHERE slime_id = $1 AND type LIKE 'gather.%'", [slime.id]);
+      expect(rows).toHaveLength(0);
+    });
+
+    test('Турист в простое сувениры в сумку не кладёт: место сценариям', async () => {
+      const slime = await stuck('tourist');
+      await afk.setAfk(slime.id, true);
+      await run(8 * 60);
+      const { rows } = await database.query("SELECT type FROM journal_entries WHERE slime_id = $1 AND type IN ('autoplay.wander', 'autoplay.souvenir')", [slime.id]);
+      expect(rows.length).toBeGreaterThan(3);
+      expect(rows.some((r) => r.type === 'autoplay.souvenir')).toBe(false);
+    });
+
+    test('выключил АФК — самоиграйка простоя кончилась вместе с ним', async () => {
+      const slime = await stuck();
+      await afk.setAfk(slime.id, true);
+      await run(20);
+      expect((await get(slime.id)).autoplay_since).toBeTruthy();
+      await afk.setAfk(slime.id, false);
+      expect(await get(slime.id)).toMatchObject({ afk: false, autoplay_since: null, autoplay_state: null });
+    });
   });
 
   test('сценарий не может продолжаться — сообщение с причиной', async () => {

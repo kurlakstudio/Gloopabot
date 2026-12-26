@@ -235,7 +235,7 @@ describeDb('ручное управление (PostgreSQL)', () => {
     expect((await items.countByType(database, slime.id)).berries).toBe(4);
     await bot.sendCallback(ctx, `a:drq:${berries.id}:all`);
     expect((await items.countByType(database, slime.id)).berries || 0).toBe(0);
-    const { rows } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'item.dropped'", [slime.id]);
+    const { rows } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'item.dropped' ORDER BY id", [slime.id]);
     expect(rows.map((r) => r.params.quantity)).toEqual([1, 4]);
 
     const { rows: [sword] } = await database.query(

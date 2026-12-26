@@ -19,7 +19,7 @@ const land = require('../repositories/land');
 const houseService = require('./houseService');
 const { BUILDINGS } = require('../constants/buildings');
 const { FATIGUE } = require('../constants/needs');
-const { BED } = require('../constants/afk');
+const { AFK, BED } = require('../constants/afk');
 
 const SLEEP_EVENT = 'slime.activity'; // конец сна — обычное событие занятия (activityService)
 
@@ -37,10 +37,23 @@ async function routeTo(db, slime, cell, now) {
   };
 }
 
-/** Убежище для решения «пора спать» (sim/bed.js). Путь считается, только когда он нужен. */
+/**
+ * Куда идти спать (sim/bed.js): своё убежище; нет его, оно далеко или не дойти — рабочее место не
+ * дальше AFK.shelterMaxCells (GDD §3.14.8). Путь считается, только когда он нужен.
+ */
 async function shelterForBed(db, slime, reactions, now) {
-  const s = await houseService.activeShelter(db, slime.id, now);
-  if (!s) return null;
+  const own = await houseService.activeShelter(db, slime.id, now);
+  const bed = own && await wayToBed(db, slime, own, reactions, now);
+  const tooFar = !bed || hex.distance(slime, bed) > bedSim.reachCells(bedSim.sleepPlace(reactions))
+    || (needs.isExhausted(slime.fatigue) && (bed.steps ?? 0) > BED.lastStrengthCells);
+  if (!tooFar) return bed;
+  const work = await houseService.workBedOf(db, slime.id);
+  if (!work || hex.distance(slime, work) > AFK.shelterMaxCells) return bed;
+  return (await wayToBed(db, slime, work, reactions, now)) || bed;
+}
+
+/** Постель и дорога до неё; null — не дойти. */
+async function wayToBed(db, slime, s, reactions, now) {
   const at = { q: s.q, r: s.r };
   const cells = hex.distance(slime, at);
   if (!cells || Number(slime.fatigue) < BED.minSleepAt || cells > bedSim.reachCells(bedSim.sleepPlace(reactions))) return at;
@@ -58,7 +71,7 @@ async function hasRoom(db, slime, b, now) {
 
 /**
  * Куда можно «идти и спать»: home — своё убежище, near — ближайшее место у рода (нет, если это и
- * есть дом). Без сил — только не дальше последних сил. Каждое — { where, buildingId, kind, q, r, steps, minutes }.
+ * есть дом), work — рабочее место (GDD §3.14.8), если слайм не на нём и оно не из первых двух. Без сил — только не дальше последних сил. Каждое — { where, buildingId, kind, q, r, steps, minutes }.
  */
 async function bedOptions(db, slime, now) {
   const out = [];
@@ -79,6 +92,8 @@ async function bedOptions(db, slime, now) {
     if (Number(b.id) === Number(own?.building_id)) break; // дальше дома «ближайшее» не ищем
     if (await hasRoom(db, slime, b, now) && await add('near', b)) break;
   }
+  const work = await houseService.workBedOf(db, slime.id);
+  if (work && hex.distance(slime, work) > 0 && !out.some((b) => b.buildingId === work.building_id)) await add('work', work);
   return out;
 }
 
@@ -93,7 +108,8 @@ function awakeVitals(slime, now) {
 
 /**
  * Уложить слайма спать на его клетке (слайм заблокирован и свободен). Своё убежище — быстрее и с
- * отдыхом; guestOf — постройка рода, где он гость на один сон, если место ещё есть.
+ * отдыхом; guestOf — постройка рода, где он гость на один сон, если место ещё есть; на рабочем
+ * месте (GDD §3.14.8) — как в шалаше.
  * @returns {{ dueAt: Date, minutes: number, shelter: boolean }}
  */
 async function beginSleep(db, slime, now, { napMinutes = 0, guestOf = null } = {}) {
@@ -108,6 +124,11 @@ async function beginSleep(db, slime, now, { napMinutes = 0, guestOf = null } = {
       guest = Number(b.id);
     }
   }
+  let work = null;
+  if (!home) {
+    const w = await houseService.workBedOf(db, slime.id);
+    if (w && w.q === Number(slime.q) && w.r === Number(slime.r)) { home = houseService.WORK_BED; work = w.building_id; }
+  }
   // Здоровье и выносливость — на момент засыпания: дальше во сне они растут вдвое быстрее.
   const v = awakeVitals(slime, now);
   await players.updateSlimeNeeds(db, slime.id, { hp: v.hp, hp_at: now, stamina: v.stamina, stamina_at: now });
@@ -117,7 +138,7 @@ async function beginSleep(db, slime, now, { napMinutes = 0, guestOf = null } = {
   const eventId = await events.scheduleEvent(db, { type: SLEEP_EVENT, dueAt, payload: { slimeId: slime.id } });
   await players.updateSlimeState(db, slime.id, {
     q: slime.q, r: slime.r, activityEventId: eventId,
-    activity: { type: 'sleep', shelter: Boolean(home), ...(guest ? { guest } : {}), minutes, started_at: now.toISOString() }
+    activity: { type: 'sleep', shelter: Boolean(home), ...(guest ? { guest } : {}), ...(work ? { work } : {}), minutes, started_at: now.toISOString() }
   });
   return { dueAt, minutes, shelter: Boolean(home) };
 }

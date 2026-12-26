@@ -271,7 +271,10 @@ describeDb('массовое управление слаймами (PostgreSQL)'
     expect((await messages(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(1);
     // Не начался ни один — ждёт проверки, цепочка событий одна.
     await players.setBehavior(database, me.id, { scenarios: [scen('s1', true, [{ type: 'build' }])] });
-    await run(30);
+    await afk.setAfk(me.id, false);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [me.id]);
+    await afk.setAfk(me.id, true);
+    await run(10); // через 15 мин простоя начнётся самоиграйка (GDD §3.5.7)
     expect((await now(me.id)).activity).toBeNull();
     expect(await pendingThinks(me.id)).toBe(1);
   });

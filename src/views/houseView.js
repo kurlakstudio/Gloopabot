@@ -7,6 +7,7 @@
 // ключи — без текста; имена территорий — данные мира ({ ru, en }).
 
 const coords = require('../sim/coords');
+const { markOf } = require('./slimeMark');
 const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
 const extractionSim = require('../sim/extraction');
@@ -81,7 +82,7 @@ async function slimesOf(db, slimes, house, { now, inspiration }) {
     const cell = await world.getCellInfo(db, s.q, s.r);
     const job = await jobs.jobOfSlime(db, s.id);
     list.push({
-      id: Number(s.id), name: s.name, emoji: s.emoji || null, state: s.state, afk: Boolean(s.afk), activityType: s.activity?.type || null,
+      id: Number(s.id), name: s.name, emoji: s.emoji || null, state: s.state, afk: Boolean(s.afk), activityType: s.activity?.type || null, ...markOf(s, now),
       hold: Boolean(s.hold), autoplay: Boolean(s.autoplay_since && !s.hold), activity: activityOf(s.activity), gear: await gearOf(db, s.id), bag: await bagOf(db, s.id),
       ...place(s), terrain: cell?.terrain || null, territory: named(cell?.territory_ru, cell?.territory_en), region: named(cell?.region_ru, cell?.region_en),
       status: statusOf(s, now), inspired: inspirationSim.testMode() || inspirationSim.isActive(s, now),

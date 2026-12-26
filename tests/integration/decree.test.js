@@ -9,7 +9,7 @@ const { createFakeClock } = require('../../src/sim/clock');
 const { createActivityService } = require('../../src/services/activityService');
 const { createMovementService } = require('../../src/services/movementService');
 const { createCombatService } = require('../../src/services/combatService');
-const { createAfkService } = require('../../src/services/afkService');
+const { createAfkService, scheduleThink } = require('../../src/services/afkService');
 const { createScheduler } = require('../../src/worker/scheduler');
 const { ensurePlayer } = require('../../src/services/playerService');
 const decreeService = require('../../src/services/decreeService');
@@ -131,6 +131,12 @@ describeDb('указы правителя (PostgreSQL)', () => {
     await afk.setAfk(slime.id, true);
   }
 
+  /** АФК без сценариев — только указ. */
+  async function afkBare(slime) {
+    await database.query('UPDATE slimes SET afk = true WHERE id = $1', [slime.id]);
+    await scheduleThink(database, slime.id, clock.now());
+  }
+
   const outbox = async (chatId) => (await database.query('SELECT payload FROM outbox WHERE chat_id = $1 ORDER BY id', [chatId])).rows.map((r) => r.payload);
 
   test('экран «👑 Страна» → «📜 Указ»: издать, перерыв 1 ч, отменить; без страны — отказ', async () => {
@@ -186,6 +192,7 @@ describeDb('указы правителя (PostgreSQL)', () => {
   test('🪵 Стройматериалы в АФК: слайм бросает свой сценарий, добывает глину и сносит на склад рода; в сводке — строка указа', async () => {
     const me = await ruler(1);
     const st = await storage(me);
+    for (const k of ['wood', 'stone']) await stock(st, k, 200); // меньше всего — глины
     await database.transaction((db) => decreeService.issue(db, me.house_id, 'materials', { now: clock.now() }));
     await afkOn(me);
     await run(8 * 60, 5);
@@ -218,6 +225,7 @@ describeDb('указы правителя (PostgreSQL)', () => {
 
   test('A8: 🪵 без топора — берёт рабочий со склада (сломанный не в счёт); нет — делает; не из чего — рубит так', async () => {
     const { me, st } = await woodland(0);
+    await stock(st, 'clay', 200);
     expect((await planOf(me)).scenario.steps[1]).toMatchObject({ type: 'gather', resource: 'wood' }); // пусто — без инструмента
     await stock(st, 'stone_axe', 1, 0);
     expect((await planOf(me)).scenario.id).not.toContain(':tool:');
@@ -247,6 +255,8 @@ describeDb('указы правителя (PostgreSQL)', () => {
   test('P5: склад не принимает дерево — по указу его не добывают', async () => {
     const { me, st } = await woodland(2);
     await database.transaction((db) => houseService.setStorageAccept(db, me.house_id, st.id, 'wood', false));
+    expect((await planOf(me)).scenario.id).not.toContain(':wood:'); // берётся за камень или глину
+    for (const k of ['stone', 'clay']) await database.transaction((db) => houseService.setStorageAccept(db, me.house_id, st.id, k, false));
     expect(await planOf(me)).toMatchObject({ skip: 'storage_refused' });
   });
 
@@ -262,7 +272,8 @@ describeDb('указы правителя (PostgreSQL)', () => {
     const spot = home.find((c) => ['meadow', 'field', 'grove'].includes(c.terrain));
     territories.push({ id: Number(home[0].territory_id), clay: { q: spot.q, r: spot.r }, other: { q: spot.q, r: spot.r } });
     const me = await ruler(territories.length - 1);
-    await storage(me);
+    const full = await storage(me);
+    for (const k of ['wood', 'stone']) await stock(full, k, 200);
     const plan = () => planOf(me, { mastered: new Set(['foraging']) });
     const p = await plan();
     expect(p.scenario.id).toContain('decree:materials:clay');
@@ -394,10 +405,12 @@ describeDb('указы правителя (PostgreSQL)', () => {
     const err = Object.assign(new Error('nope'), { code: 'nothing_to_build' });
     const spy = jest.spyOn(activity, 'startBuild').mockRejectedValue(err);
     await afkOn(me);
-    await run(2 * 60, 5);
+    for (let i = 0; i < 24 && !spy.mock.calls.length; i++) await run(5, 5);
     expect(spy).toHaveBeenCalled();
-    expect((await outbox(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(0);
+    // Сразу после отказа: через DECREES.skipMinutes пропуск кончится, и слайм попробует снова.
     expect((await players.getSlime(database, me.id)).afk_state?.decree_skip_until).toBeTruthy();
+    await run(2 * 60, 5);
+    expect((await outbox(me.userId)).filter((p) => p.key === 'afk.fail_start')).toHaveLength(0);
     spy.mockRestore();
   });
 
@@ -426,11 +439,12 @@ describeDb('указы правителя (PostgreSQL)', () => {
     const me = await ruler(4);
     await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
     await tannerySite(me, { wood: 40, stone: 20, hide: 10 }); // ближняя: осталось строить
-    // Дальняя: нужны камень и медь — со складов не взять, добыть нечем.
+    // Дальняя: нужны дерево и камень — со складов не взять, добыть негде.
     const far = me.territory.other;
     await land.createBuilding(database, { territoryId: me.territory.id, q: far.q, r: far.r, kind: 'town_hall', houseId: me.house_id });
     await setConstruction(me, 5);
-    const plan = await decreeService.planFor(database, me, { mastered: new Set(['foraging', 'construction']), now: clock.now() });
+    const cells = [{ q: Number(me.q), r: Number(me.r), terrain: 'riverbank', territory_id: me.territory.id }];
+    const plan = await decreeService.planFor(database, me, { mastered: new Set(), now: clock.now(), realmLand: { cells, border: [], storages: [], stock: {} } });
     expect(plan).toEqual({ kind: 'build', skip: 'builder_skill' });
   });
 
@@ -504,11 +518,12 @@ describeDb('указы правителя (PostgreSQL)', () => {
     // Как на стенде — /admin_raid_boss 30: босс на территории слайма; повтор — тот же.
     const r1 = await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: 30, veteran: false }, clock.now()));
     expect(r1).toMatchObject({ ok: true, created: true, bossKey: 'pack_leader', hp: 30 });
-    expect(await plan()).toEqual({ kind: 'boss', skip: 'raid_novice' });
-    // /admin_raid_boss veteran — слайм бился с боссом; без снаряжения и материалов — пропуск.
+    // Снаряжения нет и добыть негде — указ всё равно не пропускается (решение владельца 2026-12-26);
+    // с боссом ещё не бился — тоже не помеха.
+    expect((await plan()).scenario.id).toMatch(/^decree:boss:/);
+    // /admin_raid_boss veteran — слайм бился с боссом.
     const r2 = await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: null, veteran: true }, clock.now()));
     expect(r2).toMatchObject({ ok: true, created: false, hp: 30, veteran: true });
-    expect(await plan()).toEqual({ kind: 'boss', skip: 'no_gear' });
 
     // Склад страны: древесина и кожа на дубину и доспех, три разные еды.
     const st = await storage(me);
@@ -523,7 +538,8 @@ describeDb('указы правителя (PostgreSQL)', () => {
     await run(8 * 60, 5);
     const equipped = (await items.listEquipped(database, me.id)).map((i) => i.type_key).sort();
     expect(equipped).toEqual(['club', 'hide_armor']);
-    const { rows: [boss] } = await database.query('SELECT defeated_at FROM raid_bosses WHERE territory_id = $1 ORDER BY id DESC LIMIT 1', [me.territory.id]);
+    // Первый босс — тот самый: победив, слайм живёт по характеру и может истощить ягоды — придёт новый (GDD §3.5.7).
+    const { rows: [boss] } = await database.query('SELECT defeated_at FROM raid_bosses WHERE territory_id = $1 ORDER BY id LIMIT 1', [me.territory.id]);
     expect(boss.defeated_at).toBeTruthy();
     const { rows: [dmg] } = await database.query('SELECT sum(damage)::int AS n FROM raid_damage WHERE slime_id = $1', [me.id]);
     expect(dmg.n).toBeGreaterThan(0);
@@ -535,7 +551,8 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(left.wood || 0).toBe(0);
     expect(left.hide || 0).toBe(0);
     expect((await outbox(me.userId)).filter((p) => String(p.key).startsWith('afk.fail'))).toHaveLength(0);
-    // Боссов не осталось — указ пропускается, слайм к своим делам.
+    // Боссов не осталось (новых, если слайм за это время истощил ягоды, — убрать) — указ пропускается, слайм к своим делам.
+    await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { off: true }, clock.now()));
     expect(await plan()).toEqual({ kind: 'boss', skip: 'no_bosses' });
     // /admin_raid_boss off — живых нет, «уже».
     expect(await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { off: true }, clock.now()))).toEqual({ ok: true, off: true, removed: 0 });
@@ -552,8 +569,6 @@ describeDb('указы правителя (PostgreSQL)', () => {
     const plan = async () => decreeService.planFor(database, await players.getSlime(database, me.id), {
       mastered: new Set(['foraging']), counts: await items.countByType(database, me.id), now: clock.now()
     });
-    // На своей земле рощи нет — добыть дерево негде.
-    expect(await plan()).toEqual({ kind: 'boss', skip: 'no_gear' });
 
     // Ближайшая территория с рощей — тоже страны.
     const { rows: [grove] } = await database.query(
@@ -583,6 +598,66 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(skills.map((s) => s.skill)).toEqual(expect.not.arrayContaining(['lumbering', 'hunting', 'carpentry']));
     await database.query('UPDATE raid_bosses SET defeated_at = $2 WHERE territory_id = $1 AND defeated_at IS NULL', [me.territory.id, clock.now()]); // не мешать соседним тестам
     expect((await outbox(me.userId)).filter((p) => String(p.key).startsWith('afk.fail'))).toHaveLength(0);
+  });
+
+  test('🐉 Боссы: ничего не достать — идёт в бой без снаряжения и голодным (решение владельца 2026-12-26)', async () => {
+    const me = await ruler(6);
+    const raidBoss = require('../../src/services/adminRaidBossService');
+    await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: 30, veteran: false }, clock.now()));
+    const { rows: [boss] } = await database.query('SELECT id FROM raid_bosses WHERE territory_id = $1 AND defeated_at IS NULL', [me.territory.id]);
+    // Земля страны — одна голая клетка: ни дерева, ни зверя, ни еды, ни склада.
+    const cells = [{ q: Number(me.q), r: Number(me.r), terrain: 'mountain', territory_id: me.territory.id }];
+    const p = await decreeService.planFor(database, me, {
+      mastered: new Set(), now: clock.now(), decree: { kind: 'boss' }, realmLand: { cells, border: [], storages: [], stock: {} }
+    });
+    await database.query('UPDATE raid_bosses SET defeated_at = $2 WHERE id = $1', [boss.id, clock.now()]);
+    expect(p.scenario.id).toMatch(new RegExp(`^decree:boss:r:${boss.id}:`));
+    expect(p.scenario.steps.map((s) => s.type)).toEqual(['go', 'raid']);
+  });
+
+  test('🐉 Боссы: одет, а еды нет — собирает или готовит сам, потом бой (решение владельца 2026-12-26)', async () => {
+    const me = await ruler(6);
+    const raidBoss = require('../../src/services/adminRaidBossService');
+    await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { hp: 30, veteran: false }, clock.now()));
+    for (const [k, slot] of [['club', 'weapon'], ['hide_armor', 'armor']]) {
+      const { rows: [it] } = await database.query("INSERT INTO items (type_key, quantity, quality, durability, container_type, container_id) VALUES ($1, 1, 3, 40, 'slime', $2) RETURNING id", [k, me.id]);
+      await database.transaction((db) => items.equip(db, me.id, it.id, slot));
+    }
+    const { rows: [meadow] } = await database.query(`SELECT c.q, c.r, c.terrain, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND NOT t.is_starter_zone ORDER BY abs(c.q - $1) + abs(c.r - $2) LIMIT 1`, [me.q, me.r]);
+    const cells = [{ q: Number(me.q), r: Number(me.r), terrain: 'riverbank', territory_id: me.territory.id }, { ...meadow, territory_id: Number(meadow.territory_id) }];
+    const land1 = { cells, border: [], storages: [], stock: {} };
+    const plan = (counts, slime = me, realmLand = land1) => decreeService.planFor(database, slime, { mastered: new Set(), counts, now: clock.now(), decree: { kind: 'boss' }, realmLand });
+    const first = await plan({});
+    expect(first.scenario.id).toMatch(/^decree:boss:f:g:/);
+    expect(first.scenario.steps.at(-1).type).toBe('eat');
+    expect(first.scenario.steps.filter((s) => ['gather', 'craft'].includes(s.type)).every((s) => s.anySkill)).toBe(true);
+    // Сырьё уже в сумке — готовит на месте.
+    const cook = await plan({ meat: 1 });
+    expect(cook.scenario.steps).toEqual([{ type: 'craft', recipe: 'fried_meat', until: { kind: 'times', n: 1 }, anySkill: true }, { type: 'eat' }]);
+    // Сырьё на складе — берёт оттуда, даже если склад дальше 15 клеток.
+    const far = { id: 9, q: Number(me.q) + 30, r: Number(me.r), slots: 10, counts: { meat: 2 }, tools: [], refused: [] };
+    expect((await plan({}, me, { ...land1, storages: [far] })).scenario.steps.map((s) => s.type)).toEqual(['go', 'fetch', 'craft', 'eat']);
+    // Все слоты заняты — в бой.
+    const fed = ['berries', 'fried_fish', 'flatbread'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() }));
+    expect((await plan({}, { ...me, food_slots: fed })).scenario.id).toMatch(/^decree:boss:r:/);
+    await database.query('UPDATE raid_bosses SET defeated_at = $2 WHERE territory_id = $1 AND defeated_at IS NULL', [me.territory.id, clock.now()]);
+  });
+
+  test('🍖 🪵 🏗 без единого освоенного навыка — указ выполняется (решение владельца 2026-12-26)', async () => {
+    const { me: base, st } = await woodland(4);
+    const me = base;
+    await database.query('DELETE FROM slime_skills WHERE slime_id = $1', [me.id]);
+    for (const kind of ['food', 'materials']) {
+      const p = await decreeService.planFor(database, me, { mastered: new Set(), now: clock.now(), decree: { kind } });
+      expect(p.skip).toBeUndefined();
+      expect(p.scenario.steps.filter((s) => s.type === 'gather')[0].anySkill).toBe(true);
+    }
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'materials', { now: clock.now() }));
+    await afkBare(me);
+    await run(12 * 60, 5);
+    const stored = await houseService.listStorage(database, st.id);
+    expect(stored.some((i) => DECREES.materials.includes(i.type_key))).toBe(true);
   });
 
   test('🐉 Боссы: в АФК бой с боссом — по тактике, раунд в игровую минуту; вручную — по-прежнему 30 с (регрессия startRaid)', async () => {

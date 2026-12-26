@@ -6,7 +6,7 @@ import { Timer } from './Timer';
 
 // Строка «что делает сейчас»: ключ строки и параметры даёт read-модель; таймер {{left}} / {{next}}
 // тикает здесь. Когда таймер дошёл до нуля — перечитать слайма (воркер уже закончил занятие).
-export function ActivityLine({ activity, status, afk }: { activity: Activity | null; status: Status; afk: boolean }) {
+export function ActivityLine({ activity, status, afk, idle = false }: { activity: Activity | null; status: Status; afk: boolean; idle?: boolean }) {
   const { t } = useLocale();
   const qc = useQueryClient();
   const refetch = useCallback(() => { setTimeout(() => qc.invalidateQueries({ queryKey: ['slime'] }), 1500); }, [qc]);
@@ -27,5 +27,5 @@ export function ActivityLine({ activity, status, afk }: { activity: Activity | n
     text = after === undefined ? line : <>{before}{timerAt ? <Timer endsAt={timerAt} onDone={refetch} /> : '—'}{after}</>;
   }
   const body = afk ? <>{t('slime.afk_mark', { activity: '\u0000' }).split('\u0000')[0]}{text}</> : text;
-  return <div className={`activity ${activity ? 'busy' : ''}`}>{body}{activity?.slow?.length ? <div className="muted">{t('gather.slow_doing', { why: activity.slow.map((k) => t(k)).join(', ') })}</div> : null}</div>;
+  return <div className={`activity ${activity ? 'busy' : ''}`}>{body}{activity?.slow?.length ? <div className="muted">{t('gather.slow_doing', { why: activity.slow.map((k) => t(k)).join(', ') })}</div> : null}{idle ? <div className="muted">{t('slime.afk_idle_hint')}</div> : null}</div>;
 }

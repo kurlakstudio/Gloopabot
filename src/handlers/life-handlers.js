@@ -70,8 +70,8 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     if (ok) await showSection(ctx, 'work', { edit: true });
   }));
 
-  // «Идти и спать» (GDD §3.5.8): в своё убежище или в ближайшее место у рода.
-  bot.callbackQuery(/^a:bed:(home|near)$/, (ctx) => withSlime(ctx, async (slime) => {
+  // «Идти и спать» (GDD §3.5.8): в своё убежище в ближайшее место у рода или на рабочее место.
+  bot.callbackQuery(/^a:bed:(home|near|work)$/, (ctx) => withSlime(ctx, async (slime) => {
     try {
       const { sleeping } = await movement.goToBed(slime.id, ctx.match[1]);
       await ctx.answerCallbackQuery(ctx.t(sleeping ? 'action.sleep_started' : 'bed.started'));

@@ -40,6 +40,7 @@ const { JOBS } = require('../constants/jobs');
 const tutorialSim = require('../sim/tutorial');
 const { MASTERY_SUCCESSES } = require('../constants/skills');
 const { SWITCHER_MAX } = require('../constants/slimes');
+const { slimeMarks, markText } = require('../views/slimeMark');
 const { statusOf } = require('../views/common');
 const { workModel, shelterOf } = require('../views/workView');
 const { arrowsOf } = require('../views/mapView');
@@ -145,41 +146,15 @@ async function buildingsHereLine(db, ctx, slime) {
   return ctx.t('slimes.buildings_here', { list: parts.join(', ') }).trim();
 }
 
-/** Значок отметки состояния в переключателе (GDD §8.6 п. 4); слова для незрячих — slimes.switch_<состояние>. */
-const SWITCHER_MARKS = { trouble: '⚠️', sleep: '💤', shift: '💼', decree: '📜', afk: '🧠', autoplay: '🌀', move: '🚶', idle: '😌', hold: '⚓' };
-
 /**
  * Отметка в кнопке переключателя — через разделитель «·», чтобы значок слайма не сливался с его
- * состоянием (GDD §8.6 п. 4; пожелание игрока 2026-12-15): «🪵·🧠». Нет состояния — пусто: «🪵».
+ * состоянием (GDD §8.6 п. 4; пожелание игрока 2026-12-15): «🪵·🧠🪓».
  */
-function switcherMark(state) {
-  return state ? `·${SWITCHER_MARKS[state]}` : '';
-}
-
-/**
- * Состояние слайма для переключателя (GDD §8.6 п. 4) — одна отметка по важности: в беде (гибель,
- * бой, здоровье < 30 %), иначе спит, иначе на смене (руками, в АФК или самоиграйке, 2026-12-16), иначе занят по указу (GDD §3.15.4), иначе в АФК (занят — afk, стоит без занятия — idle), иначе в
- * самоиграйке, иначе в пути (переход руками игрока, 2026-12-15), иначе без дела (нет занятия);
- * прочие дела руками игрока — null.
- */
-function switcherState(s, now = new Date()) {
-  const max = needs.maxStats(s.food_slots, now);
-  const hp = s.state === 'dead' ? 0 : needs.currentHp({ hp: s.hp, hpAt: s.hp_at, max: max.hp, now, sickUntil: s.sick_until });
-  if (s.state === 'dead' || ['fight', 'pvp'].includes(s.activity?.type) || hp / max.hp < 0.3) return 'trouble';
-  if (s.activity?.type === 'sleep') return 'sleep';
-  if (s.activity?.type === 'shift') return 'shift';
-  if (s.hold) return 'hold'; // стоит здесь (GDD §3.5.9)
-  if (s.activity && decreeService.busyByDecree(s)) return 'decree'; // занят по указу (GDD §3.15.4)
-  if (s.afk) return s.activity ? 'afk' : 'idle';
-  if (s.autoplay_since) return 'autoplay';
-  if (s.activity?.type === 'move') return 'move';
-  if (!s.activity) return 'idle';
-  return null;
-}
+const switcherMark = (marks) => `·${markText(marks)}`;
 
 /**
  * Переключатель слаймов (GDD §8.6): верхний ряд — значки всех слаймов рода, текущий отмечен «▸»,
- * после значка через «·» — отметка состояния (⚠️ в беде, 💤 спит, 💼 на смене, ⚓ стоит здесь, 📜 по указу, 🧠 в АФК, 🌀 самоиграйка, 🚶 в пути, 😌 без дела). Нажатие — тот же раздел у
+ * после значка через «·» — режим и занятие (views/slimeMark.js). Нажатие — тот же раздел у
  * другого слайма (кнопка с меткой «@id»). Один слайм — ряда нет. section — раздел меню или
  * callback экрана внутри раздела («a:gear», «h:st:7»); only — id слаймов, которым экран доступен.
  */
@@ -193,11 +168,11 @@ async function slimeSwitcher(db, kb, ctx, slime, section, now = new Date(), only
   const start = Math.min(Math.max(0, idx - Math.floor(SWITCHER_MAX / 2)), Math.max(0, all.length - SWITCHER_MAX));
   const shown = all.slice(start, start + SWITCHER_MAX);
   shown.forEach((s, i) => {
-    const state = switcherState(s, now);
+    const marks = slimeMarks(s, now);
     // Режим для незрячих (GDD §8.4): имя и слова вместо одних значков, по одному в ряд.
     const label = ctx.accessible
-      ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${state ? ` — ${ctx.t(`slimes.switch_${state}`)}` : ''}`
-      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${switcherMark(state)}`;
+      ? `${s.emoji ? `${s.emoji} ` : ''}${s.name}${s.id === slime.id ? ` — ${ctx.t('slimes.switch_current')}` : ''}${marks.map((k) => ` — ${ctx.t(`slimes.switch_${k}`)}`).join('')}`
+      : `${s.id === slime.id ? '▸' : ''}${s.emoji || [...s.name].slice(0, 3).join('')}${switcherMark(marks)}`;
     // Выбранный — зелёной кнопкой (Bot API 9.4, style: success); старые клиенты покажут без цвета.
     if (s.id === slime.id) kb.add({ text: label, callback_data: `${target}@${s.id}`, style: 'success' });
     else kb.text(label, `${target}@${s.id}`);
@@ -244,8 +219,10 @@ async function activityLine(db, ctx, slime, cell) {
   const raw = await activityText(db, ctx, slime, cell);
   // АФК включён — метка перед занятием (GDD §8.2, пожелание игрока 2026-12-12).
   const text = slime.afk ? ctx.t('slime.afk_mark', { activity: raw }) : raw;
-  if (!slime.activity) return text;
-  const busy = `<blockquote><b>${text}</b></blockquote>`;
+  // Простой в АФК (GDD §3.5.7): сценариям нечего делать — пока живёт по характеру.
+  const idle = slime.afk && slime.autoplay_since ? `\n${ctx.t('slime.afk_idle_hint')}` : '';
+  if (!slime.activity) return text + idle;
+  const busy = `<blockquote><b>${text}</b></blockquote>${idle}`;
   // Самоиграйка (GDD §3.5.7): занятие выбрал характер — подсказка, как вернуть слайма себе.
   return slime.autoplay_since && !slime.afk && !slime.hold ? `${busy}\n${ctx.t('slime.autoplay_hint')}` : busy;
 }
@@ -261,7 +238,7 @@ async function activityText(db, ctx, slime, cell) {
     const cooking = RECIPES[act.recipe]?.skill === 'cooking';
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
-  if (act?.type === 'sleep') return ctx.t(act.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough', { left: remainingText(act) });
+  if (act?.type === 'sleep') return ctx.t(act.work ? 'slime.sleeping_work' : act.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough', { left: remainingText(act) });
   if (act?.type === 'road') return ctx.t(`slime.road_${act.op}`, { dir: ctx.t(`dir.${act.dir}`), left: remainingText(act) });
   if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
   if (act?.type === 'city') return ctx.t(`slime.city_${act.role}`, { left: remainingText(act) });
@@ -522,7 +499,7 @@ async function shelterLine(db, ctx, slime, model = null) {
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? ` · ${ctx.t('settlement.sick', { left: leftText(ctx.t, slime.sick_until, now) })}` : '';
   if (!s) return ctx.t('house.no_shelter') + rested + sick;
   const where = s.here ? ctx.t('house.shelter_here') : ctx.t('house.shelter_way', { way: bearing(ctx.t, slime, s) });
-  return `${ctx.t('house.shelter_line', { kind: ctx.t(`building.${s.kind}`), ...coords.params(s) })} — ${where}${rested}${sick}`;
+  return `${ctx.t(s.work ? 'house.work_bed_line' : 'house.shelter_line', { kind: ctx.t(`building.${s.kind}`), ...coords.params(s) })} — ${where}${rested}${sick}`;
 }
 
 /** «🌸 Весна, 2-й день · 🌧 дождь» (GDD §3.11). */
@@ -663,12 +640,12 @@ async function workSection(db, ctx, slime, { hunting = true } = {}) {
   const row = rowBuilder(kb);
   // Сон: в убежище — только на его клетке; кнопка говорит, где слайм заснёт (GDD §3.5.1).
   const sleep = m.actions.find((x) => x.name === 'sleep');
-  const sleepLabel = sleep.shelter ? ctx.t('action.sleep_shelter', { kind: ctx.t(`building.${sleep.kind}`) }) : ctx.t(sleep.hasShelter ? 'action.sleep_rough' : 'action.sleep');
+  const sleepLabel = sleep.shelter ? ctx.t(sleep.work ? 'action.sleep_work' : 'action.sleep_shelter', { kind: ctx.t(`building.${sleep.kind}`) }) : ctx.t(sleep.hasShelter ? 'action.sleep_rough' : 'action.sleep');
   // Устал — «идти и спать» (GDD §3.5.8): домой или в ближайшее место у рода.
   const beds = m.actions.filter((x) => x.name === 'bed');
   for (const b of beds) row([ctx.t(`bed.btn_${b.where}`, { kind: ctx.t(`building.${b.kind}`), steps: b.steps, time: b.time }), `a:bed:${b.where}`]);
   row([sleepLabel, 'a:sleep'], can(ctx, 'cook') && [ctx.t('action.btn_cook'), 'a:cook']);
-  if (m.shelter && !m.shelter.here && !beds.length && can(ctx, 'goto')) row([ctx.t('action.btn_goto_shelter', { kind: ctx.t(`building.${m.shelter.kind}`) }), `s:goto:b:${m.shelter.buildingId}`]);
+  if (m.shelter && !m.shelter.here && !beds.length && can(ctx, 'goto')) row([ctx.t(m.shelter.work ? 'action.btn_goto_work_bed' : 'action.btn_goto_shelter', { kind: ctx.t(`building.${m.shelter.kind}`) }), `s:goto:b:${m.shelter.buildingId}`]);
   row(can(ctx, 'land') && [ctx.t('land.btn_open'), 'l:open'], [ctx.t('slime.btn_refresh'), 'm:work']);
   return { text: lines.join('\n'), keyboard: kb };
 }
@@ -825,5 +802,5 @@ function tl0skills(ctx) {
 }
 
 module.exports = {
-  SECTION_BUILDERS, slimeSwitcher, statusLine, activityLine, activityText, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherState, switcherMark, SWITCHER_MARKS
+  SECTION_BUILDERS, slimeSwitcher, statusLine, activityLine, activityText, buildingsHereLine, movingLine, remainingText, untilText, clockText, fmt1, pick, forecastScreen, seasonLine, repairLabel, can, switcherMark
 };

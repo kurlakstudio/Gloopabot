@@ -10,7 +10,7 @@ const BAG_ITEMS = 3;
 
 function Cell({ s, tab }: { s: HouseSlime; tab: Tab }) {
   const { t, lang } = useLocale();
-  if (tab === 'doing') return <ActivityLine activity={s.activity} status={s.status} afk={s.afk} />;
+  if (tab === 'doing') return <ActivityLine activity={s.activity} status={s.status} afk={s.afk} idle={s.afk && s.autoplay} />;
   if (tab === 'gear') return <>{s.gear.map((g) => `${t(`item.${g.typeKey}`)} ${durText(t, g.durability, g.durMax)}`).join(', ') || t('slimes.sum_nothing')}</>;
   if (tab === 'bag') {
     const top = s.bag.items.slice(0, BAG_ITEMS).map((i) => `${t(`item.${i.typeKey}`)} ×${i.quantity}`).join(', ');
@@ -18,7 +18,7 @@ function Cell({ s, tab }: { s: HouseSlime; tab: Tab }) {
     return <>{t('slimes.sum_bag', { weight: s.bag.weight, weightMax: s.bag.weightMax, slots: s.bag.slots, slotsMax: s.bag.slotsMax })}{top && ` · ${top}${more}`}</>;
   }
   if (tab === 'state') {
-    const mode = s.hold ? 'hold' : s.afk ? 'afk' : s.autoplay ? 'autoplay' : 'manual';
+    const mode = s.hold ? 'hold' : s.afk ? (s.autoplay ? 'afk_idle' : 'afk') : s.autoplay ? 'autoplay' : 'manual';
     return <>{t('slimes.sum_state', { mode: t(`slimes.sum_mode_${mode}`), fatigue: s.status.fatigue, hp: s.status.hp, hpMax: s.status.hpMax })}</>;
   }
   const territory = (lang === 'en' ? s.territory.en || s.territory.ru : s.territory.ru || s.territory.en) || '—';

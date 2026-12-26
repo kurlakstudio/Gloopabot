@@ -111,7 +111,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
       const sc = scenarios.find((x) => x.id === s.afk_state?.scenario_id) || scenarios.find((x) => x.enabled);
       if (!sc) continue;
       const targets = await resolveGoTargets(db, { scenarios: [sc] }, s.afk_state, s);
-      const origin = (s.afk_state?.scenario_id === sc.id && s.afk_state.origin) || { q: s.q, r: s.r };
+      const origin = (s.afk_state?.scenario_id === sc.id && s.afk_state.origin) || s.autoplay_state?.origin || { q: s.q, r: s.r };
       const { stops, loop } = biomeMap.afkRoute(sc, targets, origin);
       const cells = [{ q: stops[0].q, r: stops[0].r }];
       const legs = loop ? [...stops.slice(1), stops[0]] : stops.slice(1);

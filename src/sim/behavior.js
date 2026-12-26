@@ -322,6 +322,7 @@ function evalStep(step, i, state, w) {
  *   decreeOnly — только ступень «Указ» (для самоиграйки)
  *   failed — id сценариев, дело которых не началось: сейчас не пробовать
  * @returns {{ action: object, state: object|null, note: {key, params}|null, decree?: true, decreeFailed?: true, scenarioId?: string }}
+ *   idle — ни указу, ни сценариям делать нечего (простой, GDD §3.5.7);
  *   scenarioId — действие шага этого сценария игрока (не сон, еда или работа);
  *   decree — действие по указу; decreeFailed — указ не вышел (пропустить его на время)
  */
@@ -398,7 +399,7 @@ function decide(w) {
     if (!sc) {
       state = null;
       sc = enabled.find((s) => !tried.has(s.id) && allTrue(s.refine?.start_if, world));
-      if (!sc) return out({ action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null });
+      if (!sc) return out({ action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, idle: true });
       state = { scenario_id: sc.id, step: 0, started: 0, origin: { q: w.q, r: w.r }, acted: false };
     }
 
@@ -436,7 +437,7 @@ function decide(w) {
     }
     return out({ action: res.action, state: { ...state, started: (state.started || 0) + 1, acted: true } });
   }
-  return out({ action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null });
+  return out({ action: { type: 'wait', minutes: AFK.idleRecheckMinutes }, state: null, idle: true });
 }
 
 /**

@@ -57,7 +57,7 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     } else lines.push(ctx.t('decree.none'));
     const wait = await decreeService.nextIssueAt(database, house.id, now);
     if (wait) lines.push(ctx.t('decree.cooldown', { left: untilText(wait, now) }));
-    lines.push('', await costLine(ctx, house), '', `<i>${ctx.t('decree.hint', { cells: DECREES.maxCells })}</i>`);
+    lines.push('', await costLine(ctx, house), '', `<i>${ctx.t('decree.hint')}</i>`);
     const kb = new InlineKeyboard();
     for (const kind of DECREES.kinds) {
       const mark = d?.kind === kind ? '✅ ' : '';

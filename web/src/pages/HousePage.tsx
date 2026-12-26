@@ -163,7 +163,7 @@ function SlimeRow({ s, canEmoji, onEmoji }: { s: HouseSlime; canEmoji: boolean; 
   return (
     <li className="slime-row">
       <div>
-        <b>{s.emoji ? `${s.emoji} ` : ''}{s.name}</b>{s.state === 'dead' ? ' 💀' : ''}{s.afk ? ' 🧠' : ''}
+        <b>{s.emoji ? `${s.emoji} ` : ''}{s.name}</b> {s.mark}
         <span className="muted"> · ❤️ {s.status.hp}/{s.status.hpMax}{s.job ? ` · 💼 ${t(`job.post_${s.job.post}`)}` : ''}</span>
         <div className="muted">{t('slimes.where', { region: pick(lang, s.region), territory: pick(lang, s.territory), terrain: t(`terrain.${s.terrain ?? 'field'}`), x: s.xy.x, y: s.xy.y }).trim()}</div>
       </div>

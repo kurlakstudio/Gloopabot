@@ -211,10 +211,11 @@ describeDb('мощёные дороги (PostgreSQL)', () => {
       }
       return x.id;
     };
-    const left = async (id) => (await database.query("SELECT coalesce(sum(quantity), 0)::int AS n FROM items WHERE container_type = 'storage' AND container_id = $1", [id])).rows[0].n;
+    const left = async (id, key = 'stone') => (await database.query("SELECT coalesce(sum(quantity), 0)::int AS n FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = $2", [id, key])).rows[0].n;
     const mine = await store(owner, 1, a);
     expect(await tx((db) => roadService.collectUpkeep(db))).toEqual({ paid: 1, broken: 0 });
     expect(await left(mine)).toBe(0);
+    expect(await left(mine, 'wood')).toBe(1); // дерево на содержание не идёт (решение владельца 2026-12-26)
     // Земля перешла другому роду — платит он, дорога его.
     await own(next.house_id);
     const theirs = await store(next, 1, b);

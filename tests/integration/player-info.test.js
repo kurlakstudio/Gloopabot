@@ -263,19 +263,20 @@ describeDb('информация для игрока (PostgreSQL)', () => {
 
     const who = Object.fromEntries((await decreeService.previewFor(database, free.house_id, 'food')).map((x) => [x.slime.id, [x.status, x.reason]]));
     expect(who).toEqual({
-      [free.id]: ['join', null], [s.busy.id]: ['later', null], [s.deaf.id]: ['skip', 'exempt'], [s.hold.id]: ['skip', 'hold'], [s.novice.id]: ['skip', 'not_mastered']
+      [free.id]: ['join', null], [s.busy.id]: ['later', null], [s.deaf.id]: ['skip', 'exempt'], [s.hold.id]: ['skip', 'hold'], [s.novice.id]: ['join', null] // освоение для указа не нужно (2026-12-26)
     });
     const ctx = createCtx(free.userId);
     await bot.sendCallback(ctx, 'dc:v:food');
-    expect(last(ctx).text).toMatch(/Свободны, начнут сразу \(1\)/);
+    expect(last(ctx).text).toMatch(/Свободны, начнут сразу \(2\)/);
     expect(last(ctx).text).toContain('вне указов: Глухой');
     expect((await players.getSlime(database, free.id)).autoplay_since).toBeNull(); // просмотр ничего не меняет
 
     await require('../../src/repositories/treasury').add(database, free.house_id, 'coin_copper', 10); // указ платный (GDD §3.15.1)
     await bot.sendCallback(ctx, 'dc:k:food');
-    expect(ctx.out.answers.at(-1)).toContain('взялись сразу: 1');
+    expect(ctx.out.answers.at(-1)).toContain('взялись сразу: 2');
     expect((await players.getSlime(database, free.id)).autoplay_since).not.toBeNull();
-    for (const x of Object.values(s)) expect((await players.getSlime(database, x.id)).autoplay_since).toBeNull();
+    expect((await players.getSlime(database, s.novice.id)).autoplay_since).not.toBeNull();
+    for (const x of [s.busy, s.deaf, s.hold]) expect((await players.getSlime(database, x.id)).autoplay_since).toBeNull();
     const { rows } = await database.query("SELECT 1 FROM scheduled_events WHERE type = 'slime.think' AND (payload->>'slimeId')::bigint = $1", [free.id]);
     expect(rows).toHaveLength(1);
   });

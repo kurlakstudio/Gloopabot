@@ -145,7 +145,7 @@ const SECTIONS = Object.freeze({
     renameBarony: RENAME.land.barony, renameCounty: RENAME.land.county, renameDuchy: RENAME.land.duchy, renameKingdom: RENAME.land.kingdom,
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
     holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
-    decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeCells: DECREES.maxCells, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
+    decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
   conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes, farmRob: pct(HUSBANDRY.robShare) })

@@ -3,6 +3,7 @@
 const diaryService = require('../services/diaryService');
 const houseService = require('../services/houseService');
 const coords = require('../sim/coords');
+const { markOf } = require('./slimeMark');
 const { statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable } = require('./common');
 
 // Read-модель экрана «🟢 Слайм» (GDD §13.8, docs/tech/web-client.md §3.1): числа и ключи,
@@ -10,7 +11,7 @@ const { statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, 
 
 function brief(slime, now) {
   const s = statusOf(slime, now);
-  return { id: slime.id, name: slime.name, emoji: slime.emoji || null, temperament: slime.temperament || null, state: slime.state, afk: Boolean(slime.afk), activityType: slime.activity?.type || null, hp: s.hp, hpMax: s.hpMax };
+  return { id: slime.id, name: slime.name, emoji: slime.emoji || null, temperament: slime.temperament || null, state: slime.state, afk: Boolean(slime.afk), activityType: slime.activity?.type || null, ...markOf(slime, now), hp: s.hp, hpMax: s.hpMax };
 }
 
 /**

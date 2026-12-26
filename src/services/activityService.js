@@ -1422,16 +1422,17 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Отдых в убежище; в поселении — сильнее, при болезнях ≥ 50 — нет (слой 9d).
       let rested = {};
       if (act.shelter) {
-        const at = act.guest ?? (await houseService.shelterOf(db, slime.id))?.building_id; // гость — не в своём (GDD §3.5.8)
+        const at = act.guest ?? act.work ?? (await houseService.shelterOf(db, slime.id))?.building_id; // гость — не в своём (GDD §3.5.8)
         const b = at && await land.getBuilding(db, at);
         // Шалаш — отдых меньше (+10 %), дом и таверна — +20 %; в поселении — сильнее.
-        const base = (b && BUILDINGS[b.kind]?.shelter?.restBonus) ?? REST.bonus;
+        // На рабочем месте — как в шалаше (GDD §3.14.8).
+        const base = (act.work ? houseService.WORK_BED.restBonus : b && BUILDINGS[b.kind]?.shelter?.restBonus) ?? REST.bonus;
         const bonus = b ? await settlementService.restBonus(db, b, base) : REST.bonus;
         // Отдых — в реальных часах, как еда (без ускорения SIM_TIME_SCALE).
         if (bonus !== null) rested = { rested_until: new Date(now.getTime() + REST.hours * 60 * 60 * 1000), rest_bonus: bonus };
       }
       await players.updateSlimeNeeds(db, slime.id, { fatigue: 0, hp, hp_at: now, stamina, stamina_at: now, ...rested });
-      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter) } });
+      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'sleep.done', params: { shelter: Boolean(act.shelter), ...(act.work ? { work: true } : {}) } });
       await finish(db, slime);
       // Выспался — самоиграйка через 15 мин, а не через час (GDD §3.5.7); у «Стоять здесь» свой срок.
       if (!isAuto(slime) && !slime.hold) await players.shortenIdle(db, slime.id, AUTOPLAY.idleMinutes - AUTOPLAY.sleepIdleMinutes);

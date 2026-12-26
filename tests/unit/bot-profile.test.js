@@ -23,6 +23,15 @@ describe('описание бота (GDD §9.0)', () => {
     }
   });
 
+  test('в обоих текстах — ссылки на веб-версию и чат альфы', () => {
+    for (const [lang, thread] of [['ru', 4034], ['en', 4037]]) {
+      expect(translate(lang, 'bot.description')).toContain('https://test.afkslime.com');
+      expect(translate(lang, 'bot.description')).toContain(`https://t.me/AFKSlime/${thread}`);
+      expect(translate(lang, 'bot.short_description')).toContain('https://test.afkslime.com');
+      expect(translate(lang, 'bot.short_description')).toContain('@AFKSlime');
+    }
+  });
+
   test('ставит русское по умолчанию и английское для en', async () => {
     const api = fakeApi();
     expect(await syncBotProfile(api)).toBe(4);

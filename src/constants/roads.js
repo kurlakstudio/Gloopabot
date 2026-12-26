@@ -5,7 +5,7 @@
 // repairShare — доля цены за починку; minutes — игровые минуты занятия.
 const ROADS = Object.freeze({
   cost: Object.freeze({ stone: 6, wood: 4 }),
-  upkeep: Object.freeze({ stone: 1, wood: 1 }),
+  upkeep: Object.freeze({ stone: 1 }),
   repairShare: 0.5,
   stepFactor: 0.5,
   minutes: Object.freeze({ build: 30, repair: 15, break: 20 }),

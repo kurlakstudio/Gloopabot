@@ -43,11 +43,6 @@ const WINDOW_UI: Record<WindowKey, [string, string]> = {
 /** Кнопки меню слева внизу — по порядку; 🟢 и 🧭 открываются из полосы слаймов и окна клетки. */
 export const MENU: WindowKey[] = ['work', 'items', 'afk', 'house', 'trade', 'realm', 'path', 'more'];
 /** Значок занятия слайма в полосе слаймов. */
-const ACTIVITY_ICON: Record<string, string> = {
-  gather: '⛏', craft: '🔨', sleep: '💤', move: '🚶', fight: '⚔️', hunt_search: '🔍', dead: '💀', build: '🏗', shift: '💼',
-  book: '📖', repair: '🔧', farm: '🌾', research: '📚', pvp: '⚔️', siege: '🏰', road: '🛤', city: '🏙', banditry: '🗡'
-};
-
 const isWindow = (w: string | null): w is WindowKey => !!w && (WINDOWS as readonly string[]).includes(w);
 
 function content(w: WindowKey, extra: { buildingId: number | null; slimeId: number | null; close: () => void }): ReactNode {
@@ -247,7 +242,7 @@ export function GamePage({ me }: { me: Me }) {
             return (
               <li key={x.id}>
                 <button type="button" className={`hud-slime ${x.id === s?.id ? 'on' : ''} ${trouble ? 'trouble' : ''} ${hint === 'slime' && x.id === s?.id && open !== 'slime' ? 'hint' : ''}`}
-                  aria-label={t('web.slime_chip', { name: x.name, hp: x.hp, max: x.hpMax }) + (x.state === 'dead' ? t('web.chip_dead') : '') + (x.activityType === 'fight' ? t('web.chip_fight') : '') + (x.afk ? t('web.chip_afk') : '')}
+                  aria-label={t('web.slime_chip', { name: x.name, hp: x.hp, max: x.hpMax }) + x.marks.map((k) => `, ${t(`slimes.switch_${k}`)}`).join('')}
                   onClick={() => (x.id === s?.id ? setOpen(open === 'slime' ? null : 'slime') : pickSlime(x))}
                   title={x.name}>
                   <span className="hud-slime-face">
@@ -256,7 +251,7 @@ export function GamePage({ me }: { me: Me }) {
                   </span>
                   <span className="hud-slime-name">{x.name}</span>
                   <span className="hud-hp"><span style={{ width: `${x.hpMax ? Math.round((x.hp / x.hpMax) * 100) : 0}%` }} /></span>
-                  <span className="hud-slime-act">{x.afk ? '🧠' : ''}{x.activityType ? ACTIVITY_ICON[x.activityType] ?? '•' : ''}</span>
+                  <span className="hud-slime-act">{x.mark}</span>
                 </button>
               </li>
             );

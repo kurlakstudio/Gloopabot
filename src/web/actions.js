@@ -149,9 +149,9 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
 
   const handlers = {
     sleep: (slime) => activity.startSleep(slime.id),
-    // «Идти и спать» (GDD §3.5.8): home — своё убежище, near — ближайшее место у рода.
+    // «Идти и спать» (GDD §3.5.8): home — своё убежище, near — ближайшее место у рода, work — рабочее место.
     bed: (slime, body) => {
-      if (!['home', 'near'].includes(body.where)) throw new ActionError('bad_request', { param: 'where' }, 400);
+      if (!['home', 'near', 'work'].includes(body.where)) throw new ActionError('bad_request', { param: 'where' }, 400);
       return movement.goToBed(slime.id, body.where);
     },
     // «Стоп» из любого раздела: путь останавливает movementService, занятие — activityService.

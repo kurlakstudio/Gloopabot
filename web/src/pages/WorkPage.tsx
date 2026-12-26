@@ -98,7 +98,7 @@ export function WorkPage() {
       <h3>{t('web.shelter_rest')}</h3>
       <p>
         {w.shelter
-          ? `${t('house.shelter_line', { kind: t(`building.${w.shelter.kind}`), x: w.shelter.q, y: w.shelter.r })} — ${w.shelter.here ? t('house.shelter_here') : t('web.shelter_steps', { n: w.shelter.steps })}`
+          ? `${t(w.shelter.work ? 'house.work_bed_line' : 'house.shelter_line', { kind: t(`building.${w.shelter.kind}`), x: w.shelter.q, y: w.shelter.r })} — ${w.shelter.here ? t('house.shelter_here') : t('web.shelter_steps', { n: w.shelter.steps })}`
           : t('house.no_shelter')}
       </p>
       {w.rest && <p>{t('web.rest', { pct: w.rest.pct })} <Timer endsAt={w.rest.until} /></p>}

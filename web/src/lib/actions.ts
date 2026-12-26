@@ -20,7 +20,7 @@ export function actionLabel(t: T, a: Action): string {
   switch (a.name) {
     case 'stop': return t('menu.btn_stop');
     case 'sleep':
-      if (a.shelter) return t('action.sleep_shelter', { kind: t(`building.${a.kind}`) });
+      if (a.shelter) return t(a.work ? 'action.sleep_work' : 'action.sleep_shelter', { kind: t(`building.${a.kind}`) });
       return t(a.hasShelter ? 'action.sleep_rough' : 'action.sleep');
     case 'bed': return t(`bed.btn_${a.where}`, { kind: t(`building.${a.kind}`), steps: a.steps, time: a.time });
     case 'hold': return t(a.on ? 'slime.btn_hold_on' : 'slime.btn_hold_off');

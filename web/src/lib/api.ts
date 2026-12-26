@@ -67,13 +67,13 @@ export interface SlimeCore {
   afk: boolean; autoplay: boolean; hold?: boolean; bell?: { xy: XY; waitUntil: string | null } | null; temperament: string | null; status: Status; activity: Activity | null;
 }
 
-export interface SlimeBrief { id: number; name: string; emoji: string | null; temperament?: string | null; state: string; afk: boolean; activityType: string | null; hp: number; hpMax: number }
+export interface SlimeBrief { id: number; name: string; emoji: string | null; temperament?: string | null; state: string; afk: boolean; activityType: string | null; mark: string; marks: string[]; hp: number; hpMax: number }
 
 /** Действия read-моделей: имя и параметры для вызова и подписи (см. src/views/*). */
 export type Action =
   | { name: 'stop' }
-  | { name: 'sleep'; shelter: boolean; kind: string | null; hasShelter: boolean }
-  | { name: 'bed'; where: 'home' | 'near'; kind: string; steps: number; time: string }
+  | { name: 'sleep'; shelter: boolean; work?: boolean; kind: string | null; hasShelter: boolean }
+  | { name: 'bed'; where: 'home' | 'near' | 'work'; kind: string; steps: number; time: string }
   | { name: 'hold'; on: boolean }
   | { name: 'gather'; resource: string; minutes: number; chance: number; inSeason: boolean; depleted: boolean }
   | { name: 'equip_best' } | { name: 'unequip_all' }
@@ -248,7 +248,7 @@ export interface WorkView {
   monsters: string[];
   bosses: { id: number; bossKey: string; resource: string; hp: number; hpMax: number; ruins: boolean }[];
   fight: FightBlock | null;
-  shelter: { buildingId: number; kind: string; q: number; r: number; here: boolean; steps: number } | null;
+  shelter: { buildingId: number; kind: string; q: number; r: number; here: boolean; steps: number; work?: boolean } | null;
   rest: { pct: number; until: string } | null;
   sickUntil: string | null;
   gear: Gear[];
@@ -415,7 +415,7 @@ export interface AfkView {
 
 // ── 👪 Род (этап 5) ────────────────────────────────────────────────────────────
 export interface HouseSlime {
-  id: number; name: string; emoji: string | null; state: string; afk: boolean; activityType: string | null;
+  id: number; name: string; emoji: string | null; state: string; afk: boolean; activityType: string | null; mark: string; marks: string[];
   q: number; r: number; xy: XY; terrain: string | null; territory: Named; region: Named; status: Status; inspired: boolean;
   hold: boolean; autoplay: boolean; activity: Activity | null; gear: Gear[];
   bag: { weight: number; weightMax: number; slots: number; slotsMax: number; items: { typeKey: string; quantity: number }[] };

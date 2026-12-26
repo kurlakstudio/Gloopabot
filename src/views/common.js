@@ -56,10 +56,12 @@ function statusOf(slime, now) {
 // Ключ локали строки занятия и её параметры — те же, что в activityText бота
 // (src/handlers/screens.js). Параметр { key } клиент переводит сам; {{left}} / {{next}} — таймер клиента.
 const ref = (key) => ({ key });
+/** Где спит: рабочее место (GDD §3.14.8), убежище или где придётся. */
+const sleepKey = (a) => (a.work ? 'slime.sleeping_work' : a.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough');
 const TEXT = {
   gather: (a) => ['slime.gathering', { resource: ref(`item.${a.resource}`) }],
   craft: (a) => [RECIPES[a.recipe]?.skill === 'cooking' ? 'slime.crafting' : 'slime.making', { item: ref(`item.${RECIPES[a.recipe]?.output || a.recipe}`) }],
-  sleep: (a) => [a.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough', {}],
+  sleep: (a) => [sleepKey(a), {}],
   siege: () => ['slime.siege', {}],
   road: (a) => [`slime.road_${a.op}`, { dir: ref(`dir.${a.dir}`) }],
   city: (a) => [`slime.city_${a.role}`, {}],

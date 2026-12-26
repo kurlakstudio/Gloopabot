@@ -31,7 +31,7 @@ async function lineOf(db, ctx, s, tab, now) {
   }
   if (tab === 'state') {
     const st = statusOf(s, now);
-    const mode = s.hold ? 'hold' : s.afk ? 'afk' : s.autoplay_since ? 'autoplay' : 'manual';
+    const mode = s.hold ? 'hold' : s.afk ? (s.autoplay_since ? 'afk_idle' : 'afk') : s.autoplay_since ? 'autoplay' : 'manual';
     return ctx.t('slimes.sum_state', { mode: ctx.t(`slimes.sum_mode_${mode}`), fatigue: st.fatigue, hp: st.hp, hpMax: st.hpMax });
   }
   const cell = await world.getCellInfo(db, s.q, s.r);

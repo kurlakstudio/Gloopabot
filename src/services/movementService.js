@@ -109,7 +109,7 @@ function createMovementService({ database, clock, random = Math.random }) {
   }
 
   /**
-   * «Идти и спать» (GDD §3.5.8): where — home (своё убежище) или near (ближайшее место у рода, гостем).
+   * «Идти и спать» (GDD §3.5.8): where — home (своё убежище), near (ближайшее место у рода, гостем) или work (рабочее место, §3.14.8).
    * Уже на месте — засыпает сразу. @returns {{ sleeping: boolean }}
    */
   async function goToBed(slimeId, where) {
@@ -199,7 +199,8 @@ function createMovementService({ database, clock, random = Math.random }) {
         params: { q: result.position.q, r: result.position.r, territoryId: cell?.territory_id || null }
       });
       // Турист в самоиграйке (GDD §3.5.7): на новом месте — сувенир (хлам с подписью места).
-      if (slime.autoplay_since && !slime.hold && slime.temperament === 'tourist' && random() < TEMPERAMENTS.tourist.souvenirChance) {
+      // При простое в АФК — нет: сумка нужна сценариям.
+      if (slime.autoplay_since && !slime.afk && !slime.hold && slime.temperament === 'tourist' && random() < TEMPERAMENTS.tourist.souvenirChance) {
         const item = JUNK.tourist[Math.floor(random() * JUNK.tourist.length)];
         await items.addToInventory(db, slime.id, { typeKey: item, quantity: 1, quality: 1 });
         await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'autoplay.souvenir', params: { item, q: result.position.q, r: result.position.r } });

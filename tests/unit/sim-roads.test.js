@@ -20,6 +20,10 @@ describe('мощёные дороги — правила', () => {
     expect([roadFactor(roads, O, E1), roadFactor(roads, E1, O), roadFactor(roads, E1, { q: 2, r: 0 }), roadFactor(null, O, E1)]).toEqual([0.5, 0.5, 1, 1]);
   });
 
+  test('содержание — только камень (решение владельца 2026-12-26)', () => {
+    expect(require('../../src/constants/roads').ROADS.upkeep).toEqual({ stone: 1 });
+  });
+
   test('починка — половина цены, ломать — даром', () => {
     expect([roadCost('build'), roadCost('repair'), roadCost('break')]).toEqual([{ stone: 6, wood: 4 }, { stone: 3, wood: 2 }, {}]);
   });

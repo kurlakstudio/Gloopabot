@@ -20,7 +20,7 @@ export function SlimeHeader({ slime: s, tutorial }: { slime: SlimeCore; tutorial
         <StatBar kind="fatigue" label={t('web.fatigue')} value={s.status.fatigue} max={s.status.fatigueMax} />
         <StatBar kind="food" label={t('web.food')} value={s.status.food} max={s.status.foodMax} />
       </div>
-      <ActivityLine activity={s.activity} status={s.status} afk={s.afk} />
+      <ActivityLine activity={s.activity} status={s.status} afk={s.afk} idle={s.afk && s.autoplay} />
       {tutorial && <p className="tutorial">{t('tutorial.line', { n: tutorial.n, total: tutorial.total, step: t(`tutorial.hint_${tutorial.step}`) })}</p>}
     </div>
   );

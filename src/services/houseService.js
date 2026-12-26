@@ -9,6 +9,7 @@ const hex = require('../sim/hex');
 const items = require('../repositories/items');
 const events = require('../repositories/events');
 const land = require('../repositories/land');
+const jobs = require('../repositories/jobs');
 const trades = require('../repositories/trades');
 const treasury = require('../repositories/treasury');
 const gathering = require('../sim/gathering');
@@ -594,6 +595,19 @@ async function sleepsInShelter(db, slime, now) {
   return !s.paid_until || new Date(s.paid_until) > now;
 }
 
+/** Ночлег на рабочем месте (GDD §3.14.8) — как в шалаше: та же скорость сна и тот же отдых. */
+const WORK_BED = BUILDINGS.hut.shelter;
+
+/**
+ * Рабочее место слайма для ночлега: постройка, где он нанят, если она действует, — { building_id, kind, q, r }
+ * или null. Места жильцов не занимает; своё убежище слайма не меняется.
+ */
+async function workBedOf(db, slimeId) {
+  const j = await jobs.jobOfSlime(db, slimeId);
+  if (!j || j.building_status !== 'active' || Number(j.building_house_id) !== Number(j.house_id)) return null;
+  return { building_id: Number(j.building_id), kind: j.kind, q: Number(j.q), r: Number(j.r) };
+}
+
 /** Множитель прироста практики: отдых после сна в убежище. */
 function restMultiplier(slime, now) {
   return slime.rested_until && new Date(slime.rested_until) > now ? 1 + Number(slime.rest_bonus ?? REST.bonus) : 1;
@@ -669,6 +683,6 @@ async function handleUpkeepEvent(db, event, now) {
 module.exports = {
   setProduct, storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, storageFits, takeItemsFrom, harmOf, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
-  shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
+  shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, WORK_BED, workBedOf, restMultiplier,
   scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

@@ -159,8 +159,9 @@ async function setBehavior(db, slimeId, behavior) {
   await db.query('UPDATE slimes SET behavior = $2 WHERE id = $1', [slimeId, JSON.stringify(behavior)]);
 }
 
+/** АФК вкл./выкл. Самоиграйка на время простоя в АФК (GDD §3.5.7) кончается вместе с ним. */
 async function setAfk(db, slimeId, afk) {
-  await db.query('UPDATE slimes SET afk = $2, afk_state = NULL, bell_until = NULL, bell_wait_until = NULL WHERE id = $1', [slimeId, afk]);
+  await db.query('UPDATE slimes SET afk = $2, afk_state = NULL, autoplay_since = CASE WHEN afk THEN NULL ELSE autoplay_since END, autoplay_state = CASE WHEN afk THEN NULL ELSE autoplay_state END, bell_until = NULL, bell_wait_until = NULL WHERE id = $1', [slimeId, afk]);
 }
 
 /** Самоиграйка (GDD §3.5.7): since — начало (null — выкл.), state — { origin, next_wander_at }. */

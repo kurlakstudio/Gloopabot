@@ -750,17 +750,17 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
       return (r.out.edits.at(-1) || r.out.replies.at(-1)).extra.reply_markup.inline_keyboard[0].find((x) => x.callback_data === `m:map@${b.id}`).text;
     };
     await database.query("UPDATE slimes SET afk = true, activity = $2 WHERE id = $1", [b.id, { type: 'gather', started_at: new Date().toISOString() }]);
-    expect(await mark()).toBe('🪵·🧠');
+    expect(await mark()).toBe('🪵·🧠🧺');
     await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [b.id]);
     expect(await mark()).toBe('🪵·😌');
     await database.query("UPDATE slimes SET afk = false, autoplay_since = now(), activity = $2 WHERE id = $1", [b.id, { type: 'move', started_at: new Date().toISOString() }]);
-    expect(await mark()).toBe('🪵·🌀');
+    expect(await mark()).toBe('🪵·🌀🚶');
     await database.query('UPDATE slimes SET autoplay_since = NULL WHERE id = $1', [b.id]);
     // В пути руками игрока — «🚶» (пожелание игрока 2026-12-15).
     expect(await mark()).toBe('🪵·🚶');
-    // Ручное дело без отметки — и без разделителя «·» (пожелание игрока 2026-12-15).
+    // Ручное дело — без режима, только занятие (пожелание владельца 2026-12-26).
     await database.query("UPDATE slimes SET activity = $2 WHERE id = $1", [b.id, { type: 'gather', started_at: new Date().toISOString() }]);
-    expect(await mark()).toBe('🪵');
+    expect(await mark()).toBe('🪵·🧺');
     // На смене — «💼», в том числе в АФК (пожелание владельца 2026-12-16).
     await database.query('UPDATE slimes SET afk = true, activity = $2 WHERE id = $1', [b.id, { type: 'shift', started_at: new Date().toISOString(), round: 0, rounds: 4, minutes: 20 }]);
     expect(await mark()).toBe('🪵·💼');

@@ -77,7 +77,7 @@ describeDb('дорога домой и «Стоять здесь» (PostgreSQL)'
       database, clock, logger: { error: (...a) => { throw new Error(a.join(' ')); } },
       handlers: {
         ...BACKGROUND_NOOP, [movement.STEP_EVENT]: movement.handleStepEvent, [activity.ACTIVITY_EVENT]: activity.handleActivityEvent,
-        [combat.REVIVE_EVENT]: combat.handleReviveEvent, [afk.THINK_EVENT]: afk.handleThinkEvent, [pvp.TURN_EVENT]: pvp.handleTurnEvent
+        [combat.REVIVE_EVENT]: combat.handleReviveEvent, [combat.TURN_EVENT]: combat.handleTurnEvent, [combat.SEARCH_EVENT]: combat.handleSearchEvent, [afk.THINK_EVENT]: afk.handleThinkEvent, [pvp.TURN_EVENT]: pvp.handleTurnEvent
       }
     });
     s = { movement, activity, combat, afk, pvp, scheduler };
@@ -302,6 +302,103 @@ describeDb('дорога домой и «Стоять здесь» (PostgreSQL)'
     expect(worked).toBe(true);
     expect(Number((await jobsRepo.getJob(database, job.id)).day_minutes)).toBe(JOBS.quotaMinutes);
     expect(await get(slime)).toMatchObject({ q: at[3].q, r: at[3].r, hold: true });
+  });
+
+  describe('ночлег на рабочем месте (GDD §3.14.8, решение владельца 2026-12-26)', () => {
+    /** Слайм нанят в постройке kind чужого рода на клетке cell; opts — status, own (род самого слайма). */
+    async function hired(slime, kind, cell, { own = false } = {}) {
+      const owner = own ? slime : await newSlime(at[3]);
+      const b = await building(owner, kind, cell);
+      const { rows: [job] } = await database.query(
+        "INSERT INTO jobs (building_id, house_id, post, min_practice, salary_coin, salary_amount, slime_id, hired_at, day_started_at) VALUES ($1, $2, 'warden', 0, 'copper_coin', 0, $3, $4, $4) RETURNING *",
+        [b.id, owner.house_id, slime.id, clock.now()]);
+      return { b, job, owner };
+    }
+    const sleep = (slime) => s.activity.startSleep(slime.id);
+
+    test('спит как в шалаше: скорость и отдых +10 %; своё убежище не появляется', async () => {
+      const slime = await newSlime(at[0], 50);
+      const { b } = await hired(slime, 'tannery', at[0]);
+      await sleep(slime);
+      expect((await get(slime)).activity).toMatchObject({ type: 'sleep', shelter: true, work: Number(b.id), minutes: 120 }); // 50 / 25 в час
+      await run(125);
+      const me = await get(slime);
+      expect(Number(me.fatigue)).toBe(0);
+      expect(Number(me.rest_bonus)).toBeCloseTo(0.1);
+      expect(new Date(me.rested_until) > clock.now()).toBe(true);
+      expect(await houseService.shelterOf(database, slime.id)).toBeNull();
+    });
+
+    test('не нанят, на другой клетке или постройка в запустении — где придётся', async () => {
+      const slime = await newSlime(at[0], 50);
+      const { b, job } = await hired(slime, 'tannery', at[0]);
+      await database.query("UPDATE buildings SET status = 'neglected' WHERE id = $1", [b.id]);
+      expect(await houseService.workBedOf(database, slime.id)).toBeNull();
+      await database.query("UPDATE buildings SET status = 'active' WHERE id = $1", [b.id]);
+      expect(await houseService.workBedOf(database, slime.id)).toMatchObject({ building_id: Number(b.id), kind: 'tannery' });
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [slime.id, at[2].q, at[2].r]);
+      await sleep(slime);
+      expect((await get(slime)).activity).toMatchObject({ shelter: false, minutes: 150 });
+      await s.activity.stop(slime.id);
+      await database.query('UPDATE slimes SET q = $2, r = $3, fatigue = 50 WHERE id = $1', [slime.id, at[0].q, at[0].r]);
+      await database.query('UPDATE jobs SET slime_id = NULL WHERE id = $1', [job.id]);
+      await sleep(slime);
+      expect((await get(slime)).activity).toMatchObject({ shelter: false });
+    });
+
+    test('регрессия: своё место в усадьбе на той же клетке лучше — спит в нём', async () => {
+      const slime = await newSlime(at[0], 60);
+      const { b } = await hired(slime, 'manor', at[0], { own: true });
+      await settle(slime, b);
+      await sleep(slime);
+      const { activity } = await get(slime);
+      expect(activity).toMatchObject({ shelter: true, minutes: 120 }); // 60 / 30 в час
+      expect(activity.work).toBeUndefined();
+    });
+
+    test('АФК: своё убежище — первым; нет его или далеко — рабочее место до 6 клеток', async () => {
+      const slime = await newSlime(at[3], 92);
+      const { b } = await hired(slime, 'tannery', at[0]);
+      const bed = () => bedService.shelterForBed(database, slime, {}, clock.now());
+      expect(await bed()).toMatchObject({ q: at[0].q, r: at[0].r });
+      const hut = await building(slime, 'hut', at[2]);
+      await settle(slime, hut);
+      expect(await bed()).toMatchObject({ q: at[2].q, r: at[2].r });
+      await database.query('DELETE FROM shelters WHERE slime_id = $1', [slime.id]);
+      expect(await bedService.shelterForBed(database, slime, { sleepPlace: { action: 'here' } }, clock.now()).then((x) => require('../../src/sim/bed').bedAction({ fatigue: 92, here: slime, shelter: x, reactions: { sleepPlace: { action: 'here' } } }))).toEqual({ type: 'sleep' });
+      // Дошёл сам и уснул на рабочем месте.
+      expect((await bedService.bedOptions(database, slime, clock.now())).map((x) => [x.where, x.kind])).toContainEqual(['work', 'tannery']);
+      expect(await s.movement.goToBed(slime.id, 'work')).toEqual({ sleeping: false });
+      for (let i = 0; i < 40 && (await get(slime)).activity?.type !== 'sleep'; i++) await run(5);
+      expect(await get(slime)).toMatchObject({ q: at[0].q, r: at[0].r, activity: { type: 'sleep', shelter: true, work: Number(b.id) } });
+    });
+
+    test('экраны: кнопки и строка ночлега; у модели сайта — те же', async () => {
+      const slime = await newSlime(at[0], 50);
+      await hired(slime, 'tannery', at[0]);
+      const bot = createFakeBot();
+      const screen = registerSlimeHandlers(bot, { database, movement: s.movement, activity: s.activity });
+      registerLifeHandlers(bot, { database, ...s, ...screen });
+      const ctx = createCtx(slime.userId);
+      const labels = () => ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().map((x) => x.text);
+      await bot.sendCallback(ctx, 'm:work');
+      expect(ctx.out.edits.at(-1).text).toContain('Ночлег на рабочем месте: ');
+      expect(labels().some((x) => x.startsWith('🛏 Поспать на рабочем месте ('))).toBe(true);
+      const { workModel } = require('../../src/views/workView');
+      const m = await workModel(database, await get(slime), { now: clock.now() });
+      expect(m.shelter).toMatchObject({ kind: 'tannery', here: true, work: true });
+      expect(m.actions.find((x) => x.name === 'sleep')).toEqual({ name: 'sleep', shelter: true, work: true, kind: 'tannery', hasShelter: true });
+      await bot.sendCallback(ctx, 'a:sleep');
+      expect(ctx.out.edits.at(-1).text).toContain('Спит на рабочем месте');
+      // Далеко от работы и без убежища — кнопка пути; усталому — «на работу и спать».
+      await s.activity.stop(slime.id);
+      await database.query('UPDATE slimes SET q = $2, r = $3, fatigue = 40 WHERE id = $1', [slime.id, at[3].q, at[3].r]);
+      await bot.sendCallback(ctx, 'm:work');
+      expect(labels().some((x) => x.startsWith('🧭 Идти на рабочее место ('))).toBe(true);
+      await database.query('UPDATE slimes SET fatigue = 92 WHERE id = $1', [slime.id]);
+      await bot.sendCallback(ctx, 'm:work');
+      expect(labels().some((x) => x.startsWith('💼 На работу и спать: '))).toBe(true);
+    });
   });
 
   test('бот: «Дела» усталого — «Домой и спать», нажатие ведёт в постель; «⚓» на экране слайма', async () => {

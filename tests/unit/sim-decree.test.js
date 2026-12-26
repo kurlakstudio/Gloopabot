@@ -138,7 +138,7 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
     const t = ctx('ru');
     expect(decreeLineOf(t, null)).toBeNull();
     expect(decreeLineOf(t, { kind: 'build', status: 'busy' })).toBe('📜 Указ: 🏗 Стройка — выполняет');
-    expect(decreeLineOf(t, { kind: 'food', status: 'skip', reason: 'not_mastered' })).toBe('📜 Указ: 🍖 Еда — пропускает: ничего нужного не освоено');
+    expect(decreeLineOf(t, { kind: 'food', status: 'skip', reason: 'no_storage' })).toBe('📜 Указ: 🍖 Еда — пропускает: на земле страны нет склада');
     expect(decreeLineOf(t, { kind: 'materials', status: 'exempt' })).toContain('🙉 вне указов');
     expect(decreeLineOf(t, { kind: 'build', status: 'manual' })).toContain('АФК');
     expect(decreeLineOf(t, { kind: 'rally', point: { q: 2, r: -1 }, status: 'ready' })).toMatch(/^📜 Указ: 📍 Сбор \(клетка /);
@@ -149,7 +149,7 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
     const t = ctx('ru');
     const build = decreeAbout(t, 'build', { sites: 2 });
     expect(build).toContain('Что делают:');
-    expect(build).toContain(`не дальше ${DECREES.maxCells} клеток`);
+    expect(build).toContain(`не дальше ${DECREES.borderCells} клеток`);
     expect(build).toContain('4. Иначе добывает недостающее сам');
     expect(build).toContain('стройплощадок у рода — 2');
     expect(build).toContain(`через ${DECREES.skipMinutes} мин`);
@@ -183,7 +183,7 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
   });
 
   test('у каждой причины пропуска есть текст на обоих языках', () => {
-    for (const reason of ['not_mastered', 'bag_full', 'goal_reached', 'no_storage', 'no_place', 'too_far', 'no_sites', 'nothing_to_do']) {
+    for (const reason of ['bag_full', 'goal_reached', 'no_storage', 'storage_refused', 'no_place', 'no_sites', 'paused_sites', 'builder_skill', 'nothing_to_do', 'no_bosses']) {
       for (const lang of ['ru', 'en']) expect(translate(lang, `decree.reason_${reason}`)).not.toBe(`decree.reason_${reason}`);
     }
   });
