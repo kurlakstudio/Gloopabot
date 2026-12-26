@@ -53,6 +53,13 @@ const FOOD_POISON = Object.freeze({
     baked_mushrooms: { key: 'visions', icon: '😵‍💫', staminaZero: true },
     berry_mix: { key: 'sour_belly', icon: '😖', hpRegen: 0.5 },
     flatbread: { key: 'mold_cough', icon: '🤧', maxStamina: -10 },
+    bread: { key: 'mold_cough', icon: '🤧', maxStamina: -10 },
+    fried_eggs: { key: 'vomit', icon: '🤮', hp: -15 },
+    cheese: { key: 'sour_belly', icon: '😖', hpRegen: 0.5 },
+    chicken_soup: { key: 'diarrhea', icon: '🚽', fatigue: 20 },
+    stew: { key: 'visions', icon: '😵‍💫', staminaZero: true },
+    meat_pie: { key: 'indigestion', icon: '🪨', slow: 0.2 },
+    berry_pie: { key: 'diarrhea', icon: '🚽', fatigue: 20 },
     seaweed: { key: 'vomit', icon: '🤮', hp: -15, always: true },      // хлам: отравление наверняка
     rusty_can: { key: 'indigestion', icon: '🪨', slow: 0.2, always: true }
   }

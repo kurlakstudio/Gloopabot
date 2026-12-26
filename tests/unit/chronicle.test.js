@@ -60,13 +60,46 @@ describe('летопись мира: сообщение', () => {
 });
 
 describe('летопись мира: картинка босса', () => {
-  const { drawBossCard } = require('../../src/services/bossCard');
+  const { drawBossCard, cardKey, drawBuildingCard, buildingKey } = require('../../src/services/bossCard');
   const { MONSTERS } = require('../../src/constants/monsters');
   test('есть у каждого рейд-босса, молодого и стража руин — JPEG; неизвестный ключ — null', () => {
     const jpeg = (b) => b && b[0] === 0xff && b[1] === 0xd8;
     for (const [key, m] of Object.entries(MONSTERS)) if (m.raid) expect([key, jpeg(drawBossCard(key))]).toEqual([key, true]);
     expect(drawBossCard('nope')).toBeNull();
     expect(drawBossCard('../../x')).toBeNull();
+  });
+
+  test('рождение и победа — разные картинки; на победе — слайм по характеру, без характера и без слайма — тоже рисуется', () => {
+    const { TEMPERAMENT_KEYS } = require('../../src/constants/autoplay');
+    const same = (a, b) => Buffer.compare(a, b) === 0;
+    const win = (temperament) => drawBossCard('jam_giant', { scene: 'victory', winner: { temperament } });
+    const nobody = drawBossCard('jam_giant', { scene: 'victory' });
+    expect(same(drawBossCard('jam_giant'), nobody)).toBe(false);
+    const all = TEMPERAMENT_KEYS.map(win);
+    for (const [i, a] of all.entries()) {
+      expect(same(a, nobody)).toBe(false);
+      for (const b of all.slice(i + 1)) expect(same(a, b)).toBe(false);
+    }
+    expect(same(win(null), nobody)).toBe(false);
+    expect(same(win('brawler'), win('brawler'))).toBe(true); // одна сцена — одна картинка
+  });
+
+  test('постройка: у каждого вида — картинка стройки и готового здания, они разные; неизвестный вид — готового нет', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    for (const kind of Object.keys(BUILDINGS)) {
+      const [site, ready] = [drawBuildingCard({ kind, site: true }), drawBuildingCard({ kind })];
+      expect([kind, Boolean(site), Boolean(ready)]).toEqual([kind, true, true]);
+      expect(Buffer.compare(site, ready)).not.toBe(0);
+    }
+    expect(drawBuildingCard({ kind: 'nope' })).toBeNull();
+    expect(drawBuildingCard({ kind: '../x', site: true })).toBeNull();
+    expect([buildingKey({ kind: 'farm' }), buildingKey({ kind: 'farm', site: true })]).toEqual(['building.farm', 'building.farm.site']);
+  });
+
+  test('ключ картинки: босс, сцена и облик победителя', () => {
+    expect(cardKey('old_oak')).toBe('old_oak');
+    expect(cardKey('old_oak', { scene: 'victory' })).toBe('old_oak.victory.none');
+    expect(cardKey('old_oak', { scene: 'victory', winner: { slimeId: 5, temperament: 'brawler' } })).toBe('old_oak.victory.own_brawler');
   });
 });
 

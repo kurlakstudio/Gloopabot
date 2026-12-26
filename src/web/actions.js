@@ -60,6 +60,7 @@ const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
 const { TZ_LIMIT } = require('../views/profileView');
 const demolishService = require('../services/demolishService');
 const gearService = require('../services/gearService');
+const husbandry = require('../services/husbandryService');
 const { FIGHT_ACTIONS } = require('../views/workView');
 
 /**
@@ -96,14 +97,14 @@ const FEATURE_OF = Object.freeze({
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
-  hunt: 'hunt', raid: 'bosses', demolish: 'land', evict: 'holdings', building_product: 'land', building_name: 'holdings',
+  hunt: 'hunt', raid: 'bosses', demolish: 'land', evict: 'holdings', building_product: 'land', yard_op: 'land', yard_animal: 'land', yard_keep: 'land', building_name: 'holdings',
   book_literacy: 'books', book_read: 'books', book_copy: 'books', book_write: 'books',
   inspiration_activate: 'inspiration', inspiration_auto: 'inspiration', inspiration_seen: 'inspiration',
   digest_now: 'digest', notify_freq: 'notify', notify_category: 'notify', notify_dnd: 'notify', notify_dnd_hours: 'notify', notify_tz: 'notify'
 });
 
 /** Ручные действия: выключают АФК и самоиграйку (те же, что MANUAL_ACTIONS бота: s:mv, s:goto, a:g, a:sleep, a:c, a:rp). */
-const MANUAL = new Set(['gather', 'sleep', 'bed', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'road', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
+const MANUAL = new Set(['gather', 'sleep', 'bed', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'yard_op', 'road', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
 
 const ALL_SLOTS = new Set([...SLOTS.combat, ...SLOTS.civil]);
 
@@ -374,6 +375,9 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     // Выселить своего и назвать постройку — издалека (GDD §3.5.1, §3.9.8).
     evict: (slime, body) => database.transaction(async (db) => { await houseService.evict(db, slime, id(body.id, 'id'), id(body.residentId, 'residentId'), new Date()); return { evicted: true }; }),
     building_product: (slime, body) => database.transaction(async (db) => ({ product: await houseService.setProduct(db, slime, id(body.id, 'id'), str(body.product, 'product')) })),
+    yard_op: (slime, body) => activity.startFarm(slime.id, id(body.id, 'id'), str(body.op, 'op')),
+    yard_animal: (slime, body) => database.transaction(async (db) => ({ animal: await husbandry.setAnimal(db, slime, id(body.id, 'id'), str(body.animal, 'animal'), new Date()) })),
+    yard_keep: (slime, body) => database.transaction(async (db) => ({ keep: await husbandry.setKeep(db, slime, id(body.id, 'id'), int(body.keep, 'keep')) })),
     building_name: (slime, body) => database.transaction(async (db) => ({ name: await houseService.renameBuilding(db, slime, id(body.id, 'id'), typeof body.name === 'string' ? body.name : null) })),
     rent: (slime, body) => database.transaction(async (db) => ({ until: (await houseService.rentRoom(db, slime, id(body.id, 'id'), new Date())).toISOString() })),
     room_price: (slime, body) => {

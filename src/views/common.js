@@ -68,7 +68,7 @@ const TEXT = {
   pvp: (a) => ['slime.pvp', { them: a.opponent }],
   banditry: (a) => ['slime.banditry', { kind: ref(`building.${a.kind}`) }],
   book: (a) => [`slime.book_${a.op}`, { skill: ref(`skill.${a.skill}`) }],
-  farm: (a) => ['slime.farming', { op: ref(`farm.op_${a.op}`) }],
+  farm: (a) => ['slime.farming', { op: ref(`farm.op_${a.op}`), kind: ref(`building.${a.kind || 'farm'}`) }],
   build: (a) => ['slime.building', { kind: ref(`building.${a.kind}`) }],
   repair: (a) => ['slime.repairing', { item: ref(`item.${a.typeKey}`) }],
   hunt_search: () => ['slime.hunt_search', {}],
@@ -123,12 +123,12 @@ function freeForWork(slime) {
   return slime.state !== 'dead' && (!slime.activity || slime.activity.type === 'move');
 }
 
-/** Блоки списка построек на сайте, по порядку: земля, добывающие, перерабатывающие (GDD §3.9.4, §3.9.9), прочие. */
-const BUILDING_GROUPS = Object.freeze(['land', 'extract', 'process', 'building']);
+/** Блоки списка построек на сайте, по порядку: земля, добывающие, перерабатывающие, фермерские (GDD §3.9.4, §3.9.9, §3.9.11), прочие. */
+const BUILDING_GROUPS = Object.freeze(['land', 'extract', 'process', 'farm', 'building']);
 
 function buildingGroup(def) {
   if (def.claims || def.claimless) return 'land';
-  return def.extract ? 'extract' : def.process ? 'process' : 'building';
+  return def.extract ? 'extract' : def.process ? 'process' : def.yard ? 'farm' : 'building';
 }
 
 module.exports = { BUILDING_GROUPS, buildingGroup, statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable, freeForWork };

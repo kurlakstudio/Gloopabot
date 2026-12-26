@@ -36,7 +36,6 @@ enablePausedBuildings();
 const HOUR = 60 * 60 * 1000;
 const zeroRng = { next: () => 0 };
 const SPRING = '2026-12-08T09:00:00Z';
-const SUMMER = '2026-12-15T09:00:00Z';
 const AUTUMN = '2026-12-22T09:00:00Z';
 
 describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
@@ -255,27 +254,28 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await database.query('DELETE FROM shelters WHERE building_id = $1', [B.manor.id]);
   });
 
-  test('ферма: весной сев, летом полив, осенью жатва ×5 и +50 %', async () => {
+  test('ферма (GDD §3.9.11): сев руками, поле занято, жатва спелого', async () => {
     await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'tavern'");
+    clock.set(SPRING);
     B.farm = await built('farm', cells[2], owner.house_id);
     owner = await moveTo(owner, cells[2]);
     await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1", [owner.id]); // сумка — под урожай
-    await give(owner, 'wild_grain', 12);
-    await expect(activity.startFarm(owner.id, B.farm.id, 'sow')).rejects.toMatchObject({ code: 'farm_season' });
-    clock.set(SPRING);
+    await give(owner, 'wild_grain', 7);
+    await expect(activity.startFarm(owner.id, B.farm.id, 'sow')).rejects.toMatchObject({ code: 'no_seed' });
+    await give(owner, 'wild_grain', 3);
     await activity.startFarm(owner.id, B.farm.id, 'sow');
     await finishActivity();
     expect(await count(owner, 'wild_grain')).toBe(2);
-    clock.set(SUMMER);
-    await activity.startFarm(owner.id, B.farm.id, 'water');
-    await finishActivity();
-    await expect(activity.startFarm(owner.id, B.farm.id, 'water')).rejects.toMatchObject({ code: 'already_watered' });
-    clock.set(AUTUMN);
+    await expect(activity.startFarm(owner.id, B.farm.id, 'sow')).rejects.toMatchObject({ code: 'field_busy' });
+    await expect(activity.startFarm(owner.id, B.farm.id, 'harvest')).rejects.toMatchObject({ code: 'not_ripe' });
+    clock.advance(60 * 60 * 60 * 1000);
+    await database.query('UPDATE slimes SET fatigue = 0 WHERE id = $1', [owner.id]);
     await activity.startFarm(owner.id, B.farm.id, 'harvest');
     await finishActivity();
-    expect(await count(owner, 'wild_grain')).toBe(2 + 75);
+    expect(await count(owner, 'wheat')).toBeGreaterThan(20);
     await expect(activity.startFarm(owner.id, B.farm.id, 'harvest')).rejects.toMatchObject({ code: 'field_empty' });
     expect((await items.getSkill(database, owner.id, 'farming')).practice).toBeGreaterThan(0);
+    clock.set(AUTUMN);
   });
 
   test('содержание: со склада; не хватило — запустение; усадьба разрушена — земля ничья', async () => {
@@ -326,8 +326,8 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ткацкая');
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Монетный двор'); // с 2026-12-26 (GDD §3.9.9)
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Дом рода'); // объединён с усадьбой
-    await bot.sendCallback(ctx, 'l:new:farm');
-    expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('farm');
+    await bot.sendCallback(ctx, 'l:new:coop');
+    expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('coop');
 
     // Экран усадьбы: владельцу — заселиться, склад и цена мест; страннику — снять место.
     const manor = await built('manor', cells[4], s.house_id);

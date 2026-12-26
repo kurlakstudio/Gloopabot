@@ -5,7 +5,7 @@
 // Должность каждой постройки (§3.14.3): один вид работника и одно место. skill — навык
 // требования (null — без навыка: мэр ратуши делает дело по худшему показателю);
 // minPractice — порог по умолчанию (владелец может только поднять); perk — нужный перк.
-// craft — ремесленник по заказу хозяина (рецепты навыка skill); farm — батрак.
+// craft — ремесленник по заказу хозяина (рецепты навыка skill); yard — работник фермерской (§3.9.11).
 const JOB_POSTS = Object.freeze({
   // Смотритель усадьбы (2026-12-14, раньше ключник): сторожит и находит медные монеты (STEWARD).
   manor:       { post: 'warden', skill: 'management', minPractice: 0 },
@@ -13,7 +13,9 @@ const JOB_POSTS = Object.freeze({
   storage:     { post: 'storekeeper', skill: 'guarding', minPractice: 0 },
   tannery:     { post: 'tanner', skill: 'tanning', minPractice: 25, craft: true },
   weaving:     { post: 'weaver', skill: 'weaving', minPractice: 0, craft: true },
-  farm:        { post: 'farmhand', skill: 'farming', minPractice: 0, farm: true },
+  farm:        { post: 'farmhand', skill: 'farming', minPractice: 0, yard: true },
+  pasture:     { post: 'herder', skill: 'husbandry', minPractice: 0, yard: true },
+  coop:        { post: 'poultry_keeper', skill: 'husbandry', minPractice: 0, yard: true },
   market:      { post: 'clerk', skill: 'trading', minPractice: 0 },
   quest_board: { post: 'scribe', skill: 'questing', minPractice: 0 },
   library:     { post: 'librarian', skill: 'scholarship', minPractice: 25, perk: 'literacy' },

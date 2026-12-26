@@ -5,7 +5,7 @@
 
 const { tagData, keepData } = require('../sim/slime-tag');
 const { fitCaption, CAPTION_LIMIT } = require('../utils/caption');
-const { drawBossCard } = require('../services/bossCard');
+const { drawBossCard, cardKey, drawBuildingCard, buildingKey } = require('../services/bossCard');
 const { InlineKeyboard, InputFile } = require('grammy');
 const events = require('../repositories/events');
 const players = require('../repositories/players');
@@ -152,28 +152,36 @@ function shouldSkip(msg, now) {
  * @param {object} [deps.mapPhoto] сервис фото окрестности: payload.mapOf = id слайма — сообщение
  *   уходит картинкой окрестности с текстом в подписи (без canvas — обычным текстом).
  */
-function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null, bossCard = drawBossCard }) {
-  const bossPhotos = new Map(); // босс → Telegram file_id: RU и EN — одна загрузка
+function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null, bossCard = drawBossCard, buildingCard = drawBuildingCard }) {
+  const feedPhotos = new Map(); // картинка (босс, сцена, облик победителя; постройка) → Telegram file_id: RU и EN — одна загрузка
 
-  /** Летопись о боссе — с его картинкой (GDD §8.2.3); не вышло или текст длиннее подписи — обычным текстом. */
+  /** Картинка сообщения летописи: босса или постройки; без картинки — null. */
+  function feedPicture({ boss, bossScene, building }) {
+    if (boss) return { key: cardKey(boss, bossScene || {}), draw: () => bossCard(boss, bossScene || {}) };
+    if (building) return { key: buildingKey(building), draw: () => buildingCard(building) };
+    return null;
+  }
+
+  /** Летопись о боссе и постройке — с картинкой (GDD §8.2.3); не вышло или текст длиннее подписи — обычным текстом. */
   async function sendFeed(msg) {
-    const { boss, chat, thread } = msg.payload;
+    const { chat, thread } = msg.payload;
+    const picture = feedPicture(msg.payload);
     const to = chat || msg.chat_id;
     const text = renderFeed(msg.payload);
     const extra = { parse_mode: 'HTML', ...(thread ? { message_thread_id: thread } : {}) };
-    if (boss && text.length <= CAPTION_LIMIT) {
+    if (picture && text.length <= CAPTION_LIMIT) {
       try {
-        const known = bossPhotos.get(boss);
-        const drawn = known ? null : bossCard(boss);
+        const known = feedPhotos.get(picture.key);
+        const drawn = known ? null : picture.draw();
         if (known || drawn) {
-          const sent = await api.sendPhoto(to, known || new InputFile(drawn, `${boss}.jpg`), { caption: text, ...extra });
+          const sent = await api.sendPhoto(to, known || new InputFile(drawn, `${picture.key}.jpg`), { caption: text, ...extra });
           const fileId = sent?.photo?.at(-1)?.file_id;
-          if (fileId) bossPhotos.set(boss, fileId);
+          if (fileId) feedPhotos.set(picture.key, fileId);
           return sent;
         }
       } catch (err) {
-        bossPhotos.delete(boss);
-        logger.error(`[SENDER] Картинка босса к сообщению #${msg.id} не прикреплена:`, err.message);
+        feedPhotos.delete(picture.key);
+        logger.error(`[SENDER] Картинка летописи к сообщению #${msg.id} не прикреплена:`, err.message);
       }
     }
     return api.sendMessage(to, text, extra);

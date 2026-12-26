@@ -92,7 +92,7 @@ async function harmOf(db, b) {
   const pollution = BUILDINGS[b.kind]?.pollution;
   if (!pollution) return null;
   const { rows: [cell] } = await db.query('SELECT spoiled FROM cells WHERE q = $1 AND r = $2', [b.q, b.r]);
-  return { spoiled: cell?.spoiled || [], radius: pollution.radius, share: Math.round(pollution.share * 100), monster: pollution.monster, active: b.status === 'active' };
+  return { spoiled: cell?.spoiled || [], radius: pollution.radius, share: Math.round(pollution.share * 100), monster: require('../sim/husbandry').wildOf(b), active: b.status === 'active', yard: Boolean(BUILDINGS[b.kind].yard) };
 }
 
 /** Хозяин выбирает, что делает постройка с несколькими рецептами (кузница, GDD §3.9.9); можно издалека. */
@@ -599,17 +599,6 @@ function restMultiplier(slime, now) {
   return slime.rested_until && new Date(slime.rested_until) > now ? 1 + Number(slime.rest_bonus ?? REST.bonus) : 1;
 }
 
-// ── Ферма ─────────────────────────────────────────────────────────────────────
-
-/** Поле фермы на сейчас: урожай этого года, иначе пусто (не собранное к зиме — пропало). */
-function fieldNow(b, now) {
-  const s = worldSim.seasonAt(now);
-  const f = b.state?.field;
-  const fresh = { year: s.year, sown: 0, watered: false, harvested: 0 };
-  if (!f || f.year !== s.year || s.key === 'winter') return { season: s.key, field: fresh };
-  return { season: s.key, field: f };
-}
-
 // ── Содержание ────────────────────────────────────────────────────────────────
 
 async function scheduleUpkeep(db, now) {
@@ -632,7 +621,10 @@ async function collectUpkeep(db, now) {
     const def = BUILDINGS[b.kind];
     if (!def?.upkeep || fallenHalls.has(Number(b.quarter_of))) continue;
     if (await takeFromStorages(db, b.house_id, b.territory_id, def.upkeep, { allKinds: true })) {
-      if (b.status === 'neglected') await land.setStatus(db, b.id, 'active');
+      if (b.status === 'neglected') {
+        await land.setStatus(db, b.id, 'active');
+        await require('./husbandryService').begin(db, b, now);
+      }
       out.paid++;
       continue;
     }
@@ -643,7 +635,8 @@ async function collectUpkeep(db, now) {
     if (durability > 0) {
       await db.query("UPDATE buildings SET status = 'neglected', durability = $2 WHERE id = $1", [b.id, durability]);
       out.neglected++;
-      await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.neglected', localized, keys: { kind: `building.${b.kind}` }, params: { durability, max: def.durability } } });
+      const lost = b.status === 'active' ? await require('./husbandryService').flee(db, b) : null; // стадо разбежалось (GDD §3.9.11)
+      await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.neglected', localized, keys: { kind: `building.${b.kind}` }, params: { durability, max: def.durability }, ...(lost ? { lines: [{ key: lost }] } : {}) } });
       continue;
     }
     await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
@@ -677,5 +670,5 @@ module.exports = {
   setProduct, storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, storageFits, takeItemsFrom, harmOf, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
-  fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
+  scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

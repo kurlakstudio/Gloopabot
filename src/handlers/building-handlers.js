@@ -30,8 +30,10 @@ const { leftText } = require('./afk-view');
 const { BUILDINGS, TAVERN, LAND } = require('../constants/buildings');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const { FOODS } = require('../constants/items');
+const { ANIMALS } = require('../constants/husbandry');
 const { RECIPES } = require('../constants/recipes');
 const { processOf } = require('../sim/processing');
+const husbandry = require('../services/husbandryService');
 const knowledgeService = require('../services/knowledgeService');
 const settlementService = require('../services/settlementService');
 const { UPGRADE_KIND } = require('../constants/settlement');
@@ -91,7 +93,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       const d = err.details || {};
       await ctx.answerCallbackQuery({
         text: ctx.t(`${prefix}.error_${err.code}`, {
-          max: d.max, amount: d.amount, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined,
+          max: d.max, amount: d.amount, n: d.n, coin: d.coin ? ctx.t(`item.${d.coin}`) : undefined,
           season: d.season ? ctx.t(`season.${d.season}`) : undefined
         }),
         show_alert: true
@@ -121,7 +123,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     // Перерабатывающая (GDD §3.9.9): что погубила на клетке и как загрязняет округу.
     const harm = b.status === 'site' ? null : await houseService.harmOf(database, b);
     if (harm?.spoiled.length) lines.push(ctx.t('building.spoiled', { list: harm.spoiled.map((k) => ctx.t(`item.${k}`)).join(', ') }));
-    if (harm) lines.push(ctx.t(harm.active ? 'building.pollution' : 'building.pollution_off', { radius: harm.radius, share: harm.share, monster: ctx.t(`monster.${harm.monster}`) }));
+    if (harm) lines.push(ctx.t(`building.${harm.yard ? 'ecosystem' : 'pollution'}${harm.active ? '' : '_off'}`, { radius: harm.radius, share: harm.share, monster: ctx.t(`monster.${harm.monster}`) }));
     // Что делает: рецепт и, у кузницы, выбор хозяина (GDD §3.9.9).
     const work = b.status === 'site' ? null : processOf(b);
     const products = [];
@@ -224,17 +226,21 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
       lines.push('', ctx.t('house.craft_hint'));
       kb.text(ctx.t('action.btn_cook'), 'a:cook').row();
     }
-    if (def.farm) {
-      const { season, field } = houseService.fieldNow(b, now);
-      const total = Math.floor(field.sown * def.farm.yield * (field.watered ? 1 + def.farm.waterBonus : 1));
-      lines.push('', ctx.t('house.field', {
-        sown: field.sown, plots: def.farm.plots, watered: ctx.t(field.watered ? 'house.watered_yes' : 'house.watered_no'),
-        left: Math.max(0, total - field.harvested), season: ctx.t(`season.${season}`)
-      }), `<i>${ctx.t('house.farm_hint')}</i>`);
-      if (here && active) {
-        kb.text(ctx.t('house.btn_sow'), `h:f:${b.id}:sow`).text(ctx.t('house.btn_water'), `h:f:${b.id}:water`)
-          .text(ctx.t('house.btn_harvest'), `h:f:${b.id}:harvest`).row();
+    // Поле или стадо (GDD §3.9.11): что во дворе; руками — на месте, кого разводить и сколько оставлять — издалека.
+    const yard = husbandry.model(b, now);
+    if (yard) {
+      lines.push('', ...yard.lines.map((l) => ctx.t(l.key, { ...l.params, ...Object.fromEntries(Object.entries(l.keys || {}).map(([k, v]) => [k, ctx.t(v)])) })));
+      if (mine && here && active) {
+        for (const op of yard.ops) kb.text(ctx.t(`yard.btn_${op}`), `h:f:${b.id}:${op}`);
+        if (yard.ops.length) kb.row();
       }
+      if (mine && yard.keep) {
+        const { value, min, max } = yard.keep;
+        if (value > min) kb.text(ctx.t('yard.btn_keep', { n: value - 1 }), `h:fk:${b.id}:${value - 1}`);
+        if (value < max) kb.text(ctx.t('yard.btn_keep', { n: value + 1 }), `h:fk:${b.id}:${value + 1}`);
+        if (max > min) kb.row();
+      }
+      if (mine) for (const a of yard.choices) kb.text(ctx.t('yard.btn_animal', { animal: ctx.t(`yard.animal_${a}`) }), `h:fa:${b.id}:${a}`).row();
     }
     // Работник постройки (GDD §3.14): одна должность, кроме шалаша.
     const post = jobService.postOf(b);
@@ -633,8 +639,30 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     return ctx.reply(ctx.t(key, { item, n: res.quantity, asked: res.asked }), { reply_markup: back });
   });
 
-  // ── Ферма ───────────────────────────────────────────────────────────────────
-  bot.callbackQuery(/^h:f:(\d+):(sow|water|harvest)$/, (ctx) => withSlime(ctx, async (slime) => {
+  // ── Фермерские постройки (GDD §3.9.11) ──────────────────────────────────────
+  // Сколько голов оставлять.
+  bot.callbackQuery(/^h:fk:(\d+):(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const [id, n] = [Number(ctx.match[1]), Number(ctx.match[2])];
+    const ok = await attempt(ctx, () => database.transaction((db) => husbandry.setKeep(db, slime, id, n)), 'yard.keep_set', () => ({ n }));
+    return ok ? showBuilding(ctx, slime, id) : undefined;
+  }));
+
+  // Кого разводить: сначала спросить — прежнее стадо уйдёт.
+  bot.callbackQuery(/^h:fa:(\d+):([a-z]+)(:y)?$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    const animal = ctx.match[2];
+    if (!ANIMALS[animal]) return ctx.answerCallbackQuery();
+    const name = ctx.t(`yard.animal_${animal}`);
+    if (!ctx.match[3]) {
+      await ctx.answerCallbackQuery();
+      return edit(ctx, ctx.t('yard.animal_confirm', { animal: name, n: ANIMALS[animal].start }), new InlineKeyboard()
+        .text(ctx.t('yard.btn_animal_yes', { animal: name }), `h:fa:${id}:${animal}:y`).row().text(ctx.t('common.back'), `h:bd:${id}`));
+    }
+    const ok = await attempt(ctx, () => database.transaction((db) => husbandry.setAnimal(db, slime, id, animal, new Date())), 'yard.animal_set', () => ({ animal: name }));
+    return ok ? showBuilding(ctx, slime, id) : undefined;
+  }));
+
+  bot.callbackQuery(/^h:f:(\d+):(sow|water|harvest|feed|collect|slaughter)$/, (ctx) => withSlime(ctx, async (slime) => {
     if (await attempt(ctx, () => activity.startFarm(slime.id, Number(ctx.match[1]), ctx.match[2]), 'action.started')) {
       return showSection(ctx, 'work', { edit: true });
     }

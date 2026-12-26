@@ -438,21 +438,20 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(renderMessage(msg, 'ru')).toContain('сделано хозяину (на склад): ');
     });
 
-    test('батрак весной сеет зерно со склада рода; зерна нет — сторожит', async () => {
+    test('батрак (GDD §3.9.11): сеет зерно со склада фермы, урожай — туда же; дел нет — сторожит', async () => {
       const worldSim = require('../../src/sim/world');
       let t = Date.now();
       while (worldSim.seasonAt(new Date(t)).key !== 'spring') t += HOUR;
       setup(new Date(t + HOUR));
-      const { b, store, w } = await hireAt('farm', cells[11], cells[12], { practice: {} });
-      await putIn(store, 'wild_grain', 15);
+      const { b, w } = await hireAt('farm', cells[11], cells[12], { practice: {} });
+      await putIn(b, 'wild_grain', 10);
       await activity.startShift(w.id);
       await runFor(JOBS.shiftMinutes);
       const [msg] = await outbox(w.userId);
       const lines = Object.fromEntries(msg.lines.map((l) => [l.key, l.params]));
-      expect(lines['job.line_sown']).toEqual({ n: 15 });
-      expect(lines).toHaveProperty(['job.line_no_seeds']);
-      expect((await land.getBuilding(database, b.id)).state.field).toMatchObject({ sown: 15 });
-      expect(await jobService.storagesCount(database, b.house_id, b.territory_id, 'wild_grain')).toBe(0);
+      expect(lines['job.line_sown']).toEqual({ n: 8 });
+      expect(lines).not.toHaveProperty(['job.line_no_seeds']);
+      expect((await land.getBuilding(database, b.id)).state.yard.crop.growth).toBeGreaterThan(0);
     });
   });
   describe('добывающие постройки и смотритель усадьбы (GDD §3.9.4, §3.14.3)', () => {

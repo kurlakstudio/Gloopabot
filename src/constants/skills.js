@@ -17,6 +17,7 @@ const SKILLS = Object.freeze({
   weaving:     { branch: 'work' },
   pottery:     { branch: 'work' },     // гончар: глина → керамика (GDD §3.9.9)
   farming:     { branch: 'work' },
+  husbandry:   { branch: 'work' },     // пастух и птичник (GDD §3.9.11)
   travel:      { branch: 'work' },
   trading:     { branch: 'social' },
   scholarship: { branch: 'work' },

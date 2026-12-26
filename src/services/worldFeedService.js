@@ -67,11 +67,15 @@ async function realmAt(db, place) {
   return name ? { key: 'chronicle.in_realm', params: { realm: escapeHtml(name) } } : '';
 }
 
+/** Что нужно, чтобы нарисовать слайма: пока облик — по характеру. */
+const lookOf = (slime) => (slime ? { slimeId: Number(slime.id), temperament: slime.temperament || null } : null);
+
 /** Сообщение летописи без языка и темы (общее для RU и EN) — для очереди и для /admin_chronicle. */
-async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null, boss = null }) {
+async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null, boss = null, victory = false, winner = null, picture = null }) {
   const withRealm = localized.territory ? { ...params, realm_at: await realmAt(db, place) } : params;
-  // boss — вид монстра: сообщение уйдёт с его картинкой.
-  return { key: `feed.${event}`, section, params: withRealm, keys, localized, ...(boss ? { boss } : {}) };
+  // boss — вид монстра: сообщение уйдёт с его картинкой; victory — поверженного, winner — слайм-победитель на ней.
+  // picture — постройка { kind, site }: с картинкой стройки или готового здания.
+  return { key: `feed.${event}`, section, params: withRealm, keys, localized, ...(boss ? { boss } : {}), ...(boss && victory ? { bossScene: { scene: 'victory', winner: lookOf(winner) } } : {}), ...(picture ? { building: picture } : {}) };
 }
 
 /**
@@ -186,9 +190,9 @@ async function onRaidSpawn(db, territory, bossKey, resource, territoryId = null)
 async function onRaidDefeated(db, territory, boss, top) {
   const keys = { boss: `monster.${boss.boss_key}`, resource: `item.${boss.resource}` };
   const place = { territoryId: boss.territory_id };
-  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', boss: boss.boss_key, localized: territory, place, keys });
+  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', boss: boss.boss_key, victory: true, localized: territory, place, keys });
   return publish(db, {
-    event: 'raid_defeated_by', section: 'bosses', boss: boss.boss_key, localized: territory, place, keys,
+    event: 'raid_defeated_by', section: 'bosses', boss: boss.boss_key, victory: true, winner: top, localized: territory, place, keys,
     params: { name: slimeName(top), house: await house(db, top.house_id) }
   });
 }
@@ -198,9 +202,9 @@ async function onRuinsDungeon(db, t) {
 }
 
 async function onRuinsCleared(db, t, top) {
-  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', boss: 'ruin_guardian', localized: territoryNames(t), place: { territoryId: t.id } });
+  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', boss: 'ruin_guardian', victory: true, localized: territoryNames(t), place: { territoryId: t.id } });
   return publish(db, {
-    event: 'ruins_cleared_by', section: 'bosses', boss: 'ruin_guardian', localized: territoryNames(t), place: { territoryId: t.id },
+    event: 'ruins_cleared_by', section: 'bosses', boss: 'ruin_guardian', victory: true, winner: top, localized: territoryNames(t), place: { territoryId: t.id },
     params: { name: slimeName(top), house: await house(db, top.house_id) }
   });
 }
@@ -211,7 +215,7 @@ async function onRuinsCleared(db, t, top) {
 async function onSiteStarted(db, building, t) {
   if (BUILDINGS[building.kind]?.claimless || BUILDINGS[building.kind]?.upgradeOf) return false;
   return publish(db, {
-    event: 'site_started', section: 'build', localized: territoryNames(t), place: { territoryId: t.id },
+    event: 'site_started', section: 'build', picture: { kind: building.kind, site: true }, localized: territoryNames(t), place: { territoryId: t.id },
     params: { house: await house(db, building.house_id) }, keys: { kind: `building.${building.kind}` }
   });
 }
@@ -224,15 +228,16 @@ async function onBuilt(db, building, t, { claimed = false, level = null } = {}) 
   const def = BUILDINGS[building.kind] || {};
   const h = await house(db, building.house_id);
   const place = { territoryId: t.id };
+  const picture = { kind: building.kind };
   if (level) {
     return publish(db, {
-      event: level > 1 ? 'settlement_grew' : 'settlement_founded', section: 'land', localized: territoryNames(t), place,
+      event: level > 1 ? 'settlement_grew' : 'settlement_founded', section: 'land', picture, localized: territoryNames(t), place,
       params: { house: h }, keys: { size: `settlement.size_${level}` }
     });
   }
-  if (claimed) return publish(db, { event: 'land_claimed', section: 'land', localized: territoryNames(t), place, params: { house: h } });
+  if (claimed) return publish(db, { event: 'land_claimed', section: 'land', picture, localized: territoryNames(t), place, params: { house: h } });
   if (def.claimless) return false;
-  return publish(db, { event: 'built', section: 'build', localized: territoryNames(t), place, params: { house: h }, keys: { kind: `building.${building.kind}` } });
+  return publish(db, { event: 'built', section: 'build', picture, localized: territoryNames(t), place, params: { house: h }, keys: { kind: `building.${building.kind}` } });
 }
 
 async function onLandLost(db, t, houseId) {

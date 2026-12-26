@@ -81,4 +81,12 @@ describe('список построек — блоками', () => {
     expect(byBuildGroup(list, (x) => x.g).map((b) => [b.group, b.items.map((x) => x.k)])).toEqual([['extract', ['quarry']], ['process', ['mint', 'smelter']]]);
     for (const g of BUILD_GROUPS) expect(t(`web.build_group_${g}`)).not.toBe(`web.build_group_${g}`);
   });
+
+  it('двор фермерской постройки: подписи, тело запроса, ключ кнопки', () => {
+    expect(actionLabel(t, { name: 'yard_op', id: 7, op: 'harvest' })).toBe('🌾 Жать');
+    expect(actionLabel(t, { name: 'yard_animal', id: 7, animal: 'pig' })).toContain('Свиньи');
+    expect(actionBody({ name: 'yard_op', id: 7, op: 'feed' }, 1)).toMatchObject({ id: 7, op: 'feed' });
+    expect(actionBody({ name: 'yard_keep', id: 7, keep: 4 }, 1)).toMatchObject({ id: 7, keep: 4 });
+    expect(actionKey({ name: 'yard_op', id: 7, op: 'feed' })).not.toBe(actionKey({ name: 'yard_op', id: 7, op: 'collect' }));
+  });
 });

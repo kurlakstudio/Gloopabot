@@ -272,7 +272,7 @@ async function activityText(db, ctx, slime, cell) {
   if (act?.type === 'pvp') return ctx.t('slime.pvp', { them: escapeHtml(act.opponent) });
   if (act?.type === 'banditry') return ctx.t('slime.banditry', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'book') return ctx.t(`slime.book_${act.op}`, { skill: ctx.t(`skill.${act.skill}`), left: remainingText(act) });
-  if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), left: remainingText(act) });
+  if (act?.type === 'farm') return ctx.t('slime.farming', { op: ctx.t(`farm.op_${act.op}`), kind: ctx.t(`building.${act.kind || 'farm'}`), left: remainingText(act) });
   if (act?.type === 'build') return ctx.t('slime.building', { kind: ctx.t(`building.${act.kind}`), left: remainingText(act) });
   if (act?.type === 'repair') return ctx.t('slime.repairing', { item: ctx.t(`item.${act.typeKey}`), left: remainingText(act) });
   if (act?.type === 'hunt_search') return ctx.t('slime.hunt_search', { left: remainingText(act) });
@@ -340,7 +340,7 @@ function foodLines(ctx, slime, now = new Date()) {
     const k = needs.foodStrength(s, now);
     const b = needs.foodBonus(s.food, s.quality, k); // качество умножает бонус (GDD §3.5.2)
     const bonus = [b.hp ? `+${Math.round(b.hp)} ❤️` : '', b.stamina ? `+${Math.round(b.stamina)} ⚡` : ''].filter(Boolean).join(' ');
-    const left = untilText(new Date(new Date(s.eaten_at).getTime() + FOOD.durationMinutes * 60000), now); // реальное время
+    const left = untilText(new Date(new Date(s.eaten_at).getTime() + needs.foodMinutes(s.food) * 60000), now); // реальное время
     return ctx.t('slime.food_slot', { item: stackName(ctx, { type_key: s.food, quality: s.quality ?? 3 }), bonus, pct: Math.round(k * 100), left });
   });
   const speed = Math.round((1 - needs.durationMultiplier(slime.food_slots, now)) * 100);

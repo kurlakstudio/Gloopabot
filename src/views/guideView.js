@@ -6,10 +6,11 @@
 
 const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK, STAMINA } = require('../constants/needs');
-const { REST, MARKET, LAND, BUILDINGS, PROCESSING_KINDS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
+const { REST, MARKET, LAND, BUILDINGS, POLLUTING_KINDS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID, GAME, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS, MONSTER_MIGRATIONS } = require('../constants/world');
-const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
+const { FOODS, NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
+const { FIELD, ANIMALS, HERD, HUSBANDRY } = require('../constants/husbandry');
 const { BELL } = require('../constants/bell');
 const { AFK, BED, SHARED_SCENARIOS_MAX, SHARE_COST, LIMITS, DEFAULT_REACTIONS, SCENARIO_NAME_MAX } = require('../constants/afk');
 const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
@@ -45,7 +46,7 @@ const SECTIONS = Object.freeze({
     fatigueMax: FATIGUE.max, afkSleep: AFK.sleepAtFatigue, sleepPerHour: FATIGUE.sleepRecoveryPerHour,
     bedCells: AFK.shelterMaxCells, bedLast: BED.lastStrengthCells,
     sleepHut: needs.sleepRate(BUILDINGS.hut.shelter), sleepShelter: FATIGUE.shelterRecoveryPerHour,
-    slots: FOOD.slots, foodMin: FOOD.durationMinutes, fullMin: Math.round(FOOD.durationMinutes * FOOD.fullStrengthShare),
+    slots: FOOD.slots, foodMin: FOOD.durationMinutes, farmFoodMin: FOODS.bread.minutes,
     eatBelow: pct(FOOD.canEatBelowStrength), speed: pct(FOOD.speedBonusPerSlot), base: BASE_STATS.hp,
     rest: pct(REST.bonus), restHours: REST.hours, hutRest: pct(BUILDINGS.hut.shelter.restBonus),
     poisonPoor: pct(FOOD_POISON.chance[1]), poisonBad: pct(FOOD_POISON.chance[2]), poisonMin: FOOD_POISON.slotMinutes, poisonOther: pct(FOOD_POISON.otherChance),
@@ -119,6 +120,16 @@ const SECTIONS = Object.freeze({
       xq: EXTRACTION.quality.map(([q, p]) => `${pct(p)} % ${QUALITY_ICON[q]}`).join(' / ')
     };
   },
+  // Фермерские постройки (GDD §3.9.11): числа поля, стада и разбоя — из constants/husbandry.js.
+  farming: (t) => ({
+    list: buildingLines(t, (def) => def.yard), seeds: FIELD.seeds, yield: FIELD.yield, grow: FIELD.growHours, water: FIELD.waterHours,
+    storm: pct(FIELD.loss.storm), frost: pct(FIELD.loss.frost), ripe: FIELD.ripeHours, rot: pct(FIELD.rotPerDay),
+    animals: Object.entries(ANIMALS).map(([key, a]) => t(a.goods ? 'guide.animal_line' : 'guide.animal_line_meat', {
+      animal: t(`yard.animal_${key}`), max: a.max, start: a.start, breed: a.breedHours, feed: String(a.feed).replace('.', ','),
+      goods: a.goods ? `${t(`item.${a.goods.item}`)} ×${a.goods.perDay}` : '', meat: listOf(t, a.slaughter)
+    })).join('\n'),
+    trough: HERD.troughDays, bonus: pct(HUSBANDRY.bonusMax), rob: pct(HUSBANDRY.robShare), robHours: HUSBANDRY.robCooldownHours, foodMin: FOODS.bread.minutes
+  }),
   // Работа и наём (GDD §3.14): должности по постройкам — из JOB_POSTS.
   jobs: (t) => ({
     posts: jobLines(t),
@@ -134,7 +145,7 @@ const SECTIONS = Object.freeze({
     decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeCells: DECREES.maxCells, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
-  conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes })
+  conflict: () => ({ loot: pct(LOOT_SHARE), outlaw: OUTLAW_DAYS, flee: FLEE_PROTECTION_SECONDS, intruder: INTRUDERS.alertCooldownMinutes, farmRob: pct(HUSBANDRY.robShare) })
 });
 
 const listOf = (t, obj) => Object.entries(obj).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
@@ -151,10 +162,10 @@ function recipeLines(t) {
 }
 
 /** Все постройки, которые можно заложить, — что делают и чего стоят (числа — из BUILDINGS). */
-function buildingLines(t) {
+function buildingLines(t, only = (def) => !def.yard) { // фермерские — свой раздел
   const out = [];
   for (const [kind, def] of Object.entries(BUILDINGS)) {
-    if (def.disabled || def.upgradeOf || def.extract) continue; // добывающие — свой раздел
+    if (def.disabled || def.upgradeOf || def.extract || !only(def)) continue; // добывающие — свой раздел
     const facts = [t('guide.b_cost', { cost: listOf(t, def.cost), min: def.builder })];
     if (def.upkeep) facts.push(t('guide.b_upkeep', { list: listOf(t, def.upkeep) }));
     if (def.shelter) facts.push(t('guide.b_shelter', { n: def.shelter.capacity, rest: pct(def.shelter.restBonus ?? REST.bonus), sleep: needs.sleepRate(def.shelter) }));
@@ -162,14 +173,14 @@ function buildingLines(t) {
     out.push(`• <b>${t(`building.${kind}`)}</b> — ${t(`building.desc_${kind}`)}\n   ${facts.join(' · ')}`);
   }
   const ups = Object.entries(BUILDINGS).filter(([, d]) => d.upgradeOf && !d.disabled)
-    .map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
+    .filter(([, d]) => only(d)).map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
   if (ups.length) out.push(t('guide.b_upgrades', { list: ups.join('; ') }));
   return out.join('\n');
 }
 
 /** Должность каждой постройки: кто, что делает, порог навыка (числа — из JOB_POSTS). */
 function jobLines(t) {
-  return Object.entries(JOB_POSTS).filter(([, p]) => !p.extract).map(([kind, p]) => { // добывающие — в разделе «Добыча»
+  return Object.entries(JOB_POSTS).filter(([, p]) => !p.extract && !p.yard).map(([kind, p]) => { // добывающие и фермерские — в своих разделах
     const req = p.skill ? t('job.req_skill', { skill: t(`skill.${p.skill}`), min: p.minPractice }) : t('job.req_none');
     const perk = p.perk ? ` · ${t('job.req_perk', { perk: t(`job.perk_${p.perk}`) })}` : '';
     return `• <b>${t(`building.${kind}`)}</b> — ${t(`job.post_${p.post}`)} (${req}${perk}): ${t(`job.duty_${p.post}`)}`;
@@ -210,9 +221,9 @@ function beastLines(t) {
 
 /** Загрязнение (GDD §3.9.9): кто заменяет дичь у каждой перерабатывающей постройки. */
 function pollutionLines(t) {
-  return PROCESSING_KINDS.map((kind) => {
+  return POLLUTING_KINDS.map((kind) => {
     const p = BUILDINGS[kind].pollution;
-    return t('guide.pollution_line', { monster: t(`monster.${p.monster}`), kind: t(`building.${kind}`), radius: p.radius, share: pct(p.share) });
+    return t('guide.pollution_line', { monster: Object.values(p.byAnimal || [p.monster]).map((m) => t(`monster.${m}`)).join(' / '), kind: t(`building.${kind}`), radius: p.radius, share: pct(p.share) });
   }).join('; ');
 }
 

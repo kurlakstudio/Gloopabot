@@ -35,16 +35,18 @@ function stewardCoinChance(practice) {
   return Math.min(STEWARD.max, STEWARD.base + (Number(practice) || 0) * STEWARD.perPractice);
 }
 
-/** Ландшафты, где ставится добывающая постройка вида kind (пусто — не добывающая). */
+/** Ландшафты, где ставится постройка вида kind: добывающая — где её ресурс, фермерская — свои; пусто — любые. */
 function terrainsFor(kind) {
+  if (BUILDINGS[kind]?.terrains) return BUILDINGS[kind].terrains;
   const res = BUILDINGS[kind]?.extract?.resource;
   if (!res) return [];
   return res === GAME.resource ? GAME.terrains : GATHERABLES[res].terrains;
 }
 
-/** Можно ли поставить постройку вида kind на ландшафте terrain (не добывающие — везде). */
+/** Можно ли поставить постройку вида kind на ландшафте terrain. */
 function fitsTerrain(kind, terrain) {
-  return !BUILDINGS[kind]?.extract || terrainsFor(kind).includes(terrain);
+  const terrains = terrainsFor(kind);
+  return !terrains.length || terrains.includes(terrain);
 }
 
 module.exports = { rollQuality, rollExtraction, stewardCoinChance, terrainsFor, fitsTerrain };

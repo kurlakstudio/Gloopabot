@@ -55,7 +55,7 @@ describe('справочник', () => {
     await bot.sendCallback(ctx, 'g:s:buildings');
     const b = ctx.out.edits.at(-1).text;
     for (const [kind, def] of Object.entries(BUILDINGS)) {
-      if (def.upgradeOf || def.extract) continue;
+      if (def.upgradeOf || def.extract || def.yard) continue; // добывающие и фермерские — свои разделы
       expect(b).toContain(translate('ru', `building.${kind}`));
       if (!def.disabled) expect(b).toContain(translate('ru', `building.desc_${kind}`));
     }

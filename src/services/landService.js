@@ -37,7 +37,7 @@ function names(t) {
 function quarterKind(kind) {
   const def = BUILDINGS[kind];
   // Добывающим нужна своя местность (GDD §3.9.4), перерабатывающие губят клетку (§3.9.9) — в кварталы города они не встают.
-  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !def.extract && !def.process && !QUARTERS.excluded.includes(kind);
+  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !def.extract && !def.process && !def.yard && !QUARTERS.excluded.includes(kind);
 }
 
 /** Кварталы ратуши: постройки в них, сколько занято и сколько положено по размеру поселения. */
@@ -157,7 +157,7 @@ async function deliver(db, slime, buildingId, only = null) {
  * @returns {{ phase: 'upkeep'|'repair', moved: object, done: boolean, need: object, next: object|null }}
  *   need — сколько ещё нужно этой фазе; next — что собирать дальше (после снятого запустения — ремонт)
  */
-async function restore(db, slime, buildingId) {
+async function restore(db, slime, buildingId, now = new Date()) {
   if (slime.state === 'dead') throw new LandError('dead');
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
   const r = b && buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
@@ -181,8 +181,10 @@ async function restore(db, slime, buildingId) {
     await land.takeRestoreStock(db, b.id, after.total);
     const def = BUILDINGS[b.kind];
     const fresh = r.phase === 'upkeep' ? { ...b, status: 'active' } : { ...b, durability: def.durability };
-    if (r.phase === 'upkeep') await land.setStatus(db, b.id, 'active');
-    else await land.setStatus(db, b.id, b.status, { durability: def.durability });
+    if (r.phase === 'upkeep') {
+      await land.setStatus(db, b.id, 'active');
+      await require('./husbandryService').begin(db, b, now); // стадо — заново (GDD §3.9.11)
+    } else await land.setStatus(db, b.id, b.status, { durability: def.durability });
     next = buildingSim.restoreNeed(fresh, await land.restoreStock(db, b.id));
   }
   return { phase: r.phase, moved, done, need: after.need, next };
@@ -227,6 +229,8 @@ async function completeBuilding(db, building, now) {
   await land.setStatus(db, building.id, 'active', { completedAt: now, durability: def.durability });
   // Добывающая постройка: запас её ресурса на территории — сразу ×2 (GDD §3.9.4).
   if (def.extract) await require('../repositories/reserves').lockReserve(db, building.territory_id, def.extract.resource);
+  await require('./husbandryService').begin(db, building, now); // первые животные или пустое поле (GDD §3.9.11)
+  if (def.yard) await require('./worldService').spoilAll(db, building); // фермерская губит все ресурсы клетки
   // Перерабатывающая (GDD §3.9.9): губит случайный ресурс своей клетки.
   const spoiled = def.process ? await require('./worldService').spoilBy(db, building) : null;
   const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });
@@ -250,7 +254,7 @@ async function completeBuilding(db, building, now) {
   await events.enqueueMessage(db, {
     chatId: house.user_id,
     payload: {
-      key: spoiled ? 'build.done_spoiled' : 'build.done', localized: names(t),
+      key: def.yard ? 'build.done_yard' : spoiled ? 'build.done_spoiled' : 'build.done', localized: names(t),
       keys: { kind: `building.${building.kind}`, ...(spoiled ? { resource: `item.${spoiled}` } : {}) }, params: {},
       // Шутка о готовом здании — своя у каждого (journal.build_complete_<здание>, без имени слайма).
       joke: { key: `journal.build_complete_${require('../sim/digest').buildJokeKind(building.kind)}`, i: Math.floor(Math.random() * 1e6) }

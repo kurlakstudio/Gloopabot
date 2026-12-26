@@ -151,7 +151,7 @@ describe('смешные записи журнала (GDD §8.1.3)', () => {
       item: 'club', boss: 'pack_leader', victim: 'Буль', with: 'Буль', knowledge: 'big_storage'
     } })),
     ...Object.values(FOOD_POISON.kinds).map((k) => ({ type: 'food.poisoned', params: { food: 'berries', poison: k.key } })),
-    ...['sow', 'water', 'harvest'].map((op) => ({ type: 'farm.done', params: { op, quantity: 3 } })),
+    ...['sow', 'water', 'harvest', 'feed', 'collect', 'slaughter'].map((op) => ({ type: 'farm.done', params: { op, quantity: 3 } })),
     ...['sweeper', 'healer', 'guard'].map((role) => ({ type: 'settlement.work', params: { role } }))
   ];
   test.each(['ru', 'en'])('у каждого события — варианты (%s), все подстановки заполнены, HTML корректен', (lang) => {

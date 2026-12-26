@@ -6,7 +6,8 @@
 
 // shelter — убежище (вместимость; rent — комнаты чужим за плату); storage — склад рода (ячейки);
 // station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
-// ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
+// ownerOnly — пользоваться может только род-владелец; yard — двор фермерской: поле или стадо; terrains — где ставится;
+// townHall — ратуша;
 // upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
 // process — переработка (GDD §3.9.9): inputs → output на складе постройки (recipes — рецепт из списка выбирает
 // хозяин, byInputQuality — продукции столько, каково качество сырья); pollution — загрязнение вокруг
@@ -25,8 +26,6 @@ const BUILDINGS = Object.freeze({
   tannery:    { cost: { wood: 40, stone: 20, hide: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
                 workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 }, disabled: true },
   weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving', disabled: true },
-  farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
-                farm: { plots: 20, seed: 'wild_grain', yield: 5, waterBonus: 0.5 }, disabled: true },
   market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true, disabled: true },
   quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true, disabled: true },
   library:    { cost: { wood: 40, stone: 30, papyrus: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true, disabled: true },
@@ -53,6 +52,18 @@ const BUILDINGS = Object.freeze({
                 storage: { slots: 2, only: ['wood', 'copper_ingot'] },
                 process: { inputs: { copper_ingot: 1, wood: 1 }, output: 'coin_copper', byInputQuality: true },
                 pollution: { monster: 'thief_crow', radius: 1, share: 0.25 } },
+  // Фермерские (GDD §3.9.11, решение владельца 2026-12-26): губят все ресурсы клетки, урожай и стадо живут во дворе
+  // постройки (constants/husbandry.js), округа дичает — тем же механизмом, что загрязнение.
+  farm:       { cost: { wood: 40, stone: 20, clay: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                terrains: ['field', 'meadow', 'floodplain'], storage: { slots: 2, only: ['wheat', 'wild_grain'] },
+                yard: { field: true }, pollution: { monster: 'rogue_weed', radius: 1, share: 0.25 } },
+  pasture:    { cost: { wood: 60, stone: 20, reed: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                terrains: ['meadow', 'field', 'hill'], storage: { slots: 6, only: ['wild_grain', 'wheat', 'wool', 'milk', 'tender_meat', 'leather'] },
+                yard: { animals: ['sheep', 'cow', 'pig'] },
+                pollution: { monster: 'feral_sheep', byAnimal: { sheep: 'feral_sheep', cow: 'feral_cow', pig: 'feral_pig' }, radius: 1, share: 0.25 } },
+  coop:       { cost: { wood: 40, clay: 20, reed: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                storage: { slots: 4, only: ['wild_grain', 'wheat', 'egg', 'poultry'] },
+                yard: { animals: ['chicken'] }, pollution: { monster: 'feral_rooster', radius: 1, share: 0.25 } },
   ...extractionBuildings(),
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true, disabled: true },
@@ -91,6 +102,11 @@ const EXTRACTION_OF = Object.freeze(Object.fromEntries(
 
 /** Перерабатывающие постройки (GDD §3.9.9). */
 const PROCESSING_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].process));
+
+/** Фермерские постройки (GDD §3.9.11). */
+const YARD_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].yard));
+/** Все, кто портит охоту вокруг: перерабатывающие и фермерские. */
+const POLLUTING_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].pollution));
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).
 const QUESTS = Object.freeze({
@@ -131,9 +147,6 @@ const UPKEEP = Object.freeze({ neglectLoss: 0.25, repairShare: 0.5 });
 // усадьба держит землю, ратуша — поселение: их не сносят.
 const DEMOLISH = Object.freeze({ refundShare: 0.5, protectedKinds: Object.freeze(['manor', 'town_hall']) });
 
-// Ферма: сев — 10 игровых минут на до 10 зёрен, полив и жатва — 10 минут.
-const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
-
 const LAND = Object.freeze({
   limitBuildings: false,     // лимит построек на территорию пока снят (решение владельца 2026-12-26); true — вернуть
   extraBuildings: 3,         // при включённом лимите: усадьба + 3 постройки на территорию
@@ -152,4 +165,4 @@ const LAND = Object.freeze({
 // helpNotifyHours — хозяину чужой стройки: «тебе помогли» не чаще раза в N ч на пару стройка + помощник (GDD §3.9.2).
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20, helpNotifyHours: 6 });
 
-module.exports = { BUILDINGS, EXTRACTION_OF, PROCESSING_KINDS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, DEMOLISH, FARMING, MARKET, QUESTS };
+module.exports = { BUILDINGS, EXTRACTION_OF, PROCESSING_KINDS, YARD_KINDS, POLLUTING_KINDS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, DEMOLISH, MARKET, QUESTS };

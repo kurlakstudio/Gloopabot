@@ -43,6 +43,14 @@ async function spoilBy(db, building, random = Math.random) {
   return resource;
 }
 
+/** Фермерская постройка губит все ресурсы своей клетки (GDD §3.9.11); дичь не в счёт. @returns {string[]} */
+async function spoilAll(db, building) {
+  const { rows: [cell] } = await db.query('SELECT terrain, spoiled FROM cells WHERE q = $1 AND r = $2', [building.q, building.r]);
+  const list = cell ? gathering.gatherablesAt(cell.terrain, { spoiled: cell.spoiled }) : [];
+  for (const resource of list) await reserves.spoilCell(db, { territoryId: building.territory_id, q: building.q, r: building.r, resource });
+  return list;
+}
+
 /** Разбудить босса истощённого ресурса; у дичи — по тому, кого здесь били чаще. boss = null — уже жив. */
 async function wakeBoss(db, territoryId, resource, isStarterZone, now, { hp = null } = {}) {
   const game = resource === GAME.resource ? worldSim.gameBossOf(await reserves.takeKills(db, territoryId)) : null;
@@ -184,5 +192,5 @@ async function handleSeasonEvent(db, event, now) {
 }
 
 module.exports = {
-  gatherBlocker, spoilBy, wakeBoss, takeFromReserve, defeatBoss, territoryNames, scheduleNextSeason, handleSeasonEvent, SEASON_EVENT
+  gatherBlocker, spoilBy, spoilAll, wakeBoss, takeFromReserve, defeatBoss, territoryNames, scheduleNextSeason, handleSeasonEvent, SEASON_EVENT
 };

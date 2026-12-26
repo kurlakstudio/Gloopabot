@@ -12,6 +12,7 @@ const buildingSim = require('../sim/building');
 const extractionSim = require('../sim/extraction');
 const holdingsSim = require('../sim/holdings');
 const { processOf } = require('../sim/processing');
+const husbandry = require('../services/husbandryService');
 const inspirationSim = require('../sim/inspiration');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
@@ -297,6 +298,11 @@ function buildingActions(slime, m, unlocked) {
     }
   }
   if (m.own && unlocked('land')) for (const x of m.process?.choices || []) if (x !== m.process.recipe) a.push({ name: 'building_product', id: m.id, product: x, output: RECIPES[x].output });
+  if (m.yard && m.own && unlocked('land')) {
+    if (m.here && free && m.status === 'active') for (const op of m.yard.ops) a.push({ name: 'yard_op', id: m.id, op });
+    if (m.yard.keep && m.yard.keep.max > m.yard.keep.min) a.push({ name: 'yard_keep', id: m.id });
+    for (const animal of m.yard.choices) a.push({ name: 'yard_animal', id: m.id, animal });
+  }
   if (m.shelter && m.status === 'active') {
     if (m.shelter.home && m.own && m.here && !m.shelter.mine) a.push({ name: 'settle', id: m.id });
     if (m.shelter.rent?.forMe && m.here) a.push({ name: 'rent', id: m.id, coin: m.shelter.rent.coin, price: m.shelter.rent.price });
@@ -343,13 +349,14 @@ async function buildingModel(db, slime, buildingId, { now = new Date(), unlocked
     upkeep: def.upkeep || null,
     harm: b.status === 'site' ? null : await houseService.harmOf(db, b), // вред переработки (GDD §3.9.9)
     process: b.status === 'site' ? null : processOf(b), // что делает переработка (GDD §3.9.9)
+    yard: husbandry.model(b, now), // поле или стадо (GDD §3.9.11)
     hutUntil: b.kind === 'hut' && b.completed_at ? new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000).toISOString() : null,
     shelter: b.status === 'site' ? null : await shelterOf(db, slime, b, mine, now),
     storage: await storageOf(db, slime, b, mine),
     site: await siteOf(db, slime, b),
     jobPost: b.status === 'site' ? null : await jobOf(db, slime, b, mine, now),
-    // Ферма, ратуша, библиотека, рынок, доска — в боте (этапы 6–7 сайта).
-    features: ['farm', 'townHall', 'library', 'market', 'board', 'station', 'workshop'].filter((f) => def[f])
+    // Ратуша, библиотека, рынок, доска — в боте (этапы 6–7 сайта).
+    features: ['townHall', 'library', 'market', 'board', 'station', 'workshop'].filter((f) => def[f])
   };
   m.actions = buildingActions(slime, m, unlocked);
   return m;

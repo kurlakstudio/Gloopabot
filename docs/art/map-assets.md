@@ -205,6 +205,11 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `soot_imp` | Копотник | загрязнение возле плавильни (GDD §3.9.9) | a small round imp made of billowing dark soot and smoke, glowing orange ember eyes and a wide mischievous toothy grin, stubby clawed arms, little curled smoke horns, a few glowing embers in its body |
 | `mudling` | Грязевик | загрязнение возле гончарной (GDD §3.9.9) | a squat blob-like creature of wet brown mud, dripping sides, two pale pebble eyes under a heavy angry mud brow, a wide gap-toothed mouth, thick stubby mud arms, a broken terracotta pot stuck on its head like a helmet, a few grass blades and pebbles in its body |
 | `thief_crow` | Ворона-воровка | загрязнение возле монетного двора (GDD §3.9.9) | a plump glossy blue-black thief crow with a sly squinting amber eye and ruffled head feathers, a tiny ragged burglar mask across its eyes, wings half-spread, clutching a shiny copper coin in its big beak, a small bulging cloth sack of copper coins gripped in one foot |
+| `rogue_weed` | Злой сорняк | округа фермы (GDD §3.9.11) | an angry walking weed plant with a thick thorny green stem body, jagged leaf arms like claws, a purple thistle flower as a mohawk, furious yellow eyes, a toothy leafy mouth, root legs |
+| `feral_sheep` | Одичавшая овца | округа пастбища с овцами | a shaggy overgrown sheep with a huge dirty cream tangled fleece full of twigs and burrs, a dark angry face with glaring amber eyes, stomping hooves |
+| `feral_cow` | Одичавшая корова | округа пастбища с коровами | a stocky wild cow with a brown and cream shaggy coat, chipped horns, steam puffing from the nostrils, a frayed rope with a dented bell on the neck, furious amber eyes, head lowered to charge |
+| `feral_pig` | Одичавшая свинья | округа пастбища со свиньями | a bristly pink-brown wild farm pig smeared with mud, one torn ear, small tusks, a curly tail, furious amber eyes, charging pose |
+| `feral_rooster` | Одичавший петух | округа курятника | a scruffy fighting rooster with a big red crooked comb, rust and dark teal feathers, raised ruffled tail, sharp spurs, wings spread, furious amber eyes, open beak |
 
 ### Самоиграйка (1)
 Безобидный «монстр» для занятий Задиры и Менестреля (GDD §3.5.7): на охоте не встречается
@@ -293,6 +298,8 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `tannery` | Кожевня | a timber shed with hides stretched on wooden frames and a vat |
 | `weaving` | Ткацкая | a small cottage workshop with a loom visible and skeins of flax yarn |
 | `farm` | Ферма | a small farmhouse with tilled crop rows and a wooden fence |
+| `pasture` | Пастбище | a round fenced green paddock with a wooden gate, an open livestock barn with a green shingled roof, a water trough, hay bales, a milk can; no animals |
+| `coop` | Курятник | a small raised wooden henhouse on short stilts with a little ramp, a red shingled roof, round doorway, nest boxes with straw and white eggs, a small wicker fence and a grain bowl; no birds |
 | `market` | Рынок | a cluster of colourful canvas market stalls with goods |
 | `quest_board` | Доска объявлений | a wooden notice board with a little roof and pinned paper notes |
 | `library` | Библиотека | a small stone library with arched windows, a book emblem and a dome |
@@ -337,7 +344,7 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 
 `ruined` и `cancelled` не рисуются.
 
-### Руины — `buildings/ruins/<key>.png` (31)
+### Руины — `buildings/ruins/<key>.png` (33)
 
 Заброшенная постройка (`abandoned`, данж §3.9.5) рисуется руинами **своего** здания: у каждого вида из
 `BUILDINGS` своя картинка, у ратуши — по размеру (`town_hall`, `town_hall_town/city/capital`). Нет файла —
@@ -368,6 +375,8 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 | `tannery` | a timber tannery shed under construction: bare timber frame without roof, empty wooden drying frames, a wooden vat, piles of logs, stones and folded animal hides |
 | `weaving` | a small weaving workshop cottage under construction: timber frame with half-built walls, an unfinished wooden loom inside, piles of logs, reed bundles and flax bundles |
 | `farm` | a small farmhouse under construction: timber frame with half-built walls, freshly dug crop rows not yet planted, a few fence posts, piles of logs, stones and clay |
+| `pasture` | the pasture barn as a bare timber frame with a few green shingles laid, scaffolding with a ladder, half of the fence posts standing, piles of logs, stones and reed bundles |
+| `coop` | the chicken coop as an unfinished timber frame on stilts with a few red shingles laid, scaffolding, empty nest boxes on the ground, piles of planks, clay bricks and reed bundles |
 | `market` | a cluster of market stalls under construction: three bare wooden stall frames without canvas, rolled colourful canvas lying on the ground, piles of logs, stones and empty clay pots |
 | `quest_board` | a wooden notice board under construction: two wooden posts with a half-built shingled little roof, the blank board leaning against a post, a small pile of planks and a few stones |
 | `library` | a small stone library under construction: half-built stone walls with empty arched window frames, a dome frame of bare wooden ribs, scaffolding, piles of logs, stone blocks and rolls of linen cloth |

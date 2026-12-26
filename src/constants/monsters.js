@@ -51,6 +51,12 @@ const MONSTERS = Object.freeze({
   // и кузницы, грязевик — у гончарной, ворона-воровка — у монетного двора. Без добычи; where пуст: это не дичь — запас и счёт побед не трогает.
   soot_imp: { hp: 30, damage: 5, armor: 1, habit: 'ranged', pollution: true, where: { terrains: [] }, loot: [] },
   mudling:  { hp: 40, damage: 4, armor: 2, habit: 'block', pollution: true, where: { terrains: [] }, loot: [] },
+  // Одичавшие соседи фермерских построек (GDD §3.9.11): тот же механизм, что загрязнение; добычи нет.
+  rogue_weed:    { hp: 35, damage: 5, armor: 1, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
+  feral_sheep:   { hp: 35, damage: 5, armor: 2, habit: 'block', pollution: true, where: { terrains: [] }, loot: [] },
+  feral_cow:     { hp: 55, damage: 7, armor: 1, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
+  feral_pig:     { hp: 45, damage: 7, armor: 2, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
+  feral_rooster: { hp: 25, damage: 6, armor: 0, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
   thief_crow: { hp: 25, damage: 6, armor: 0, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
   ...raidMonsters(),
   // Страж руин (слой 9d-2): живёт в данже на месте заброшенных построек; здоровье — общее.

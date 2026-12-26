@@ -75,6 +75,9 @@ export function actionLabel(t: T, a: Action): string {
     case 'settle': return t('house.btn_settle');
     case 'evict': return `🚪 ${t('web.evict')}: ${a.residentName}`;
     case 'building_product': return t('building.btn_product', { item: t(`item.${a.output}`) });
+    case 'yard_op': return t(`yard.btn_${a.op}`);
+    case 'yard_animal': return t('yard.btn_animal', { animal: t(`yard.animal_${a.animal}`) });
+    case 'yard_keep': return t('yard.btn_keep', { n: a.keep ?? '' });
     case 'building_name': return t('house.btn_name');
     case 'rent': return t('house.btn_rent', { price: a.price, coin: t(`item.${a.coin}`) });
     case 'room_price': return t('house.btn_price', { price: a.price ?? '' });
@@ -160,7 +163,7 @@ export function actionLabel(t: T, a: Action): string {
 
 /** «🏰 Усадьба «Тихий угол»» — вид и своё название постройки (GDD §3.9.8). */
 /** Блоки списка построек по порядку; пустые не показываются. */
-export const BUILD_GROUPS: BuildGroup[] = ['land', 'extract', 'process', 'building'];
+export const BUILD_GROUPS: BuildGroup[] = ['land', 'extract', 'process', 'farm', 'building'];
 
 export function byBuildGroup<T>(list: T[], groupOf: (x: T) => BuildGroup): { group: BuildGroup; items: T[] }[] {
   return BUILD_GROUPS.map((group) => ({ group, items: list.filter((x) => groupOf(x) === group) })).filter((g) => g.items.length > 0);
@@ -221,6 +224,9 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'reaction': body.key = a.key; body.value = a.value; break;
     case 'evict': body.id = a.id; body.residentId = a.residentId; break;
     case 'building_product': body.id = a.id; body.product = a.product; break;
+    case 'yard_op': body.id = a.id; body.op = a.op; break;
+    case 'yard_animal': body.id = a.id; body.animal = a.animal; break;
+    case 'yard_keep': body.id = a.id; body.keep = a.keep; break;
     case 'building_name': body.id = a.id; body.name = a.newName ?? ''; break;
     case 'house_rename': body.name = a.newName ?? ''; break;
     case 'slime_emoji': body.slimeId = a.slimeId; body.emoji = a.emoji ?? null; break;
@@ -335,6 +341,8 @@ export function actionKey(a: Action): string {
     case 'notify_category': return `notify_category:${a.category}`;
     case 'notify_tz': return `notify_tz:${a.offset}`;
     case 'building_product': return `building_product:${a.id}:${a.product}`;
+    case 'yard_op': return `yard_op:${a.id}:${a.op}`;
+    case 'yard_animal': return `yard_animal:${a.id}:${a.animal}`;
     default: return 'id' in a ? `${a.name}:${a.id}` : a.name;
   }
 }

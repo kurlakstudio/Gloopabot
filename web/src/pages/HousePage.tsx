@@ -371,7 +371,21 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
       {b.harm && b.harm.spoiled.length > 0 && <p>{t('building.spoiled', { list: b.harm.spoiled.map((k) => t(`item.${k}`)).join(', ') })}</p>}
       {b.process && <p>{t(b.process.byInputQuality ? 'building.process_quality' : 'building.process', { item: t(`item.${b.process.output}`), inputs: Object.entries(b.process.inputs).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ') })}</p>}
       {find('building_product') && <div className="refine"><ActionButtons actions={acts} only={['building_product']} onAct={act} pendingKey={action.pendingKey} /></div>}
-      {b.harm && <p>{t(b.harm.active ? 'building.pollution' : 'building.pollution_off', { radius: b.harm.radius, share: b.harm.share, monster: t(`monster.${b.harm.monster}`) })}</p>}
+      {b.harm && <p>{t(`building.${b.harm.yard ? 'ecosystem' : 'pollution'}${b.harm.active ? '' : '_off'}`, { radius: b.harm.radius, share: b.harm.share, monster: t(`monster.${b.harm.monster}`) })}</p>}
+      {b.yard && (
+        <div className="refine">
+          {b.yard.lines.map((l) => <p key={l.key}>{t(l.key, { ...l.params, ...Object.fromEntries(Object.entries(l.keys ?? {}).map(([k, v]) => [k, t(v)])) })}</p>)}
+          <ActionButtons actions={acts} only={['yard_op']} onAct={act} pendingKey={action.pendingKey} />
+          {b.yard.keep && find('yard_keep') && (
+            <label>{t('web.yard_keep')}{' '}
+              <select value={b.yard.keep.value} disabled={busy} onChange={(e) => act({ name: 'yard_keep', id: b.id, keep: Number(e.target.value) })}>
+                {Array.from({ length: b.yard.keep.max - b.yard.keep.min + 1 }, (_, i) => b.yard!.keep!.min + i).map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          )}
+          <ActionButtons actions={acts} only={['yard_animal']} onAct={(a) => { if (a.name === 'yard_animal' && window.confirm(t('web.yard_animal_confirm', { animal: t(`yard.animal_${a.animal}`) }))) act(a); }} pendingKey={action.pendingKey} />
+        </div>
+      )}
       {b.durability && <p>{t('house.durability', { dur: b.durability.value, max: b.durability.max })} · {b.upkeep ? t('house.upkeep', { list: costText(t, b.upkeep) }) : t('house.upkeep_none')}</p>}
       {b.status === 'neglected' && <p className="err">{t('house.neglected')}</p>}
       {b.hutUntil && <p><WithTimer k="house.hut_left" endsAt={b.hutUntil} /></p>}

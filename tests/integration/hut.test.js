@@ -207,7 +207,8 @@ describeDb('шалаш (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'l:nk');
     const kinds = buttons(ctx.out.edits.at(-1).extra).filter((b) => b.startsWith('l:new:')).map((b) => b.slice(6));
     expect(kinds).toContain('hut');
-    expect(kinds.filter((k) => k !== 'hut' && !BUILDINGS[k].extract)).toEqual(['smelter', 'potter_workshop', 'smithy', 'mint']); // GDD §3.9.9
+    expect(kinds).toContain('coop'); // фермерская на любой клетке (GDD §3.9.11)
+    expect(kinds.filter((k) => k !== 'hut' && !BUILDINGS[k].extract && !BUILDINGS[k].yard)).toEqual(['smelter', 'potter_workshop', 'smithy', 'mint']); // GDD §3.9.9
     for (const off of ['storage', 'tavern', 'tannery', 'market', 'library', 'town_hall']) expect(kinds).not.toContain(off);
     await expect(tx((db) => landService.startSite(db, F.slime, 'tannery'))).rejects.toMatchObject({ code: 'unknown' });
     await land.setOwner(database, cell.territory_id, null, new Date());

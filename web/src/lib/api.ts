@@ -113,7 +113,7 @@ export type Action =
   | { name: 'storage_discard'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
   | { name: 'storage_accept'; storageId: number; typeKey: string; accept: boolean }
   | { name: 'storage_put_all'; storageId: number; mode: 'all' | 'nofood' }
-  | { name: 'settle'; id: number } | { name: 'evict'; id: number; residentId: number; residentName: string } | { name: 'building_name'; id: number; newName?: string } | { name: 'building_product'; id: number; product: string; output: string } | { name: 'rent'; id: number; coin: string; price: number }
+  | { name: 'settle'; id: number } | { name: 'evict'; id: number; residentId: number; residentName: string } | { name: 'building_name'; id: number; newName?: string } | { name: 'building_product'; id: number; product: string; output: string } | { name: 'yard_op'; id: number; op: string } | { name: 'yard_animal'; id: number; animal: string } | { name: 'yard_keep'; id: number; keep?: number } | { name: 'rent'; id: number; coin: string; price: number }
   | { name: 'room_price'; id: number; coin?: string; price?: number }
   | { name: 'job_open'; buildingId: number; post: string }
   | { name: 'job_terms'; jobId: number; minPractice?: number | null; salaryAmount?: number | null }
@@ -460,7 +460,8 @@ export interface BuildingView {
   id: number; kind: string; name: string | null; nameMax: number; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
   territory: { id: number; name: Named };
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
-  harm: { spoiled: string[]; radius: number; share: number; monster: string; active: boolean } | null;
+  harm: { spoiled: string[]; radius: number; share: number; monster: string; active: boolean; yard: boolean } | null;
+  yard: { lines: { key: string; params?: Record<string, string | number>; keys?: Record<string, string> }[]; ops: string[]; animal: string | null; choices: string[]; keep: { value: number; min: number; max: number } | null } | null;
   process: { inputs: Record<string, number>; output: string; recipe: string | null; choices: string[]; byInputQuality: boolean } | null;
   shelter: { occupants: number; capacity: number; home: boolean; residents: Resident[]; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
   storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[]; accepts: { typeKey: string; accept: boolean }[] | null } | null;
@@ -575,7 +576,7 @@ export interface HudView {
 export interface PathPreview { slimeId: number; to: { q: number; r: number }; path: { steps: number; ms: number; path: { q: number; r: number }[] } | null }
 
 /** Режим стройки (/api/world/build): каталог видов и клетки, где выбранный вид можно заложить. */
-export type BuildGroup = 'land' | 'extract' | 'process' | 'building';
+export type BuildGroup = 'land' | 'extract' | 'process' | 'farm' | 'building';
 export interface BuildKind { kind: string; cost: Record<string, number>; builder: number; group: BuildGroup; claims: boolean; claimless: boolean; townHall: boolean; quarter: boolean }
 export interface BuildCell { q: number; r: number; xy: XY; here: boolean; quarter: boolean; steps: number }
 export interface BuildView {

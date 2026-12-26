@@ -21,6 +21,14 @@ const ITEM_TYPES = Object.freeze({
   meat:       { kind: 'resource', weight: 1.0 },
   hide:       { kind: 'resource', weight: 1.5 },
   chitin:     { kind: 'resource', weight: 0.3 },
+  // Фермерские постройки (GDD §3.9.11); шерсть и выделанная кожа — пока только товар
+  wheat:       { kind: 'resource', weight: 0.2 },
+  tender_meat: { kind: 'resource', weight: 1.0 },
+  wool:        { kind: 'resource', weight: 0.5 },
+  milk:        { kind: 'resource', weight: 0.5 },
+  leather:     { kind: 'resource', weight: 1.0 },
+  poultry:     { kind: 'resource', weight: 0.7 },
+  egg:         { kind: 'resource', weight: 0.1 },
   // Хлам самоиграйки (GDD §3.5.7): без пользы, со смешными подписями; можно выбросить.
   boot:              { kind: 'junk', weight: 0.5 },
   seaweed:           { kind: 'junk', weight: 0.5 },
@@ -70,7 +78,14 @@ const ITEM_TYPES = Object.freeze({
   fried_fish:      { kind: 'food', weight: 0.4 },
   berry_mix:       { kind: 'food', weight: 0.3 },
   flatbread:       { kind: 'food', weight: 0.3 },
-  fried_meat:      { kind: 'food', weight: 0.5 }
+  fried_meat:      { kind: 'food', weight: 0.5 },
+  bread:           { kind: 'food', weight: 0.4 },
+  fried_eggs:      { kind: 'food', weight: 0.3 },
+  cheese:          { kind: 'food', weight: 0.4 },
+  chicken_soup:    { kind: 'food', weight: 0.6 },
+  stew:            { kind: 'food', weight: 0.7 },
+  meat_pie:        { kind: 'food', weight: 0.6 },
+  berry_pie:       { kind: 'food', weight: 0.6 }
 });
 
 // Еда: бонусы к максимуму здоровья и выносливости (GDD §3.5.2). Сырые ягоды тоже едят.
@@ -81,6 +96,14 @@ const FOODS = Object.freeze({
   berry_mix:       { hp: 0,  stamina: 20 },
   flatbread:       { hp: 15, stamina: 10 },
   fried_meat:      { hp: 25, stamina: 0 },
+  // Из фермерских продуктов (GDD §3.9.11): сильнее дикой еды и действует minutes вместо общего часа.
+  bread:           { hp: 30, stamina: 25, minutes: 120 },
+  fried_eggs:      { hp: 30, stamina: 20, minutes: 120 },
+  cheese:          { hp: 25, stamina: 40, minutes: 120 },
+  chicken_soup:    { hp: 45, stamina: 20, minutes: 120 },
+  stew:            { hp: 60, stamina: 10, minutes: 120 },
+  meat_pie:        { hp: 60, stamina: 30, minutes: 120 },
+  berry_pie:       { hp: 35, stamina: 50, minutes: 120 },
   // Хлам, который «пахнет едой» (GDD §3.5.7): бонуса нет, отравление — наверняка; ест только Обжора.
   seaweed:         { hp: 0,  stamina: 0, junk: true },
   rusty_can:       { hp: 0,  stamina: 0, junk: true }

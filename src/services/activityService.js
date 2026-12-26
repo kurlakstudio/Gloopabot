@@ -18,7 +18,10 @@ const landService = require('./landService');
 const land = require('../repositories/land');
 const reserves = require('../repositories/reserves');
 const buildingSim = require('../sim/building');
-const { BUILDINGS, CONSTRUCTION, REST, FARMING } = require('../constants/buildings');
+const { BUILDINGS, CONSTRUCTION, REST } = require('../constants/buildings');
+const { GRAINS, FIELD, ANIMALS, HUSBANDRY } = require('../constants/husbandry');
+const husbandrySim = require('../sim/husbandry');
+const husbandry = require('./husbandryService');
 const houseService = require('./houseService');
 const bedService = require('./bedService');
 const gearService = require('./gearService');
@@ -53,7 +56,7 @@ const { FOOD_POISON, FATIGUE, OVERWORK, FOOD } = require('../constants/needs');
 const behaviorSim = require('../sim/behavior');
 const jobService = require('./jobService');
 const inspirationSim = require('../sim/inspiration');
-const { JOBS, STEWARD } = require('../constants/jobs');
+const { JOBS, STEWARD, EXTRACTION } = require('../constants/jobs');
 const extractionSim = require('../sim/extraction');
 const processingSim = require('../sim/processing');
 const { isAuto } = require('../sim/autoplay');
@@ -73,7 +76,7 @@ const ACTIVITY_EVENT = 'slime.activity';
 // В АФК результаты отдельных занятий не присылаются (техдизайн слоя 3, §8) — только журнал.
 // Обычный шаг стройки, городских работ, науки и осады — тоже (баг 2026-12-15: «в АФК, а как
 // вручную»); открытое знание, конец осады и пропавшая работа — приходят.
-const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'sleep.done_sick', 'gather.inventory_full', 'farm.done',
+const AFK_SILENT = new Set(['gather.success', 'gather.fail', 'craft.done', 'craft.made', 'sleep.done', 'sleep.done_rested', 'sleep.done_sick', 'gather.inventory_full', 'farm.done_sow', 'farm.done_water', 'farm.done_harvest', 'farm.done_feed', 'farm.done_collect', 'farm.done_slaughter', 'farm.failed',
   'build.progress', 'science.research_done', 'war.siege_hit', ...Object.keys(SETTLEMENT.roles).map((role) => `settlement.done_${role}`)]);
 
 class ActivityError extends Error {
@@ -241,35 +244,83 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const now = clock.now();
       const slime = await lockFreeSlime(db, slimeId);
       const here = await landService.buildingHere(db, slime, (b) => Number(b.id) === Number(buildingId));
-      if (!here || here.building.kind !== 'farm') throw new ActivityError('not_here');
+      if (!here || !husbandrySim.yardDef(here.building.kind)) throw new ActivityError('not_here');
       if (!here.usable) throw new ActivityError('land_closed');
-      const def = here.def.farm;
-      const { season, field } = houseService.fieldNow(here.building, now);
-      const need = { sow: 'spring', water: 'summer', harvest: 'autumn' }[op];
-      if (!need) throw new ActivityError('not_here');
-      if (season !== need) throw new ActivityError('farm_season', { season: need });
-      let n = 0;
-      let seedParts = null;
-      if (op === 'sow') {
-        if (field.sown >= def.plots) throw new ActivityError('field_full');
-        const have = (await items.countByType(db, slime.id))[def.seed] || 0;
-        n = Math.min(FARMING.sowPerAction, def.plots - field.sown, have);
-        if (n <= 0) throw new ActivityError('no_seed');
-        seedParts = await items.takeFromInventory(db, slime.id, def.seed, n);
-      } else if (!field.sown) {
-        throw new ActivityError('field_empty');
-      } else if (op === 'water' && field.watered) {
-        throw new ActivityError('already_watered');
-      } else if (op === 'harvest') {
-        const total = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1));
-        if (total - field.harvested <= 0) throw new ActivityError('field_empty');
-        if (gathering.inventoryFits(await items.listInventory(db, slime.id), def.seed, 1, await items.inventoryLimits(db, slime.id))) throw new ActivityError('inventory_full');
+      const b = here.building;
+      const yard = husbandrySim.yardOf(b, now);
+      const no = husbandrySim.refusal(b, yard, op, now);
+      if (no) throw new ActivityError(no);
+      const animal = husbandrySim.animalOf(b);
+      // Зерно на посев и в кормушку — из сумки, сразу; прервал — вернулось.
+      let taken = null;
+      if (op === 'sow' || op === 'feed') {
+        const have = await items.countByType(db, slime.id);
+        const total = GRAINS.reduce((n, g) => n + (have[g] || 0), 0);
+        if (op === 'sow' ? total < FIELD.seeds : !total) throw new ActivityError(op === 'sow' ? 'no_seed' : 'no_feed', { n: FIELD.seeds });
+        taken = await takeGrain(have, op === 'sow' ? FIELD.seeds : Math.floor(husbandrySim.troughMax(animal) - yard.trough), (g, n) => items.takeFromInventory(db, slime.id, g, n));
+      } else if (op !== 'water') {
+        const limits = await items.inventoryLimits(db, slime.id);
+        const inv = await items.listInventory(db, slime.id);
+        if (Object.keys(yieldOf(animal, op)).some((t) => gathering.inventoryFits(inv, t, 1, limits))) throw new ActivityError('inventory_full');
       }
       if (here.toll) await landService.payToll(db, slime, here.toll);
-      const minutes = FARMING.minutes * needs.durationMultiplier(slime.food_slots, now);
-      return schedule(db, slime, { type: 'farm', op, buildingId: Number(buildingId), seeds: n, ...(seedParts ? { taken: seedParts } : {}) }, minutes);
+      const minutes = HUSBANDRY.minutes * needs.durationMultiplier(slime.food_slots, now);
+      return schedule(db, slime, { type: 'farm', op, buildingId: Number(b.id), kind: b.kind, ...(taken ? { grain: taken } : {}) }, minutes);
     });
   }
+
+  /** Взять n зерна по видам (дикое — первым). have — сколько есть; take(вид, сколько) — списать. @returns {Object<string, *>} */
+  async function takeGrain(have, n, take) {
+    const out = {};
+    let left = n;
+    for (const g of GRAINS) {
+      const q = Math.min(left, have[g] || 0);
+      if (q <= 0) continue;
+      const parts = await take(g, q);
+      if (!parts) continue;
+      out[g] = { n: q, parts };
+      left -= q;
+    }
+    return out;
+  }
+  const grainCount = (grain) => Object.values(grain || {}).reduce((n, g) => n + g.n, 0);
+
+  /** Что даёт действие op: { вид: сколько с единицы }. */
+  function yieldOf(animal, op) {
+    if (!animal) return { [FIELD.crop]: 1 };
+    return op === 'slaughter' ? ANIMALS[animal].slaughter : { [ANIMALS[animal].goods.item]: 1 };
+  }
+
+  /**
+   * Снять со двора: жатва, сбор или забой одной головы. put(вид, сколько) — положить, вернуть, сколько вошло;
+   * share — какую долю снимаем (разбой), practice — надбавка за практику. @returns {{ yard, got: {вид: n} }}
+   */
+  async function gatherYard(b, yard, op, { put, random, practice: p = 0, share = 1 }) {
+    const animal = husbandrySim.animalOf(b);
+    const got = {};
+    const add = async (type, n) => { const q = n > 0 ? await put(type, n) : 0; if (q > 0) got[type] = (got[type] || 0) + q; return q; };
+    if (op === 'slaughter') {
+      for (const [type, n] of Object.entries(ANIMALS[animal].slaughter)) await add(type, husbandrySim.withBonus(n, p, random));
+      return { yard: { ...yard, heads: yard.heads - 1 }, got };
+    }
+    const base = animal ? Math.floor(yard.goods + 1e-6) : husbandrySim.ripeNow(yard);
+    const units = share < 1 ? Math.ceil(base * share) : base;
+    const want = husbandrySim.withBonus(units, p, random);
+    if (!want) return { yard, got };
+    const fit = await add(Object.keys(yieldOf(animal, op))[0], want);
+    const used = Math.min(units, Math.ceil(units * (fit / want))); // не влезло — осталось во дворе
+    return { yard: animal ? { ...yard, goods: Math.max(0, yard.goods - used) } : husbandrySim.reap(yard, used), got };
+  }
+
+  /** Положить в сумку, сколько влезет, с природным качеством. */
+  const putToBag = (db, slime, rng) => async (type, n) => {
+    const inv = await items.listInventory(db, slime.id);
+    const limits = await items.inventoryLimits(db, slime.id);
+    let q = n;
+    while (q > 0 && gathering.inventoryFits(inv, type, q, limits)) q -= 1;
+    if (q > 0) for (const x of gathering.rollNaturalQuality(rng, q)) await items.addToInventory(db, slime.id, { typeKey: type, quantity: x.quantity, quality: x.quality });
+    return q;
+  };
 
   // ── Книги (слой 8a) ─────────────────────────────────────────────────────────
 
@@ -352,6 +403,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         "SELECT s.id FROM jobs j JOIN slimes s ON s.id = j.slime_id WHERE j.building_id = $1 AND s.activity->>'type' = 'shift'", [b.id]
       );
       if (guard) throw new ActivityError('guarded');
+      if (husbandry.robbedRecently(b, clock.now())) throw new ActivityError('robbed_recently', { hours: HUSBANDRY.robCooldownHours });
       await db.query('INSERT INTO casus_belli (house_id, against_house_id, reason) VALUES ($1, $2, $3)', [b.house_id, slime.house_id, 'banditry']);
       const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
       await events.enqueueMessage(db, {
@@ -492,6 +544,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const guard = (extra = {}) => ({ skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, ...extra } });
     if (post?.extract) return extractRound(db, slime, b, post, k, rng);
     if (post?.process) return processRound(db, slime, b, post, k, rng);
+    if (post?.yard) return yardRound(db, slime, job.building_id, post, k, rng);
     // Смотритель усадьбы (GDD §3.14.3): сторожит и с шансом находит медную монету.
     if (job.post === 'warden' && b.kind === 'manor') {
       const skill = await items.getSkill(db, slime.id, 'management');
@@ -522,34 +575,6 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       }
       await db.query('UPDATE jobs SET order_left = GREATEST(0, order_left - $2) WHERE id = $1', [job.id, n]);
       return { skill: recipe.skill, success: true, done: { crafted: { [recipe.output]: n * (recipe.quantity || 1) } } };
-    }
-    if (post?.farm) {
-      const def = BUILDINGS.farm.farm;
-      const { season, field } = houseService.fieldNow(b, clock.now());
-      const next = { ...field };
-      const done = {};
-      if (season === 'spring' && field.sown < def.plots) {
-        const most = Math.floor((JOBS.roundMinutes * k) / FARMING.minutes) * FARMING.sowPerAction;
-        const n = Math.min(most, def.plots - field.sown, await jobService.storagesCount(db, b.house_id, b.territory_id, def.seed));
-        if (n > 0 && await houseService.takeFromStorages(db, b.house_id, b.territory_id, { [def.seed]: n })) { next.sown += n; done.sown = n; }
-      } else if (season === 'summer' && field.sown > 0 && !field.watered) {
-        next.watered = true;
-        done.watered = 1;
-      } else if (season === 'autumn') {
-        const left = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1)) - field.harvested;
-        if (left > 0) {
-          for (const p of gathering.rollNaturalQuality(rng, left)) {
-            if (!(await jobService.deposit(db, b.house_id, b.territory_id, { typeKey: def.seed, quantity: p.quantity, quality: p.quality }))) {
-              await houseService.income(db, b.house_id, b.territory_id, def.seed, p.quantity, p.quality);
-            }
-          }
-          next.harvested += left;
-          done.harvested = left;
-        }
-      }
-      if (!Object.keys(done).length) return guard(season === 'spring' ? { noSeeds: 1 } : {});
-      await db.query("UPDATE buildings SET state = jsonb_set(COALESCE(state, '{}'::jsonb), '{field}', $2::jsonb) WHERE id = $1", [b.id, JSON.stringify(next)]);
-      return { skill: 'farming', success: true, done };
     }
     if (job.post === 'mayor') {
       const state = b.state || {};
@@ -630,6 +655,65 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return { skill: post.skill, success: true, done: { crafted: { [output]: n } } };
   }
 
+  /**
+   * Круг работника фермерской постройки (GDD §3.9.11): батрак жнёт спелое, сеет и поливает в жару; пастух и
+   * птичник кормят, собирают продукцию и забивают лишних. Зерно — со склада постройки, всё собранное — туда же.
+   * Делать нечего — сторожит.
+   */
+  async function yardRound(db, slime, buildingId, post, k, rng) {
+    const now = clock.now();
+    const b = await land.getBuilding(db, buildingId, { forUpdate: true });
+    let yard = husbandrySim.yardOf(b, now);
+    const guard = (extra) => ({ skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, ...extra } });
+    if (!yard) return guard({});
+    const { practice: p } = await items.getSkill(db, slime.id, post.skill);
+    const animal = husbandrySim.animalOf(b);
+    const done = {};
+    const idle = {};
+    const stock = async () => {
+      const have = {};
+      for (const i of await houseService.listStorage(db, b.id)) have[i.type_key] = (have[i.type_key] || 0) + i.quantity;
+      return have;
+    };
+    const fromStorage = (g, n) => houseService.takeItemsFrom(db, [b.id], { [g]: n }, {});
+    const put = async (type, n) => {
+      const byQ = {};
+      for (let i = 0; i < n; i++) { const q = extractionSim.rollQuality(rng, EXTRACTION.quality); byQ[q] = (byQ[q] || 0) + 1; }
+      for (const [q, m] of Object.entries(byQ)) await depositHere(db, b, type, m, Number(q));
+      return n;
+    };
+    const take = async (op) => {
+      const r = await gatherYard(b, yard, op, { put, random: () => rng.next(), practice: Number(p) * k });
+      yard = r.yard;
+      done.reaped = done.reaped || {};
+      for (const [t, n] of Object.entries(r.got)) done.reaped[t] = (done.reaped[t] || 0) + n;
+    };
+    const can = (op) => !husbandrySim.refusal(b, yard, op, now);
+    if (!animal) {
+      if (can('harvest')) await take('harvest');
+      if (can('sow')) {
+        const have = await stock();
+        if (GRAINS.reduce((n, g) => n + (have[g] || 0), 0) >= FIELD.seeds) {
+          done.sown = grainCount(await takeGrain(have, FIELD.seeds, fromStorage));
+          yard = { ...yard, crop: husbandrySim.sow(now) };
+        } else idle.noSeeds = 1;
+      }
+      if (worldSim.weatherAt(now).key === 'heat' && can('water')) { yard = { ...yard, crop: husbandrySim.water(yard.crop, now) }; done.watered = 1; }
+    } else {
+      if (ANIMALS[animal].goods && can('collect')) await take('collect');
+      if (yard.heads > husbandrySim.keepOf(b) && can('slaughter')) { await take('slaughter'); done.slaughtered = 1; }
+      // В кормушке держит запас на сутки — столько, сколько стадо съест.
+      const day = Math.ceil(yard.heads * ANIMALS[animal].feed);
+      const lack = husbandrySim.needsFeed(animal, worldSim.seasonAt(now).key) ? Math.ceil(day - yard.trough) : 0;
+      if (lack > 0) {
+        const fed = grainCount(await takeGrain(await stock(), lack, fromStorage));
+        if (fed) { yard = { ...yard, trough: yard.trough + fed }; done.fed = fed; } else if (yard.trough < day / 24) idle.noFeed = 1;
+      }
+    }
+    await husbandry.save(db, b.id, yard);
+    return Object.keys(done).length ? { skill: post.skill, success: true, done: { ...done, ...idle } } : guard(idle);
+  }
+
   /** Итог смены — одним сообщением (GDD §3.14.7): что сделано, оклад или долг, норма суток. */
   async function shiftSummary(db, slime, act, { key, job }) {
     const lines = [];
@@ -651,7 +735,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (minted.length) lines.push({ key: 'job.line_minted', lists: { list: minted } });
     if (d.sown) lines.push({ key: 'job.line_sown', params: { n: d.sown } });
     if (d.watered) lines.push({ key: 'job.line_watered' });
-    if (d.harvested) lines.push({ key: 'job.line_harvested', params: { n: d.harvested } });
+    if (d.reaped && Object.keys(d.reaped).length) lines.push({ key: 'job.line_reaped', lists: { list: Object.entries(d.reaped).map(([typeKey, quantity]) => ({ typeKey, quantity })) } });
+    if (d.slaughtered) lines.push({ key: 'job.line_slaughtered', params: { n: d.slaughtered } });
+    if (d.fed) lines.push({ key: 'job.line_fed', params: { n: d.fed } });
+    if (d.noFeed) lines.push({ key: 'job.line_no_feed' });
     if (d.noOrder) lines.push({ key: 'job.line_no_order' });
     if (d.noMaterials) lines.push({ key: 'job.line_no_materials' });
     if (d.misfired) lines.push({ key: 'job.line_misfired', params: { n: d.misfired } });
@@ -680,7 +767,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           name: slime.name, post: act.post, minutes: act.worked, paid: act.paid || 0, debt: act.debt || 0,
           coin: job.salary_coin || 'coin_copper', crafted: act.done?.crafted || {}, collapsed: key === 'job.shift_collapsed',
           // Добыто работником добывающей постройки и монеты смотрителя (GDD §3.9.4, §3.14.3).
-          extracted: { ...(act.done?.extracted || {}), ...(act.done?.coins ? { [STEWARD.coin]: act.done.coins } : {}) }
+          extracted: { ...(act.done?.extracted || {}), ...(act.done?.reaped || {}), ...(act.done?.coins ? { [STEWARD.coin]: act.done.coins } : {}) }
         }
       });
     }
@@ -864,8 +951,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
           await items.giveBack(db, slime.id, typeKey, slime.activity.taken?.[typeKey], n);
         }
       }
-      if (slime.activity.type === 'farm' && slime.activity.seeds) {
-        await items.giveBack(db, slime.id, BUILDINGS.farm.farm.seed, slime.activity.taken, slime.activity.seeds);
+      if (slime.activity.type === 'farm' && slime.activity.grain) {
+        for (const [g, x] of Object.entries(slime.activity.grain)) await items.giveBack(db, slime.id, g, x.parts, x.n);
       }
       if (slime.activity.type === 'book') {
         const a = slime.activity;
@@ -1095,36 +1182,34 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
     if (act.type === 'farm') {
       const b = await land.getBuilding(db, act.buildingId, { forUpdate: true });
-      const def = BUILDINGS.farm.farm;
-      let quantity = 0;
-      if (b && b.status === 'active') {
-        const { field } = houseService.fieldNow(b, now);
-        const next = { ...field };
-        if (act.op === 'sow') next.sown += act.seeds;
-        if (act.op === 'water') next.watered = true;
-        if (act.op === 'harvest') {
-          const total = Math.floor(field.sown * def.yield * (field.watered ? 1 + def.waterBonus : 1));
-          const inv = await items.listInventory(db, slime.id);
-          quantity = total - field.harvested;
-          const limits = await items.inventoryLimits(db, slime.id);
-          while (quantity > 0 && gathering.inventoryFits(inv, def.seed, quantity, limits)) quantity -= 1;
-          for (const p of gathering.rollNaturalQuality(rng, quantity)) {
-            await items.addToInventory(db, slime.id, { typeKey: def.seed, quantity: p.quantity, quality: p.quality });
-          }
-          next.harvested += quantity;
+      let yard = b && husbandrySim.yardDef(b.kind) ? husbandrySim.yardOf(b, now) : null;
+      const skillKey = b && husbandrySim.animalOf(b) ? 'husbandry' : 'farming';
+      const spent = grainCount(act.grain);
+      let got = {};
+      // Пока трудился, двор мог измениться (работник собрал, посев погиб) — тогда зерно возвращается.
+      const ok = Boolean(yard) && !husbandrySim.refusal(b, yard, act.op, now);
+      if (ok) {
+        if (act.op === 'sow') yard = { ...yard, crop: husbandrySim.sow(now) };
+        else if (act.op === 'water') yard = { ...yard, crop: husbandrySim.water(yard.crop, now) };
+        else if (act.op === 'feed') yard = { ...yard, trough: Math.min(husbandrySim.troughMax(husbandrySim.animalOf(b)), yard.trough + spent) };
+        else {
+          const skill = await items.getSkill(db, slime.id, skillKey);
+          ({ yard, got } = await gatherYard(b, yard, act.op, { put: putToBag(db, slime, rng), random: () => rng.next(), practice: skill.practice }));
         }
-        await db.query("UPDATE buildings SET state = jsonb_set(state, '{field}', $2::jsonb) WHERE id = $1", [b.id, JSON.stringify(next)]);
-      }
-      const after = await applySkill(db, slime, 'farming', Boolean(b), now);
+        await husbandry.save(db, b.id, yard);
+      } else for (const [g, x] of Object.entries(act.grain || {})) await items.giveBack(db, slime.id, g, x.parts, x.n);
+      const after = await applySkill(db, slime, skillKey, ok, now);
       await players.updateSlimeNeeds(db, slime.id, {
         fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
       });
-      await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'farm.done', params: { op: act.op, seeds: act.seeds, quantity } });
+      const [item, quantity] = Object.entries(got)[0] || [FIELD.crop, 0];
+      if (ok) await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'farm.done', params: { op: act.op, kind: act.kind || 'farm', item, quantity, got } });
       await finish(db, slime);
-      await notify(db, slime, 'farm.done', { quantity, seeds: act.seeds }, {
-        keys: { op: `farm.op_${act.op}` }
+      await notify(db, slime, ok ? `farm.done_${act.op}` : 'farm.failed', { n: spent }, {
+        keys: { op: `farm.op_${act.op}`, kind: `building.${act.kind || 'farm'}` },
+        lists: { list: Object.entries(got).map(([typeKey, n]) => ({ typeKey, quantity: n })) }
       });
-      await afterSkillNotes(db, slime, 'farming', after, {});
+      await afterSkillNotes(db, slime, skillKey, after, {});
       return 'done';
     }
 
@@ -1217,13 +1302,15 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const taken = [];
       // Начатый до запрета разбой в стартовой зоне ничего не уносит (GDD §15.4).
       const safe = b && (await world.getCellInfo(db, b.q, b.r))?.is_starter_zone;
-      if (container && !safe && b.q === slime.q && b.r === slime.r) {
+      const yardKind = Boolean(b && husbandrySim.yardDef(b.kind)) && container === 'storage';
+      if (container && !safe && b.q === slime.q && b.r === slime.r && !husbandry.robbedRecently(b, now)) {
+        const share = yardKind ? HUSBANDRY.robShare : BANDITRY.share;
         const { rows } = await db.query('SELECT * FROM items WHERE container_type = $1 AND container_id = $2 ORDER BY id FOR UPDATE', [container, b.id]);
         const inv = await items.listInventory(db, slime.id);
         const limits = await items.inventoryLimits(db, slime.id);
         for (const row of rows) {
           if (treasury.isCoin(row.type_key)) continue; // монеты, сданные на стройку, не уносят: монета — не вещь (GDD §4.4.1)
-          let q = Math.ceil(Number(row.quantity) * BANDITRY.share);
+          let q = Math.ceil(Number(row.quantity) * share);
           while (q > 0 && gathering.inventoryFits(inv, row.type_key, q, limits)) q -= 1;
           if (q <= 0) continue;
           const movedId = await trades.moveItem(db, row, q, 'transit', b.id);
@@ -1241,6 +1328,25 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
             );
           }
         }
+        // Двор фермерской (GDD §6.3.2): доля спелого урожая или готовой продукции и одна голова, кроме последней пары.
+        let yard = yardKind ? husbandrySim.yardOf(b, now) : null;
+        if (yard) {
+          const animal = husbandrySim.animalOf(b);
+          const loot = { put: putToBag(db, slime, rng), random: () => rng.next() };
+          const add = (got) => { for (const [item, quantity] of Object.entries(got)) { const x = taken.find((y) => y.item === item); if (x) x.quantity += quantity; else taken.push({ item, quantity }); } };
+          if (!animal || ANIMALS[animal].goods) {
+            const r = await gatherYard(b, yard, animal ? 'collect' : 'harvest', { ...loot, share });
+            yard = r.yard;
+            add(r.got);
+          }
+          if (animal && !husbandrySim.refusal(b, yard, 'slaughter', now)) {
+            const r = await gatherYard(b, yard, 'slaughter', loot);
+            yard = r.yard;
+            add(r.got);
+          }
+          await husbandry.save(db, b.id, yard);
+        }
+        if (yardKind) await db.query("UPDATE buildings SET state = COALESCE(state, '{}'::jsonb) || $2::jsonb WHERE id = $1", [b.id, JSON.stringify({ robbed_at: now.toISOString() })]);
       }
       const after = await applySkill(db, slime, 'ambush', taken.length > 0, now);
       // Что именно унесли — обеим сторонам (GDD §6.3.3).

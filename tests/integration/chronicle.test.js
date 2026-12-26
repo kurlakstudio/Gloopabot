@@ -108,12 +108,29 @@ describeDb('летопись мира (PostgreSQL)', () => {
     expect(ruMsg.text).toContain('Вареньице');
     expect(enMsg).toMatchObject({ thread: 4037, media: 'big' });
 
-    await tx((db) => worldFeed.onRaidDefeated(db, names, { boss_key: 'giant_crab', resource: 'game', territory_id: null }, slime));
+    await tx((db) => worldFeed.onRaidDefeated(db, names, { boss_key: 'giant_crab', resource: 'game', territory_id: null }, { ...slime, temperament: 'brawler' }));
+    expect((await feed())[0].payload).toMatchObject({ boss: 'giant_crab', bossScene: { scene: 'victory', winner: { slimeId: Number(slime.id), temperament: 'brawler' } } });
     const failed = await run(async () => { throw new Error('Bad Request'); });
     expect(failed.filter((m) => !m.media)).toHaveLength(2); // текстом — в обе темы
 
+    // Победа — своя картинка со слаймом: в кеше не путается с рождением того же босса.
+    await tx((db) => worldFeed.onRaidDefeated(db, names, { boss_key: 'jam_giant_young', resource: 'berries', territory_id: null }, { ...slime, temperament: 'coward' }));
+    const won = await run(ok);
+    expect(won.map((m) => m.media?.filename || m.media)).toEqual(['jam_giant_young.victory.own_coward.jpg', 'big']);
+
     await tx((db) => worldFeed.onRuinsDungeon(db, { id: null, name_ru: 'Луг', name_en: 'Meadow' }));
     expect((await run(ok))[0].media.filename).toBe('ruin_guardian.jpg');
+    // Постройка: закладка — стройка, готова — здание; усадьба и ратуша — тоже с картинкой.
+    const t = { id: null, name_ru: 'Луг', name_en: 'Meadow' };
+    const farm = { kind: 'farm', house_id: slime.house_id };
+    await tx((db) => worldFeed.onSiteStarted(db, farm, t));
+    expect((await run(ok)).map((m) => m.media.filename || m.media)).toEqual(['building.farm.site.jpg', 'big']);
+    await tx((db) => worldFeed.onBuilt(db, farm, t));
+    expect((await run(ok))[0].media.filename).toBe('building.farm.jpg');
+    await tx((db) => worldFeed.onBuilt(db, { ...farm, kind: 'manor' }, t, { claimed: true }));
+    expect((await run(ok))[0].media.filename).toBe('building.manor.jpg');
+    await tx((db) => worldFeed.onBuilt(db, { ...farm, kind: 'town_hall_town' }, t, { level: 2 }));
+    expect((await run(ok))[0].media.filename).toBe('building.town_hall_town.jpg');
     await newPlayer();
     expect((await run(ok)).every((m) => !m.media)).toBe(true);
   });

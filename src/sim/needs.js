@@ -8,15 +8,21 @@ const { FOODS } = require('../constants/items');
 const { HEALTH } = require('../constants/monsters');
 const { minutesBetween } = require('./time');
 
-/** Сила еды в момент now: 1 → 0 (полная первые 30 мин, затем линейно). 0 — истекла. */
+/** Сколько минут действует еда: обычная — час, из фермерских продуктов — своё (GDD §3.9.11). */
+function foodMinutes(foodKey) {
+  return FOODS[foodKey]?.minutes || FOOD.durationMinutes;
+}
+
+/** Сила еды в момент now: 1 → 0 (полная первую половину срока, затем линейно). 0 — истекла. */
 function foodStrength(slot, now) {
   // Еда — в реальных минутах, без ускорения SIM_TIME_SCALE: на тесте с ускорением она иначе
   // кончалась за минуту (на проде ускорения нет — то же самое).
   const age = (new Date(now).getTime() - new Date(slot.eaten_at).getTime()) / 60000;
-  if (age >= FOOD.durationMinutes) return 0;
-  const full = FOOD.durationMinutes * FOOD.fullStrengthShare;
+  const whole = foodMinutes(slot.food);
+  if (age >= whole) return 0;
+  const full = whole * FOOD.fullStrengthShare;
   if (age <= full) return 1;
-  return 1 - (age - full) / (FOOD.durationMinutes - full);
+  return 1 - (age - full) / (whole - full);
 }
 
 /** Слот отравления действует slotMinutes (GDD §3.5.2) — без угасания, весь срок. */
@@ -177,6 +183,6 @@ function sleepMinutes(fatigue, shelter = null) {
 
 module.exports = {
   poisonedBy,
-  foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
+  foodMinutes, foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
   currentStamina, currentHp, fatigueAfter, isOverworked, isExhausted, sleepRate, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
 };
