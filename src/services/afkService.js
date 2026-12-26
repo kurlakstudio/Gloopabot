@@ -340,7 +340,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const out = {};
     // Чужая закрытая земля или нечем платить пошлину — добывать нельзя ничего (слой 7).
     const access = await landService.gatherAccess(database, cell, slime);
-    for (const resource of gathering.gatherablesAt(cell.terrain, { town: cell.is_town })) {
+    for (const resource of gathering.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled })) {
       if (access.blocker) { out[resource] = access.blocker; continue; }
       const reason = await worldService.gatherBlocker(database, cell, resource, now);
       if (reason) out[resource] = reason;
@@ -625,7 +625,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const counts = {};
     for (const i of inventory) counts[i.type_key] = (counts[i.type_key] || 0) + Number(i.quantity);
     const blocked = await blockedResources(cell, now, slime);
-    const gatherAll = gathering.gatherablesAt(cell.terrain, { town: cell.is_town }).filter((r) => !blocked[r]);
+    const gatherAll = gathering.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled }).filter((r) => !blocked[r]);
     const gatherHere = gatherAll.filter((r) => !gathering.inventoryFits(inventory, r, 1, limits));
     // Куда шагнуть: проходимо, не на чужую закрытую землю, не дальше радиуса от начала.
     const fx = worldSim.effectsAt(now);
@@ -655,7 +655,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     };
     w.call = await callFor(slime, now); // колокол (GDD §3.5.11)
     w.work = await jobService.workPlan(database, slime.id, now); // работа — до характера (GDD §3.14.6)
-    if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr) => GATHERABLES.fish.terrains.includes(tr), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
+    // Клетки, где рыбу погубила переработка (GDD §3.9.9), рыбаку не подходят.
+    const noFish = kind === 'fisher' ? await world.spoiledCells(database, 'fish') : null;
+    if (kind === 'fisher') w.fishTarget = nearestCell(slime, terrainAt, (tr, c) => GATHERABLES.fish.terrains.includes(tr) && !noFish.has(hex.key(c.q, c.r)), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
     if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
     const decreePlan = await autoplayDecree(slime, state, { cell, inventory, counts, limits, blocked, reactions: w.reactions, now });
     w.decree = decreePlan?.action ? decreePlan : null;
@@ -823,7 +825,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         const d = hex.distance(slime, c);
         if (d === 0 || d > r || hex.distance(c, origin) > AUTOPLAY.radius) continue;
         const tr = terrainAt(c.q, c.r);
-        if (tr && isPassable(tr) && match(tr) && (!best || d < best.d)) best = { ...c, d };
+        if (tr && isPassable(tr) && match(tr, c) && (!best || d < best.d)) best = { ...c, d };
       }
     }
     return best ? { q: best.q, r: best.r } : null;

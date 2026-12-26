@@ -17,10 +17,11 @@ const RECIPES = Object.freeze({
   hide_armor:      { skill: 'tanning',   minutes: 20, inputs: { hide: 3 },          output: 'hide_armor' },
   chitin_shoes:    { skill: 'tanning',   minutes: 15, inputs: { chitin: 4 },        output: 'chitin_shoes' },
   // Кузнечество (слой 6b): медные инструменты быстрее каменных, чинятся медными монетами.
-  copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 4, wood: 1 }, output: 'copper_pick' },
-  copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ore: 3, wood: 2 }, output: 'copper_axe' },
+  // Куются из слитков плавильни (GDD §3.9.9, решение владельца 2026-12-26; раньше — прямо из руды).
+  copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ingot: 2, wood: 1 }, output: 'copper_pick' },
+  copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ingot: 2, wood: 2 }, output: 'copper_axe' },
   // Знание «Медное литьё» (слой 9c): без него рецепт закрыт. Был бронзовый меч (до 2026-12-12).
-  copper_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ore: 4 }, output: 'copper_sword', knowledge: 'copper_casting' },
+  copper_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ingot: 2 }, output: 'copper_sword', knowledge: 'copper_casting' },
   // Ткачество — только в ткацкой (слой 7b).
   linen_cloth:     { skill: 'weaving', minutes: 15, inputs: { flax: 4 }, output: 'linen_cloth', station: 'weaving' },
   linen_shirt:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_shirt', station: 'weaving' }

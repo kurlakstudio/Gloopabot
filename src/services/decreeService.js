@@ -150,7 +150,7 @@ async function realmCells(db, houseId) {
        SELECT id FROM houses WHERE id = $1
        UNION SELECT h.id FROM houses h JOIN tree ON h.liege_house_id = tree.id
      )
-     SELECT c.q, c.r, c.terrain, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+     SELECT c.q, c.r, c.terrain, c.territory_id, c.spoiled FROM cells c JOIN territories t ON t.id = c.territory_id
       WHERE t.owner_house_id IN (SELECT id FROM tree) AND NOT t.is_starter_zone
         AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.kind = 'town_hall'
                          AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected'))`,
@@ -173,7 +173,7 @@ async function borderCells(db, cells) {
   const span = (k) => cells.reduce(([lo, hi], c) => [Math.min(lo, c[k]), Math.max(hi, c[k])], [Infinity, -Infinity]);
   const [q, r] = [span('q'), span('r')];
   const { rows } = await db.query(
-    `SELECT c.q, c.r, c.terrain, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+    `SELECT c.q, c.r, c.terrain, c.territory_id, c.spoiled FROM cells c JOIN territories t ON t.id = c.territory_id
       WHERE t.owner_house_id IS NULL AND NOT t.is_starter_zone AND c.q BETWEEN $1 AND $2 AND c.r BETWEEN $3 AND $4
         AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.kind = 'town_hall'
                          AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected'))`,
@@ -184,7 +184,7 @@ async function borderCells(db, cells) {
 
 /** Клетки одной территории в формате realmCells (для стройки усадьбы на ничьей земле). */
 async function territoryCells(db, territoryId) {
-  const { rows } = await db.query('SELECT q, r, terrain, territory_id FROM cells WHERE territory_id = $1', [territoryId]);
+  const { rows } = await db.query('SELECT q, r, terrain, territory_id, spoiled FROM cells WHERE territory_id = $1', [territoryId]);
   return rows.map((c) => ({ ...c, q: Number(c.q), r: Number(c.r), territory_id: Number(c.territory_id) }));
 }
 
@@ -231,7 +231,7 @@ const near = (from) => (a, b) => hex.distance(a, from) - hex.distance(b, from);
  */
 async function gatherCell(db, cells, resource, from, now) {
   const g = GATHERABLES[resource];
-  const list = cells.filter((c) => g?.terrains.includes(c.terrain)).sort(near(from));
+  const list = cells.filter((c) => g?.terrains.includes(c.terrain) && !c.spoiled?.includes(resource)).sort(near(from));
   if (!list.length) return { reason: 'no_place' };
   if (hex.distance(list[0], from) > DECREES.maxCells) return { reason: 'too_far' };
   // Запас и сезон — на всю территорию: проверяем по одной, ближайшей, клетке каждой.

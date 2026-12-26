@@ -7,11 +7,13 @@ const equipment = require('./equipment');
 const { ITEM_TYPES, FOODS, NATURAL_QUALITY } = require('../constants/items');
 const { INVENTORY, RECIPES } = require('../constants/recipes');
 
-/** Ресурсы, которые можно добыть на ландшафте. */
-/** Что добывается на ландшафте; в городе (клетка ратуши, GDD §3.9.6) — ничего. */
-function gatherablesAt(terrain, { town = false } = {}) {
+/**
+ * Что добывается на ландшафте; в городе (клетка ратуши, GDD §3.9.6) — ничего. spoiled — ресурсы,
+ * уничтоженные на клетке перерабатывающей постройкой (GDD §3.9.9).
+ */
+function gatherablesAt(terrain, { town = false, spoiled = null } = {}) {
   if (town) return [];
-  return Object.keys(GATHERABLES).filter((k) => GATHERABLES[k].terrains.includes(terrain));
+  return Object.keys(GATHERABLES).filter((k) => GATHERABLES[k].terrains.includes(terrain) && !spoiled?.includes(k));
 }
 
 function successChance(practice) {

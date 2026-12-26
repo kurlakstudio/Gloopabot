@@ -76,9 +76,9 @@ describeDb('слой 6b: деньги и обмен (PostgreSQL)', () => {
   const gear = async (slimeId, typeKey) => (await items.listInventory(database, slimeId)).find((i) => i.type_key === typeKey);
   const finishActivity = async () => { clock.advance(HOUR); await scheduler.runOnce(); };
 
-  test('кузнечество: медная кирка из руды; починка медными монетами снижает максимум', async () => {
+  test('кузнечество: медная кирка из слитков; починка медными монетами снижает максимум', async () => {
     const s = await slimeAt(meadow);
-    await items.addToInventory(database, s.id, { typeKey: 'copper_ore', quantity: 4 });
+    await items.addToInventory(database, s.id, { typeKey: 'copper_ingot', quantity: 2 });
     await items.addToInventory(database, s.id, { typeKey: 'wood', quantity: 1 });
     await activity.startCraft(s.id, 'copper_pick');
     await finishActivity();

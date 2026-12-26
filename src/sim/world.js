@@ -120,13 +120,15 @@ function seasonalYield(quantity, multiplier, random) {
 
 // ── Запасы ────────────────────────────────────────────────────────────────────
 
-/** Максимальный запас ресурса на территории по числу клеток каждого ландшафта. */
-/** boosted — на территории стоит добывающая постройка ресурса: запас ×2 (GDD §3.9.4). */
+/**
+ * Максимальный запас ресурса на территории по числу клеток каждого ландшафта; terrainCounts.spoiled —
+ * { ресурс: клеток, где он уничтожен } (GDD §3.9.9). boosted — стоит добывающая постройка ресурса: запас ×2 (GDD §3.9.4).
+ */
 function reserveMax(resource, terrainCounts, boosted = false) {
   const g = resource === GAME.resource ? GAME : GATHERABLES[resource];
   if (!g) return 0;
-  const cells = g.terrains.reduce((n, t) => n + (terrainCounts[t] || 0), 0);
-  return cells * (RESERVE_PER_CELL[resource] || 0) * (boosted ? RESERVE_BOOST : 1);
+  const cells = g.terrains.reduce((n, t) => n + (terrainCounts[t] || 0), 0) - (terrainCounts.spoiled?.[resource] || 0);
+  return Math.max(0, cells) * (RESERVE_PER_CELL[resource] || 0) * (boosted ? RESERVE_BOOST : 1);
 }
 
 /**

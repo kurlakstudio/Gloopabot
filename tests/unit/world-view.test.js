@@ -75,8 +75,8 @@ describe('режим стройки: каталог и кандидаты', () =
     expect(kinds.filter((k) => BUILDINGS[k.kind].upgradeOf)).toEqual([]);
     expect(kinds.slice(0, 2).map((k) => k.kind).sort()).toEqual(['hut', 'manor']);
     expect(kinds.find((k) => k.kind === 'quarry')).toMatchObject({ group: 'building', cost: BUILDINGS.quarry.cost, builder: BUILDINGS.quarry.builder });
-    // Пока перерабатываются (GDD §3.9.4, 2026-12-14): только усадьба, шалаш и добывающие.
-    expect(kinds.filter((k) => !['manor', 'hut'].includes(k.kind) && !BUILDINGS[k.kind].extract)).toEqual([]);
+    // Пока перерабатываются (GDD §3.9.4, 2026-12-14): только усадьба, шалаш, добывающие и перерабатывающие (§3.9.9).
+    expect(kinds.filter((k) => !['manor', 'hut'].includes(k.kind) && !BUILDINGS[k.kind].extract).map((k) => k.kind)).toEqual(['smelter', 'potter_workshop']);
   });
 
   test('кандидаты по владельцу: усадьба — ничья вне стартовой; шалаш — и в стартовой; постройка — своя', () => {
@@ -88,5 +88,8 @@ describe('режим стройки: каталог и кандидаты', () =
     expect([free, starter, mine, theirs].map((c) => candidate('hut', c, 10))).toEqual([true, true, true, false]);
     expect([free, starter, mine, theirs].map((c) => candidate('storage', c, 10))).toEqual([false, false, true, false]);
     expect(candidate('storage', { territory_id: null }, 10)).toBe(false);
+    // Плавильня — на любой местности (GDD §3.9.9), но не там, куда слайму не встать.
+    expect(candidate('smelter', { ...mine, terrain: 'meadow' }, 10)).toBe(true);
+    expect(candidate('smelter', { ...mine, terrain: 'mountain' }, 10)).toBe(false);
   });
 });

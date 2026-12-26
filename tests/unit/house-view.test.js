@@ -26,8 +26,8 @@ describe('houseActions', () => {
     const mine = { ...land, can: { hut: false, manor: false, building: true, access: true }, kinds: kindsFor({ quarters: null, terrain: 'grove' }), exit: null, owner: { pkForbidden: true } };
     const a = houseActions(free, { house, land: mine }, all);
     const kinds = a.filter((x) => x.name === 'site_new').map((x) => x.kind);
-    // Пока закладываются только добывающие своей местности (GDD §3.9.4, 2026-12-14).
-    expect(kinds.sort()).toEqual(['forestry', 'mushroom_glade']);
+    // Пока закладываются добывающие своей местности (GDD §3.9.4) и перерабатывающие — на любой (§3.9.9).
+    expect(kinds.sort()).toEqual(['forestry', 'mushroom_glade', 'potter_workshop', 'smelter']);
     for (const off of ['storage', 'tavern', 'smithy', 'farm', 'market', 'library', 'town_hall']) expect(kinds).not.toContain(off);
     expect(kinds).not.toContain('manor'); // усадьба — только на ничьей земле
     expect(kinds).not.toContain('hut');

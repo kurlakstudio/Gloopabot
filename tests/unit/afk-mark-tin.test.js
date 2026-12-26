@@ -50,11 +50,11 @@ describe('оловянной руды нет (GDD §15)', () => {
     expect(gathering.gatherablesAt('foothill')).toEqual(['stone', 'copper_ore']);
   });
 
-  test('ни один рецепт не просит олово; бронзового меча нет — медный меч из 4 медной руды по «Медному литью»', () => {
+  test('ни один рецепт не просит олово; бронзового меча нет — медный меч из 2 медных слитков по «Медному литью»', () => {
     for (const r of Object.values(RECIPES)) expect(Object.keys(r.inputs)).not.toContain('tin_ore');
     expect(RECIPES.bronze_sword).toBeUndefined();
     expect(ITEMS.bronze_sword).toBeUndefined();
-    expect(RECIPES.copper_sword).toMatchObject({ skill: 'smithing', minutes: 30, inputs: { copper_ore: 4 }, output: 'copper_sword', knowledge: 'copper_casting' });
+    expect(RECIPES.copper_sword).toMatchObject({ skill: 'smithing', minutes: 30, inputs: { copper_ingot: 2 }, output: 'copper_sword', knowledge: 'copper_casting' });
     expect(GEAR.copper_sword).toEqual({ slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } });
     expect(KNOWLEDGE.copper_casting).toEqual({ branch: 'craft', tier: 1 });
     expect(KNOWLEDGE.bronze_casting).toBeUndefined();

@@ -5,6 +5,7 @@
 // GDD §3.9.1, §3.9.4, §3.9.6). Закладывает слайм, стоя на клетке: клетка слайма помечена here.
 
 const hex = require('../sim/hex');
+const { isPassable } = require('../sim/terrain');
 const coords = require('../sim/coords');
 const neighbourhood = require('../repositories/neighbourhood');
 const landService = require('../services/landService');
@@ -32,6 +33,7 @@ function candidate(kind, cell, houseId) {
   const def = BUILDINGS[kind];
   const owner = cell.owner_house_id == null ? null : Number(cell.owner_house_id);
   if (!cell.territory_id) return false;
+  if (cell.terrain && !isPassable(cell.terrain)) return false; // стройку закладывают, стоя на клетке
   if (def.claimless) return !owner || owner === Number(houseId);
   if (cell.is_starter_zone) return false;
   if (def.claims) return !owner || owner === Number(houseId);

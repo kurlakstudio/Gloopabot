@@ -152,7 +152,7 @@ function evalStep(step, i, state, w) {
     const g = GATHERABLES[step.resource];
     if (step.until?.kind === 'count' && countOf(w.inventory, step.resource) >= step.until.n) return { done: true };
     if (step.until?.kind === 'times' && started >= step.until.n) return { done: true };
-    if (!g || !g.terrains.includes(w.cell.terrain) || w.cell.is_town) return { fail: 'not_here' };
+    if (!g || !g.terrains.includes(w.cell.terrain) || w.cell.is_town || w.cell.spoiled?.includes(step.resource)) return { fail: 'not_here' };
     // Не сезон или запас территории истощён (слой 6): сценарий дальше не идёт.
     const blocked = w.blocked?.[step.resource];
     if (blocked) return { fail: blocked };

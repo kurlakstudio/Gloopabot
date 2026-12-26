@@ -139,6 +139,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     for (const [kind, def] of Object.entries(BUILDINGS)) {
       if (def.claims || def.upgradeOf || def.disabled) continue;
       if (!extractionSim.fitsTerrain(kind, cell?.terrain)) continue; // добывающая — только на своей местности (GDD §3.9.4)
+      if (cell?.spoiled?.includes(def.extract?.resource)) continue; // ресурс клетки уничтожен (GDD §3.9.9)
       if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
       const cost = Object.entries(def.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
       lines.push(ctx.t('land.new_line', { kind: ctx.t(`building.${kind}`), desc: ctx.t(`building.desc_${kind}`), cost, min: def.builder }));

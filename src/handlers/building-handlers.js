@@ -116,6 +116,10 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         : ctx.t('house.upkeep_none')
     ];
     if (b.status === 'neglected') lines.push(ctx.t('house.neglected'));
+    // Перерабатывающая (GDD §3.9.9): что погубила на клетке и как загрязняет округу.
+    const harm = b.status === 'site' ? null : await houseService.harmOf(database, b);
+    if (harm?.spoiled.length) lines.push(ctx.t('building.spoiled', { list: harm.spoiled.map((k) => ctx.t(`item.${k}`)).join(', ') }));
+    if (harm) lines.push(ctx.t(harm.active ? 'building.pollution' : 'building.pollution_off', { radius: harm.radius, share: harm.share, monster: ctx.t(`monster.${harm.monster}`) }));
     // Свою постройку грабят прямо сейчас — кто и сколько ещё (GDD §6.3.3).
     if (mine) for (const x of (await intruderService.raidersOf(database, [b.id])).get(Number(b.id)) || []) lines.push(raiderLine(ctx, x, now));
     // Содержание и ремонт (GDD §3.9.5): слаймы сдают нужное из сумки на клетке постройки.
@@ -470,7 +474,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const types = new Set(all.map((i) => i.type_key)).size;
     const only = houseService.storageOnly(st);
     const lines = [only
-      ? ctx.t('house.extract_storage_title', { kind: ctx.t(`building.${st.kind}`), item: ctx.t(`item.${only}`) })
+      ? ctx.t('house.extract_storage_title', { kind: ctx.t(`building.${st.kind}`), item: only.map((k) => ctx.t(`item.${k}`)).join(', ') })
       : ctx.t(st.kind === 'hut' ? 'house.hut_storage_title' : st.kind === 'manor' ? 'house.manor_storage_title' : 'house.storage_title', { n: types, max: await houseService.storageSlots(database, st) })];
     const kb = new InlineKeyboard();
     await slimeSwitcher(database, kb, ctx, slime, `h:st:${st.id}`, new Date(), near);
@@ -509,8 +513,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     await ctx.answerCallbackQuery();
     const st = await houseService.storageHere(database, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
     if (!st) return showStorage(ctx, slime, ctx.match[1] ? Number(ctx.match[1]) : null);
-    const only = houseService.storageOnly(st); // склад добывающей постройки — только свой ресурс
-    const all = sortedItems(ctx, (await items.listInventory(database, slime.id)).filter((it) => !only || it.type_key === only));
+    const only = houseService.storageOnly(st); // склад добывающей и перерабатывающей постройки — только свои виды
+    const all = sortedItems(ctx, (await items.listInventory(database, slime.id)).filter((it) => !only || only.includes(it.type_key)));
     const { page, cat: asked } = parseTail(ctx.match[2]);
     const cat = liveCat(all, asked);
     const inv = ofCat(all, cat);

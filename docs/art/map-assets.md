@@ -202,6 +202,8 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 |---|---|---|---|
 | `meadow_wasp` | Луговая оса | луг | a plump fuzzy amber-and-brown striped wasp with big angry eyes, small mandibles, short translucent wings raised, striped abdomen curled under the body with an oversized curved stinger at its tip, hovering just above the ground |
 | `field_mouse` | Полевая мышь | поле | a stocky sandy-brown field mouse reared up on hind legs, huge round ears, sharp front teeth, gripping a wheat ear like a spear |
+| `soot_imp` | Копотник | загрязнение возле плавильни (GDD §3.9.9) | a small round imp made of billowing dark soot and smoke, glowing orange ember eyes and a wide mischievous toothy grin, stubby clawed arms, little curled smoke horns, a few glowing embers in its body |
+| `mudling` | Грязевик | загрязнение возле гончарной (GDD §3.9.9) | a squat blob-like creature of wet brown mud, dripping sides, two pale pebble eyes under a heavy angry mud brow, a wide gap-toothed mouth, thick stubby mud arms, a broken terracotta pot stuck on its head like a helmet, a few grass blades and pebbles in its body |
 
 ### Самоиграйка (1)
 Безобидный «монстр» для занятий Задиры и Менестреля (GDD §3.5.7): на охоте не встречается
@@ -284,6 +286,8 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `flax_plot` | Льняная делянка | a small plot of blue-flowered flax in rows with a wattle fence and sheaves of flax drying on a frame |
 | `stubble` | Жнивьё | a small field of golden wild grain partly harvested, sheaves stacked in a stook, a scarecrow and a sickle |
 | `hunting_lodge` | Охотничий домик | a small timber hunting lodge with wooden antlers over the door, a lookout ladder and a drying rack with hides |
+| `smelter` | Плавильня (GDD §3.9.9) | a small copper smelter: a stout round stone-and-clay furnace with a glowing orange mouth and a tall sooty chimney puffing a small dark smoke cloud, an open timber shed roof beside it, a heap of green-orange copper ore, a stack of split logs and a neat pile of shiny copper ingots; scorched bare ground |
+| `potter_workshop` | Гончарная (GDD §3.9.9) | a small potter's workshop: a cosy clay-plastered hut with a wide thatched roof and an open front, a big potter's wheel with a half-made pot, a low beehive-shaped clay kiln, shelves with terracotta and blue-glazed pots, a heap of wet clay, a small stack of split logs, muddy puddles |
 
 Добывающие постройки (GDD §3.9.4) и их стройки сгенерированы 2026-12-14 в ChatGPT по этим промптам; в начало
 промпта добавлено «Generate an image with a real transparent background (PNG alpha, not a drawn checkerboard)» —
@@ -307,7 +311,7 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 
 `ruined` и `cancelled` не рисуются.
 
-### Руины — `buildings/ruins/<key>.png` (29)
+### Руины — `buildings/ruins/<key>.png` (31)
 
 Заброшенная постройка (`abandoned`, данж §3.9.5) рисуется руинами **своего** здания: у каждого вида из
 `BUILDINGS` своя картинка, у ратуши — по размеру (`town_hall`, `town_hall_town/city/capital`). Нет файла —
@@ -320,7 +324,7 @@ ivy and weeds; no slimes, no lit lamps, no smoke.» + ОБЪЕКТ (для ры�
 детали разрухи). Сплошной чёрный или белый фон, если ChatGPT его всё же отдал, вырезается заливкой от краёв
 по цвету углов (с мягким краем).
 
-### Стройки — `buildings/site/<key>.png` (26)
+### Стройки — `buildings/site/<key>.png` (28)
 
 У каждой постройки свой недострой: узнаваемый каркас здания, леса и кучи материалов из его
 стоимости. Улучшения ратуши (`town_hall_town/city/capital`) строятся на клетке готовой ратуши —
@@ -342,6 +346,8 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 | `quest_board` | a wooden notice board under construction: two wooden posts with a half-built shingled little roof, the blank board leaning against a post, a small pile of planks and a few stones |
 | `library` | a small stone library under construction: half-built stone walls with empty arched window frames, a dome frame of bare wooden ribs, scaffolding, piles of logs, stone blocks and rolls of linen cloth |
 | `town_hall` | a modest timber village hall under construction: timber frame with an unfinished bell turret without the bell, scaffolding, piles of logs, stone blocks and a small open chest of copper coins |
+| `smelter` | a small copper smelter under construction: a half-built round stone-and-clay furnace without a chimney, wooden scaffolding, a bare timber shed frame, piles of stone blocks, clay bricks and logs |
+| `potter_workshop` | a small potter's workshop under construction: half-plastered walls over a bare timber frame, only the first bundles of thatch on the roof, an unfinished kiln, a potter's wheel without a pot, piles of clay, logs and stones |
 | `hut` | a small grass hut under construction: a dome frame of bent sticks with only a few bundles of dry grass tied on, loose piles of cut grass and green herbs nearby, an empty woven basket |
 | `forestry` | a small log forester's lodge at the edge of a grove under construction: bare timber frame, scaffolding, piles of logs and stones |
 | `quarry` | a small open stone quarry cut into a hillside under construction: bare timber frame, scaffolding, piles of logs and stones |

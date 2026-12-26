@@ -8,7 +8,9 @@
 // station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
 // ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
 // upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
-// Решение владельца 2026-12-14 (GDD §3.9.4): закладываются только усадьба, шалаш и добывающие —
+// process — переработка (GDD §3.9.9): inputs → output на складе постройки; pollution — загрязнение вокруг
+// (monster — кто выходит вместо дичи).
+// Решение владельца 2026-12-14 (GDD §3.9.4): закладываются усадьба, шалаш, добывающие и перерабатывающие —
 // остальные перерабатываются; построенные и начатые работают и достраиваются как раньше.
 const BUILDINGS = Object.freeze({
   // Усадьба (GDD §3.9, решение 2026-12-08): занимает землю; в ней же ночлег рода на 4 места
@@ -34,6 +36,16 @@ const BUILDINGS = Object.freeze({
   // Шалаш (GDD §3.9.4): на ничьей или своей земле, на землю не претендует (claimless); тайник и ночлег.
   hut:        { cost: { herbs: 30 }, builder: 0, durability: 100, claimless: true, ownerOnly: true,
                 storage: { slots: 10 }, shelter: { capacity: 2, restBonus: 0.1, sleepPerHour: 25 } },
+  // Перерабатывающие постройки (GDD §3.9.9, решение владельца 2026-12-26): на любой клетке своей земли,
+  // губят один ресурс клетки и загрязняют округу. Склад — только сырьё и продукция.
+  smelter:    { cost: { stone: 40, clay: 30, wood: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                storage: { slots: 3, only: ['wood', 'copper_ore', 'copper_ingot'] },
+                process: { inputs: { copper_ore: 2, wood: 1 }, output: 'copper_ingot' },
+                pollution: { monster: 'soot_imp', radius: 1, share: 0.25 } },
+  potter_workshop: { cost: { clay: 40, wood: 30, stone: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                storage: { slots: 3, only: ['wood', 'clay', 'ceramics'] },
+                process: { inputs: { clay: 2, wood: 1 }, output: 'ceramics' },
+                pollution: { monster: 'mudling', radius: 1, share: 0.25 } },
   ...extractionBuildings(),
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true, disabled: true },
@@ -69,6 +81,9 @@ function extractionBuildings() {
 const EXTRACTION_OF = Object.freeze(Object.fromEntries(
   Object.entries(BUILDINGS).filter(([, d]) => d.extract).map(([kind, d]) => [d.extract.resource, kind])
 ));
+
+/** Перерабатывающие постройки (GDD §3.9.9). */
+const PROCESSING_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].process));
 
 // Квесты (GDD §6.5; техдизайн слоя 8, §3).
 const QUESTS = Object.freeze({
@@ -129,4 +144,4 @@ const LAND = Object.freeze({
 // helpNotifyHours — хозяину чужой стройки: «тебе помогли» не чаще раза в N ч на пару стройка + помощник (GDD §3.9.2).
 const CONSTRUCTION = Object.freeze({ minutes: 10, baseUnits: 5, unitsPerPractice: 1 / 20, helpNotifyHours: 6 });
 
-module.exports = { BUILDINGS, EXTRACTION_OF, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, DEMOLISH, FARMING, MARKET, QUESTS };
+module.exports = { BUILDINGS, EXTRACTION_OF, PROCESSING_KINDS, LAND, CONSTRUCTION, REST, TAVERN, UPKEEP, DEMOLISH, FARMING, MARKET, QUESTS };

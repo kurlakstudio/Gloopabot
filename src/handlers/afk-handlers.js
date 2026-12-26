@@ -105,7 +105,7 @@ function registerAfkHandlers(bot, { database, afk, showSection, currentSlime }) 
   /** Что собирать в «Собирать»: ресурс клетки слайма, сначала по освоенному навыку; иначе ягоды. */
   async function forageResource(slime, mastered) {
     const cell = await world.getCellInfo(database, slime.q, slime.r);
-    const here = cell ? gatheringSim.gatherablesAt(cell.terrain, { town: cell.is_town }) : [];
+    const here = cell ? gatheringSim.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled }) : [];
     return here.find((r) => mastered.has(GATHERABLES[r].skill)) || here[0] || 'berries';
   }
 

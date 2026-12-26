@@ -173,7 +173,7 @@ function createCombatService({ database, clock, rng = null }) {
     }
     // Задира в самоиграйке (GDD §3.5.7): вместо зверя — пень.
     const stumpy = slime.autoplay_since && slime.temperament === 'brawler' && rngFor().next() < TEMPERAMENTS.brawler.stumpChance;
-    const monster = stumpy ? 'stump' : combat.pickMonster(rngFor(), pool);
+    const monster = stumpy ? 'stump' : combat.pickMonster(rngFor(), pool, cell.pollution);
     if (stumpy) await journal(db, slime, 'autoplay.stump', {});
     const started = await beginFight(db, slime, { monster, monsterHp: MONSTERS[monster].hp, afk, tactic, now });
     return { ...started, ...(sneaked ? { sneaked } : {}) };

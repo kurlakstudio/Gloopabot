@@ -8,6 +8,7 @@
 const hex = require('../sim/hex');
 const { slimeAsset, slimeRelation } = require('../sim/relation');
 const worldSim = require('../sim/world');
+const gathering = require('../sim/gathering');
 const combatSim = require('../sim/combat');
 const { TERRAINS } = require('../constants/terrain');
 const { GATHERABLES } = require('../constants/gathering');
@@ -330,14 +331,16 @@ function buildMapScene(input) {
     // В городе (клетка действующей ратуши, GDD §3.9.4) зверей нет.
     const kinds = combatSim.monstersAt({
       terrain: t.terrain, isStarterZone: !!t._cell.is_starter_zone, regionKey: t._cell.region_key, now,
-      town: !!t._cell.is_town
+      town: !!t._cell.is_town, pollution: t._cell.pollution
     });
     if (!kinds.length) continue;
     const rare = kinds.filter((k) => MONSTERS[k]?.rarity != null);
-    const common = kinds.filter((k) => !rare.includes(k));
+    const dirty = kinds.filter(combatSim.isPollution); // загрязнение (GDD §3.9.9) — рядом с обычным зверем
+    const common = kinds.filter((k) => !rare.includes(k) && !dirty.includes(k));
     const shown = [];
     if (common.length) shown.push(common[cellHash(t.q, t.r, 1) % common.length]);
     if (rare.length) shown.push(rare[cellHash(t.q, t.r, 2) % rare.length]);
+    shown.push(...dirty);
     // Дичь — тоже запас территории (GDD §3.6.1): плашка под монстром, как у ресурсов, и тот же
     // уровень, что в строке «Запасы территории» (нет записи — полный запас).
     const territory = t.territoryId != null ? territories[t.territoryId] : null;
@@ -348,7 +351,7 @@ function buildMapScene(input) {
     for (const kind of shown) {
       place(t, slots, {
         type: 'monster', asset: `monsters/${kind}`, size: OBJECT_SIZE.monster,
-        ...(rare.includes(kind) ? { rare: true } : {}), ...(reserve ? { reserve } : {})
+        ...(rare.includes(kind) ? { rare: true } : {}), ...(reserve && !dirty.includes(kind) ? { reserve } : {})
       });
     }
   }
@@ -384,7 +387,7 @@ function buildMapScene(input) {
   for (const t of tiles) {
     const territory = t.territoryId != null ? territories[t.territoryId] : null;
     if (!territory || t._cell.is_town || t.fog) continue;   // в городе сбора нет (GDD §3.9.4); в тумане запас не виден
-    const list = Object.keys(GATHERABLES).filter((res) => GATHERABLES[res].terrains.includes(t.terrain));
+    const list = gathering.gatherablesAt(t.terrain, { spoiled: t._cell.spoiled });
     const icons = list.map((res) => ({ resource: res, level: reserveLevelOf(res, territory, fx) })).filter((i) => i.level);
     const step = OBJECT_SIZE.resource + 4;
     icons.forEach((icon, i) => {

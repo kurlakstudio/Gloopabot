@@ -19,6 +19,9 @@ const JOB_POSTS = Object.freeze({
   quest_board: { post: 'scribe', skill: 'questing', minPractice: 0 },
   library:     { post: 'librarian', skill: 'scholarship', minPractice: 25, perk: 'literacy' },
   town_hall:   { post: 'mayor', skill: null, minPractice: 0 },
+  // Перерабатывающие (GDD §3.9.9): раз в час — попытка переработать сырьё со склада постройки.
+  smelter:     { post: 'founder', skill: 'smithing', minPractice: 0, process: true },
+  potter_workshop: { post: 'potter', skill: 'pottery', minPractice: 0, process: true },
   // Добывающие постройки (GDD §3.9.4): раз в час — шанс добыть единицу на склад постройки.
   forestry:       { post: 'woodcutter', skill: 'woodcutting', minPractice: 0, extract: true },
   quarry:         { post: 'stonecutter', skill: 'mining', minPractice: 0, extract: true },

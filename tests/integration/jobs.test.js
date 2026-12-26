@@ -418,7 +418,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
       while ((await jobsRepo.getJob(database, job.id)).order_recipe !== 'copper_pick') await bot.sendCallback(ctx, `j:or:${job.id}`);
       expect((await jobsRepo.getJob(database, job.id)).order_left).toBe(5);
       expect(ctx.out.edits.at(-1).text).toContain('ещё 5 шт.');
-      await putIn(store, 'copper_ore', 12);
+      await putIn(store, 'copper_ingot', 6);
       await putIn(store, 'wood', 3);
       await activity.startShift(w.id);
       await runFor(JOBS.shiftMinutes);

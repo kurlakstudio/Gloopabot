@@ -170,7 +170,7 @@ describeDb('слой 9c: наука страны (PostgreSQL)', () => {
     await database.query("DELETE FROM buildings WHERE territory_id = $1 AND kind IN ('storage', 'tavern')", [target]);
 
     // Медное литьё: рецепт медного меча закрыт без знания.
-    await items.addToInventory(database, S.slime.id, { typeKey: 'copper_ore', quantity: 8 }); // меч — 4 медной (олова нет)
+    await items.addToInventory(database, S.slime.id, { typeKey: 'copper_ingot', quantity: 4 }); // меч — 2 медных слитка
     await expect(activity.startCraft(S.slime.id, 'copper_sword')).rejects.toMatchObject({ code: 'need_knowledge' });
     await grant(S.houseId, 'copper_casting');
     // Мастерство страны владельца кузницы — +2 к качеству.

@@ -46,7 +46,7 @@ function inspirationOf(slime, now) {
 
 /** Что собирать в заготовке «Собирать»: ресурс клетки, сначала по освоенному навыку; иначе ягоды. */
 function forageResource(cell, mastered) {
-  const here = cell ? gatheringSim.gatherablesAt(cell.terrain, { town: cell.is_town }) : [];
+  const here = cell ? gatheringSim.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled }) : [];
   return here.find((r) => mastered.has(GATHERABLES[r].skill)) || here[0] || 'berries';
 }
 

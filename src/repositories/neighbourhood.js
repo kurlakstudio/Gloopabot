@@ -5,6 +5,7 @@
 
 const hex = require('../sim/hex');
 const reserves = require('./reserves');
+const { pollutionSql } = require('./pollution');
 
 function within(center, radius) {
   return (row) => hex.distance(center, row) <= radius;
@@ -15,10 +16,10 @@ function box(prefix = '') {
   return `${prefix}q BETWEEN $1::int - $3::int AND $1::int + $3::int AND ${prefix}r BETWEEN $2::int - $3::int AND $2::int + $3::int`;
 }
 
-/** Клетки с территорией, стартовой зоной и регионом. */
+/** Клетки с территорией, стартовой зоной и регионом; spoiled и pollution — следы переработки (GDD §3.9.9). */
 async function listCellsAround(db, q, r, radius) {
   const { rows } = await db.query(
-    `SELECT c.q, c.r, c.terrain, c.territory_id,
+    `SELECT c.q, c.r, c.terrain, c.territory_id, c.spoiled, ${pollutionSql('c')} AS pollution,
             t.name_ru AS territory_ru, t.name_en AS territory_en, t.is_starter_zone,
             g.key AS region_key,
             EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.kind = 'town_hall'

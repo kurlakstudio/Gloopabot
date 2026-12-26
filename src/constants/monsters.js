@@ -47,6 +47,10 @@ const MONSTERS = Object.freeze({
     where: { terrains: ['hill', 'foothill'], outsideStarter: true },
     loot: [{ item: 'coin_copper', min: 3, max: 8 }]
   },
+  // Монстры загрязнения (GDD §3.9.9) — вместо дичи возле перерабатывающих построек: копотник — у плавильни,
+  // грязевик — у гончарной. Без добычи; where пуст: это не дичь — запас и счёт побед не трогает.
+  soot_imp: { hp: 30, damage: 5, armor: 1, habit: 'ranged', pollution: true, where: { terrains: [] }, loot: [] },
+  mudling:  { hp: 40, damage: 4, armor: 2, habit: 'block', pollution: true, where: { terrains: [] }, loot: [] },
   ...raidMonsters(),
   // Страж руин (слой 9d-2): живёт в данже на месте заброшенных построек; здоровье — общее.
   ruin_guardian: { hp: 0, raid: true, damage: 8, armor: 3, habit: 'melee', where: { terrains: [] }, loot: [] },

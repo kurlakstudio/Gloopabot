@@ -63,7 +63,7 @@ function reserveOf(resource, amount, max) {
  * настоящие для этого слайма, slow — почему дольше (GDD §3.6.1).
  */
 async function resourcesOf(db, cell, slime, now) {
-  const keys = gathering.gatherablesAt(cell.terrain, { town: cell.is_town });
+  const keys = gathering.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled });
   if (!keys.length) return [];
   const fx = worldSim.effectsAt(now);
   const known = cell.territory_id ? Object.fromEntries((await reserves.listReserves(db, cell.territory_id)).map((r) => [r.resource, r])) : {};
@@ -165,7 +165,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
   const [job, resources, shelter, gear, load, bosses] = await Promise.all([
     jobService.jobOf(db, slime.id), resourcesOf(db, cell, slime, now), shelterOf(db, slime, now), gearOf(db, slime.id), items.overloadOf(db, slime.id), bossesOf(db, cell)
   ]);
-  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, now });
+  const monsters = combatSim.monstersAt({ terrain: cell.terrain, isStarterZone: cell.is_starter_zone, regionKey: cell.region_key, town: cell.is_town, pollution: cell.pollution, now });
   const jobView = jobOf(job);
   if (jobView) jobView.here = Number(job.q) === Number(slime.q) && Number(job.r) === Number(slime.r);
   const sick = slime.sick_until && new Date(slime.sick_until) > now ? new Date(slime.sick_until).toISOString() : null;

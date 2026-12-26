@@ -196,7 +196,7 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     // Мастерская: 25 мин × 0.75 × 0.9.
     const smithy = await built('smithy', cells[3], O.houseId);
     s = await moveTo(O.slime, smithy);
-    await items.addToInventory(database, s.id, { typeKey: 'copper_ore', quantity: 4 });
+    await items.addToInventory(database, s.id, { typeKey: 'copper_ingot', quantity: 2 });
     await items.addToInventory(database, s.id, { typeKey: 'wood', quantity: 1 });
     await activity.startCraft(s.id, 'copper_pick');
     expect((await reload(s)).activity.minutes).toBeCloseTo(25 * 0.75 * 0.9);

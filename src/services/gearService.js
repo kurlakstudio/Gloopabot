@@ -45,7 +45,7 @@ async function lockForGear(db, slimeId) {
 /** Каким инструментом работают на клетке слайма (лесоруб в роще, рудокоп на холмах) — или null. */
 async function toolSkillHere(db, slime) {
   const cell = await world.getCellInfo(db, slime.q, slime.r);
-  const heavy = gathering.gatherablesAt(cell?.terrain, { town: cell?.is_town }).find((k) => GATHERABLES[k].heavy);
+  const heavy = gathering.gatherablesAt(cell?.terrain, { town: cell?.is_town, spoiled: cell?.spoiled }).find((k) => GATHERABLES[k].heavy);
   return heavy ? GATHERABLES[heavy].skill : null;
 }
 

@@ -6,7 +6,7 @@
 
 const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK, STAMINA } = require('../constants/needs');
-const { REST, MARKET, LAND, BUILDINGS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
+const { REST, MARKET, LAND, BUILDINGS, PROCESSING_KINDS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
 const { MONSTERS, COMBAT, DEATH, BOSS_ENCOUNTER, HUNT_SEARCH } = require('../constants/monsters');
 const { SCARCITY, RAID, GAME, RESERVE_BOOST, SEASONS, MIGRATIONS, MIGRATING_MONSTERS, MONSTER_MIGRATIONS } = require('../constants/world');
 const { NATURAL_QUALITY, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
@@ -67,7 +67,7 @@ const SECTIONS = Object.freeze({
     revive: DEATH.reviveMinutes, lost: pct(DEATH.lostResourcesShare), wear: pct(DEATH.gearWearShare), reviveHp: pct(DEATH.reviveHpShare)
   }),
   // Звери и кочевья (GDD §3.11.3, §8.5): где кто водится и по каким сезонам — из MONSTERS и MIGRATIONS.
-  beasts: (t) => ({ list: beastLines(t) }),
+  beasts: (t) => ({ list: beastLines(t), pollution: pollutionLines(t) }),
   bosses: (t) => ({
     chance: pct(BOSS_ENCOUNTER.chance), minChance: pct(BOSS_ENCOUNTER.minChance), reward: pct(RAID.rewardShare),
     packHp: RAID.bossHp.pack_leader, starter: RAID.starterScale,
@@ -205,6 +205,14 @@ function beastLines(t) {
     const loot = m.loot.map((l) => `${t(`item.${l.item}`)} ×${l.min === l.max ? l.min : `${l.min}–${l.max}`}`).join(', ');
     return t('guide.beast_line', { name: t(`monster.${key}`), terrains: w.terrains.map((x) => t(`terrain.${x}`)).join(', '), where, loot, when });
   }).join('\n');
+}
+
+/** Загрязнение (GDD §3.9.9): кто заменяет дичь у каждой перерабатывающей постройки. */
+function pollutionLines(t) {
+  return PROCESSING_KINDS.map((kind) => {
+    const p = BUILDINGS[kind].pollution;
+    return t('guide.pollution_line', { monster: t(`monster.${p.monster}`), kind: t(`building.${kind}`), radius: p.radius, share: pct(p.share) });
+  }).join('; ');
 }
 
 /** Постройки, которые пока не закладываются. */

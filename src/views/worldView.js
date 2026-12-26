@@ -118,8 +118,8 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
     }
     const town = Boolean(c.is_town);
     cell.town = town;
-    cell.resources = gathering.gatherablesAt(c.terrain, { town }).map((key) => ({ key, ...reserveInfo(key, info[c.territory_id], fx) }));
-    cell.monsters = combatSim.monstersAt({ terrain: c.terrain, isStarterZone: c.is_starter_zone, regionKey: c.region_key, town, now });
+    cell.resources = gathering.gatherablesAt(c.terrain, { town, spoiled: c.spoiled }).map((key) => ({ key, ...reserveInfo(key, info[c.territory_id], fx) }));
+    cell.monsters = combatSim.monstersAt({ terrain: c.terrain, isStarterZone: c.is_starter_zone, regionKey: c.region_key, town, pollution: c.pollution, now });
     return cell;
   });
 

@@ -120,11 +120,12 @@ async function holdingsOf(db, slime, now) {
 // ── Земля клетки ──────────────────────────────────────────────────────────────
 
 /** Виды построек, которые можно заложить здесь: своя земля — все обычные; клетка ратуши — кварталы. */
-function kindsFor({ quarters, terrain = null }) {
+function kindsFor({ quarters, terrain = null, spoiled = [] }) {
   const out = [];
   for (const [kind, def] of Object.entries(BUILDINGS)) {
     if (def.claims || def.upgradeOf || def.disabled || def.claimless) continue;
     if (!extractionSim.fitsTerrain(kind, terrain)) continue; // добывающая — только на своей местности (GDD §3.9.4)
+    if (spoiled.includes(def.extract?.resource)) continue; // ресурс клетки уничтожен (GDD §3.9.9)
     if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
     out.push({ kind, cost: def.cost, builder: def.builder });
   }
@@ -161,7 +162,7 @@ async function landOf(db, slime) {
     territoryId: Number(t.id), name: named(cell.territory_ru, cell.territory_en), starterZone: Boolean(cell.is_starter_zone), town: Boolean(cell.is_town),
     owner: info?.owner_house_id ? { houseId: Number(info.owner_house_id), name: info.house_name || null, own: mine, access: info.access, tollCoin: info.toll_coin, tollAmount: info.toll_amount, realm: info.realm_name || null, pkForbidden: Boolean(t.pk_forbidden) } : null,
     buildings, can,
-    kinds: can.building ? kindsFor({ quarters, terrain: cell.terrain }) : [],
+    kinds: can.building ? kindsFor({ quarters, terrain: cell.terrain, spoiled: cell.spoiled }) : [],
     quarters: quarters ? { used: quarters.used, max: quarters.max } : null,
     // Куда идти к выходу — как bearing у бота: сосед — направление, дальше — сектор.
     exit: exit ? { ...place(exit), steps: hex.distance(slime, exit), dir: hex.distance(slime, exit) === 1 ? hex.directionTo(slime, exit) : sectorOf(slime, exit) } : null,
@@ -184,8 +185,8 @@ async function storageOf(db, slime, b, mine) {
   return {
     content, types: new Set(content.map((i) => i.typeKey)).size, max: await houseService.storageSlots(db, b), usable,
     accepts: houseService.storageOnly(b) ? null : houseService.ACCEPT_KINDS.map((typeKey) => ({ typeKey, accept: houseService.storageAccepts(b, typeKey) })),
-    only: houseService.storageOnly(b), // склад добывающей постройки — только свой ресурс (GDD §3.9.4)
-    inventory: usable ? (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && (!houseService.storageOnly(b) || i.type_key === houseService.storageOnly(b))).map(stackOf) : []
+    only: houseService.storageOnly(b), // склад добывающей и перерабатывающей постройки — только свои виды (GDD §3.9.4, §3.9.9)
+    inventory: usable ? (await items.listInventory(db, slime.id)).filter((i) => !i.equipped_slot && houseService.storageFits(b, i.type_key)).map(stackOf) : []
   };
 }
 
@@ -337,6 +338,7 @@ async function buildingModel(db, slime, buildingId, { now = new Date(), unlocked
     territory: { id: Number(b.territory_id), name: named(t?.name_ru, t?.name_en) },
     durability: b.status === 'site' ? null : { value: Number(b.durability ?? def.durability) || 0, max: def.durability || 0 },
     upkeep: def.upkeep || null,
+    harm: b.status === 'site' ? null : await houseService.harmOf(db, b), // вред переработки (GDD §3.9.9)
     hutUntil: b.kind === 'hut' && b.completed_at ? new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000).toISOString() : null,
     shelter: b.status === 'site' ? null : await shelterOf(db, slime, b, mine, now),
     storage: await storageOf(db, slime, b, mine),

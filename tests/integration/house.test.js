@@ -151,7 +151,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     // Кузница вместо ткацкой на той же клетке.
     await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [B.weaving.id]);
     B.smithy = await built('smithy', cells[2], owner.house_id);
-    await give(owner, 'copper_ore', 4);
+    await give(owner, 'copper_ingot', 2);
     await give(owner, 'wood', 1);
     await activity.startCraft(owner.id, 'copper_pick');
     expect((await players.getSlime(database, owner.id)).activity.minutes).toBeCloseTo(25 * 0.75);

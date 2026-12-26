@@ -458,6 +458,7 @@ export interface BuildingView {
   id: number; kind: string; name: string | null; nameMax: number; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
   territory: { id: number; name: Named };
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
+  harm: { spoiled: string[]; radius: number; share: number; monster: string; active: boolean } | null;
   shelter: { occupants: number; capacity: number; home: boolean; residents: Resident[]; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
   storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[]; accepts: { typeKey: string; accept: boolean }[] | null } | null;
   site: { pct: number; builder: number; need: { type: string; used: number; stock: number; total: number; have: number }[] } | null;

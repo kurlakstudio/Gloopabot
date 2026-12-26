@@ -5,9 +5,20 @@
 const { MONSTERS, COMBAT } = require('../constants/monsters');
 const worldSim = require('./world');
 
-/** Монстры, которые водятся на клетке. */
-/** Монстры клетки; now — для миграций дичи по сезону (GDD §3.11.3). */
-function monstersAt({ terrain, isStarterZone, regionKey, now = null, town = false }) {
+/** Монстр загрязнения (GDD §3.9.9), а не дичь. */
+const isPollution = (monster) => Boolean(MONSTERS[monster]?.pollution);
+
+/**
+ * Монстры клетки; now — для миграций дичи по сезону (GDD §3.11.3). pollution — { монстр: доля }:
+ * там, где есть дичь, к ней добавляются монстры загрязнения (GDD §3.9.9) — для показа и «есть ли охота».
+ */
+function monstersAt({ pollution = null, ...cell }) {
+  const pool = gameAt(cell);
+  return pool.length && pollution ? [...pool, ...Object.keys(pollution).sort()] : pool;
+}
+
+/** Дичь клетки (без загрязнения). */
+function gameAt({ terrain, isStarterZone, regionKey, now = null, town = false }) {
   if (town) return []; // в городе (клетка ратуши) зверей нет
   const fx = now ? worldSim.effectsAt(now) : null;
   return Object.keys(MONSTERS).filter((k) => {
@@ -83,8 +94,19 @@ function tryFlee(rng, practice = 0) {
   return rng.next() < fleeChance(practice);
 }
 
-/** Встреча на охоте: случайный монстр по весу редкости (монетный голем — редкий). */
-function pickMonster(rng, pool) {
+/**
+ * Встреча на охоте: случайный монстр по весу редкости (монетный голем — редкий). pollution —
+ * { монстр: доля встреч вместо дичи } (GDD §3.9.9); вместе не больше 100 %, лишнее — поровну от долей.
+ */
+function pickMonster(rng, pool, pollution = null) {
+  const dirt = Object.entries(pollution || {}).sort(([a], [b]) => (a < b ? -1 : 1));
+  if (dirt.length) {
+    let roll = rng.next() * Math.max(1, dirt.reduce((s, [, share]) => s + share, 0));
+    for (const [monster, share] of dirt) {
+      if (roll < share) return monster;
+      roll -= share;
+    }
+  }
   const total = pool.reduce((s, k) => s + (MONSTERS[k].rarity ?? 1), 0);
   let x = rng.next() * total;
   for (const k of pool) {
@@ -102,4 +124,4 @@ function rollLoot(rng, monsterKey, table = MONSTERS[monsterKey].loot) {
   }));
 }
 
-module.exports = { pickMonster, monstersAt, matchupMultiplier, monsterAction, affordableAction, isTired, staminaSpent, resolveRound, tryFlee, fleeChance, rollLoot };
+module.exports = { isPollution, pickMonster, monstersAt, gameAt, matchupMultiplier, monsterAction, affordableAction, isTired, staminaSpent, resolveRound, tryFlee, fleeChance, rollLoot };

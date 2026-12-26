@@ -477,13 +477,13 @@ async function setOrder(db, owner, jobId, { recipe, count }, now = new Date()) {
  * шалаш → добывающие. typeKey — только те, что примут этот вид (добывающая — свой ресурс).
  */
 async function houseStorages(db, houseId, territoryId, typeKey = null) {
-  const { STORAGE_KINDS, storageOnly } = require('./houseService');
+  const { STORAGE_KINDS, storageFits } = require('./houseService');
   const { rows } = await db.query(
     `SELECT id, kind FROM buildings WHERE house_id = $1 AND kind = ANY($3::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
       ORDER BY (territory_id = $2) DESC, kind = 'storage' DESC, kind = 'manor' DESC, kind = 'hut' DESC, id`,
     [houseId, territoryId, STORAGE_KINDS]
   );
-  return rows.filter((b) => !typeKey || !storageOnly(b) || storageOnly(b) === typeKey).map((r) => r.id);
+  return rows.filter((b) => !typeKey || storageFits(b, typeKey)).map((r) => r.id);
 }
 
 /** Сколько предметов типа на складах рода. */

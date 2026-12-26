@@ -24,7 +24,7 @@ const DAY = 24 * 60 * 60 * 1000;
 class LandError extends Error {
   constructor(code, details = {}) {
     super(code);
-    this.code = code; // starter_zone | owned | not_owner | wrong_terrain | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | nothing_to_restore | dead
+    this.code = code; // starter_zone | owned | not_owner | wrong_terrain | spoiled | cell_taken | limit | has_hall | dungeon | hut_owned | hut_here | hut_limit | already_site | not_site | not_here | nothing_needed | nothing_to_restore | dead
     this.details = details;
   }
 }
@@ -36,8 +36,8 @@ function names(t) {
 /** Можно ли ставить вид в квартал города (без усадьбы, ратуши, шалаша, фермы и выключенных). */
 function quarterKind(kind) {
   const def = BUILDINGS[kind];
-  // Добывающим постройкам нужна своя местность (GDD §3.9.4) — в кварталы города они не встают.
-  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !def.extract && !QUARTERS.excluded.includes(kind);
+  // Добывающим нужна своя местность (GDD §3.9.4), перерабатывающие губят клетку (§3.9.9) — в кварталы города они не встают.
+  return Boolean(def) && !def.claims && !def.townHall && !def.claimless && !def.upgradeOf && !def.disabled && !def.extract && !def.process && !QUARTERS.excluded.includes(kind);
 }
 
 /** Кварталы ратуши: постройки в них, сколько занято и сколько положено по размеру поселения. */
@@ -89,6 +89,8 @@ async function siteCheck(db, slime, kind, at = { q: slime.q, r: slime.r }, { loc
     if (t.owner_house_id !== slime.house_id) throw new LandError('not_owner');
     // Добывающая постройка — только на клетке своей местности (GDD §3.9.4).
     if (!extractionSim.fitsTerrain(kind, cell.terrain)) throw new LandError('wrong_terrain', { terrains: extractionSim.terrainsFor(kind) });
+    // Ресурс клетки уничтожен переработкой (GDD §3.9.9) — добывать здесь его нечем.
+    if (cell.spoiled?.includes(BUILDINGS[kind].extract?.resource)) throw new LandError('spoiled');
     // Ратуша (слой 9d): одна на территорию, в лимит не входит и снимает его.
     const hall = buildings.find((b) => b.kind === 'town_hall' && !b.upgrade_of);
     if (BUILDINGS[kind].townHall && hall) throw new LandError('has_hall');
@@ -225,6 +227,8 @@ async function completeBuilding(db, building, now) {
   await land.setStatus(db, building.id, 'active', { completedAt: now, durability: def.durability });
   // Добывающая постройка: запас её ресурса на территории — сразу ×2 (GDD §3.9.4).
   if (def.extract) await require('../repositories/reserves').lockReserve(db, building.territory_id, def.extract.resource);
+  // Перерабатывающая (GDD §3.9.9): губит случайный ресурс своей клетки.
+  const spoiled = def.process ? await require('./worldService').spoilBy(db, building) : null;
   const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });
   const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
   // Построил на захваченной земле — срок закрепления выполнен (слой 9b).
@@ -246,7 +250,8 @@ async function completeBuilding(db, building, now) {
   await events.enqueueMessage(db, {
     chatId: house.user_id,
     payload: {
-      key: 'build.done', localized: names(t), keys: { kind: `building.${building.kind}` }, params: {},
+      key: spoiled ? 'build.done_spoiled' : 'build.done', localized: names(t),
+      keys: { kind: `building.${building.kind}`, ...(spoiled ? { resource: `item.${spoiled}` } : {}) }, params: {},
       // Шутка о готовом здании — своя у каждого (journal.build_complete_<здание>, без имени слайма).
       joke: { key: `journal.build_complete_${require('../sim/digest').buildJokeKind(building.kind)}`, i: Math.floor(Math.random() * 1e6) }
     }

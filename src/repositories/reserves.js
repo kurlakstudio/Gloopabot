@@ -5,13 +5,19 @@
 const worldSim = require('../sim/world');
 const { EXTRACTION_OF } = require('../constants/buildings');
 
-/** Число клеток каждого ландшафта на территории. */
+/** Число клеток каждого ландшафта на территории; spoiled — { ресурс: клеток, где он уничтожен } (GDD §3.9.9). */
 async function terrainCounts(db, territoryId) {
   const { rows } = await db.query(
     'SELECT terrain, count(*)::int AS n FROM cells WHERE territory_id = $1 GROUP BY terrain',
     [territoryId]
   );
-  return Object.fromEntries(rows.map((r) => [r.terrain, r.n]));
+  const counts = Object.fromEntries(rows.map((r) => [r.terrain, r.n]));
+  const { rows: spoiled } = await db.query(
+    'SELECT s.resource, count(*)::int AS n FROM cells c CROSS JOIN LATERAL unnest(c.spoiled) AS s(resource) WHERE c.territory_id = $1 GROUP BY s.resource',
+    [territoryId]
+  );
+  if (spoiled?.length) counts.spoiled = Object.fromEntries(spoiled.map((r) => [r.resource, r.n]));
+  return counts;
 }
 
 /** Стоит ли на территории действующая добывающая постройка ресурса (запас ×2, GDD §3.9.4). */
@@ -50,6 +56,22 @@ async function lockReserve(db, territoryId, resource) {
   const amount = worldSim.resyncReserve(Number(r.amount), Number(r.max), max);
   await db.query('UPDATE territory_reserves SET amount = $3, max = $4 WHERE territory_id = $1 AND resource = $2', [territoryId, resource, amount, max]);
   return { ...r, amount, max };
+}
+
+/**
+ * Уничтожить ресурс на клетке навсегда (GDD §3.9.9): запас территории меньше на норму клетки,
+ * остаток обрезается. Это была последняя клетка ресурса — запаса у территории больше нет.
+ */
+async function spoilCell(db, { territoryId, q, r, resource }) {
+  const before = await lockReserve(db, territoryId, resource); // строка запаса — под замком до правки клетки
+  await db.query('UPDATE cells SET spoiled = array_append(spoiled, $3) WHERE q = $1 AND r = $2 AND NOT ($3 = ANY(spoiled))', [q, r, resource]);
+  if (!before) return;
+  const max = worldSim.reserveMax(resource, await terrainCounts(db, territoryId), await boosted(db, territoryId, resource));
+  if (!max) {
+    await db.query('DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = $2', [territoryId, resource]);
+    return;
+  }
+  await db.query('UPDATE territory_reserves SET amount = LEAST(amount, $3), max = $3 WHERE territory_id = $1 AND resource = $2', [territoryId, resource, max]);
 }
 
 /** Запасы территории без блокировки: [{resource, amount, max}] (только тронутые добычей). */
@@ -131,5 +153,5 @@ async function takeKills(db, territoryId) {
 
 module.exports = {
   countKill, takeKills,
-  terrainCounts, boosted, lockReserve, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
+  terrainCounts, boosted, lockReserve, spoilCell, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
 };

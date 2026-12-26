@@ -9,6 +9,7 @@ const events = require('../repositories/events');
 const reserves = require('../repositories/reserves');
 const worldSim = require('../sim/world');
 const gathering = require('../sim/gathering');
+const processing = require('../sim/processing');
 const equipment = require('../sim/equipment');
 const { createRng } = require('../sim/rng');
 const worldFeed = require('./worldFeedService');
@@ -29,6 +30,17 @@ async function gatherBlocker(db, cell, resource, now) {
   if (!cell.territory_id) return null;
   const r = await reserves.lockReserve(db, cell.territory_id, resource);
   return r && r.amount <= 0 ? 'depleted' : null;
+}
+
+/**
+ * Перерабатывающая постройка готова (GDD §3.9.9): навсегда губит один случайный ресурс своей клетки.
+ * @returns {string|null} что погубила; null — губить нечего
+ */
+async function spoilBy(db, building, random = Math.random) {
+  const { rows: [cell] } = await db.query('SELECT terrain, spoiled FROM cells WHERE q = $1 AND r = $2', [building.q, building.r]);
+  const resource = cell ? processing.pickSpoiled(random, cell.terrain, cell.spoiled) : null;
+  if (resource) await reserves.spoilCell(db, { territoryId: building.territory_id, q: building.q, r: building.r, resource });
+  return resource;
 }
 
 /** Разбудить босса истощённого ресурса; у дичи — по тому, кого здесь били чаще. boss = null — уже жив. */
@@ -73,8 +85,9 @@ async function defeatBoss(db, boss, now, rng = createRng((now.getTime() ^ Number
   // Максимум — с учётом добывающей постройки, появившейся, пока запас был истощён (GDD §3.9.4).
   await reserves.lockReserve(db, boss.territory_id, boss.resource);
   const { rows } = await db.query(
-    `SELECT tr.max, t.name_ru, t.name_en FROM territory_reserves tr JOIN territories t ON t.id = tr.territory_id
-      WHERE tr.territory_id = $1 AND tr.resource = $2`,
+    // Запаса может уже не быть: последнюю клетку ресурса погубила переработка (GDD §3.9.9).
+    `SELECT tr.max, t.name_ru, t.name_en FROM territories t LEFT JOIN territory_reserves tr ON tr.territory_id = t.id AND tr.resource = $2
+      WHERE t.id = $1`,
     [boss.territory_id, boss.resource]
   );
   const max = rows[0]?.max || 0;
@@ -171,5 +184,5 @@ async function handleSeasonEvent(db, event, now) {
 }
 
 module.exports = {
-  gatherBlocker, wakeBoss, takeFromReserve, defeatBoss, territoryNames, scheduleNextSeason, handleSeasonEvent, SEASON_EVENT
+  gatherBlocker, spoilBy, wakeBoss, takeFromReserve, defeatBoss, territoryNames, scheduleNextSeason, handleSeasonEvent, SEASON_EVENT
 };

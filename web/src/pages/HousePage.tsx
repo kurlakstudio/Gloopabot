@@ -362,6 +362,8 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
       <p>{t('land.owner_of', { whose: whose(t, b.own, b.houseName) })} · {pick(lang, b.territory.name)} · {where(t, b.steps)}</p>
       {b.status !== 'site' && <p>{t(`building.desc_${b.kind}`)}</p>}
       {find('building_name') && <NameForm b={b} busy={busy} onSave={(name) => act({ name: 'building_name', id: b.id, newName: name })} />}
+      {b.harm && b.harm.spoiled.length > 0 && <p>{t('building.spoiled', { list: b.harm.spoiled.map((k) => t(`item.${k}`)).join(', ') })}</p>}
+      {b.harm && <p>{t(b.harm.active ? 'building.pollution' : 'building.pollution_off', { radius: b.harm.radius, share: b.harm.share, monster: t(`monster.${b.harm.monster}`) })}</p>}
       {b.durability && <p>{t('house.durability', { dur: b.durability.value, max: b.durability.max })} · {b.upkeep ? t('house.upkeep', { list: costText(t, b.upkeep) }) : t('house.upkeep_none')}</p>}
       {b.status === 'neglected' && <p className="err">{t('house.neglected')}</p>}
       {b.hutUntil && <p><WithTimer k="house.hut_left" endsAt={b.hutUntil} /></p>}

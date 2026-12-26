@@ -1,6 +1,7 @@
 'use strict';
 
-// Решение владельца 2026-12-14 (GDD §3.9.4): закладываются только усадьба, шалаш и добывающие;
+// Решение владельца 2026-12-14 (GDD §3.9.4): закладываются только усадьба, шалаш, добывающие
+// и перерабатывающие (§3.9.9, 2026-12-26);
 // остальные виды (и улучшения ратуши) перерабатываются — disabled.
 
 const { BUILDINGS } = require('../../src/constants/buildings');
@@ -10,9 +11,9 @@ const { buildingLines, offLines } = require('../../src/views/guideView');
 const t = (key) => key;
 
 describe('постройки на переработке', () => {
-  test('закладываются только усадьба, шалаш и добывающие', () => {
+  test('закладываются только усадьба, шалаш, добывающие и перерабатывающие', () => {
     const open = Object.entries(BUILDINGS).filter(([, d]) => !d.disabled).map(([k]) => k);
-    expect(open.filter((k) => !BUILDINGS[k].extract).sort()).toEqual(['hut', 'manor']);
+    expect(open.filter((k) => !BUILDINGS[k].extract).sort()).toEqual(['hut', 'manor', 'potter_workshop', 'smelter']);
     expect(open.filter((k) => BUILDINGS[k].extract)).toHaveLength(12);
   });
 

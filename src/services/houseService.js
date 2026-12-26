@@ -22,6 +22,8 @@ const STORAGE = 'storage';
 // Постройки со складом: «Склад», усадьба, шалаш, добывающие (их склад — только свой ресурс).
 // Отдельного «склада рода» нет (GDD §4.4.2): склады рода — склады его построек.
 const STORAGE_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].storage));
+// Склад только для своих видов — добывающие и перерабатывающие (GDD §3.9.4, §3.9.9).
+const ONLY_KINDS = Object.freeze(STORAGE_KINDS.filter((k) => BUILDINGS[k].storage.only));
 const EXTRACTION_KINDS = Object.freeze(Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].extract));
 const UPKEEP_EVENT = 'world.upkeep';
 const HOUR = 60 * 60 * 1000;
@@ -65,17 +67,32 @@ async function storagesHere(db, slime) {
     );
     if (rows[0]) list.push(rows[0]);
   }
-  // Склад добывающей постройки на этой клетке — последним: он только для своего ресурса (GDD §3.9.4).
+  // Склад добывающей или перерабатывающей постройки на этой клетке — последним: он только для своих видов (GDD §3.9.4, §3.9.9).
   const { rows: extract } = await db.query(
     "SELECT * FROM buildings WHERE q = $1 AND r = $2 AND kind = ANY($3::text[]) AND house_id = $4 AND status IN ('active', 'neglected') ORDER BY id",
-    [slime.q, slime.r, EXTRACTION_KINDS, slime.house_id]
+    [slime.q, slime.r, ONLY_KINDS, slime.house_id]
   );
   return [...list, ...extract];
 }
 
-/** Единственный вид, который принимает склад постройки (добывающая — свой ресурс), или null. */
+/**
+ * Единственные виды, которые принимает склад постройки: добывающая — свой ресурс, перерабатывающая —
+ * сырьё и продукцию (GDD §3.9.4, §3.9.9); склад для всего — null. @returns {string[]|null}
+ */
 function storageOnly(b) {
-  return BUILDINGS[b.kind]?.storage?.only || null;
+  const only = BUILDINGS[b.kind]?.storage?.only;
+  return only ? [].concat(only) : null;
+}
+
+/** Подходит ли вид складу постройки: склад для всего или вид — из его собственных. */
+const storageFits = (b, typeKey) => storageOnly(b)?.includes(typeKey) ?? true;
+
+/** Вред перерабатывающей постройки (GDD §3.9.9) — для карточки; у остальных null. share — в процентах. */
+async function harmOf(db, b) {
+  const pollution = BUILDINGS[b.kind]?.pollution;
+  if (!pollution) return null;
+  const { rows: [cell] } = await db.query('SELECT spoiled FROM cells WHERE q = $1 AND r = $2', [b.q, b.r]);
+  return { spoiled: cell?.spoiled || [], radius: pollution.radius, share: Math.round(pollution.share * 100), monster: pollution.monster, active: b.status === 'active' };
 }
 
 /**
@@ -182,7 +199,7 @@ async function putToStorage(db, slime, itemId, quantity, storageId = null) {
     st = other;
   }
   // Склад добывающей постройки — «готовая продукция»: только свой ресурс (GDD §3.9.4).
-  if (storageOnly(st) && storageOnly(st) !== item.type_key) throw new HouseError('only_kind', { only: storageOnly(st) });
+  if (!storageFits(st, item.type_key)) throw new HouseError('only_kind', { only: storageOnly(st) });
   const content = await listStorage(db, st.id);
   const types = new Set(content.map((i) => i.type_key));
   if (!types.has(item.type_key) && types.size >= (await storageSlots(db, st))) throw new HouseError('full');
@@ -252,7 +269,7 @@ async function storageOn(db, houseId, territoryId, typeKey) {
       ORDER BY status = 'active' DESC, ${KIND_ORDER_SQL}, id`,
     [houseId, territoryId, STORAGE_KINDS]
   );
-  const fit = rows.filter((b) => !storageOnly(b) || storageOnly(b) === typeKey);
+  const fit = rows.filter((b) => storageFits(b, typeKey));
   return fit.find((b) => storageAccepts(b, typeKey)) || fit[0] || null; // не принимает никто — всё равно на склад: доход не теряется
 }
 
@@ -368,7 +385,11 @@ async function takeItemsFromStorages(db, houseId, territoryId, need) {
       ORDER BY (territory_id = $2) DESC, ${KIND_ORDER_SQL}, id`,
     [houseId, territoryId, STORAGE_KINDS]
   );
-  const ids = stores.map((s) => s.id);
+  return takeItemsFrom(db, stores.map((s) => s.id), need);
+}
+
+/** Списать need = {type: n} со складов ids по порядку строк; не хватило — ничего не списано. @returns {boolean} */
+async function takeItemsFrom(db, ids, need) {
   if (!ids.length) return false;
   const { rows: have } = await db.query(
     `SELECT id, type_key, quantity FROM items WHERE container_type = $1 AND container_id = ANY($2::bigint[]) ORDER BY id FOR UPDATE`,
@@ -640,7 +661,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
-  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, storageFits, takeItemsFrom, harmOf, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

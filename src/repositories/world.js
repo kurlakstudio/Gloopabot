@@ -4,6 +4,7 @@
 
 const hex = require('../sim/hex');
 const { TERRAINS } = require('../constants/terrain');
+const { pollutionSql } = require('./pollution');
 
 const PASSABLE = Object.keys(TERRAINS).filter((k) => TERRAINS[k].passable);
 // Рождение — где растёт еда (GDD §15.4, §9.2): первые шаги пути — собрать и съесть (сырьём или
@@ -41,10 +42,10 @@ function resetTerrainCache() {
   zoneCache = null;
 }
 
-/** Клетка с адресом «регион › район › территория». */
+/** Клетка с адресом «регион › район › территория»; spoiled и pollution — следы переработки (GDD §3.9.9). */
 async function getCellInfo(db, q, r) {
   const { rows } = await db.query(
-    `SELECT c.q, c.r, c.terrain,
+    `SELECT c.q, c.r, c.terrain, c.spoiled, ${pollutionSql('c')} AS pollution,
             t.id AS territory_id, t.name_ru AS territory_ru, t.name_en AS territory_en, t.is_starter_zone,
             d.id AS district_id, d.name_ru AS district_ru, d.name_en AS district_en,
             g.key AS region_key, g.name_ru AS region_ru, g.name_en AS region_en,
@@ -67,6 +68,12 @@ async function listTerritoriesOfDistrict(db, districtId) {
     [districtId]
   );
   return rows;
+}
+
+/** Клетки, где ресурс уничтожен переработкой (GDD §3.9.9), — множество ключей hex.key. */
+async function spoiledCells(db, resource) {
+  const { rows } = await db.query('SELECT q, r FROM cells WHERE $1 = ANY(spoiled)', [resource]);
+  return new Set(rows.map((c) => hex.key(c.q, c.r)));
 }
 
 /** Все клетки территории с ландшафтом (карта: постоянная клетка рейд-босса). */
@@ -153,6 +160,6 @@ async function listRealmOwnership(db) {
 }
 
 module.exports = {
-  loadTerrainMap, loadZoneMap, resetTerrainCache, getCellInfo, listTerritoriesOfDistrict,
+  loadTerrainMap, loadZoneMap, resetTerrainCache, getCellInfo, spoiledCells, listTerritoriesOfDistrict,
   getTerritoryCenterCell, listTerritoryCells, getSpawnCell, getRandomSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
 };

@@ -50,6 +50,7 @@ const jobService = require('./jobService');
 const inspirationSim = require('../sim/inspiration');
 const { JOBS, STEWARD } = require('../constants/jobs');
 const extractionSim = require('../sim/extraction');
+const processingSim = require('../sim/processing');
 const { isAuto } = require('../sim/autoplay');
 const { AUTOPLAY } = require('../constants/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
@@ -125,7 +126,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const now = clock.now();
       const slime = await lockFreeSlime(db, slimeId);
       const cell = await world.getCellInfo(db, slime.q, slime.r);
-      if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain, { town: cell.is_town }).includes(resource)) {
+      if (!GATHERABLES[resource] || !gathering.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled }).includes(resource)) {
         throw new ActivityError('not_here');
       }
       // Сезон и запас территории (GDD §3.6.1, §3.11; слой 6), доступ к чужой земле (слой 7).
@@ -450,6 +451,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const post = jobService.postOf(b);
     const guard = (extra = {}) => ({ skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, ...extra } });
     if (post?.extract) return extractRound(db, slime, b, post, k, rng);
+    if (post?.process) return processRound(db, slime, b, post, k, rng);
     // Смотритель усадьбы (GDD §3.14.3): сторожит и с шансом находит медную монету.
     if (job.post === 'warden' && b.kind === 'manor') {
       const skill = await items.getSkill(db, slime.id, 'management');
@@ -562,6 +564,24 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     return { skill: post.skill, success: true, done: { extracted: { [item]: 1 }, extractedQ: { [roll.quality]: 1 } } };
   }
 
+  /**
+   * Круг работника перерабатывающей постройки (GDD §3.9.9): одна попытка из сырья на складе самой
+   * постройки, продукция — туда же. Неудача сырьё не тратит; сырья нет — сторожит.
+   */
+  async function processRound(db, slime, b, post, k, rng) {
+    const { inputs, output } = BUILDINGS[b.kind].process;
+    const have = {};
+    for (const i of await houseService.listStorage(db, b.id)) have[i.type_key] = (have[i.type_key] || 0) + i.quantity;
+    const noRaw = { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, noRaw: 1 } };
+    if (Object.entries(inputs).some(([type, n]) => (have[type] || 0) < n)) return noRaw;
+    const skill = await items.getSkill(db, slime.id, post.skill);
+    const roll = processingSim.rollProcessing(rng, skill.practice, k);
+    if (!roll.success) return { skill: post.skill, success: false, done: { misfired: 1 } };
+    if (!(await houseService.takeItemsFrom(db, [b.id], inputs))) return noRaw; // сырьё забрали в этот миг
+    await depositHere(db, b, output, 1, roll.quality);
+    return { skill: post.skill, success: true, done: { crafted: { [output]: 1 } } };
+  }
+
   /** Итог смены — одним сообщением (GDD §3.14.7): что сделано, оклад или долг, норма суток. */
   async function shiftSummary(db, slime, act, { key, job }) {
     const lines = [];
@@ -582,6 +602,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (d.harvested) lines.push({ key: 'job.line_harvested', params: { n: d.harvested } });
     if (d.noOrder) lines.push({ key: 'job.line_no_order' });
     if (d.noMaterials) lines.push({ key: 'job.line_no_materials' });
+    if (d.misfired) lines.push({ key: 'job.line_misfired', params: { n: d.misfired } });
+    if (d.noRaw) lines.push({ key: 'job.line_no_raw' });
     if (d.noSeeds) lines.push({ key: 'job.line_no_seeds' });
     if (d.guarded) lines.push({ key: 'job.line_guarded', params: { hours: Math.round(d.guarded / 60) } });
     if (act.failed) lines.push({ key: 'job.line_failed', params: { n: act.failed } });

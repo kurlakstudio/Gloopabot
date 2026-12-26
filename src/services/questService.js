@@ -36,7 +36,7 @@ class QuestError extends Error {
 const TARGETS = Object.freeze({
   deliver: Object.keys(ITEM_TYPES).filter((k) => !['gear', 'book', 'coin'].includes(ITEM_TYPES[k].kind)), // монета — не вещь (GDD §4.4.1)
   gather: Object.keys(GATHERABLES),
-  hunt: Object.keys(MONSTERS).filter((k) => !MONSTERS[k].raid),
+  hunt: Object.keys(MONSTERS).filter((k) => !MONSTERS[k].raid && !MONSTERS[k].pollution),
   craft: [...new Set(Object.values(RECIPES).map((r) => r.output))]
 });
 
