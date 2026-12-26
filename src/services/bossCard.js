@@ -1,8 +1,8 @@
 'use strict';
 
-// Картинки для летописи мира (GDD §8.2.3). Постройка: стройка или готовое здание. Босс: «проснулся» — босс в полный рост в тревожных сумерках;
-// «повержен» — солнечная поляна, босс лежит, рядом слайм-победитель. Telegram сжимает фото в JPEG и теряет
-// прозрачность, поэтому голый спрайт не шлём. Без модуля canvas или без спрайта — null: уйдёт текст.
+// Картинки для летописи мира (GDD §8.2.3). Постройка: стройка или готовое здание. Босс: «проснулся» —
+// в полный рост в тревожных сумерках; «повержен» — солнечная поляна, босс потемневший и расколотый ударом,
+// рядом слайм-победитель. Telegram сжимает фото в JPEG и теряет прозрачность, поэтому голый спрайт не шлём. Без модуля canvas или без спрайта — null: уйдёт текст.
 
 const fs = require('fs');
 const path = require('path');
@@ -140,22 +140,53 @@ function drawSpawn(g, boss) {
   g.drawImage(boss, (W - w) / 2, GROUND + 8 - h, w, h);
 }
 
-/** Босс повержен: ясный день, босс лежит на боку со звёздами над головой, победитель — впереди. */
+/** Ломаная трещина от удара: сужается к концам; pts — доли ширины и высоты спрайта, width — толщина в середине. */
+function crack(g, w, h, pts, width) {
+  const p = pts.map(([x, y]) => [x * w, y * h]);
+  const half = (i) => width * (i === 0 || i === p.length - 1 ? 0 : 1 - Math.abs(i / (p.length - 1) - 0.5)) / 2;
+  g.beginPath();
+  p.forEach(([x, y], i) => g.lineTo(x - half(i), y - half(i) * 0.4));
+  [...p.keys()].reverse().forEach((i) => g.lineTo(p[i][0] + half(i), p[i][1] + half(i) * 0.4));
+  g.closePath();
+}
+const CRACKS = [
+  { width: 30, pts: [[0.8, 0.0], [0.66, 0.16], [0.72, 0.25], [0.5, 0.41], [0.58, 0.51], [0.37, 0.66], [0.43, 0.75], [0.2, 1.0]] },
+  { width: 15, pts: [[0.53, 0.42], [0.36, 0.38], [0.31, 0.29], [0.12, 0.24]] },
+  { width: 15, pts: [[0.55, 0.51], [0.7, 0.58], [0.74, 0.68], [0.93, 0.74]] },
+  { width: 11, pts: [[0.69, 0.23], [0.82, 0.29], [0.95, 0.27]] },
+  { width: 11, pts: [[0.4, 0.68], [0.24, 0.66], [0.1, 0.72]] }
+];
+
+/** Поверженный босс: стоит, потемневший, расколот ударом. Всё — только по силуэту спрайта. */
+function defeated(boss, w, h) {
+  const cv = canvasLib.createCanvas(Math.ceil(w), Math.ceil(h));
+  const g = cv.getContext('2d');
+  g.drawImage(boss, 0, 0, w, h);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(22, 20, 44, 0.62)';
+  g.fillRect(0, 0, w, h);
+  g.lineJoin = 'round';
+  for (const [stroke, line, fill] of [['#0d0a1c', 12, '#0d0a1c'], [null, 0, '#fff1b8']]) {
+    for (const c of CRACKS) {
+      crack(g, w, h, c.pts, c.width);
+      if (stroke) { g.strokeStyle = stroke; g.lineWidth = line; g.stroke(); }
+      g.fillStyle = fill;
+      g.fill();
+    }
+  }
+  return cv;
+}
+
+/** Босс повержен: ясный день, босс стоит потемневший и расколотый, победитель — впереди. */
 function drawVictory(g, boss, winner) {
-  const x = winner ? W * 0.63 : W / 2; // где лежит босс
+  const x = winner ? W * 0.66 : W / 2; // где стоит босс
   sky(g, winner ? W * 0.27 : W / 2, H * 0.5, [[0, '#fff3c0'], [0.45, '#a9d08a'], [1, '#4f8f8a']]);
   rays(g, winner ? W * 0.27 : W / 2, H * 0.55, 'rgba(255, 250, 215, 0.2)');
   hill(g, '#5f9a4c');
   confetti(g);
-  // Лежит на боку: после поворота высота спрайта становится шириной.
-  const [w, h] = fit(boss, 330, 480);
-  shadow(g, x, h * 0.46);
-  g.save();
-  g.translate(x, GROUND + 6 - w / 2);
-  g.rotate(Math.PI / 2);
-  g.drawImage(boss, -w / 2, -h / 2, w, h);
-  g.restore();
-  for (let i = 0; i < 3; i++) star(g, x + h * 0.36 + (i - 1) * 46, GROUND - w - 14 - (i === 1 ? 22 : 0), 19, '#ffe066', i);
+  const [w, h] = fit(boss, 500, 520);
+  shadow(g, x, w * 0.42);
+  g.drawImage(defeated(boss, w, h), x - w / 2, GROUND + 6 - h);
   if (!winner) return;
   const [sw, sh] = fit(winner, 275, 290);
   const sx = W * 0.24;
