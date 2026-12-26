@@ -103,6 +103,55 @@ describe('летопись мира: картинка босса', () => {
   });
 });
 
+describe('летопись мира: сцены событий', () => {
+  const { drawScene, sceneKey, SCENE_TYPES } = require('../../src/services/feedScenes');
+  const { SKILL_ART, SEASON_LOOK_CARD, EYES } = require('../../src/constants/feed-art');
+  const { SKILLS } = require('../../src/constants/skills');
+  const { SEASONS } = require('../../src/constants/world');
+  const { TEMPERAMENT_KEYS } = require('../../src/constants/autoplay');
+  const fs = require('fs');
+  const path = require('path');
+  const jpeg = (b) => Boolean(b) && b[0] === 0xff && b[1] === 0xd8;
+  const [slime, a, b] = ['tourist', 'brawler', 'coward'].map((temperament) => ({ temperament }));
+
+  test('каждая сцена рисуется — и с данными, и без них; неизвестная — null', () => {
+    const extra = { skill: 'fishing', world: true, monster: 'coin_golem', item: 'copper_sword', rank: 'duchy', building: 'smithy', season: 'winter' };
+    for (const type of SCENE_TYPES) {
+      expect([type, jpeg(drawScene({ type, slime, a, b, ...extra }))]).toEqual([type, true]);
+      expect([type, jpeg(drawScene({ type }))]).toEqual([type, true]);
+    }
+    for (const bad of [null, {}, { type: 'nope' }, { type: 'constructor' }]) expect(drawScene(bad)).toBeNull();
+    expect(jpeg(drawScene({ type: 'craft', item: '../../x', slime: { temperament: '../x' } }))).toBe(true);
+  });
+
+  test('у каждого навыка — значок, у каждой поры — вид, у каждого характера — место глаз; файлы на месте', () => {
+    const root = path.join(__dirname, '..', '..');
+    for (const skill of Object.keys(SKILLS)) {
+      const [dir, name] = SKILL_ART[skill] || [];
+      expect([skill, fs.existsSync(path.join(root, dir === 'ui' ? 'web/public/ui' : 'src/images/map', `${name}.png`))]).toEqual([skill, true]);
+    }
+    for (const s of SEASONS) for (const [name] of SEASON_LOOK_CARD[s].decor) expect([name, fs.existsSync(path.join(root, 'src/images/map', `${name}.png`))]).toEqual([name, true]);
+    for (const t of TEMPERAMENT_KEYS) expect([t, Boolean(EYES[t])]).toEqual([t, true]);
+  });
+
+  test('у каждого изделия-снаряжения — своя картинка', () => {
+    const { RECIPES } = require('../../src/constants/recipes');
+    const { GEAR } = require('../../src/constants/equipment');
+    const made = Object.values(RECIPES).map((r) => r.output).filter((k) => GEAR[k]);
+    expect(made.length).toBeGreaterThan(5);
+    for (const k of made) expect([k, fs.existsSync(path.join(__dirname, '../../src/images/feed', `item_${k}.png`))]).toEqual([k, true]);
+  });
+
+  test('ключ: разные сцены, характеры и здания — разные; одинаковые — один; чужие символы не проходят', () => {
+    const hire = { type: 'hire', slime, building: 'smithy' };
+    expect(sceneKey(hire)).toBe('scene.hire.smithy.tourist');
+    expect(sceneKey({ building: 'smithy', slime: { temperament: 'tourist' }, type: 'hire' })).toBe(sceneKey(hire));
+    expect(sceneKey({ ...hire, type: 'fired' })).not.toBe(sceneKey(hire));
+    expect(sceneKey({ type: 'war', a, b })).not.toBe(sceneKey({ type: 'war', a: b, b: a }));
+    expect(sceneKey({ type: 'craft', item: '../x', slime: null })).toBe('scene.craft.none.none');
+  });
+});
+
 describe('летопись мира: куда писать', () => {
   const prev = { ...process.env };
   afterEach(() => {

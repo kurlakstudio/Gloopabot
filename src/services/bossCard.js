@@ -239,4 +239,8 @@ function drawBossCard(bossKey, { scene = 'spawn', winner = null } = {}) {
   return cv.toBuffer('image/jpeg', { quality: 0.88 });
 }
 
-module.exports = { drawBossCard, cardKey, drawBuildingCard, buildingKey };
+module.exports = {
+  drawBossCard, cardKey, drawBuildingCard, buildingKey,
+  // Кисти — для остальных сцен летописи (feedScenes.js).
+  kit: { canvasLib, W, H, GROUND, existing, bossFile, winnerFile, buildingFile, trimmed, fit, sky, ellipse, hill, shadow, rays, star, lightning, confetti, defeated }
+};

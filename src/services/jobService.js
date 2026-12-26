@@ -296,6 +296,7 @@ async function quit(db, slime, now = new Date()) {
     await tell(db, await userOfHouse(db, job.house_id), {
       key: 'job.quit', params: { name: slime.name, ...coordsOf(job) }, keys: jobKeys(job, job.kind)
     });
+    await require('./worldFeedService').onQuit(db, slime, { house_id: job.house_id, kind: job.kind }, job.post); // летопись (GDD §8.2.3)
   }
   return job;
 }
@@ -310,6 +311,7 @@ async function fire(db, owner, jobId, now = new Date()) {
   if (Number(slime.house_id) !== Number(owner.house_id)) {
     const worker = await players.getSlimeOwner(db, slime.id);
     await tell(db, worker?.user_id, { key: 'job.fired', slimeId: Number(slime.id), params: { name: slime.name }, keys: jobKeys(job, b.kind) });
+    await require('./worldFeedService').onFired(db, slime, b, job.post); // летопись (GDD §8.2.3)
   }
   return slime;
 }
@@ -343,6 +345,7 @@ async function rollDay(db, job, now = new Date()) {
         await tell(db, worker?.user_id, { key: 'job.absent_fired', slimeId: Number(slime.id), params: { name: slime.name, n: absences }, keys: jobKeys(job, b.kind) });
         if (Number(slime.house_id) !== Number(job.house_id)) {
           await tell(db, await userOfHouse(db, job.house_id), { key: 'job.absent_fired_owner', params: { name: slime.name, n: absences }, keys: jobKeys(job, b.kind) });
+          await require('./worldFeedService').onFired(db, slime, b, job.post, { absent: true });
         }
         return { job: null, fired: true };
       }

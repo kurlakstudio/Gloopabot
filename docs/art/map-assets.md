@@ -436,6 +436,23 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 
 Картинка перерисовывается при смене погоды (сезон и погода — в подписи сцены для кеша `file_id`).
 
+## 8б. Реквизит летописи — `src/images/feed/` (23)
+
+Сцены летописи (GDD §8.2.3) собирает `src/services/feedScenes.js` из слаймов, построек, зверей и значков сайта; этих
+вещей там не было. Два листа 4×3 одним чатом, образец стиля — значки сайта; вырезаны по непрозрачному, до 384 px.
+Промпт листа: «a sprite sheet of 12 separate game item icons in exactly the same art style and lighting as the attached
+reference…, strict grid of 4 columns and 3 rows, generous equal empty spacing, fully transparent background, no text».
+
+| Файлы | Сюжет (en) |
+|---|---|
+| `item_stone_axe`, `item_stone_pick`, `item_club`, `item_reed_hat`, `item_hide_armor`, `item_chitin_shoes`, `item_copper_pick`, `item_copper_axe`, `item_copper_sword`, `item_linen_shirt` | изделия: stone axe / stone pickaxe / knobbly wooden club / wide hat woven from reeds / leather hide vest / shoes of dark glossy beetle shell / copper pickaxe / copper axe / copper short sword / cream linen shirt |
+| `wreath`, `catapult` | golden laurel wreath; wooden catapult |
+| `crown_county`, `crown_duchy`, `crown_kingdom` | simple small golden coronet; richer duke's coronet with leaves and red gems; grand king's crown with red velvet |
+| `dove`, `swords`, `flame`, `contract` | white dove with an olive branch; two crossed steel swords; campfire flame only; parchment contract with a red wax seal |
+| `bindle`, `empty_purse`, `wanted`, `mask` | cloth bundle on a stick; empty open coin purse with one tiny coin; signpost with a wanted poster of a masked slime; black bandit eye mask |
+
+Новое изделие-снаряжение по рецепту — добавить `item_<ключ>.png` (проверяет тест).
+
 ## 9. Подписи и интерфейс — кодом
 
 Названия территорий, полоски здоровья, «+N», кольца и линия пути рисуются **текстом и

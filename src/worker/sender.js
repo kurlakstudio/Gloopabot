@@ -6,6 +6,7 @@
 const { tagData, keepData } = require('../sim/slime-tag');
 const { fitCaption, CAPTION_LIMIT } = require('../utils/caption');
 const { drawBossCard, cardKey, drawBuildingCard, buildingKey } = require('../services/bossCard');
+const { drawScene, sceneKey } = require('../services/feedScenes');
 const { InlineKeyboard, InputFile } = require('grammy');
 const events = require('../repositories/events');
 const players = require('../repositories/players');
@@ -152,17 +153,18 @@ function shouldSkip(msg, now) {
  * @param {object} [deps.mapPhoto] сервис фото окрестности: payload.mapOf = id слайма — сообщение
  *   уходит картинкой окрестности с текстом в подписи (без canvas — обычным текстом).
  */
-function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null, bossCard = drawBossCard, buildingCard = drawBuildingCard }) {
-  const feedPhotos = new Map(); // картинка (босс, сцена, облик победителя; постройка) → Telegram file_id: RU и EN — одна загрузка
+function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null, bossCard = drawBossCard, buildingCard = drawBuildingCard, sceneCard = drawScene }) {
+  const feedPhotos = new Map(); // картинка (босс, сцена, облик победителя; постройка; сцена события) → Telegram file_id: RU и EN — одна загрузка
 
-  /** Картинка сообщения летописи: босса или постройки; без картинки — null. */
-  function feedPicture({ boss, bossScene, building }) {
+  /** Картинка сообщения летописи: босса, постройки или сцена события; без картинки (старое сообщение) — null. */
+  function feedPicture({ boss, bossScene, building, scene }) {
     if (boss) return { key: cardKey(boss, bossScene || {}), draw: () => bossCard(boss, bossScene || {}) };
     if (building) return { key: buildingKey(building), draw: () => buildingCard(building) };
+    if (scene) return { key: sceneKey(scene), draw: () => sceneCard(scene) };
     return null;
   }
 
-  /** Летопись о боссе и постройке — с картинкой (GDD §8.2.3); не вышло или текст длиннее подписи — обычным текстом. */
+  /** Летопись — с картинкой (GDD §8.2.3); не вышло или текст длиннее подписи — обычным текстом. */
   async function sendFeed(msg) {
     const { chat, thread } = msg.payload;
     const picture = feedPicture(msg.payload);

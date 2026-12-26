@@ -84,7 +84,7 @@ describeDb('летопись мира (PostgreSQL)', () => {
     expect((await feed()).length).toBe(2);
   });
 
-  test('босс: сообщение — с его картинкой в обе темы (одна загрузка); не вышло — текстом; прочие события — текстом', async () => {
+  test('босс: сообщение — с его картинкой в обе темы (одна загрузка); не вышло — текстом; старое сообщение без картинки — текстом', async () => {
     const slime = await newPlayer('Буль');
     const names = { territory: { ru: 'Ягодный луг', en: 'Berry Meadow' } };
     const run = async (sendPhoto) => {
@@ -131,8 +131,73 @@ describeDb('летопись мира (PostgreSQL)', () => {
     expect((await run(ok))[0].media.filename).toBe('building.manor.jpg');
     await tx((db) => worldFeed.onBuilt(db, { ...farm, kind: 'town_hall_town' }, t, { level: 2 }));
     expect((await run(ok))[0].media.filename).toBe('building.town_hall_town.jpg');
+    // Новый род — своя сцена; сообщение из очереди старой версии (без scene) — текстом.
     await newPlayer();
+    expect((await run(ok))[0].media.filename).toMatch(/^scene\.new_house\./);
+    await newPlayer();
+    await database.query("UPDATE outbox SET payload = payload - 'scene' WHERE kind = 'feed'");
     expect((await run(ok)).every((m) => !m.media)).toBe(true);
+  });
+
+  test('у каждого события летописи — картинка, и она рисуется', async () => {
+    const { drawScene } = require('../../src/services/feedScenes');
+    const ru = require('../../src/locales/ru.json');
+    const a = await newPlayer('Сценка');
+    const b = await newPlayer('Рамка');
+    await database.query('DELETE FROM world_firsts');
+    await database.query('DELETE FROM outbox');
+    const t = { id: null, name_ru: 'Луг', name_en: 'Meadow' };
+    const names = { territory: { ru: 'Луг', en: 'Meadow' } };
+    const war = { id: 900001, attacker_house_id: a.house_id, defender_house_id: b.house_id };
+    const boss = { boss_key: 'old_oak', resource: 'wood', territory_id: null };
+    const smithy = { kind: 'smithy', house_id: b.house_id };
+    const f = worldFeed;
+    for (const go of [
+      (db) => f.onNewHouse(db, a), (db) => f.onNewSlime(db, a), (db) => f.onSkillMastered(db, a, 'fishing'), (db) => f.onSkillMastered(db, b, 'fishing'),
+      (db) => f.onSkillProgress(db, a, 'cooking', { practice: 0 }, { practice: MILESTONES[0] }), (db) => f.onMonsterKilled(db, a, 'marsh_toad'), (db) => f.onCrafted(db, a, 'stone_axe'),
+      (db) => f.onRaidSpawn(db, names, 'old_oak', 'wood'), (db) => f.onRaidDefeated(db, names, boss, null), (db) => f.onRaidDefeated(db, names, boss, a),
+      (db) => f.onRuinsDungeon(db, t), (db) => f.onRuinsCleared(db, t, null), (db) => f.onRuinsCleared(db, t, a),
+      (db) => f.onSiteStarted(db, smithy, t), (db) => f.onBuilt(db, smithy, t), (db) => f.onBuilt(db, { ...smithy, kind: 'manor' }, t, { claimed: true }),
+      (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall' }, t, { level: 1 }), (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall_city' }, t, { level: 3 }), (db) => f.onLandLost(db, t, a.house_id),
+      async (db) => {
+        await db.query('DELETE FROM titles');
+        await db.query(`INSERT INTO titles (kind, unit_id, house_id, since) VALUES ('county', (SELECT min(id) FROM districts), $1, now()),
+          ('duchy', (SELECT min(id) FROM regions), $1, now()), ('kingdom', (SELECT min(id) FROM biomes), $1, now())`, [a.house_id]);
+        await f.announceTitles(db);
+        await db.query('DELETE FROM titles');
+      },
+      (db) => f.onOath(db, a.house_id, b.house_id), (db) => f.onAlliance(db, a.house_id, b.house_id), (db) => f.onRealmNamed(db, a.house_id, 'Студень'),
+      (db) => f.onWarDeclared(db, war, t), (db) => f.onSiege(db, war, a), ...['captured', 'knocked_out', 'peace', 'exhausted'].map((o) => (db) => f.onWarEnd(db, war, o)),
+      (db) => f.onOutlaw(db, a, t), (db) => f.onHire(db, a, smithy, 'smith'), (db) => f.onFired(db, a, smithy, 'smith'), (db) => f.onQuit(db, a, smithy, 'smith'),
+      (db) => f.onKnowledge(db, a.house_id, 'storage_1'), (db) => f.onSeason(db, 'autumn')
+    ]) await tx(go);
+    await database.query("UPDATE houses SET realm_name = 'Студень' WHERE id = $1", [a.house_id]);
+    await tx((db) => f.onKnowledge(db, a.house_id, 'storage_1'));
+    await database.query('UPDATE houses SET realm_name = NULL WHERE id = $1', [a.house_id]);
+    const rows = (await feed()).filter((m) => m.payload.lang === 'ru').map((m) => m.payload);
+    for (const p of rows) {
+      expect([p.key, Boolean(p.boss || p.building || p.scene)]).toEqual([p.key, true]);
+      if (p.scene) expect([p.key, Boolean(drawScene(p.scene))]).toEqual([p.key, true]);
+    }
+    expect([...new Set(rows.map((p) => p.key))].sort()).toEqual(Object.keys(ru.feed).map((k) => `feed.${k}`).sort());
+    await database.query('DELETE FROM world_firsts');
+  });
+
+  test('увольнение и уход — только у чужого рода; за прогулы — с припиской; на картинке — работник и его здание', async () => {
+    const a = await newPlayer('Уходяш');
+    const b = await newPlayer('Хозяйчик');
+    await database.query('DELETE FROM outbox');
+    const mint = { kind: 'mint', house_id: b.house_id };
+    expect(await tx((db) => worldFeed.onFired(db, b, mint, 'minter'))).toBe(false);
+    expect(await tx((db) => worldFeed.onQuit(db, b, mint, 'minter'))).toBe(false);
+    await tx((db) => worldFeed.onFired(db, a, mint, 'minter'));
+    await tx((db) => worldFeed.onFired(db, a, mint, 'minter', { absent: true }));
+    await tx((db) => worldFeed.onQuit(db, a, mint, 'minter'));
+    const lines = (await feed()).filter((m) => m.payload.lang === 'ru').map((m) => renderFeed(m.payload).split('\n')[1]);
+    expect(lines[0]).toContain('): должность — Чеканщик.');
+    expect(lines[1]).toContain(') за прогулы: должность — Чеканщик.');
+    expect(lines[2]).toContain('ушёл с работы у рода');
+    expect((await feed())[0].payload.scene).toEqual({ type: 'fired', slime: { temperament: a.temperament || null }, building: 'mint' });
   });
 
   test('мастерство: первый в мире; другой род — первое мастерство рода; второй навык того же рода — тишина', async () => {

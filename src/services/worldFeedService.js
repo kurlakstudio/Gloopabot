@@ -69,13 +69,22 @@ async function realmAt(db, place) {
 
 /** Что нужно, чтобы нарисовать слайма: пока облик — по характеру. */
 const lookOf = (slime) => (slime ? { slimeId: Number(slime.id), temperament: slime.temperament || null } : null);
+const face = (slime) => ({ temperament: slime?.temperament || null });
+
+/** Лицо рода на картинке — его первый слайм. */
+async function faceOf(db, houseId) {
+  if (!houseId) return face(null);
+  const { rows: [s] } = await db.query('SELECT temperament FROM slimes WHERE house_id = $1 ORDER BY ordinal LIMIT 1', [houseId]);
+  return face(s);
+}
 
 /** Сообщение летописи без языка и темы (общее для RU и EN) — для очереди и для /admin_chronicle. */
-async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null, boss = null, victory = false, winner = null, picture = null }) {
+async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null, boss = null, victory = false, winner = null, picture = null, scene = null }) {
   const withRealm = localized.territory ? { ...params, realm_at: await realmAt(db, place) } : params;
   // boss — вид монстра: сообщение уйдёт с его картинкой; victory — поверженного, winner — слайм-победитель на ней.
   // picture — постройка { kind, site }: с картинкой стройки или готового здания.
-  return { key: `feed.${event}`, section, params: withRealm, keys, localized, ...(boss ? { boss } : {}), ...(boss && victory ? { bossScene: { scene: 'victory', winner: lookOf(winner) } } : {}), ...(picture ? { building: picture } : {}) };
+  // scene — прочие события: сцена { type, … } для feedScenes.js.
+  return { key: `feed.${event}`, section, params: withRealm, keys, localized, ...(boss ? { boss } : {}), ...(boss && victory ? { bossScene: { scene: 'victory', winner: lookOf(winner) } } : {}), ...(picture ? { building: picture } : {}), ...(scene ? { scene } : {}) };
 }
 
 /**
@@ -121,13 +130,13 @@ const territoryNames = (t) => ({ territory: { ru: t.name_ru, en: t.name_en } });
 /** Игрок впервые нажал /start: в мире новый род. */
 async function onNewHouse(db, slime) {
   if (!(await first(db, `house:${slime.house_id}`, slime.id))) return false;
-  return publish(db, { event: 'new_house', section: 'births', params: { name: slimeName(slime) } });
+  return publish(db, { event: 'new_house', section: 'births', scene: { type: 'new_house', slime: face(slime) }, params: { name: slimeName(slime) } });
 }
 
 /** У рода родился 2-й, 3-й… слайм. */
 async function onNewSlime(db, slime) {
   return publish(db, {
-    event: 'new_slime', section: 'births',
+    event: 'new_slime', section: 'births', scene: { type: 'new_slime', slime: face(slime) },
     params: { name: slimeName(slime), house: await house(db, slime.house_id), n: Number(slime.ordinal) }
   });
 }
@@ -142,11 +151,12 @@ async function onSkillMastered(db, slime, skill) {
   const owner = await players.getSlimeOwner(db, slime.id);
   await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: 'skill.mastered', params: { skill } });
   const keys = { skill: `skill.${skill}` };
+  const scene = { type: 'skill', slime: face(slime), skill };
   const worldFirst = await first(db, `mastery:${skill}`, slime.id);
-  if (worldFirst) await publish(db, { event: 'first_mastery', section: 'mastery', params: { name: slimeName(slime) }, keys });
+  if (worldFirst) await publish(db, { event: 'first_mastery', section: 'mastery', scene: { ...scene, world: true }, params: { name: slimeName(slime) }, keys });
   // Первое мастерство рода — раз на род; первым в мире уже объявлено — не дублируем.
   if (await first(db, `house_mastery:${owner.house_id}`, slime.id) && !worldFirst) {
-    await publish(db, { event: 'house_mastery', section: 'mastery', params: { name: slimeName(slime), house: await house(db, owner.house_id) }, keys });
+    await publish(db, { event: 'house_mastery', section: 'mastery', scene, params: { name: slimeName(slime), house: await house(db, owner.house_id) }, keys });
   }
   return worldFirst;
 }
@@ -158,7 +168,7 @@ async function onSkillProgress(db, slime, skill, before, after) {
   for (const m of MILESTONES) {
     if (from >= m || to < m) continue;
     if (await first(db, `milestone:${skill}:${m}`, slime.id)) {
-      await publish(db, { event: 'first_milestone', section: 'mastery', params: { name: slimeName(slime), m }, keys: { skill: `skill.${skill}` } });
+      await publish(db, { event: 'first_milestone', section: 'mastery', scene: { type: 'skill', slime: face(slime), skill, world: true }, params: { name: slimeName(slime), m }, keys: { skill: `skill.${skill}` } });
     }
   }
 }
@@ -169,13 +179,13 @@ async function onSkillProgress(db, slime, skill, before, after) {
 async function onMonsterKilled(db, slime, monster) {
   const kind = String(monster).replace(/_young$/, '');
   if (!(await first(db, `monster:${kind}`, slime.id))) return false;
-  return publish(db, { event: 'first_kill', section: 'hunt', params: { name: slimeName(slime) }, keys: { monster: `monster.${monster}` } });
+  return publish(db, { event: 'first_kill', section: 'hunt', scene: { type: 'kill', slime: face(slime), monster }, params: { name: slimeName(slime) }, keys: { monster: `monster.${monster}` } });
 }
 
 /** Первое в мире изделие (снаряжение и инструменты — по виду предмета). */
 async function onCrafted(db, slime, typeKey) {
   if (!(await first(db, `craft:${typeKey}`, slime.id))) return false;
-  return publish(db, { event: 'first_craft', section: 'records', params: { name: slimeName(slime) }, keys: { item: `item.${typeKey}` } });
+  return publish(db, { event: 'first_craft', section: 'records', scene: { type: 'craft', slime: face(slime), item: typeKey }, params: { name: slimeName(slime) }, keys: { item: `item.${typeKey}` } });
 }
 
 // ── 👹 Боссы ──────────────────────────────────────────────────────────────────
@@ -241,7 +251,7 @@ async function onBuilt(db, building, t, { claimed = false, level = null } = {}) 
 }
 
 async function onLandLost(db, t, houseId) {
-  return publish(db, { event: 'land_lost', section: 'land', localized: territoryNames(t), place: { houseId }, params: { house: houseId ? await house(db, houseId) : '?' } });
+  return publish(db, { event: 'land_lost', section: 'land', scene: { type: 'land_lost' }, localized: territoryNames(t), place: { houseId }, params: { house: houseId ? await house(db, houseId) : '?' } });
 }
 
 // ── 👑 Политика ───────────────────────────────────────────────────────────────
@@ -261,7 +271,7 @@ async function announceTitles(db) {
   for (const r of rows) {
     if (!(await first(db, `title:${r.kind}:${r.unit_id}:${r.house_id}`))) continue;
     await publish(db, {
-      event: `title_${r.kind}`, section: 'politics', localized: { unit: { ru: r.name_ru, en: r.name_en } },
+      event: `title_${r.kind}`, section: 'politics', scene: { type: 'title', slime: await faceOf(db, r.house_id), rank: r.kind }, localized: { unit: { ru: r.name_ru, en: r.name_en } },
       params: { house: await house(db, r.house_id) }
     });
     n += 1;
@@ -272,25 +282,30 @@ async function announceTitles(db) {
 /** Присяга; knight — вассал без земли стал рыцарем (GDD §3.8.3), в тексте — титул. */
 async function onOath(db, vassalId, liegeId, { knight = false } = {}) {
   return publish(db, {
-    event: 'oath', section: 'politics',
+    event: 'oath', section: 'politics', scene: { type: 'oath', a: await faceOf(db, vassalId), b: await faceOf(db, liegeId) },
     params: { vassal: await house(db, vassalId), liege: await house(db, liegeId) },
     keys: { rank: knight ? 'realm.rank_knight' : 'realm.rank_vassal' }
   });
 }
 
 async function onAlliance(db, aId, bId) {
-  return publish(db, { event: 'alliance', section: 'politics', params: { a: await house(db, aId), b: await house(db, bId) } });
+  return publish(db, { event: 'alliance', section: 'politics', scene: { type: 'alliance', a: await faceOf(db, aId), b: await faceOf(db, bId) }, params: { a: await house(db, aId), b: await house(db, bId) } });
 }
 
 async function onRealmNamed(db, houseId, name) {
-  return publish(db, { event: 'realm_named', section: 'politics', params: { house: await house(db, houseId), realm: escapeHtml(name) } });
+  return publish(db, { event: 'realm_named', section: 'politics', scene: { type: 'realm_named', slime: await faceOf(db, houseId) }, params: { house: await house(db, houseId), realm: escapeHtml(name) } });
 }
 
 // ── ⚔️ Война ──────────────────────────────────────────────────────────────────
 
+/** Сцена войны: нападающий — a, защитник — b. */
+async function warScene(db, type, war) {
+  return { type, a: await faceOf(db, war.attacker_house_id), b: await faceOf(db, war.defender_house_id) };
+}
+
 async function onWarDeclared(db, war, t) {
   return publish(db, {
-    event: 'war_declared', section: 'war', localized: territoryNames(t), place: { territoryId: t.id },
+    event: 'war_declared', section: 'war', scene: await warScene(db, 'war', war), localized: territoryNames(t), place: { territoryId: t.id },
     params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
   });
 }
@@ -299,14 +314,14 @@ async function onWarDeclared(db, war, t) {
 async function onSiege(db, war, slime) {
   if (!(await first(db, `siege:${war.id}`, slime.id))) return false;
   return publish(db, {
-    event: 'siege', section: 'war',
+    event: 'siege', section: 'war', scene: { type: 'siege', a: face(slime) },
     params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
   });
 }
 
 async function onWarEnd(db, war, outcome) {
   return publish(db, {
-    event: `war_end_${outcome}`, section: 'war',
+    event: `war_end_${outcome}`, section: 'war', scene: await warScene(db, `war_${outcome}`, war),
     params: { attacker: await house(db, war.attacker_house_id), defender: await house(db, war.defender_house_id) }
   });
 }
@@ -316,16 +331,38 @@ async function onWarEnd(db, war, outcome) {
 /** Слайм стал преступником (новая метка, не продление). */
 async function onOutlaw(db, slime, t) {
   return publish(db, {
-    event: 'outlaw', section: 'crime', localized: t ? territoryNames(t) : { territory: { ru: '?', en: '?' } }, place: t ? { territoryId: t.id } : null,
+    event: 'outlaw', section: 'crime', scene: { type: 'outlaw', slime: face(slime) }, localized: t ? territoryNames(t) : { territory: { ru: '?', en: '?' } }, place: t ? { territoryId: t.id } : null,
     params: { name: slimeName(slime), house: await house(db, slime.house_id) }
   });
 }
+
+const jobScene = (type, slime, building) => ({ type, slime: face(slime), building: building.kind || null });
 
 /** Слайм нанят в постройку чужого рода. */
 async function onHire(db, slime, building, post) {
   if (Number(slime.house_id) === Number(building.house_id)) return false;
   return publish(db, {
-    event: 'hire', section: 'work',
+    event: 'hire', section: 'work', scene: jobScene('hire', slime, building),
+    params: { name: slimeName(slime), house: await house(db, slime.house_id), employer: await house(db, building.house_id) },
+    keys: { post: `job.post_${post}` }
+  });
+}
+
+/** Работника чужого рода уволили; absent — за прогулы. */
+async function onFired(db, slime, building, post, { absent = false } = {}) {
+  if (Number(slime.house_id) === Number(building.house_id)) return false;
+  return publish(db, {
+    event: 'fired', section: 'work', scene: jobScene('fired', slime, building),
+    params: { name: slimeName(slime), house: await house(db, slime.house_id), employer: await house(db, building.house_id), why: absent ? { key: 'chronicle.why_absent' } : '' },
+    keys: { post: `job.post_${post}` }
+  });
+}
+
+/** Слайм сам ушёл с работы у чужого рода. */
+async function onQuit(db, slime, building, post) {
+  if (Number(slime.house_id) === Number(building.house_id)) return false;
+  return publish(db, {
+    event: 'quit', section: 'work', scene: jobScene('quit', slime, building),
     params: { name: slimeName(slime), house: await house(db, slime.house_id), employer: await house(db, building.house_id) },
     keys: { post: `job.post_${post}` }
   });
@@ -336,11 +373,11 @@ async function onKnowledge(db, rulerId, knowledge) {
   const named = await realm.realmName(db, rulerId);
   const params = { house: await house(db, rulerId) };
   if (named) params.realm = escapeHtml(named);
-  return publish(db, { event: named ? 'knowledge_realm' : 'knowledge', section: 'science', params, keys: { knowledge: `science.k_${knowledge}` } });
+  return publish(db, { event: named ? 'knowledge_realm' : 'knowledge', section: 'science', scene: { type: 'knowledge', slime: await faceOf(db, rulerId) }, params, keys: { knowledge: `science.k_${knowledge}` } });
 }
 
 async function onSeason(db, season) {
-  return publish(db, { event: 'season', section: 'world', keys: { season: `season.${season}`, hint: `season.hint_${season}` } });
+  return publish(db, { event: 'season', section: 'world', scene: { type: 'season', season }, keys: { season: `season.${season}`, hint: `season.hint_${season}` } });
 }
 
 module.exports = {
@@ -348,5 +385,5 @@ module.exports = {
   onNewHouse, onNewSlime, onSkillMastered, onSkillProgress, onMonsterKilled, onCrafted,
   onRaidSpawn, onRaidDefeated, onRuinsDungeon, onRuinsCleared,
   onSiteStarted, onBuilt, onLandLost, announceTitles, onOath, onAlliance, onRealmNamed,
-  onWarDeclared, onSiege, onWarEnd, onOutlaw, onHire, onKnowledge, onSeason
+  onWarDeclared, onSiege, onWarEnd, onOutlaw, onHire, onFired, onQuit, onKnowledge, onSeason
 };

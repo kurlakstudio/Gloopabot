@@ -144,7 +144,11 @@ describeDb('работа и наём (PostgreSQL)', () => {
     expect(scr.text).toContain('💼 Работа: Кузнец · Кузница');
     expect(scr.text).toContain('норма 0/12 ч');
     expect(buttons(scr.extra)).toEqual(expect.arrayContaining([`j:o:${smithy.id}`, 'j:quit']));
+    const quitFeed = jest.spyOn(require('../../src/services/worldFeedService'), 'onQuit');
     await bot.sendCallback(wctx, 'j:quit');
+    // Летопись (GDD §8.2.3): кто ушёл, от кого и из какого здания.
+    expect(quitFeed.mock.calls.map(([, s, b, post]) => [String(s.id), Number(b.house_id), b.kind, post])).toEqual([[String(a.id), Number(owner.house_id), 'smithy', 'smith']]);
+    quitFeed.mockRestore();
     expect((await jobsRepo.getJob(database, job.id)).slime_id).toBeNull();
     expect((await outbox(owner.userId)).at(-1)).toMatchObject({ key: 'job.quit' });
   });
@@ -334,7 +338,10 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(Number(after.day_minutes)).toBe(240);
       expect(Number(after.debt)).toBe(6);
       // Долг: новый наём закрыт; монеты на складе — долг гасится со следующей смены.
+      const firedFeed = jest.spyOn(require('../../src/services/worldFeedService'), 'onFired');
       await tx((db) => jobService.fire(db, owner, job.id, clock.now()));
+      expect(firedFeed.mock.calls.map(([, s, b, , opts]) => [String(s.id), Number(b.house_id), opts])).toEqual([[String(w.id), Number(owner.house_id), undefined]]);
+      firedFeed.mockRestore();
       const next = await newSlime(cells[5]);
       const app = await tx((db) => jobService.apply(db, next, job.id, clock.now()));
       await expect(tx((db) => jobService.decide(db, owner, app.id, true, clock.now()))).rejects.toMatchObject({ code: 'debt' });
