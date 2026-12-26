@@ -38,7 +38,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     if (!cells.rows || Date.now() - cells.at > CELLS_TTL_MS) {
       const rows = await world.listBiomeCells(db);
       const version = crypto.createHash('sha1')
-        .update(JSON.stringify(rows.map((c) => [c.q, c.r, c.terrain, c.district_id, c.region_id, c.starter ? 1 : 0]))).digest('hex');
+        .update(JSON.stringify(rows.map((c) => [c.q, c.r, c.terrain, c.district_id, c.region_id, c.starter ? 1 : 0, c.region_ru, c.region_en, c.biome_ru, c.biome_en]))).digest('hex');
       cells = { rows, version, at: Date.now() };
     }
     return cells;

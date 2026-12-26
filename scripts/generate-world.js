@@ -74,7 +74,12 @@ async function updateNames(db, world) {
   let updated = 0;
   for (const [table, list] of [['regions', world.regions], ['districts', world.districts], ['territories', world.territories]]) {
     for (const x of list) {
-      const res = await db.query(`UPDATE ${table} SET name_ru = $2, name_en = $3 WHERE key = $1`, [x.key, x.name_ru, x.name_en]);
+      const res = await db.query(
+        // Переименованное игроком (GDD §3.8.3) не трогаем: обновляется только имя, данное миром.
+        `UPDATE ${table} SET
+           name_ru = CASE WHEN base_name_ru IS NULL THEN $2 ELSE name_ru END, name_en = CASE WHEN base_name_ru IS NULL THEN $3 ELSE name_en END,
+           base_name_ru = CASE WHEN base_name_ru IS NULL THEN NULL ELSE $2 END, base_name_en = CASE WHEN base_name_ru IS NULL THEN NULL ELSE $3 END
+         WHERE key = $1`, [x.key, x.name_ru, x.name_en]);
       updated += res.rowCount;
     }
   }

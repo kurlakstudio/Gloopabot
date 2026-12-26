@@ -398,6 +398,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       if (b.house_id === slime.house_id) throw new ActivityError('own_building');
       // Стартовая зона — абсолютная защита: ни ПК, ни разбоя (GDD §6.3, §15.4).
       if ((await world.getCellInfo(db, b.q, b.r))?.is_starter_zone) throw new ActivityError('starter_zone');
+      if (await (await require('./realmPeace').peaceAt(db, slime))(b.house_id)) throw new ActivityError('own_country'); // GDD §6.3.1
       // Работник на смене сторожит склад (GDD §3.14.3): сначала победить его в бою.
       const { rows: [guard] } = await db.query(
         "SELECT s.id FROM jobs j JOIN slimes s ON s.id = j.slime_id WHERE j.building_id = $1 AND s.activity->>'type' = 'shift'", [b.id]

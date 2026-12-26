@@ -15,7 +15,7 @@ const { MILESTONES, MASTERY_SUCCESSES } = require('../constants/skills');
 const { BOOKS } = require('../constants/books');
 const { INSPIRATION_ITEMS } = require('../constants/inspiration');
 const { DIGEST_HOURS, ALERT_CATEGORIES } = require('../constants/digest');
-const { SLIME_NAME } = require('../constants/sim');
+const renames = require('../services/renameService');
 const { resolveSlime, unlockedFor, slimeCore, freeForWork } = require('./common');
 
 /** Виды вдохновения — от долгого к короткому, как кнопки бота. */
@@ -141,7 +141,7 @@ async function profileModel(db, slime, user, { now = new Date(), unlocked = () =
   return {
     now: now.toISOString(),
     slime: slimeCore(slime, now),
-    nameRules: { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength },
+    nameRules: await renames.rules(db, slime.house_id, renames.slimePrice(slime)),
     tutorial,
     books,
     inspiration,

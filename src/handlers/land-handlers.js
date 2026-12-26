@@ -11,6 +11,7 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
+const { peaceAt } = require('../services/realmPeace');
 const { pendingInput } = require('../services/pendingInput');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
@@ -239,7 +240,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       kb.text(ctx.t('land.btn_deliver'), `l:dl:${b.id}`).text(ctx.t('land.btn_build'), `l:b:${b.id}`).row();
     }
     if (b.house_id === slime.house_id) kb.text(ctx.t('land.btn_cancel'), `l:x:${b.id}`).row();
-    else if (b.q === slime.q && b.r === slime.r && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
+    else if (b.q === slime.q && b.r === slime.r && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone && !(await (await peaceAt(database, slime))(b.house_id))) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row();
     if (b.house_id === slime.house_id && (b.q !== slime.q || b.r !== slime.r)) kb.text(ctx.t('holdings.btn_goto'), `s:goto:b:${b.id}`).row();
     kb.text(ctx.t('common.back'), await backTarget(database, slime, b));
     return edit(ctx, lines.join('\n'), kb);

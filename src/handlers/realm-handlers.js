@@ -5,7 +5,8 @@
 // Callback-данные: rl:o — экран страны; rl:oath / rl:inv — присягнуть / пригласить (имя рода
 //   текстом); rl:leave → rl:leaveok — рыцарь уходит из страны; rl:rel:<houseId> — отпустить рыцаря;
 //   rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
-//   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель).
+//   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель);
+//   rl:nl:<страница> — названия владений, rl:nm:<титул>:<id> — переименовать владение (текстом, за монеты).
 
 const { InlineKeyboard } = require('grammy');
 const worldFeed = require('../services/worldFeedService');
@@ -25,6 +26,10 @@ const { decreeName } = require('./decree-view');
 const politics = require('../services/politicsService');
 const { registerPoliticsHandlers } = require('./politics-handlers');
 
+const renames = require('../services/renameService');
+const { priceLine, paidLine, renameFailed } = require('./rename-view');
+
+const LANDS_PAGE = 8;
 const NAME_TTL_MS = 5 * 60 * 1000;
 const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 
@@ -130,6 +135,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       kb.text(ctx.t('decree.btn_open'), 'dc:o').row();
     }
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_country_name'), 'rl:rn').row();
+    if (all.length) kb.text(ctx.t('rename.btn_lands'), 'rl:nl:0').row();
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
     kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row()
       .text(ctx.t('war.btn_open'), 'wr:o').text(ctx.t('science.btn_open'), 'rl:sc').row();
@@ -204,6 +210,60 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     await worldFeed.onRealmNamed(database, w.houseId, name); // летопись: у страны имя (GDD §8.2.3)
     await ctx.reply(ctx.t('realm.country_named', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
     return show(ctx, { reply: true });
+  });
+
+  // Названия владений по титулу (GDD §3.8.3, §4.2): список с ценами → имя текстом.
+  async function showLands(ctx, page, opts) {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.reply(ctx.t('start.need_start'));
+    const list = await renames.lands(database, house.id);
+    if (!list.length) return show(ctx, opts);
+    const pages = Math.ceil(list.length / LANDS_PAGE);
+    const at = Math.min(page, pages - 1);
+    const { have } = await renames.rules(database, house.id, 0);
+    const kb = new InlineKeyboard();
+    for (const u of list.slice(at * LANDS_PAGE, (at + 1) * LANDS_PAGE)) {
+      kb.text(ctx.t('rename.btn_land', { title: ctx.t(`realm.title_${u.kind}`, { name: pick(ctx.lang, u.name_ru, u.name_en) }), n: u.price }), `rl:nm:${u.kind}:${u.id}`).row();
+    }
+    if (pages > 1) kb.text('◀️', `rl:nl:${(at + pages - 1) % pages}`).text(`${at + 1}/${pages}`, `rl:nl:${at}`).text('▶️', `rl:nl:${(at + 1) % pages}`).row();
+    kb.text(ctx.t('common.back'), 'rl:o');
+    return edit(ctx, ctx.t('rename.lands', { have }), kb, opts);
+  }
+  bot.callbackQuery(/^rl:nl:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    return showLands(ctx, Number(ctx.match[1]));
+  });
+
+  const awaitingLand = pendingInput(database, 'land_name');
+  bot.callbackQuery(/^rl:nm:(barony|county|duchy|kingdom):(\d+)$/, async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    const [, kind, id] = ctx.match;
+    let land;
+    try {
+      land = await renames.landOf(database, house.id, kind, Number(id));
+    } catch (err) {
+      if (!(err instanceof renames.RenameError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`rename.error_${err.code}`), show_alert: true });
+    }
+    const r = await renames.rules(database, house.id, land.price);
+    if (r.have < r.price) return ctx.answerCallbackQuery({ text: ctx.t('rename.error_no_money', { n: r.price }), show_alert: true });
+    await ctx.answerCallbackQuery();
+    await awaitingLand.set(ctx.from.id, { houseId: house.id, kind, id: Number(id) });
+    return ctx.reply(`${ctx.t('rename.land_prompt', { ...r, name: pick(ctx.lang, land.name_ru, land.name_en) })}\n\n${priceLine(ctx, r)}`);
+  });
+  bot.on('message:text', async (ctx, next) => {
+    const w = await awaitingLand.get(ctx.from.id);
+    if (!w || ctx.message.text.startsWith('/')) return next();
+    let done;
+    try {
+      done = await database.transaction((db) => renames.renameLand(db, w.houseId, w.kind, w.id, ctx.message.text));
+    } catch (err) {
+      return renameFailed(ctx, err, {}, awaitingLand);
+    }
+    await awaitingLand.delete(ctx.from.id);
+    await ctx.reply(ctx.t('rename.land_named', { title: ctx.t(`realm.title_${done.kind}`, { name: escapeHtml(done.name) }) }) + paidLine(ctx, done.price), { parse_mode: 'HTML' });
+    return showLands(ctx, 0, { reply: true });
   });
 
   bot.callbackQuery(/^rl:(oath|inv|al)$/, async (ctx) => {

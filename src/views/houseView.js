@@ -32,7 +32,7 @@ const { sectorOf } = require('../handlers/map-describe');
 const { BUILDINGS, LAND, TAVERN } = require('../constants/buildings');
 const { JOBS } = require('../constants/jobs');
 const { SLIME_EMOJI, SLIME_EMOJI_SET } = require('../constants/slimes');
-const { SLIME_NAME } = require('../constants/sim');
+const renames = require('../services/renameService');
 const { RECIPES } = require('../constants/recipes');
 const { GEAR } = require('../constants/equipment');
 const equipment = require('../sim/equipment');
@@ -89,7 +89,7 @@ async function slimesOf(db, slimes, house, { now, inspiration }) {
     });
   }
   return {
-    id: Number(house.id), name: house.name || null, nameRules: { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength },
+    id: Number(house.id), name: house.name || null, nameRules: await renames.rules(db, house.id, renames.housePrice(house)),
     slimes: list, nextSlime: inspiration ? await inspiration.nextSlimeStatus(db, house.id) : null,
     emojis: [...SLIME_EMOJI], emojiSet: SLIME_EMOJI_SET
   };

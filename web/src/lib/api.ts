@@ -139,7 +139,7 @@ export type Action =
   | { name: 'quest_fee'; coin: string; amount: number }
   // 🏳 Страна (этап 6)
   | { name: 'realm_propose'; kind: 'oath' | 'invite' | 'alliance'; house?: string; houseId?: number } | { name: 'realm_break'; houseId: number; houseName: string | null } | { name: 'realm_respond'; id: number; kind: string; accept?: boolean }
-  | { name: 'realm_leave' } | { name: 'realm_release'; houseId: number; houseName: string | null } | { name: 'realm_tax'; houseId: number; houseName: string | null; rate: number } | { name: 'realm_name'; newName?: string }
+  | { name: 'realm_leave' } | { name: 'realm_release'; houseId: number; houseName: string | null } | { name: 'realm_tax'; houseId: number; houseName: string | null; rate: number } | { name: 'realm_name'; newName?: string } | { name: 'land_rename'; kind: string; id: number; price: number; newName?: string }
   | { name: 'war_declare'; casus?: string; defenderId?: number; territoryId?: number } | { name: 'war_call'; id: number; join?: boolean } | { name: 'war_peace'; warId: number } | { name: 'siege' }
   | { name: 'road'; op: 'build' | 'repair' | 'break'; dir: string; cost: Record<string, number> }
   | { name: 'party_invite'; targetName?: string } | { name: 'party_respond'; id: number; accept?: boolean } | { name: 'party_guard'; guard: boolean } | { name: 'party_leave'; leader: boolean } | { name: 'party_attack' }
@@ -176,7 +176,7 @@ export interface FightResult {
 
 /** Read-модель /api/profile: путь новичка, книги, вдохновение, уведомления, режим для незрячих. */
 export interface ProfileView {
-  now: string; slime: SlimeCore; nameRules: { min: number; max: number };
+  now: string; slime: SlimeCore; nameRules: NameRules;
   tutorial: { step: string; n: number; total: number; steps: { key: string; done: boolean }[]; progress: { n: number; total: number; skill: string } | null; section: string | null } | null;
   books: {
     literate: boolean; literacyReady: boolean; books: { id: number; skill: string; milestone: number; author: string | null; copyist: string | null }[];
@@ -448,7 +448,7 @@ export interface LandView {
 }
 export interface HouseView {
   now: string; locked: Tutorial | null; slime: SlimeCore;
-  house?: { id: number; name: string | null; nameRules: { min: number; max: number }; slimes: HouseSlime[]; nextSlime: NextSlime | null; emojis: string[]; emojiSet: number } | null;
+  house?: { id: number; name: string | null; nameRules: NameRules; slimes: HouseSlime[]; nextSlime: NextSlime | null; emojis: string[]; emojiSet: number } | null;
   bell?: Bell | null;
   holdings?: Holdings | null;
   land?: LandView | null;
@@ -514,8 +514,8 @@ export interface HouseRef { id: number; name: string | null }
 export interface RealmBlock {
   hasRealm: boolean; knight: boolean; hasTitle: boolean; country: string | null; ruler: boolean;
   liege: (HouseRef & { rate: number }) | null; top: HouseRef | null;
-  pending: { id: number; kind: 'oath' | 'invite' | 'alliance'; from: HouseRef | null }[]; nameRules: { min: number; max: number };
-  titles: { kind: string; name: Named }[]; vassals: (HouseRef & { knight: boolean; rate: number })[]; allies: (HouseRef & { endingAt: string | null })[]; taxRates: number[];
+  pending: { id: number; kind: 'oath' | 'invite' | 'alliance'; from: HouseRef | null }[]; nameRules: NameRules;
+  titles: { kind: string; id: number; name: Named; price: number }[]; vassals: (HouseRef & { knight: boolean; rate: number })[]; allies: (HouseRef & { endingAt: string | null })[]; taxRates: number[];
 }
 // Карточки рода и страны, рейтинги (GDD §3.8.6): /api/politics/…
 export interface CountryRef { rulerId: number; name: string | null; ruler: HouseRef }
@@ -540,7 +540,9 @@ export interface PvpFight {
   fightId: number; side: 'a' | 'b'; round: number; outcome: string | null; me: string; them: string; themHouse: string | null; loot?: { item: string; quantity: number }[];
   myHp: number; myMax: number; theirHp: number; theirMax: number; last: { aAction: string; bAction: string; toA: number; toB: number } | null; crime: boolean; myAction: string | null; secondsLeft?: number | null;
 }
-export interface PvpBlock { starterZone: boolean; pkForbidden: boolean; outlaw: boolean; targets: { id: number; name: string; houseName: string | null; outlaw: boolean; busy: boolean }[]; lootable: { id: number; kind: string; status: string }[]; fight: PvpFight | null; turnSeconds: number }
+/** Правила имени и цена следующего (GDD §4.2): price 0 — бесплатно, have — монет в казне. */
+export type NameRules = { min: number; max: number; price: number; have: number };
+export interface PvpBlock { starterZone: boolean; pkForbidden: boolean; outlaw: boolean; targets: { id: number; name: string; houseName: string | null; outlaw: boolean; busy: boolean; peace: boolean }[]; lootable: { id: number; kind: string; status: string }[]; fight: PvpFight | null; turnSeconds: number }
 export interface RealmView {
   now: string; locked: Tutorial | null; slime: SlimeCore; free?: boolean; house?: HouseRef | null;
   realm?: RealmBlock | null; science?: ScienceBlock | null; war?: WarBlock | null; party?: PartyBlock | null; pvp?: PvpBlock | null;

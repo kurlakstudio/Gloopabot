@@ -23,6 +23,7 @@ const behaviorSim = require('../sim/behavior');
 const { practice } = require('./practice');
 const partyService = require('./partyService');
 const warService = require('./warService');
+const { peaceAt } = require('./realmPeace');
 const { minutesToMs } = require('../sim/time');
 const { COMBAT } = require('../constants/monsters');
 const { AFK } = require('../constants/afk');
@@ -141,6 +142,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       checkFleeProtection(a, b, now); // охранник вместо жертвы — тоже не из только что сбежавших
       const cell = await world.getCellInfo(db, a.q, a.r);
       if (cell.is_starter_zone) throw new PvpError('starter_zone');
+      if (await (await peaceAt(db, a))(b.house_id)) throw new PvpError('own_country'); // GDD §6.3.1
       if (a.activity && a.activity.type !== 'move') throw new PvpError('busy');
       if (['fight', 'pvp', 'dead'].includes(b.activity?.type)) throw new PvpError('busy');
 

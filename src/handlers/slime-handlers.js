@@ -27,6 +27,8 @@ const worldSim = require('../sim/world');
 const { remainingSteps } = require('../sim/movement');
 const { escapeHtml } = require('../utils/html');
 const { SLIME_NAME } = require('../constants/sim');
+const renames = require('../services/renameService');
+const { priceLine, paidLine, renameFailed } = require('./rename-view');
 const { fitCaption } = require('../utils/caption');
 const { RECIPES } = require('../constants/recipes');
 
@@ -640,23 +642,26 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   // Имя рода (GDD §3.7): из «🔁 Слаймы» — текстом, как имя слайма.
   const awaitingHouseName = pendingInput(database, 'house_name');
   bot.callbackQuery('s:hn', async (ctx) => {
-    await ctx.answerCallbackQuery();
     const house = await players.getHouseByUser(database, ctx.from.id);
-    if (!house) return ctx.reply(ctx.t('start.need_start'));
+    if (!house) { await ctx.answerCallbackQuery(); return ctx.reply(ctx.t('start.need_start')); }
+    const r = await renames.rules(database, house.id, renames.housePrice(house));
+    if (r.have < r.price) return ctx.answerCallbackQuery({ text: ctx.t('rename.error_no_money', { n: r.price }), show_alert: true });
+    await ctx.answerCallbackQuery();
     await awaitingHouseName.set(ctx.from.id, { houseId: house.id });
-    return ctx.reply(ctx.t('slimes.house_name_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+    return ctx.reply(`${ctx.t('slimes.house_name_prompt', r)}\n\n${priceLine(ctx, r)}`);
   });
 
   bot.on('message:text', async (ctx, next) => {
     const w = await awaitingHouseName.get(ctx.from.id);
     if (!w || ctx.message.text.startsWith('/')) return next();
-    const name = normalizeSlimeName(ctx.message.text);
-    if (!name) return ctx.reply(ctx.t('slimes.house_name_invalid', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
-    if (!(await players.renameHouse(database, w.houseId, name))) {
-      return ctx.reply(ctx.t('slimes.house_name_taken', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    let done;
+    try {
+      done = await database.transaction((db) => renames.renameHouse(db, w.houseId, ctx.message.text));
+    } catch (err) {
+      return renameFailed(ctx, err, { invalid: 'slimes.house_name_invalid', taken: 'slimes.house_name_taken' }, awaitingHouseName);
     }
     await awaitingHouseName.delete(ctx.from.id);
-    return ctx.reply(ctx.t('slimes.house_named', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    return ctx.reply(ctx.t('slimes.house_named', { name: escapeHtml(done.name) }) + paidLine(ctx, done.price), { parse_mode: 'HTML' });
   });
 
   async function showOrEdit(ctx, text, kb) {
@@ -676,30 +681,31 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
   });
 
   bot.callbackQuery('s:rename', async (ctx) => {
-    await ctx.answerCallbackQuery();
     const slime = await currentSlime(database, ctx.from.id);
-    if (!slime) return;
+    if (!slime) { await ctx.answerCallbackQuery(); return; }
+    const r = await renames.rules(database, slime.house_id, renames.slimePrice(slime));
+    if (r.have < r.price) { await ctx.answerCallbackQuery({ text: ctx.t('rename.error_no_money', { n: r.price }), show_alert: true }); return; }
+    await ctx.answerCallbackQuery();
     await awaitingWaypoint.delete(ctx.from.id);
     await awaitingRename.set(ctx.from.id, { slimeId: slime.id, until: Date.now() + RENAME_TTL_MS });
-    await ctx.reply(ctx.t('slime.rename_prompt', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
+    await ctx.reply(`${ctx.t(r.price ? 'slime.rename_again' : 'slime.rename_prompt', r)}\n\n${priceLine(ctx, r)}`);
   });
 
   bot.on('message:text', async (ctx, next) => {
     const pending = await awaitingRename.get(ctx.from.id);
     if (!pending || pending.until < Date.now() || ctx.message.text.startsWith('/')) return next();
-    const name = normalizeSlimeName(ctx.message.text);
-    if (!name) {
-      await ctx.reply(ctx.t('slime.rename_invalid', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }));
-      return undefined;
-    }
-    if (!(await players.renameSlime(database, pending.slimeId, name))) {
-      await ctx.reply(ctx.t('slime.rename_taken', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    let done;
+    try {
+      const house = await players.getHouseByUser(database, ctx.from.id);
+      done = await database.transaction((db) => renames.renameSlime(db, house?.id, pending.slimeId, ctx.message.text));
+    } catch (err) {
+      await renameFailed(ctx, err, { invalid: 'slime.rename_invalid', taken: 'slime.rename_taken' }, awaitingRename);
       return undefined;
     }
     await awaitingRename.delete(ctx.from.id);
     await database.transaction((db) => tutorialService.complete(db, { userId: ctx.from.id, step: 'name', platform: 'bot' })); // путь новичка, шаг 1
     await refreshTutorial(ctx);
-    await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(name) }), { parse_mode: 'HTML' });
+    await ctx.reply(ctx.t('slime.renamed', { name: escapeHtml(done.name) }) + paidLine(ctx, done.price), { parse_mode: 'HTML' });
     return showSection(ctx, 'slime');
   });
 

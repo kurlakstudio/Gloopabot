@@ -256,6 +256,11 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(me.out.edits[0].text).toContain(otherSlime.name);
   });
 
+  test('дальше имена платные (GDD §4.2): монеты — для следующих проверок', async () => {
+    const house = await players.getHouseByUser(database, 2001);
+    await require('../../src/repositories/treasury').add(database, house.id, 'coin_copper', 50);
+  });
+
   test('имя уникально: занятое имя (в любом регистре) не дают, слайм остаётся со своим', async () => {
     const other = await players.getSlime(database, (await players.getUser(database, 2002)).selected_slime_id);
     const ctx = createCtx(2001);

@@ -98,6 +98,62 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     return fightOf(attacker);
   }
 
+  test('мир внутри страны: на её земле роды одной страны не нападают и не грабят; чужая земля, чужая страна и война — можно', async () => {
+    const { realmView } = require('../../src/views/realmView');
+    const [a, b, foe] = [await slimeAt(cell), await slimeAt(cell), await slimeAt(cell)];
+    const own = (houseId) => database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [cell.territory_id, houseId]);
+    await database.query('UPDATE houses SET liege_house_id = $2 WHERE id = $1', [b.house_id, a.house_id]);
+    await own(a.house_id);
+    const store = await land.createBuilding(database, { territoryId: cell.territory_id, q: cell.q, r: cell.r, kind: 'storage', houseId: a.house_id });
+    await land.setStatus(database, store.id, 'active', { durability: 100 });
+    try {
+      for (const [x, y] of [[a, b], [b, a]]) await expect(pvp.attack(x.id, y.id)).rejects.toMatchObject({ code: 'own_country' });
+      await expect(activity.startBanditry(b.id, store.id)).rejects.toMatchObject({ code: 'own_country' });
+      // Сайт: сосед по стране виден, но кнопок нет; чужак — цель.
+      await database.query(`UPDATE users SET tutorial = '{"steps":{},"skipped":"2026-01-01"}' WHERE user_id = $1`, [b.userId]);
+      const m = await realmView(database, { user: await players.getUser(database, b.userId), house: { id: b.house_id } }, b.id);
+      expect(m.pvp.targets.find((t) => t.id === a.id).peace).toBe(true);
+      expect(m.actions.filter((x) => x.name === 'pvp_attack').map((x) => x.targetId)).not.toContain(a.id);
+      expect(m.actions.filter((x) => x.name === 'pvp_attack').map((x) => x.targetId)).toContain(foe.id);
+      expect(m.actions.filter((x) => x.name === 'banditry')).toEqual([]);
+      // Бот: в списке целей соседа нет, есть пояснение.
+      const bot = createFakeBot();
+      registerPvpHandlers(bot, { database, currentSlime: async () => players.getSlime(database, b.id), pvp, activity, showSection: async () => {} });
+      const ctx = createCtx(b.userId);
+      await bot.sendCallback(ctx, 'p:list');
+      expect(buttons(ctx.out.edits.at(-1).extra)).not.toContain(`p:a:${a.id}`);
+      expect(buttons(ctx.out.edits.at(-1).extra)).toContain(`p:a:${foe.id}`);
+      expect(ctx.out.edits.at(-1).text).toContain('роды твоей страны');
+
+      // Война между ними (мятеж) снимает мир.
+      const { rows: [war] } = await database.query(
+        `INSERT INTO wars (casus, attacker_house_id, defender_house_id, target_territory_id, last_presence_at, started_at) VALUES ('rebellion', $1, $2, $3, now(), now()) RETURNING id`,
+        [b.house_id, a.house_id, cell.territory_id]);
+      await database.query("INSERT INTO war_participants (war_id, house_id, side, role) VALUES ($1, $2, 'attacker', 'main'), ($1, $3, 'defender', 'main')", [war.id, b.house_id, a.house_id]);
+      const { peaceAt } = require('../../src/services/realmPeace');
+      expect(await (await peaceAt(database, b))(a.house_id)).toBe(false);
+      await database.query('DELETE FROM war_participants WHERE war_id = $1', [war.id]);
+      await database.query('DELETE FROM wars WHERE id = $1', [war.id]);
+      expect(await (await peaceAt(database, b))(a.house_id)).toBe(true);
+
+      // Чужая и ничья земля — нападать можно.
+      await own(foe.house_id);
+      expect(await (await peaceAt(database, b))(a.house_id)).toBe(false);
+      await own(null);
+      expect((await pvp.attack(b.id, a.id)).view).toBeTruthy();
+      // Бой не доводим: снимаем его, чтобы не мешал следующим проверкам.
+      await database.query("UPDATE pvp_fights SET status = 'done' WHERE b_slime_id = $1", [a.id]);
+      await database.query('UPDATE slimes SET activity = NULL WHERE id = ANY($1::int[])', [[a.id, b.id]]);
+      await database.query("UPDATE scheduled_events SET status = 'cancelled' WHERE type = $1 AND status = 'pending'", [pvp.TURN_EVENT]);
+    } finally {
+      await own(null);
+      await land.setStatus(database, store.id, 'ruined').catch(() => {});
+      await database.query('DELETE FROM buildings WHERE id = $1', [store.id]);
+      await database.query('UPDATE houses SET liege_house_id = NULL WHERE id = $1', [b.house_id]);
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = ANY($1::int[])', [[a.id, b.id, foe.id], starter.q, starter.r]);
+    }
+  });
+
   test('нападение: не в стартовой зоне, на своей клетке; прерывает занятие жертвы', async () => {
     const a = await slimeAt(starter);
     const b = await slimeAt(starter);

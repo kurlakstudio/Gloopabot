@@ -1,4 +1,4 @@
-import { actionBody, actionErrorText, actionKey, actionLabel, byBuildGroup, BUILD_GROUPS } from './actions';
+import { actionBody, actionErrorText, actionKey, renamePriceText, actionLabel, byBuildGroup, BUILD_GROUPS } from './actions';
 import type { Action } from './api';
 import { translate, stripTags, type Dict } from './i18n';
 import ru from '../../../src/locales/ru.json';
@@ -80,6 +80,20 @@ describe('список построек — блоками', () => {
     const list = [{ k: 'mint', g: 'process' as const }, { k: 'quarry', g: 'extract' as const }, { k: 'smelter', g: 'process' as const }];
     expect(byBuildGroup(list, (x) => x.g).map((b) => [b.group, b.items.map((x) => x.k)])).toEqual([['extract', ['quarry']], ['process', ['mint', 'smelter']]]);
     for (const g of BUILD_GROUPS) expect(t(`web.build_group_${g}`)).not.toBe(`web.build_group_${g}`);
+  });
+
+  it('незнакомая группа построек (сервер новее страницы) не пропадает — она в «Прочих»', () => {
+    const list = [{ kind: 'manor', group: 'land' }, { kind: 'castle', group: 'future' }];
+    expect(byBuildGroup(list, (x) => x.group as 'land').map((g) => [g.group, g.items.map((x) => x.kind)])).toEqual([['land', ['manor']], ['building', ['castle']]]);
+  });
+
+  it('имя владения: тело запроса, ключ кнопки; цена словами', () => {
+    const a = { name: 'land_rename', kind: 'county', id: 3, price: 25 } as const;
+    expect(actionBody({ ...a, newName: 'Трихолмье' }, null)).toEqual({ kind: 'county', id: 3, newName: 'Трихолмье' });
+    expect(actionKey(a)).toBe('land_rename:county:3');
+    expect(renamePriceText(t, { price: 0, have: 0 })).toContain('бесплатно');
+    expect(renamePriceText(t, { price: 25, have: 3 })).toContain('не хватает');
+    expect(renamePriceText(t, { price: 25, have: 30 })).toContain('25');
   });
 
   it('двор фермерской постройки: подписи, тело запроса, ключ кнопки', () => {

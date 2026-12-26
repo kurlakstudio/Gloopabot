@@ -594,7 +594,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
 
     test('имя рода: плохое — ключом slimes.house_name_invalid, годное — сохранено; значок из набора, чужой — 400; новый слайм — threshold', async () => {
       expect((await post('house_rename', { name: 'x' })).body).toMatchObject({ error: 'house_name_invalid', key: 'slimes.house_name_invalid', min: 2, max: 28 });
-      expect((await post('house_rename', { name: '  Тестовый  род ' })).body.result).toEqual({ name: 'Тестовый род' });
+      expect((await post('house_rename', { name: '  Тестовый  род ' })).body.result).toEqual({ name: 'Тестовый род', price: 0 });
       expect((await get('/api/me')).body.house.name).toBe('Тестовый род');
       expect((await post('slime_emoji', { slimeId: slime.id, emoji: '🐸' })).body.result).toEqual({ emoji: '🐸' });
       expect((await get('/api/house')).body.house.slimes[0].emoji).toBe('🐸');
@@ -910,7 +910,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect((await post('slime_rename', { name: '!' })).body).toEqual({ error: 'bad_name', key: 'slime.rename_invalid', min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength });
       const taken = (await ensurePlayer(database, { userId: USER + 9, firstName: 'Чужой', language: 'ru' })).slime.name;
       expect((await post('slime_rename', { name: taken })).body).toEqual({ error: 'name_taken', key: 'slime.rename_taken', name: taken });
-      expect((await post('slime_rename', { name: 'Веб Слайм' })).body.result).toEqual({ name: 'Веб Слайм' });
+      expect((await post('slime_rename', { name: 'Веб Слайм' })).body.result).toEqual({ name: 'Веб Слайм', price: 0 });
       p = (await get('/api/profile')).body;
       expect(p.slime.name).toBe('Веб Слайм');
       expect(p.tutorial.step).toBe('gather');

@@ -13,6 +13,7 @@
 
 const coords = require('../sim/coords');
 const { InlineKeyboard } = require('grammy');
+const { peaceAt } = require('../services/realmPeace');
 const { stackName, stackButton, qualityMark, parseQuantity, sortedItems, stackLine, filterRow } = require('./item-view');
 const { pageOf, pageSuffix, parseTail } = require('./paging');
 const { slimeSwitcher } = require('./screens');
@@ -179,7 +180,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         kb.text(ctx.t('holdings.btn_view_storage'), `ho:s:${b.id}`).row();
       }
     }
-    if (houseService.STORAGE_KINDS.includes(b.kind) && !mine && here && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
+    if (houseService.STORAGE_KINDS.includes(b.kind) && !mine && here && !(await world.getCellInfo(database, b.q, b.r))?.is_starter_zone && !(await (await peaceAt(database, slime))(b.house_id))) kb.text(ctx.t('banditry.btn'), `p:pl:${b.id}`).row(); // склады можно разграбить
     if (def.market && here && active) kb.text(ctx.t('market.btn_open'), 'mk:o').row();
     if (def.board && here && active) kb.text(ctx.t('quest.btn_board'), 'qb:o').row();
     if (def.townHall) {

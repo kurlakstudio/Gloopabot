@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type HouseRef, type Named, type PartyBlock, type PvpBlock, type RealmBlock, type RealmView, type ScienceBlock, type WarBlock } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { actionErrorText, PVP_EMOJI } from '../lib/actions';
+import { actionErrorText, PVP_EMOJI, renamePriceText } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -79,7 +79,7 @@ function RealmBlockView({ r, house, actions, action, onOpen }: { r: RealmBlock; 
           <p>{r.country ? t('realm.country', { name: r.country }) : t(r.ruler ? 'realm.country_unnamed_ruler' : 'realm.country_unnamed')}</p>
           <p>{r.ruler ? t('realm.ruler_self') : <>{t('realm.liege', { house: houseName(t, r.liege), rate: r.liege?.rate ?? 0 })} · {t('realm.ruler', { house: houseName(t, r.top) })}</>}</p>
           <p>{t('realm.titles')}</p>
-          <ul className="items">{r.titles.length ? r.titles.map((x, i) => <li key={i}>{t(`realm.title_${x.kind}`, { name: pick(lang, x.name) })}</li>) : <li className="muted">{t('realm.none')}</li>}</ul>
+          <ul className="items">{r.titles.length ? r.titles.map((x) => <TitleRow key={`${x.kind}:${x.id}`} x={x} r={r} actions={actions} action={action} />) : <li className="muted">{t('realm.none')}</li>}</ul>
           <p>{t('realm.vassals')}</p>
           <ul className="items">
             {!r.vassals.length && <li className="muted">{t('realm.none')}</li>}
@@ -134,6 +134,27 @@ function RealmBlockView({ r, house, actions, action, onOpen }: { r: RealmBlock; 
       {form === 'name' && <NameForm busy={busy} placeholder={t('realm.country_prompt', r.nameRules)} onCancel={() => setForm(null)} onSubmit={(v) => { action.act({ name: 'realm_name', newName: v }); setForm(null); }} />}
       {form && form !== 'name' && <NameForm busy={busy} placeholder={t(`realm.prompt_${form}`)} onCancel={() => setForm(null)} onSubmit={(v) => { action.act({ name: 'realm_propose', kind: form, house: v }); setForm(null); }} />}
     </>
+  );
+}
+
+/** Титул и «✏️ Имя» владения — за монеты казны (GDD §3.8.3, §4.2). */
+function TitleRow({ x, r, actions, action }: { x: RealmBlock['titles'][number]; r: RealmBlock; actions: Action[]; action: Act }) {
+  const { t, lang } = useLocale();
+  const [open, setOpen] = useState(false);
+  const rename = actions.find((a): a is Extract<Action, { name: 'land_rename' }> => a.name === 'land_rename' && a.kind === x.kind && a.id === x.id);
+  const rules = { ...r.nameRules, price: x.price };
+  return (
+    <li>
+      {t(`realm.title_${x.kind}`, { name: pick(lang, x.name) })}{' '}
+      {rename && !open && <button type="button" className="btn small" onClick={() => setOpen(true)}>{t('rename.price_btn', { label: t('slime.btn_rename'), n: x.price })}</button>}
+      {rename && open && (
+        <>
+          <NameForm busy={action.pendingKey != null || rules.have < rules.price} placeholder={t('rename.land_prompt', { ...rules, name: pick(lang, x.name) })} onCancel={() => setOpen(false)}
+            onSubmit={(v) => { if (!window.confirm(renamePriceText(t, rules))) return; action.act({ ...rename, newName: v }); setOpen(false); }} />
+          <p className="hint">{renamePriceText(t, rules)}</p>
+        </>
+      )}
+    </li>
   );
 }
 
@@ -243,7 +264,8 @@ function PvpBlockView({ pvp, actions, action }: { pvp: PvpBlock; actions: Action
   return (
     <>
       <h3>{t('web.realm_pvp_title')}</h3>
-      <p>{pvp.targets.length ? t('pvp.list_title') : t('pvp.list_empty')}</p>
+      <p>{t(pvp.targets.some((x) => !x.peace) ? 'pvp.list_title' : pvp.targets.length ? 'pvp.list_none' : 'pvp.list_empty')}</p>
+      {pvp.targets.some((x) => x.peace) && <p className="muted">{t('pvp.own_country_here')}</p>}
       {pvp.pkForbidden && <p className="muted">{t('pvp.forbidden_here')}</p>}
       {pvp.starterZone && pvp.targets.length > 0 && <p className="muted">{t('pvp.error_starter_zone')}</p>}
       <ActionButtons actions={attacks} onAct={(a) => { if (a.name !== 'pvp_attack' || window.confirm(t('pvp.list_hint'))) action.act(a); }} pendingKey={action.pendingKey} />

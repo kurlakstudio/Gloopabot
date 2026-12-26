@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type Bell, type BuildingView, type HouseSlime, type HouseView, type LandView, type Named, type Stack } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { actionErrorText, buildingName, byBuildGroup, stackName } from '../lib/actions';
+import { actionErrorText, buildingName, byBuildGroup, stackName, renamePriceText } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -79,10 +79,11 @@ function HouseBlock({ m, action }: { m: HouseView; action: Act }) {
       <h3>{h.name ? t('slimes.title_named', { house: h.name }) : t('slimes.title')}</h3>
       {!h.name && <p className="muted">{t('slimes.house_unnamed')}</p>}
       {has('house_rename') && (renaming !== null ? (
-        <form className="wp-form" onSubmit={(e) => { e.preventDefault(); action.act({ name: 'house_rename', newName: renaming }); setRenaming(null); }}>
+        <form className="wp-form" onSubmit={(e) => { e.preventDefault(); if (h.nameRules.price && !window.confirm(renamePriceText(t, h.nameRules))) return; action.act({ name: 'house_rename', newName: renaming }); setRenaming(null); }}>
           <input value={renaming} maxLength={h.nameRules.max} autoFocus onChange={(e) => setRenaming(e.target.value)} placeholder={t('slimes.house_name_prompt', h.nameRules)} />
-          <button type="submit" className="btn small">{t('notify.saved')}</button>
+          <button type="submit" className="btn small" disabled={h.nameRules.have < h.nameRules.price}>{t('notify.saved')}</button>
           <button type="button" className="btn small" onClick={() => setRenaming(null)}>{t('web.afk_cancel')}</button>
+          <p className="hint">{renamePriceText(t, h.nameRules)}</p>
         </form>
       ) : <button type="button" className="btn small" onClick={() => setRenaming(h.name ?? '')}>{t('slimes.btn_house_name')}</button>)}
       <p className="muted">{t('slimes.count', { n: h.slimes.length, max: next?.max ?? h.slimes.length })}</p>

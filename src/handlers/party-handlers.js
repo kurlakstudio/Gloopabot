@@ -15,6 +15,8 @@ const { PARTY } = require('../constants/war');
 
 const NAME_TTL_MS = 5 * 60 * 1000;
 
+const { peaceAt } = require('../services/realmPeace');
+
 function registerPartyHandlers(bot, { database, pvp, currentSlime }) {
   const awaiting = pendingInput(database, 'party_name');
 
@@ -116,10 +118,13 @@ function registerPartyHandlers(bot, { database, pvp, currentSlime }) {
     const houses = new Set(members.map((x) => x.house_id));
     const enemies = (await players.listSlimesAtCell(database, slime.q, slime.r, slime.id))
       .filter((s) => !houses.has(s.house_id) && !['fight', 'pvp'].includes(s.activity?.type));
+    const peace = await peaceAt(database, slime);
+    const targets = [];
+    for (const e of enemies) if (!(await peace(e.house_id))) targets.push(e); // своя страна на её земле — не цель
     let started = 0;
-    for (let i = 0; i < Math.min(members.length, enemies.length); i++) {
+    for (let i = 0; i < Math.min(members.length, targets.length); i++) {
       try {
-        await pvp.attack(members[i].slime_id, enemies[i].id);
+        await pvp.attack(members[i].slime_id, targets[i].id);
         started++;
       } catch (err) {
         if (!err.code) throw err;

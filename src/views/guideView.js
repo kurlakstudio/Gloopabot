@@ -4,6 +4,7 @@
 // не расходился с игрой. Общее для бота (src/handlers/guide-handlers.js) и сайта (GET /api/guide):
 // бот рисует разделы кнопками, сайт — списком; текст у обоих — guide.text_<раздел> локали.
 
+const { RENAME } = require('../constants/renames');
 const { translate } = require('../locales');
 const { FATIGUE, FOOD, BASE_STATS, FOOD_QUALITY, FOOD_POISON, OVERWORK, STAMINA } = require('../constants/needs');
 const { REST, MARKET, LAND, BUILDINGS, POLLUTING_KINDS, CONSTRUCTION, DEMOLISH, UPKEEP } = require('../constants/buildings');
@@ -104,6 +105,7 @@ const SECTIONS = Object.freeze({
   }),
   world: () => ({}),
   house: () => ({
+    renameSlime: RENAME.slime, renameHouse: RENAME.house,
     huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
     manorBeds: BUILDINGS.manor.shelter.capacity, manorSlots: BUILDINGS.manor.storage.slots,
     hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / '), refund: pct(DEMOLISH.refundShare),
@@ -140,6 +142,7 @@ const SECTIONS = Object.freeze({
   }),
   // Страна и титулы (GDD §3.8.3–3.8.5): числа — из констант налога, войны и науки.
   realm: (t) => ({
+    renameBarony: RENAME.land.barony, renameCounty: RENAME.land.county, renameDuchy: RENAME.land.duchy, renameKingdom: RENAME.land.kingdom,
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
     holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
     decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeCells: DECREES.maxCells, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal

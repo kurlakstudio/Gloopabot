@@ -120,6 +120,7 @@ export function actionLabel(t: T, a: Action): string {
     case 'realm_release': return t('realm.btn_release', { house: a.houseName ?? t('common.house_nameless') });
     case 'realm_tax': return t('realm.btn_tax', { house: a.houseName ?? t('common.house_nameless'), rate: a.rate });
     case 'realm_name': return t('realm.btn_country_name');
+    case 'land_rename': return t('slime.btn_rename');
     case 'war_declare': return t('war.btn_declare');
     case 'war_call': return t(a.join === false ? 'war.btn_refuse' : 'war.btn_join');
     case 'war_peace': return t('war.btn_peace', { id: a.warId });
@@ -162,11 +163,12 @@ export function actionLabel(t: T, a: Action): string {
 }
 
 /** «🏰 Усадьба «Тихий угол»» — вид и своё название постройки (GDD §3.9.8). */
-/** Блоки списка построек по порядку; пустые не показываются. */
+/** Блоки списка построек по порядку; пустые не показываются, незнакомый (сервер новее страницы) — в «Прочие». */
 export const BUILD_GROUPS: BuildGroup[] = ['land', 'extract', 'process', 'farm', 'building'];
 
 export function byBuildGroup<T>(list: T[], groupOf: (x: T) => BuildGroup): { group: BuildGroup; items: T[] }[] {
-  return BUILD_GROUPS.map((group) => ({ group, items: list.filter((x) => groupOf(x) === group) })).filter((g) => g.items.length > 0);
+  const known = (x: T) => (BUILD_GROUPS.includes(groupOf(x)) ? groupOf(x) : 'building');
+  return BUILD_GROUPS.map((group) => ({ group, items: list.filter((x) => known(x) === group) })).filter((g) => g.items.length > 0);
 }
 
 export function buildingName(t: T, kind: string, name: string | null | undefined): string {
@@ -268,6 +270,7 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'realm_release': body.houseId = a.houseId; break;
     case 'realm_tax': body.houseId = a.houseId; body.rate = a.rate; break;
     case 'realm_name': body.name = a.newName ?? ''; break;
+    case 'land_rename': body.kind = a.kind; body.id = a.id; body.newName = a.newName ?? ''; break;
     case 'war_declare': body.casus = a.casus; body.defenderId = a.defenderId; body.territoryId = a.territoryId; break;
     case 'war_call': body.id = a.id; body.join = a.join !== false; break;
     case 'war_peace': body.warId = a.warId; break;
@@ -295,6 +298,12 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
 }
 
 /** Ключ, по которому React помнит нажатую кнопку. */
+/** Цена имени под полем ввода: «бесплатно» или «цена … (в казне …)» (GDD §4.2). */
+export function renamePriceText(t: T, r: { price: number; have: number }): string {
+  if (!r.price) return t('rename.free');
+  return r.have < r.price ? t('rename.error_no_money', { n: r.price }) : t('rename.confirm', { n: r.price, have: r.have });
+}
+
 export function actionKey(a: Action): string {
   switch (a.name) {
     case 'bed': return `bed:${a.where}`;
@@ -312,6 +321,7 @@ export function actionKey(a: Action): string {
     case 'reaction': return `reaction:${a.key}`;
     case 'slime_emoji': return `slime_emoji:${a.slimeId}`;
     case 'site_new': return `site_new:${a.kind}`;
+    case 'land_rename': return `land_rename:${a.kind}:${a.id}`;
     case 'site_deliver': return a.kind ? `site_deliver:${a.id}` : 'site_deliver';
     case 'storage_take': case 'storage_put': case 'storage_discard': return `${a.name}:${a.itemId}`;
     case 'storage_accept': return `storage_accept:${a.typeKey}`;

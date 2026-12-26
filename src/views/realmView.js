@@ -19,7 +19,8 @@ const { TAX } = require('../constants/realm');
 const { WAR, PARTY } = require('../constants/war');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const { COMBAT } = require('../constants/monsters');
-const { SLIME_NAME } = require('../constants/sim');
+const { peaceAt } = require('../services/realmPeace');
+const renames = require('../services/renameService');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore, freeForWork } = require('./common');
 
 const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
@@ -48,18 +49,18 @@ async function realmOf(db, houseId) {
     country: hasRealm ? await realm.realmName(db, houseId) : null, ruler: !h.liege_house_id,
     liege: chain.length ? { ...(await houseOf(db, chain[0].id)), rate: Number(h.tax_rate) || 0 } : null,
     top: chain.length ? await houseOf(db, chain[chain.length - 1].id) : null,
-    pending, nameRules: { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }
+    pending, nameRules: await renames.rules(db, houseId, 0)
   };
   if (!hasRealm) return { ...out, titles: [], vassals: [], allies: [], taxRates: [] };
-  const titles = (await realm.titlesOf(db, houseId)).map((t) => ({ kind: t.kind, name: named(t.name_ru, t.name_en) }));
-  const { rows: baronies } = await db.query('SELECT name_ru, name_en FROM territories WHERE owner_house_id = $1 ORDER BY id', [houseId]);
+  // Титулы от старшего, с ценой нового имени владения (GDD §4.2).
+  const titles = (await renames.lands(db, houseId)).map((u) => ({ kind: u.kind, id: u.id, name: named(u.name_ru, u.name_en), price: u.price }));
   const vassals = [];
   for (const v of await realm.directVassals(db, houseId)) {
     vassals.push({ ...(await houseOf(db, v.id)), knight: !(await realm.ownsLand(db, v.id)), rate: Number(v.tax_rate) || 0 });
   }
   const allies = (await politics.alliancesOf(db, houseId)).map((a) => ({ id: a.id, name: a.name, endingAt: iso(a.endingAt) }));
   const max = (await knowledgeService.has(db, houseId, 'tax_law')) ? SCIENCE.effects.taxMax.tax_law : SCIENCE.effects.taxMax.base;
-  return { ...out, titles: [...titles, ...baronies.map((t) => ({ kind: 'barony', name: named(t.name_ru, t.name_en) }))], vassals, allies, taxRates: TAX.rates.filter((r) => r <= max) };
+  return { ...out, titles, vassals, allies, taxRates: TAX.rates.filter((r) => r <= max) };
 }
 
 // ── Наука (слой 9c) ───────────────────────────────────────────────────────────
@@ -130,12 +131,16 @@ async function pvpOf(db, slime, { pvp, now }) {
   const { rows: outlaws } = await db.query('SELECT slime_id FROM outlaws WHERE until > $1', [now]);
   const marked = new Set(outlaws.map((o) => Number(o.slime_id)));
   const nearby = (await players.listSlimesAtCell(db, slime.q, slime.r, slime.id)).filter((s) => Number(s.house_id) !== Number(slime.house_id));
-  const lootable = cell?.is_starter_zone ? [] : (await land.buildingsAt(db, slime.q, slime.r))
+  const peace = await peaceAt(db, slime); // роды своей страны на её земле — не цели (GDD §6.3.1)
+  const safe = new Set();
+  const looted = cell?.is_starter_zone ? [] : (await land.buildingsAt(db, slime.q, slime.r))
     .filter((b) => Number(b.house_id) !== Number(slime.house_id) && (b.status === 'site' || (houseService.STORAGE_KINDS.includes(b.kind) && ['active', 'neglected'].includes(b.status))));
+  for (const x of [...nearby, ...looted]) if (await peace(x.house_id)) safe.add(Number(x.house_id));
+  const lootable = looted.filter((b) => !safe.has(Number(b.house_id)));
   const fight = pvp && slime.activity?.type === 'pvp' ? await pvp.view(slime.id) : null;
   return {
     starterZone: Boolean(cell?.is_starter_zone), pkForbidden: Boolean(t?.pk_forbidden), outlaw: marked.has(Number(slime.id)),
-    targets: nearby.map((s) => ({ id: Number(s.id), name: s.name, houseName: s.house_name || null, outlaw: marked.has(Number(s.id)), busy: ['fight', 'pvp'].includes(s.activity?.type) })),
+    targets: nearby.map((s) => ({ id: Number(s.id), name: s.name, houseName: s.house_name || null, outlaw: marked.has(Number(s.id)), busy: ['fight', 'pvp'].includes(s.activity?.type), peace: safe.has(Number(s.house_id)) })),
     lootable: lootable.map((b) => ({ id: Number(b.id), kind: b.kind, status: b.status })),
     fight, turnSeconds: COMBAT.manualTurnSeconds
   };
@@ -152,6 +157,7 @@ function realmActions(slime, m, unlocked) {
     else if (r.knight) a.push({ name: 'realm_leave' });
     else {
       if (r.ruler) { a.push({ name: 'realm_name' }); a.push({ name: 'realm_propose', kind: 'oath' }); }
+      for (const u of r.titles || []) a.push({ name: 'land_rename', kind: u.kind, id: u.id, price: u.price });
       if (r.hasTitle) a.push({ name: 'realm_propose', kind: 'invite' });
       a.push({ name: 'realm_propose', kind: 'alliance' });
       for (const x of r.allies || []) if (!x.endingAt) a.push({ name: 'realm_break', houseId: x.id, houseName: x.name });
@@ -175,8 +181,8 @@ function realmActions(slime, m, unlocked) {
   if (unlocked('pvp') && pk) {
     if (pk.fight && !pk.fight.outcome && !pk.fight.myAction) for (const act of ['melee', 'ranged', 'block', 'flee']) a.push({ name: 'pvp_turn', action: act });
     if (!pk.starterZone && m.free && slime.state !== 'dead') {
-      for (const s of pk.targets) if (!s.busy) a.push({ name: 'pvp_attack', targetId: s.id, targetName: s.name, outlaw: s.outlaw });
-      if (pk.targets.length && p?.current) a.push({ name: 'party_attack' });
+      for (const s of pk.targets) if (!s.busy && !s.peace) a.push({ name: 'pvp_attack', targetId: s.id, targetName: s.name, outlaw: s.outlaw });
+      if (pk.targets.some((s) => !s.peace) && p?.current) a.push({ name: 'party_attack' });
       for (const b of pk.lootable) a.push({ name: 'banditry', buildingId: b.id, kind: b.kind });
     }
   }

@@ -14,6 +14,8 @@ const { PvpError } = require('../services/pvpService');
 const { ActivityError } = require('../services/activityService');
 const { renderPvp, houseTag } = require('./pvp-view');
 
+const { peaceAt } = require('../services/realmPeace');
+
 function registerPvpHandlers(bot, { database, pvp, activity, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
     try {
@@ -38,7 +40,10 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
   bot.callbackQuery('p:list', (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
     const now = new Date();
-    const nearby = (await players.listSlimesAtCell(database, slime.q, slime.r, slime.id)).filter((s) => s.house_id !== slime.house_id);
+    const others = (await players.listSlimesAtCell(database, slime.q, slime.r, slime.id)).filter((s) => s.house_id !== slime.house_id);
+    const peace = await peaceAt(database, slime); // роды своей страны на её земле — не цели (GDD §6.3.1)
+    const nearby = [];
+    for (const s of others) if (!(await peace(s.house_id))) nearby.push(s);
     const { rows: outlaws } = await database.query('SELECT slime_id FROM outlaws WHERE until > $1', [now]);
     const marked = new Set(outlaws.map((o) => o.slime_id));
     const cell = await world.getCellInfo(database, slime.q, slime.r);
@@ -47,7 +52,8 @@ function registerPvpHandlers(bot, { database, pvp, activity, showSection, curren
     for (const s of nearby) kb.text(`${marked.has(s.id) ? '☠️ ' : ''}⚔️ ${s.name} ${houseTag(ctx.t, s.house_name, { html: false })}`, `p:a:${s.id}`).row();
     if (nearby.length) kb.text(ctx.t('party.btn_attack'), 'p:pa').row();
     kb.text(ctx.t('common.back'), 'm:work'); // «Напасть» — в «🔨 Делах» (GDD §6.3.1)
-    const lines = [ctx.t(nearby.length ? 'pvp.list_title' : 'pvp.list_empty')];
+    const lines = [ctx.t(nearby.length ? 'pvp.list_title' : others.length ? 'pvp.list_none' : 'pvp.list_empty')];
+    if (nearby.length < others.length) lines.push('', ctx.t('pvp.own_country_here'));
     if (t?.pk_forbidden) lines.push('', ctx.t('pvp.forbidden_here'));
     lines.push('', `<i>${ctx.t('pvp.list_hint')}</i>`);
     return edit(ctx, lines.join('\n'), kb);

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type Config, type ProfileView, type SlimeView } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { actionErrorText, actionLabel, buildingName } from '../lib/actions';
+import { actionErrorText, actionLabel, buildingName, renamePriceText } from '../lib/actions';
 import { diaryText } from '../lib/diary';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
@@ -132,10 +132,11 @@ function NameBlock({ p, action }: { p: ProfileView; action: Act }) {
   if (!p.actions.some((a) => a.name === 'slime_rename')) return null;
   if (!open) return <p><button type="button" className="btn small" onClick={() => { setName(p.slime.name); setOpen(true); }}>{t('slime.btn_rename')}</button></p>;
   return (
-    <form className="wp-form" onSubmit={(e) => { e.preventDefault(); action.act({ name: 'slime_rename', newName: name }); setOpen(false); }}>
-      <input value={name} autoFocus maxLength={p.nameRules.max} placeholder={t('slime.rename_prompt', { min: p.nameRules.min, max: p.nameRules.max })} onChange={(e) => setName(e.target.value)} />
-      <button type="submit" className="btn small" disabled={action.pendingKey != null || !name.trim()}>{t('notify.saved')}</button>
+    <form className="wp-form" onSubmit={(e) => { e.preventDefault(); if (p.nameRules.price && !window.confirm(renamePriceText(t, p.nameRules))) return; action.act({ name: 'slime_rename', newName: name }); setOpen(false); }}>
+      <input value={name} autoFocus maxLength={p.nameRules.max} placeholder={t(p.nameRules.price ? 'slime.rename_again' : 'slime.rename_prompt', { min: p.nameRules.min, max: p.nameRules.max })} onChange={(e) => setName(e.target.value)} />
+      <button type="submit" className="btn small" disabled={action.pendingKey != null || !name.trim() || p.nameRules.have < p.nameRules.price}>{t('notify.saved')}</button>
       <button type="button" className="btn small" onClick={() => setOpen(false)}>{t('web.afk_cancel')}</button>
+      <p className="hint">{renamePriceText(t, p.nameRules)}</p>
     </form>
   );
 }

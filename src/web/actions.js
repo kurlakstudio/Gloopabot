@@ -61,6 +61,9 @@ const { TZ_LIMIT } = require('../views/profileView');
 const demolishService = require('../services/demolishService');
 const gearService = require('../services/gearService');
 const husbandry = require('../services/husbandryService');
+const renames = require('../services/renameService');
+const { peaceAt } = require('../services/realmPeace');
+const { RENAME } = require('../constants/renames');
 const { FIGHT_ACTIONS } = require('../views/workView');
 
 /**
@@ -93,7 +96,7 @@ const FEATURE_OF = Object.freeze({
   auction_bid: 'auction', auction_cancel: 'auction', auction_list: 'auction',
   trade_open: 'trade', trade_open_remote: 'trade', trade_put: 'trade', trade_put_inspiration: 'trade', trade_put_coins: 'trade', trade_take_back: 'trade', trade_confirm: 'trade', trade_cancel: 'trade',
   quest_take: 'quest_board', quest_hand_in: 'quests', quest_cancel: 'quest_board', quest_pickup: 'quest_board', quest_post: 'quest_board', quest_fee: 'quest_board',
-  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_break: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm',
+  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_break: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm', land_rename: 'realm',
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
@@ -277,11 +280,10 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
   // Ошибки имени — ключами slimes.house_name_*; нового слайма — inspiration.error_<код>.
   Object.assign(handlers, {
     house_rename: async (slime, body) => {
-      const name = normalizeSlimeName(body.name);
-      const rules = { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength };
-      if (!name) throw new ActionError('house_name_invalid', rules, 409, 'slimes.house_name_invalid');
-      if (!(await players.renameHouse(database, slime.house_id, name))) throw new ActionError('house_name_taken', { name }, 409, 'slimes.house_name_taken');
-      return { name };
+      const { name, price } = await renaming((db) => renames.renameHouse(db, slime.house_id, body.name), {
+        invalid: ['house_name_invalid', 409, 'slimes.house_name_invalid'], taken: ['house_name_taken', 409, 'slimes.house_name_taken']
+      });
+      return { name, price };
     },
     // Значок — слайму из body.slimeId (он же выбранный для действия): из набора или null — убрать.
     slime_emoji: async (slime, body) => {
@@ -520,6 +522,12 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       await worldFeed.onRealmNamed(database, slime.house_id, name);
       return { name };
     },
+    // Владение по титулу (GDD §3.8.3, §4.2): kind — титул, id — единица карты.
+    land_rename: (slime, body) => {
+      const kind = str(body.kind, 'kind');
+      if (!RENAME.land[kind]) throw new ActionError('bad_request', { param: 'kind' }, 400);
+      return renaming((db) => renames.renameLand(db, slime.house_id, kind, id(body.id, 'id'), body.newName));
+    },
     war_declare: async (slime, body) => {
       if (!(await realmRepo.hasRealm(database, slime.house_id))) throw new ActionError('no_realm', {}, 409, 'realm.error_no_realm');
       return database.transaction(async (db) => ({ id: Number((await warService.declare(db, slime.house_id, { casus: str(body.casus, 'casus'), defenderId: id(body.defenderId, 'defenderId'), territoryId: id(body.territoryId, 'territoryId') }, new Date())).id) }));
@@ -544,9 +552,12 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       const members = (await partyService.membersOf(database, m.party_id)).filter((x) => x.q === slime.q && x.r === slime.r && x.state !== 'dead' && (!x.activity || x.activity.type === 'move'));
       const houses = new Set(members.map((x) => Number(x.house_id)));
       const enemies = (await players.listSlimesAtCell(database, slime.q, slime.r, slime.id)).filter((s) => !houses.has(Number(s.house_id)) && !['fight', 'pvp'].includes(s.activity?.type));
+      const peace = await peaceAt(database, slime);
+      const targets = [];
+      for (const e of enemies) if (!(await peace(e.house_id))) targets.push(e);
       let started = 0;
-      for (let i = 0; i < Math.min(members.length, enemies.length); i++) {
-        try { await need(pvp, 'no_pvp').attack(members[i].slime_id, enemies[i].id); started++; } catch (err) { if (!err.code) throw err; }
+      for (let i = 0; i < Math.min(members.length, targets.length); i++) {
+        try { await need(pvp, 'no_pvp').attack(members[i].slime_id, targets[i].id); started++; } catch (err) { if (!err.code) throw err; }
       }
       return { started };
     },
@@ -622,11 +633,11 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     inspiration_seen: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'inspiration', platform: 'web' })) }),
     // Имя слайма — форма вместо текстового ввода бота; закрывает первый шаг пути (GDD §9.2).
     slime_rename: async (slime, body, me) => {
-      const name = normalizeSlimeName(String(body.name ?? ''));
-      if (!name) throw new ActionError('bad_name', { min: SLIME_NAME.minLength, max: SLIME_NAME.maxLength }, 400, 'slime.rename_invalid');
-      if (!(await players.renameSlime(database, slime.id, name))) throw new ActionError('name_taken', { name }, 409, 'slime.rename_taken');
+      const { name, price } = await renaming((db) => renames.renameSlime(db, slime.house_id, slime.id, body.name), {
+        invalid: ['bad_name', 400, 'slime.rename_invalid'], taken: ['name_taken', 409, 'slime.rename_taken']
+      });
       await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name', platform: 'web' }));
-      return { name };
+      return { name, price };
     },
     tutorial_keep_name: async (slime, body, me) => ({ done: await database.transaction((db) => tutorialService.complete(db, { userId: me.user.user_id, step: 'name', platform: 'web' })) }),
     tutorial_skip: async (slime, body, me) => ({ skipped: await database.transaction((db) => tutorialService.skip(db, me.user.user_id)) }),
@@ -664,6 +675,17 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     // Режим для незрячих (GDD §8.4): карта текстом; действует и в боте.
     accessible: async (slime, body, me) => ({ accessible: await setAccessible(database, me.user.user_id, bool(body.on, 'on')) })
   });
+
+  /** Переименование (GDD §4.2) в транзакции; keys — код ошибки → [код API, статус, ключ текста]. */
+  async function renaming(work, keys = {}) {
+    try {
+      return await database.transaction(work);
+    } catch (err) {
+      if (!(err instanceof renames.RenameError)) throw err;
+      const [code, status, key] = keys[err.code] || [err.code, 409, `rename.error_${err.code}`];
+      throw new ActionError(code, err.details, status, key);
+    }
+  }
 
   /** Ручное действие: АФК — выкл. (с записью, как в боте), простой — заново, самоиграйка — выкл. */
   async function takeover(slime) {
