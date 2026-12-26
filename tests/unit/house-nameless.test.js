@@ -54,6 +54,26 @@ describe('бой ПК: род соперника', () => {
   });
 });
 
+describe('бой слаймов: что забрали', () => {
+  const end = { me: 'Плевака', them: '<Шлёп>', myHp: 33, myMax: 50, theirHp: 0, theirMax: 50, round: 5, side: 'a', outcome: 'a_won' };
+  const text = (s, lang = 'ru') => renderPvp(tr(lang), { ...end, ...s }).text;
+  const loot = [{ item: 'wood', quantity: 3 }, { item: 'berries', quantity: 2 }];
+  const list = (lang) => `${tr(lang)('item.wood')} ×3, ${tr(lang)('item.berries')} ×2`;
+
+  test('победителю — перечень, проигравшему — что у него взяли', () => {
+    expect(text({ loot })).toContain(`🎒 Забрал: ${list('ru')}`);
+    expect(text({ loot }, 'en')).toContain(`🎒 Taken: ${list('en')}`);
+    expect(text({ loot, side: 'b' })).toContain(`🎒 &lt;Шлёп&gt; забрал из сумки: ${list('ru')}`);
+  });
+
+  test('брать нечего — так и сказано; проигравшему, ничьей и старому снимку — без строки о добыче', () => {
+    expect(text({ loot: [] })).toContain('Забрать ничего не вышло');
+    expect(text({ loot: [], side: 'b' })).not.toContain('🎒');
+    expect(text({ outcome: 'draw' })).not.toContain('🎒');
+    expect(text({})).toContain('Добыча — в сумке.');
+  });
+});
+
 describe('земля и постройки', () => {
   const ctx = { lang: 'ru', t: tr('ru') };
 

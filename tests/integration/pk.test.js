@@ -130,6 +130,11 @@ describeDb('слой 8c: ПК и разбой (PostgreSQL)', () => {
     expect(loser.state).toBe('dead');
     const kill = (await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'pvp.kill'", [a.id])).rows[0];
     expect(kill.params.victimId).toBe(b.id);
+    // Итог боя называет забранное — обеим сторонам.
+    const ends = (await database.query("SELECT payload FROM outbox WHERE payload->>'key' IN ('pvp.end_won', 'pvp.end_lost') ORDER BY payload->>'key' DESC")).rows;
+    expect(ends.map((r) => [r.payload.key, r.payload.pvp.loot])).toEqual([
+      ['pvp.end_won', [{ item: 'wood', quantity: 3 }]], ['pvp.end_lost', [{ item: 'wood', quantity: 3 }]]
+    ]);
     expect((await players.getSlime(database, a.id)).activity).toBeNull();
     expect((await items.getSkill(database, a.id, 'tactics')).practice).toBeGreaterThan(0);
   });

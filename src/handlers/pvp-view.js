@@ -32,9 +32,16 @@ function houseTag(t, name, { html = true } = {}) {
   return t('pvp.house', { house: html ? escapeHtml(name) : name });
 }
 
+/** Итог победы: с добычей, без неё или (старый снимок) — без перечня. */
+function wonKey(loot) {
+  if (!loot) return 'pvp.outcome_won';
+  return loot.length ? 'pvp.outcome_won_loot' : 'pvp.outcome_won_empty';
+}
+
 /**
  * @param {function} t перевод
- * @param {object} s снимок боя (pvpService.snapshot): me, them, myHp, myMax, theirHp, theirMax, round, last, side, outcome
+ * @param {object} s снимок боя (pvpService.snapshot): me, them, myHp, myMax, theirHp, theirMax, round, last, side, outcome,
+ *   loot — [{ item, quantity }], что забрал победитель (в старых снимках нет)
  */
 function renderPvp(t, s, random = Math.random) {
   const lines = [t('pvp.title', { me: escapeHtml(s.me), them: escapeHtml(s.them) }) + houseSuffix(t, s)];
@@ -50,8 +57,10 @@ function renderPvp(t, s, random = Math.random) {
   if (s.crime && s.side === 'a' && s.round <= 2 && !s.outcome) lines.push(t('pvp.crime'));
   if (s.outcome) {
     const won = (s.outcome === 'a_won' && s.side === 'a') || (s.outcome === 'b_won' && s.side === 'b');
-    const key = ['fled', 'draw'].includes(s.outcome) ? `pvp.outcome_${s.outcome}` : won ? 'pvp.outcome_won' : 'pvp.outcome_lost';
-    lines.push(t(key, { them: escapeHtml(s.them) }));
+    const key = ['fled', 'draw'].includes(s.outcome) ? `pvp.outcome_${s.outcome}` : won ? wonKey(s.loot) : 'pvp.outcome_lost';
+    const loot = (s.loot || []).map((l) => `${t(`item.${l.item}`)} ×${l.quantity}`).join(', ');
+    lines.push(t(key, { them: escapeHtml(s.them), loot }));
+    if (key === 'pvp.outcome_lost' && loot) lines.push(t('pvp.lost_loot', { them: escapeHtml(s.them), loot }));
     // Шутка исхода — из тех же, что в сводке: победа — «ПК», поражение — гибель, бегство — бегство.
     const pool = s.outcome === 'fled' ? 'journal.fight_fled' : s.outcome === 'draw' ? null : won ? 'journal.pvp_kill' : 'journal.death';
     const joke = pool && outcomeJoke(t, [pool], { name: escapeHtml(s.me), victim: escapeHtml(s.them), monster: escapeHtml(s.them) }, random);

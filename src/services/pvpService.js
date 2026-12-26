@@ -91,7 +91,9 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
       theirHp: Math.max(0, Math.round(Number(fight[`${side === 'a' ? 'b' : 'a'}_hp`]))),
       theirMax: Math.round(Number(fight[`${side === 'a' ? 'b' : 'a'}_max`])),
       last: fight.last, crime: fight.crime,
-      myAction: fight[`${side}_action`] || null
+      myAction: fight[`${side}_action`] || null,
+      // Что победитель забрал у проигравшего — только в итоге боя (GDD §6.3.1).
+      ...(fight.loot ? { loot: fight.loot } : {})
     };
   }
 
@@ -264,6 +266,7 @@ function createPvpService({ database, clock, activity, combat, rng = null }) {
     let loot = [];
     if (loser) {
       loot = await takeLoot(db, loser, winner);
+      fight.loot = loot; // в снимок итога: сообщения обеим сторонам и ответ на последний ход
       await combat.die(db, { ...loser, activity_event_id: null }, { now, monster: null, killer: winner.name });
       const wOwner = await players.getSlimeOwner(db, winner.id);
       await events.addJournalEntry(db, { houseId: wOwner.house_id, slimeId: winner.id, type: 'pvp.kill', params: { victim: loser.name, victimId: loser.id, loot } });

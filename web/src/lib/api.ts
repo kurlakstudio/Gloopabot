@@ -536,7 +536,7 @@ export interface WarBlock {
 }
 export interface PartyBlock { current: { id: number; leaderId: number; leader: boolean; guard: boolean; members: { id: number; name: string; houseId: number; guard: boolean; here: boolean; state: string }[] } | null; pending: { id: number; slimeName: string; leaderName: string }[]; max: number }
 export interface PvpFight {
-  fightId: number; side: 'a' | 'b'; round: number; outcome: string | null; me: string; them: string; themHouse: string | null;
+  fightId: number; side: 'a' | 'b'; round: number; outcome: string | null; me: string; them: string; themHouse: string | null; loot?: { item: string; quantity: number }[];
   myHp: number; myMax: number; theirHp: number; theirMax: number; last: { aAction: string; bAction: string; toA: number; toB: number } | null; crime: boolean; myAction: string | null; secondsLeft?: number | null;
 }
 export interface PvpBlock { starterZone: boolean; pkForbidden: boolean; outlaw: boolean; targets: { id: number; name: string; houseName: string | null; outlaw: boolean; busy: boolean }[]; lootable: { id: number; kind: string; status: string }[]; fight: PvpFight | null; turnSeconds: number }

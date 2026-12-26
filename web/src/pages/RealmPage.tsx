@@ -258,13 +258,15 @@ function FightBlock({ pvp, actions, action }: { pvp: PvpBlock; actions: Action[]
   const mine = s.last ? (s.side === 'a' ? s.last.aAction : s.last.bAction) : null;
   const theirs = s.last ? (s.side === 'a' ? s.last.bAction : s.last.aAction) : null;
   const won = (s.outcome === 'a_won' && s.side === 'a') || (s.outcome === 'b_won' && s.side === 'b');
+  const loot = (s.loot ?? []).map((l) => `${t(`item.${l.item}`)} ×${l.quantity}`).join(', ');
+  const wonKey = !s.loot ? 'pvp.outcome_won' : loot ? 'pvp.outcome_won_loot' : 'pvp.outcome_won_empty';
   return (
     <div className="scenario current">
       <h4>{t('pvp.title', { me: s.me, them: s.them })} {s.themHouse ? t('pvp.house', { house: s.themHouse }) : t('pvp.house_nameless')}</h4>
       <p>{t('pvp.bars', { hp: s.myHp, hpMax: s.myMax, thp: s.theirHp, thpMax: s.theirMax })}</p>
       {s.last && mine && theirs && <p>{t('pvp.round_line', { me: `${PVP_EMOJI[mine]} ${t(`fight.act_${mine}`)}`, it: `${PVP_EMOJI[theirs]} ${t(`fight.act_${theirs}`)}`, dealt: s.side === 'a' ? s.last.toB : s.last.toA, taken: s.side === 'a' ? s.last.toA : s.last.toB })}</p>}
       {s.crime && s.side === 'a' && s.round <= 2 && !s.outcome && <p className="err">{t('pvp.crime')}</p>}
-      {s.outcome ? <p>{t(['fled', 'draw'].includes(s.outcome) ? `pvp.outcome_${s.outcome}` : won ? 'pvp.outcome_won' : 'pvp.outcome_lost', { them: s.them })}</p>
+      {s.outcome ? <p>{t(['fled', 'draw'].includes(s.outcome) ? `pvp.outcome_${s.outcome}` : won ? wonKey : 'pvp.outcome_lost', { them: s.them, loot })}{s.outcome.endsWith('_won') && !won && loot ? ` ${t('pvp.lost_loot', { them: s.them, loot })}` : ''}</p>
         : s.myAction ? <p>{t('pvp.waiting_line', { round: s.round, action: `${PVP_EMOJI[s.myAction]} ${t(`fight.act_${s.myAction}`)}` })}{s.secondsLeft != null ? ` ${t('pvp.seconds_left', { seconds: s.secondsLeft })}` : ''}</p>
           : <p>{t('pvp.choose', { round: s.round, seconds: pvp.turnSeconds })}</p>}
       <ActionButtons actions={actions} only={['pvp_turn']} onAct={action.act} pendingKey={action.pendingKey} />
