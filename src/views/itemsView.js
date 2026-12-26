@@ -29,7 +29,7 @@ function gearBonusOf(typeKey, quality = 1) {
   const e = equipment.effects(typeKey, quality);
   const cut = (m) => Math.round((1 - m) * 100);
   const gatherSpeed = Object.fromEntries(Object.entries(e.gatherSpeed).filter(([, m]) => m < 1).map(([skill, m]) => [skill, cut(m)]));
-  return { damage: e.damage, armor: e.armor, tool: e.tool, toolSlow: e.tool ? GATHER_RULES.noToolSlowdown : null, gatherSpeed, moveSpeed: cut(e.moveSpeed) };
+  return { damage: e.damage, armor: e.armor, tool: e.tool, toolSlow: e.tool ? GATHER_RULES.noToolSlowdown : null, gatherSpeed, moveSpeed: cut(e.moveSpeed), props: e.props };
 }
 
 function kindOf(it) {

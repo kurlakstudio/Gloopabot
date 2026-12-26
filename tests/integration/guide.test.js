@@ -59,7 +59,7 @@ describe('справочник', () => {
       expect(b).toContain(translate('ru', `building.${kind}`));
       if (!def.disabled) expect(b).toContain(translate('ru', `building.desc_${kind}`));
     }
-    expect(b).toContain('Пока не строятся (перерабатываются; построенные работают): Дом рода, Склад, Монетный двор, Таверна, Кузница');
+    expect(b).toContain('Пока не строятся (перерабатываются; построенные работают): Дом рода, Склад, Таверна, Кожевня');
     expect(b).not.toContain('Улучшения ратуши'); // улучшения тоже на переработке (2026-12-14)
     // Добывающие постройки (GDD §3.9.4) — свой раздел: каждая с ресурсом и работником; запас и качество — из констант.
     await bot.sendCallback(ctx, 'g:s:extraction');
@@ -72,7 +72,7 @@ describe('справочник', () => {
     expect(x).toContain(`×${require('../../src/constants/world').RESERVE_BOOST}`);
     expect(x).toContain('90 % 🟢 / 9 % 🔵 / 1 % 🔴');
     await bot.sendCallback(ctx, 'g:s:economy');
-    expect(ctx.out.edits.at(-1).text).toContain('Чеканки пока нет');
+    expect(ctx.out.edits.at(-1).text).toContain('чеканят на <b>монетном дворе</b>');
     // Страна: титулы, вассалы, налог — числа из констант.
     const { SCIENCE } = require('../../src/constants/science');
     await bot.sendCallback(ctx, 'g:s:realm');

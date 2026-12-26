@@ -16,6 +16,8 @@ const combatSim = require('../sim/combat');
 const gathering = require('../sim/gathering');
 const { isPassable } = require('../sim/terrain');
 const { stepDurationMs } = require('../sim/movement');
+const { roadFactor } = require('../sim/roads');
+const roadsRepo = require('../repositories/roads');
 const { GAME } = require('../constants/world');
 const items = require('../repositories/items');
 
@@ -127,6 +129,7 @@ async function describeNeighbourhood(db, slime, { t, lang, now = new Date(), esc
   const center = at(slime.q, slime.r);
   const fx = worldSim.effectsAt(now);
   const terrainAt = worldSim.seasonalTerrain(await worldRepo.loadTerrainMap(db), fx.flooded);
+  const roads = await roadsRepo.activeRoadsAt(db, slime);
   const lines = [t('a11y.title')];
   if (center) {
     lines.push(t('a11y.here', {
@@ -153,7 +156,9 @@ async function describeNeighbourhood(db, slime, { t, lang, now = new Date(), esc
     parts.push(...monstersText(t, c, data.info, now));
     parts.push(...thingsAt(t, c.q, c.r, data, slime));
     const flooded = terrainAt(c.q, c.r) !== c.terrain;
-    parts.push(t(flooded ? 'a11y.step_flooded' : 'a11y.step', { time: msText(stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier * slow)) }));
+    const road = roadFactor(roads, slime, c);
+    if (road !== 1) parts.push(t('a11y.road'));
+    parts.push(t(flooded ? 'a11y.step_flooded' : 'a11y.step', { time: msText(stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier * slow * road)) }));
     lines.push(`${head}: ${parts.join('; ')}`);
   }
 

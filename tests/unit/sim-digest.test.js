@@ -198,6 +198,7 @@ describe('смешные записи журнала (GDD §8.1.3)', () => {
       for (const k of kinds) {
         expect(translate(lang, `journal.build_step_${k}`).length).toBeGreaterThanOrEqual(4);
         expect(translate(lang, `journal.build_complete_${k}`).length).toBeGreaterThanOrEqual(3);
+        expect(translate(lang, `journal.build_complete_${k}`).join()).not.toContain('{{'); // «готово» — без имени слайма
       }
     }
     // Улучшение ратуши шутит как ратуша; сводка берёт шутку здания.
@@ -214,7 +215,7 @@ describe('смешные записи журнала (GDD §8.1.3)', () => {
     // Готово — своя шутка; у здания без шуток — без пустой строки.
     const done = renderMessage({ key: 'build.done', localized: { territory: { ru: 'Луг' } }, keys: { kind: 'building.tavern' }, params: {}, joke: { key: 'journal.build_complete_tavern', i: 0 } }, 'ru');
     expect(done).toContain(translate('ru', 'journal.build_complete_tavern')[0]);
-    const bare = renderMessage({ key: 'build.done', localized: { territory: { ru: 'Луг' } }, keys: { kind: 'building.mint' }, params: {}, joke: { key: 'journal.build_complete_mint', i: 0 } }, 'ru');
+    const bare = renderMessage({ key: 'build.done', localized: { territory: { ru: 'Луг' } }, keys: { kind: 'building.house_home' }, params: {}, joke: { key: 'journal.build_complete_house_home', i: 0 } }, 'ru');
     expect(bare).not.toContain('<i></i>');
     expect(bare).not.toContain('{{');
   });

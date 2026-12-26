@@ -4,6 +4,7 @@
 // порядок построек. Без БД и Telegram.
 
 const { JOBS } = require('../constants/jobs');
+const { BUILDINGS } = require('../constants/buildings');
 const { minutesBetween } = require('./time');
 
 const HOUR = 60 * 60 * 1000;
@@ -46,6 +47,19 @@ function attention(buildings, jobs) {
   };
 }
 
+/**
+ * Общее содержание построек рода в неделю (GDD §3.9.5): { вид: сколько }. Платят действующие и в
+ * запустении; стройки и заброшенные — нет. Дороги сюда не входят (§3.9.10).
+ */
+function weeklyUpkeep(buildings) {
+  const out = {};
+  for (const b of buildings) {
+    if (!['active', 'neglected'].includes(b.status)) continue;
+    for (const [type, n] of Object.entries(BUILDINGS[b.kind]?.upkeep || {})) out[type] = (out[type] || 0) + n;
+  }
+  return out;
+}
+
 /** Постройки по территориям в порядке появления: [{ territoryId, ru, en, buildings }]. */
 function byTerritory(buildings) {
   const out = [];
@@ -61,4 +75,4 @@ function byTerritory(buildings) {
   return out;
 }
 
-module.exports = { shiftMinutesBefore, quotaHours, stalled, attention, byTerritory };
+module.exports = { shiftMinutesBefore, quotaHours, stalled, attention, weeklyUpkeep, byTerritory };

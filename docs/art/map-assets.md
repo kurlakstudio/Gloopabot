@@ -204,6 +204,7 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `field_mouse` | Полевая мышь | поле | a stocky sandy-brown field mouse reared up on hind legs, huge round ears, sharp front teeth, gripping a wheat ear like a spear |
 | `soot_imp` | Копотник | загрязнение возле плавильни (GDD §3.9.9) | a small round imp made of billowing dark soot and smoke, glowing orange ember eyes and a wide mischievous toothy grin, stubby clawed arms, little curled smoke horns, a few glowing embers in its body |
 | `mudling` | Грязевик | загрязнение возле гончарной (GDD §3.9.9) | a squat blob-like creature of wet brown mud, dripping sides, two pale pebble eyes under a heavy angry mud brow, a wide gap-toothed mouth, thick stubby mud arms, a broken terracotta pot stuck on its head like a helmet, a few grass blades and pebbles in its body |
+| `thief_crow` | Ворона-воровка | загрязнение возле монетного двора (GDD §3.9.9) | a plump glossy blue-black thief crow with a sly squinting amber eye and ruffled head feathers, a tiny ragged burglar mask across its eyes, wings half-spread, clutching a shiny copper coin in its big beak, a small bulging cloth sack of copper coins gripped in one foot |
 
 ### Самоиграйка (1)
 Безобидный «монстр» для занятий Задиры и Менестреля (GDD §3.5.7): на охоте не встречается

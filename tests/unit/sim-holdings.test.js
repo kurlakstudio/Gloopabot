@@ -21,6 +21,13 @@ describe('владения рода (GDD §8.7)', () => {
     expect(holdings.stalled({ status: 'active', site_units: 0 })).toBe(false);
   });
 
+  test('содержание в неделю: сумма по действующим и в запустении; стройки, заброшенные и без содержания — нет', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const list = [{ kind: 'smelter', status: 'active' }, { kind: 'mint', status: 'neglected' }, { kind: 'smithy', status: 'site' }, { kind: 'smelter', status: 'abandoned' }, { kind: 'hut', status: 'active' }];
+    expect(holdings.weeklyUpkeep(list)).toEqual({ wood: BUILDINGS.smelter.upkeep.wood + BUILDINGS.mint.upkeep.wood });
+    expect(holdings.weeklyUpkeep([])).toEqual({});
+  });
+
   test('что требует внимания: запустение, пустые стройки, заявки на вакансии, долг', () => {
     const buildings = [
       { status: 'neglected' }, { status: 'active' },

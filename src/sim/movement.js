@@ -5,6 +5,7 @@
 
 const { findPath } = require('./pathfind');
 const { stepMinutes } = require('./terrain');
+const { roadFactor } = require('./roads');
 const { SIM_TIME_SCALE } = require('../constants/sim');
 
 const MINUTE_MS = 60 * 1000;
@@ -19,14 +20,15 @@ function stepDurationMs(terrain, multiplier = 1) {
  * @param {{q,r}} from
  * @param {{q,r}} target
  * @param {(q,r)=>string|null} terrainAt
+ * @param {Set<string>|null} [roads] действующие дороги (GDD §3.9.10)
  */
-function planMove(from, target, terrainAt, stepMultiplier = 1) {
-  const route = findPath(from, target, terrainAt);
+function planMove(from, target, terrainAt, stepMultiplier = 1, roads = null) {
+  const route = findPath(from, target, terrainAt, { roads });
   if (!route || route.path.length === 0) return null;
   const first = route.path[0];
   return {
     activity: { type: 'move', path: route.path, step: 0, target, totalMinutes: route.minutes },
-    firstStepMs: stepDurationMs(terrainAt(first.q, first.r), stepMultiplier)
+    firstStepMs: stepDurationMs(terrainAt(first.q, first.r), stepMultiplier * roadFactor(roads, from, first))
   };
 }
 
@@ -34,7 +36,7 @@ function planMove(from, target, terrainAt, stepMultiplier = 1) {
  * Применить завершённый шаг: куда слайм пришёл и что дальше.
  * @returns {{position:{q,r}, activity: object|null, nextStepMs: number|null, arrived: boolean}}
  */
-function advanceMove(activity, terrainAt, stepMultiplier = 1) {
+function advanceMove(activity, terrainAt, stepMultiplier = 1, roads = null) {
   const position = activity.path[activity.step];
   const nextIndex = activity.step + 1;
   if (nextIndex >= activity.path.length) {
@@ -44,7 +46,7 @@ function advanceMove(activity, terrainAt, stepMultiplier = 1) {
   return {
     position,
     activity: { ...activity, step: nextIndex },
-    nextStepMs: stepDurationMs(terrainAt(next.q, next.r), stepMultiplier),
+    nextStepMs: stepDurationMs(terrainAt(next.q, next.r), stepMultiplier * roadFactor(roads, position, next)),
     arrived: false
   };
 }

@@ -3,6 +3,8 @@
 const hex = require('./hex');
 const { isPassable, stepMinutes } = require('./terrain');
 const { MIN_STEP_MINUTES } = require('../constants/terrain');
+const { ROADS } = require('../constants/roads');
+const { roadFactor } = require('./roads');
 
 const DEFAULT_MAX_NODES = 20000;
 
@@ -49,9 +51,13 @@ class MinHeap {
  * @param {{q,r}} from
  * @param {{q,r}} to
  * @param {(q:number, r:number) => string|null} terrainAt ландшафт клетки или null вне карты
+ * @param {{ maxNodes?: number, roads?: Set<string>|null }} [opts] roads — действующие дороги (GDD §3.9.10)
  * @returns {{path: {q,r}[], minutes: number} | null} path без стартовой клетки; null — пути нет
  */
-function findPath(from, to, terrainAt, { maxNodes = DEFAULT_MAX_NODES } = {}) {
+function findPath(from, to, terrainAt, { maxNodes = DEFAULT_MAX_NODES, roads = null } = {}) {
+  // Нижняя оценка остатка: быстрее обычного можно пройти не больше шагов, чем есть дорог.
+  const saved = 1 - ROADS.stepFactor;
+  const rest = (c) => { const d = hex.distance(c, to); return (d - saved * Math.min(d, roads?.size || 0)) * MIN_STEP_MINUTES; };
   const goalTerrain = terrainAt(to.q, to.r);
   if (!goalTerrain || !isPassable(goalTerrain)) return null;
   if (from.q === to.q && from.r === to.r) return { path: [], minutes: 0 };
@@ -61,7 +67,7 @@ function findPath(from, to, terrainAt, { maxNodes = DEFAULT_MAX_NODES } = {}) {
   const g = new Map([[startKey, 0]]);
   const cameFrom = new Map();
   const open = new MinHeap();
-  open.push({ k: startKey, q: from.q, r: from.r, f: hex.distance(from, to) * MIN_STEP_MINUTES });
+  open.push({ k: startKey, q: from.q, r: from.r, f: rest(from) });
   let expanded = 0;
 
   while (open.size) {
@@ -78,17 +84,17 @@ function findPath(from, to, terrainAt, { maxNodes = DEFAULT_MAX_NODES } = {}) {
     }
     if (++expanded > maxNodes) return null;
     const curG = g.get(cur.k);
-    if (cur.f > curG + hex.distance(cur, to) * MIN_STEP_MINUTES) continue; // устаревшая запись
+    if (cur.f > curG + rest(cur)) continue; // устаревшая запись
 
     for (const n of hex.neighbors(cur.q, cur.r)) {
       const terrain = terrainAt(n.q, n.r);
       if (!terrain || !isPassable(terrain)) continue;
       const nk = hex.key(n.q, n.r);
-      const ng = curG + stepMinutes(terrain);
+      const ng = curG + stepMinutes(terrain) * roadFactor(roads, cur, n);
       if (!g.has(nk) || ng < g.get(nk)) {
         g.set(nk, ng);
         cameFrom.set(nk, cur.k);
-        open.push({ k: nk, q: n.q, r: n.r, f: ng + hex.distance(n, to) * MIN_STEP_MINUTES });
+        open.push({ k: nk, q: n.q, r: n.r, f: ng + rest(n) });
       }
     }
   }

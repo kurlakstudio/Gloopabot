@@ -32,6 +32,7 @@ const { registerInspirationHandlers } = require('./src/handlers/inspiration-hand
 const { createTradeService } = require('./src/services/tradeService');
 const { registerTradeHandlers } = require('./src/handlers/trade-handlers');
 const { registerLandHandlers } = require('./src/handlers/land-handlers');
+const { registerRoadHandlers } = require('./src/handlers/road-handlers');
 const { registerBuildingHandlers } = require('./src/handlers/building-handlers');
 const { registerJobHandlers } = require('./src/handlers/job-handlers');
 const { registerHoldingsHandlers } = require('./src/handlers/holdings-handlers');
@@ -99,6 +100,7 @@ registerInspirationHandlers(bot, { database, inspiration, ...screen });
 const trade = createTradeService({ database, clock: systemClock });
 registerTradeHandlers(bot, { database, trade, ...screen });
 registerLandHandlers(bot, { database, activity, ...screen });
+registerRoadHandlers(bot, { database, activity, ...screen });
 registerBuildingHandlers(bot, { database, activity, ...screen });
 registerJobHandlers(bot, { database, activity, ...screen });
 registerHoldingsHandlers(bot, { database, ...screen });

@@ -262,6 +262,7 @@ async function activityText(db, ctx, slime, cell) {
     return ctx.t(cooking ? 'slime.crafting' : 'slime.making', { item: ctx.t(`item.${RECIPES[act.recipe]?.output || act.recipe}`), left: remainingText(act) });
   }
   if (act?.type === 'sleep') return ctx.t(act.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough', { left: remainingText(act) });
+  if (act?.type === 'road') return ctx.t(`slime.road_${act.op}`, { dir: ctx.t(`dir.${act.dir}`), left: remainingText(act) });
   if (act?.type === 'siege') return ctx.t('slime.siege', { left: remainingText(act) });
   if (act?.type === 'city') return ctx.t(`slime.city_${act.role}`, { left: remainingText(act) });
   if (act?.type === 'shift') {

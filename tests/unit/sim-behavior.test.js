@@ -116,6 +116,20 @@ describe('сценарии: шаги, уточнения, приоритет', (
     expect(behavior.decide(w).action).toEqual({ type: 'eat', itemId: 7 });
   });
 
+  test('«Инструмент сломан → пропустить»: и когда топор исчез (GDD §3.13.1); без поломки — рубит руками', () => {
+    const sc = scenario([{ type: 'gather', resource: 'wood', until: { kind: 'times', n: 5 } }], { repeat: true });
+    const at = (over, action = 'skip') => behavior.decide(world({
+      cell: { terrain: 'grove', is_starter_zone: true, region_key: 'mid' }, mastered: new Set(['woodcutting', 'foraging']),
+      behavior: { scenarios: [sc], reactions: { toolBroken: { action } } }, ...over
+    })).action.type;
+    expect(at({})).toBe('gather');
+    expect(at({ brokenTool: 'woodcutting' })).not.toBe('gather');
+    expect(at({ brokenTool: 'woodcutting' }, 'continue')).toBe('gather');
+    expect(at({ brokenTool: 'mining' })).toBe('gather');
+    expect(at({ brokenTool: 'woodcutting', equipped: [{ type_key: 'stone_axe', durability: 9 }] })).toBe('gather');
+    expect(at({ equipped: [{ type_key: 'stone_axe', durability: 0 }] })).not.toBe('gather');
+  });
+
   test('«N раз»: после N запусков шаг завершён', () => {
     const sc = scenario([{ type: 'gather', resource: 'herbs', until: { kind: 'times', n: 2 } }]);
     const w = world({ behavior: { scenarios: [sc] }, afkState: { scenario_id: 's1', step: 0, started: 2, acted: true } });

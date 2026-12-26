@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK, COORDS, REALM_BORDER
+  MAP_RENDER, TERRAIN_COLORS, SIDE_COLORS, SEASON_LOOK, SHADOW, MONSTER_LOOK, COORDS, REALM_BORDER, ROAD
 } = require('../constants/map-render');
 const coords = require('../sim/coords');
 const atmosphere = require('./mapAtmosphere');
@@ -619,6 +619,30 @@ function drawRealmBorders(ctx, t) {
   ctx.restore();
 }
 
+/**
+ * Мощёные дороги (GDD §3.9.10): кромка, камень, булыжники; разрушенные — обломки с просветами.
+ * Каждый слой — сразу по всем дорогам, иначе кромка соседнего отрезка перечёркивает стык.
+ */
+function drawRoads(ctx, roads) {
+  const passes = [
+    [true, ROAD.edge, ROAD.width + 1, [11, 9], 1], [true, ROAD.broken, ROAD.width - 4, [7, 13], -1],
+    [false, ROAD.edge, ROAD.width + 5, []], [false, ROAD.stone, ROAD.width, []], [false, ROAD.cobble, ROAD.width - 5, [6, 3]]
+  ];
+  ctx.save();
+  ctx.lineJoin = 'round';
+  for (const [broken, color, width, dash, offset = 0] of passes) {
+    ctx.lineCap = dash.length ? 'butt' : 'round';
+    ctx.setLineDash(dash);
+    ctx.lineDashOffset = offset;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const road of roads) if (road.broken === broken) road.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // ── Объекты ─────────────────────────────────────────────────────────────────
 const FALLBACK_COLORS = {
   building: '#e0574a', boss: '#7b3fa0', monster: '#c8463a', own: '#4f8fe0', ally: '#4cc35a', stranger: '#f5cf3a', enemy: '#d8342c'
@@ -1095,6 +1119,7 @@ function drawGround(ctx, scene) {
   drawIslandShadow(ctx, scene);
   for (const row of scene.rows) for (const t of row.tiles) drawTile(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) if (t.mound) drawMound(ctx, t);
+  if (scene.roads?.length) drawRoads(ctx, scene.roads);
   for (const row of scene.rows) for (const t of row.tiles) drawRealmBorders(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
 }

@@ -7,7 +7,7 @@
 const { BUILDINGS } = require('../../src/constants/buildings');
 
 // Выключены задолго до переработки — остаются выключенными и в тестах.
-const LONG_OFF = ['house_home', 'mint'];
+const LONG_OFF = ['house_home'];
 
 function enablePausedBuildings() {
   const paused = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].disabled && !LONG_OFF.includes(k));

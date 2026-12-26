@@ -11,6 +11,7 @@ const hex = require('../sim/hex');
 const buildingSim = require('../sim/building');
 const extractionSim = require('../sim/extraction');
 const holdingsSim = require('../sim/holdings');
+const { processOf } = require('../sim/processing');
 const inspirationSim = require('../sim/inspiration');
 const players = require('../repositories/players');
 const items = require('../repositories/items');
@@ -112,6 +113,7 @@ async function holdingsOf(db, slime, now) {
   return {
     territories: o.territories.map((t) => ({ territoryId: t.territoryId, name: named(t.ru, t.en), buildings: t.buildings.map((b) => buildingBrief(b, slime, now)) })),
     attention: o.attention,
+    upkeep: o.upkeep, // содержание всех построек в неделю
     storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, name: s.building.name || null, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
     coins: o.coins.map((c) => ({ typeKey: c.type_key, quantity: Number(c.quantity) }))
   };
@@ -294,6 +296,7 @@ function buildingActions(slime, m, unlocked) {
       a.push({ name: 'storage_put_all', storageId: m.id, mode: 'nofood' });
     }
   }
+  if (m.own && unlocked('land')) for (const x of m.process?.choices || []) if (x !== m.process.recipe) a.push({ name: 'building_product', id: m.id, product: x, output: RECIPES[x].output });
   if (m.shelter && m.status === 'active') {
     if (m.shelter.home && m.own && m.here && !m.shelter.mine) a.push({ name: 'settle', id: m.id });
     if (m.shelter.rent?.forMe && m.here) a.push({ name: 'rent', id: m.id, coin: m.shelter.rent.coin, price: m.shelter.rent.price });
@@ -339,6 +342,7 @@ async function buildingModel(db, slime, buildingId, { now = new Date(), unlocked
     durability: b.status === 'site' ? null : { value: Number(b.durability ?? def.durability) || 0, max: def.durability || 0 },
     upkeep: def.upkeep || null,
     harm: b.status === 'site' ? null : await houseService.harmOf(db, b), // вред переработки (GDD §3.9.9)
+    process: b.status === 'site' ? null : processOf(b), // что делает переработка (GDD §3.9.9)
     hutUntil: b.kind === 'hut' && b.completed_at ? new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000).toISOString() : null,
     shelter: b.status === 'site' ? null : await shelterOf(db, slime, b, mine, now),
     storage: await storageOf(db, slime, b, mine),

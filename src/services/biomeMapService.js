@@ -105,6 +105,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     if (!slime.house_id) return [];
     const out = [];
     let terrainAt = null;
+    let roads = null;
     for (const s of slime.afk && slime.state !== 'dead' ? [slime] : []) {
       const scenarios = Array.isArray(s.behavior?.scenarios) ? s.behavior.scenarios : [];
       const sc = scenarios.find((x) => x.id === s.afk_state?.scenario_id) || scenarios.find((x) => x.enabled);
@@ -117,7 +118,8 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
       let from = stops[0];
       for (const to of legs) {
         terrainAt = terrainAt || await world.loadTerrainMap(db);
-        const p = findPath(from, to, terrainAt);
+        roads = roads || await require('../repositories/roads').activeRoads(db);
+        const p = findPath(from, to, terrainAt, { roads });
         cells.push(...(p ? p.path : [{ q: to.q, r: to.r }]));
         from = to;
       }

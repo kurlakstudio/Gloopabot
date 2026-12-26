@@ -19,17 +19,32 @@ class GearError extends Error {
   }
 }
 
-/** Износ на amount (по умолчанию — за одно использование); сломалась — одно сообщение игроку (и в АФК: дальше она не действует). */
+/** Износ на amount (по умолчанию — за одно использование); сломалась — исчезает, игроку одно сообщение (и в АФК). */
 async function wear(db, slime, worn, amount = WEAR.perUse) {
   const broken = await items.wearItems(db, worn.map((i) => i.id), amount);
+  await breakGear(db, slime, broken);
+}
+
+/** Штраф гибели: надетое теряет долю share прочности. @returns {{ typeKey, from, to }[]} */
+async function wearShare(db, slime, share) {
+  const worn = await items.wearEquippedShare(db, slime.id, share, (it) => equipment.fullDurability(it.type_key, it.quality));
+  await breakGear(db, slime, worn.filter((w) => w.broke).map((w) => ({ id: w.id, type_key: w.typeKey })));
+  return worn.map(({ typeKey, from, to }) => ({ typeKey, from, to }));
+}
+
+/** Прочность кончилась (GDD §3.13.1): вещь исчезает, «неразрушимая» остаётся и ждёт починки; о каждой — сообщение. */
+async function breakGear(db, slime, broken) {
   if (!broken.length) return;
+  const gone = broken.filter((it) => !equipment.hasProp(it.type_key, 'indestructible'));
+  await items.removeBroken(db, slime.id, gone.map((it) => it.id), gone.map((it) => GEAR[it.type_key].tool?.skill).find(Boolean) || null);
   const owner = await players.getSlimeOwner(db, slime.id);
   for (const it of broken) {
+    const stays = !gone.includes(it);
     await events.enqueueMessage(db, {
       chatId: owner.user_id,
       payload: {
-        key: 'gear.broke', slimeId: slime.id, params: { name: slime.name }, keys: { item: `item.${it.type_key}` },
-        buttons: [...(GEAR[it.type_key].repair ? [{ key: 'gear.btn_repair', data: `a:rp:${it.id}` }] : []), { key: 'action.btn_gear', data: 'a:gear' }]
+        key: stays ? 'gear.broke' : 'gear.gone', slimeId: slime.id, params: { name: slime.name }, keys: { item: `item.${it.type_key}` },
+        buttons: [...(stays && GEAR[it.type_key].repair ? [{ key: 'gear.btn_repair', data: `a:rp:${it.id}` }] : []), { key: 'action.btn_gear', data: 'a:gear' }]
       }
     });
   }
@@ -89,4 +104,4 @@ async function takeOffAll(database, slimeId) {
   });
 }
 
-module.exports = { wear, wearBest, takeOffAll, GearError };
+module.exports = { wear, wearShare, wearBest, takeOffAll, GearError };

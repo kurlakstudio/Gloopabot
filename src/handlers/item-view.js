@@ -62,6 +62,7 @@ function gearBonus(ctx, typeKey, quality = 1) {
     if (m < 1) parts.push(ctx.t('gear.bonus_speed', { skill: ctx.t(`skill.${skill}`), pct: cut(m) }));
   }
   if (e.moveSpeed < 1) parts.push(ctx.t('gear.bonus_move', { pct: cut(e.moveSpeed) }));
+  for (const p of e.props) parts.push(ctx.t(`gear.prop_${p}`));
   return parts.join(', ');
 }
 

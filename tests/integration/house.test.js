@@ -100,7 +100,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     return land.getBuilding(database, b.id);
   }
 
-  test('своя земля: закладка построек, лимит 3, на чужой — нельзя', async () => {
+  test('своя земля: закладка построек без лимита, на чужой — нельзя', async () => {
     owner = await slimeAt(cells[0]);
     await land.setOwner(database, cells[0].territory_id, owner.house_id, clock.now());
     B.manor = await built('manor', cells[0], owner.house_id);
@@ -110,12 +110,12 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     B.storage = await built('storage', cells[1], owner.house_id);
     B.house_home = await built('house_home', cells[2], owner.house_id);
     owner = await moveTo(owner, cells[3]);
-    // Монетный двор пока не закладывается (чеканки нет, GDD §4.1).
-    await expect(database.transaction((db) => landService.startSite(db, owner, 'mint'))).rejects.toMatchObject({ code: 'unknown' });
     const site = await database.transaction((db) => landService.startSite(db, owner, 'weaving'));
     expect(site.status).toBe('site');
     owner = await moveTo(owner, cells[4]);
-    await expect(database.transaction((db) => landService.startSite(db, owner, 'tavern'))).rejects.toMatchObject({ code: 'limit' });
+    // Четвёртая постройка кроме усадьбы: лимит снят (GDD §3.9.1).
+    const fourth = await database.transaction((db) => landService.startSite(db, owner, 'tavern'));
+    await database.transaction((db) => landService.cancelSite(db, fourth, clock.now()));
     await database.transaction((db) => landService.cancelSite(db, site, clock.now()));
   });
 
@@ -137,7 +137,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(content.find((i) => i.type_key === 'wood').quantity).toBe(15);
   });
 
-  test('станция: ткань только в ткацкой; кузница ускоряет и удешевляет починку', async () => {
+  test('станция: ткань только в ткацкой; кожевня ускоряет и удешевляет починку, кузница — уже нет (GDD §3.9.9)', async () => {
     await database.query("DELETE FROM buildings WHERE kind = 'house_home'");
     B.weaving = await built('weaving', cells[2], owner.house_id);
     owner = await moveTo(owner, cells[3]);
@@ -154,14 +154,30 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await give(owner, 'copper_ingot', 2);
     await give(owner, 'wood', 1);
     await activity.startCraft(owner.id, 'copper_pick');
-    expect((await players.getSlime(database, owner.id)).activity.minutes).toBeCloseTo(25 * 0.75);
+    expect((await players.getSlime(database, owner.id)).activity.minutes).toBeCloseTo(25);
     await finishActivity();
     const pick = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'copper_pick');
     await database.query('UPDATE items SET durability = 100, quality = 1 WHERE id = $1', [pick.id]);
     await give(owner, 'coin_copper', 10);
     await activity.startRepair(owner.id, pick.id);
-    expect(await count(owner, 'coin_copper')).toBe(3 + 4); // 3 пошлины в казне + 10 − 6 (7 × 0.75 → 6); монеты — казна (GDD §4.4.1)
+    expect(await count(owner, 'coin_copper')).toBe(3 + 3); // 3 пошлины в казне + 10 − 7, без скидки; монеты — казна (GDD §4.4.1)
     await finishActivity();
+
+    // Кожевня на той же клетке: быстрее, починка дешевле.
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [B.smithy.id]);
+    const tannery = await built('tannery', cells[2], owner.house_id);
+    await give(owner, 'hide', 3);
+    await activity.startCraft(owner.id, 'hide_armor');
+    expect((await players.getSlime(database, owner.id)).activity.minutes).toBeCloseTo(20 * 0.75);
+    await finishActivity();
+    await items.addGear(database, owner.id, { typeKey: 'pack_claws', durability: 0, quality: 1 });
+    const claws = (await items.listInventory(database, owner.id)).find((i) => i.type_key === 'pack_claws');
+    await give(owner, 'hide', 5);
+    const before = await count(owner, 'hide');
+    await activity.startRepair(owner.id, claws.id);
+    expect(before - await count(owner, 'hide')).toBe(4); // 5 × 0.75 → 4
+    await finishActivity();
+    await database.query("UPDATE buildings SET status = 'ruined' WHERE id = $1", [tannery.id]);
   });
 
   test('дом рода: убежище и отдых после сна; таверна — комната чужим за монеты владельцу', async () => {
@@ -188,7 +204,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const until = await database.transaction((db) => houseService.rentRoom(db, guest, B.tavern.id, clock.now()));
     expect(until.getTime()).toBe(clock.now().getTime() + 24 * HOUR);
     expect(await count(guest, 'coin_copper')).toBe(3);
-    expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(7 + 2); // в казне 7 после починки + 2 за комнату
+    expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(6 + 2); // в казне 6 после починки + 2 за комнату
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(true);
     clock.advance(25 * HOUR);
     expect(await database.transaction((db) => houseService.sleepsInShelter(db, guest, clock.now()))).toBe(false);
@@ -308,7 +324,7 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain('l:nk');
     await bot.sendCallback(ctx, 'l:nk');
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ткацкая');
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Монетный двор');
+    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Монетный двор'); // с 2026-12-26 (GDD §3.9.9)
     expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Дом рода'); // объединён с усадьбой
     await bot.sendCallback(ctx, 'l:new:farm');
     expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('farm');

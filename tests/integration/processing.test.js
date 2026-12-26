@@ -62,7 +62,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       JOIN territories t ON t.id = c.territory_id
       WHERE NOT t.is_starter_zone AND t.owner_house_id IS NULL AND c.terrain = 'hill'
         AND (SELECT count(*) FROM cells x WHERE x.territory_id = c.territory_id AND x.terrain = 'hill') > 1
-      ORDER BY c.territory_id, c.q, c.r LIMIT 8`));
+      ORDER BY c.territory_id, c.q, c.r LIMIT 12`));
     const clock = createFakeClock(NEUTRAL_TIME);
     bot = createFakeBot();
     const activity = createActivityService({ database, clock });
@@ -107,6 +107,19 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect((await world.getCellInfo(database, cell.q, cell.r)).pollution).toEqual({}); // стройка не загрязняет
       await database.query('DELETE FROM buildings WHERE id = $1', [site.id]);
       await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = $1', [cell.territory_id]);
+    }
+  });
+
+  test('истощённый запас закладке и достройке не мешает', async () => {
+    const cell = hills[7];
+    for (const resource of ['stone', 'copper_ore']) {
+      await tx((db) => reserves.lockReserve(db, cell.territory_id, resource));
+      await reserves.setReserve(database, cell.territory_id, resource, 0, { depletedAt: new Date() });
+    }
+    for (const kind of ['smelter', 'potter_workshop']) {
+      const { owner, b } = await withSmelter(cell, kind);
+      expect(b).toMatchObject({ kind, status: 'active', house_id: owner.house_id });
+      await database.query('DELETE FROM buildings WHERE id = $1', [b.id]);
     }
   });
 
@@ -267,6 +280,55 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect(renderMessage(msg, 'ru')).toContain('🏺 Керамика ×4');
       expect(Number((await items.getSkill(database, w.id, 'pottery')).practice)).toBeGreaterThan(0);
       expect((await world.getCellInfo(database, b.q, b.r)).pollution).toEqual({ mudling: 0.25 });
+    });
+
+    test('кузнец: сначала кирка, хозяин сменил — топор; изделие с прочностью и подписью; чужой не сменит', async () => {
+      const { owner, b, w } = await hired(hills[7], { copper_ingot: 8, wood: 12 }, 'smithy');
+      await shift(w);
+      const made = async (type) => (await database.query("SELECT * FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = $2", [b.id, type])).rows;
+      const picks = await made('copper_pick');
+      expect(picks).toHaveLength(4);
+      expect(picks.every((p) => Number(p.maker_slime_id) === Number(w.id) && p.maker_name === w.name && p.durability > 0)).toBe(true);
+      expect(await storageOf(b)).toMatchObject({ wood: 8 });
+
+      await expect(tx((db) => houseService.setProduct(db, w, b.id, 'copper_axe'))).rejects.toMatchObject({ code: 'no_access' });
+      await expect(tx((db) => houseService.setProduct(db, owner, b.id, 'copper_sword'))).rejects.toMatchObject({ code: 'no_access' });
+      const { buildingModel } = require('../../src/views/houseView');
+      const card = await buildingModel(database, owner, b.id);
+      expect(card.process).toMatchObject({ recipe: 'copper_pick' });
+      expect(card.actions).toContainEqual({ name: 'building_product', id: Number(b.id), product: 'copper_axe', output: 'copper_axe' });
+      expect((await buildingModel(database, w, b.id)).actions.map((a) => a.name)).not.toContain('building_product');
+
+      // Бот: кнопка в карточке кузницы.
+      const bot = createFakeBot();
+      const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+      registerBuildingHandlers(bot, { database, activity, ...screen });
+      const ctx = createCtx(owner.userId);
+      await bot.sendCallback(ctx, `h:bd:${b.id}`);
+      expect(ctx.out.edits.at(-1).text).toContain('Делает: ⛏️ Медная кирка (из ');
+      await bot.sendCallback(ctx, `h:pr:${b.id}:copper_axe`);
+      expect(JSON.stringify(ctx.out.edits.at(-1))).toContain(`h:pr:${b.id}:copper_pick`);
+      await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('copper_ingot', 2, 'storage', $1)", [b.id]);
+      await database.query('UPDATE slimes SET fatigue = 0, inspired_until = $2 WHERE id = $1', [w.id, new Date(clock.now().getTime() + 48 * HOUR)]);
+      await shift(w);
+      expect(await made('copper_axe')).toHaveLength(1);
+      expect((await world.getCellInfo(database, b.q, b.r)).pollution).toHaveProperty('soot_imp');
+    });
+
+    test('чеканщик: монеты по качеству слитка и дерева — в казну рода хозяина, не на склад', async () => {
+      const treasury = require('../../src/repositories/treasury');
+      const { owner, b, w } = await hired(hills[8], {}, 'mint');
+      const put = (type, n, quality) => database.query("INSERT INTO items (type_key, quantity, quality, container_type, container_id) VALUES ($1, $2, $3, 'storage', $4)", [type, n, quality, b.id]);
+      await put('copper_ingot', 1, 1); await put('copper_ingot', 1, 4); await put('wood', 1, 1); await put('wood', 1, 3);
+      const before = await treasury.count(database, owner.house_id, 'coin_copper');
+      const { msg, lines } = await shift(w);
+      expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(before + 1 + 4); // (1+1)/2 = 1, (4+3)/2 → 4
+      expect(await storageOf(b)).toEqual({});
+      expect(lines['job.line_minted'].lists.list).toEqual([{ typeKey: 'coin_copper', quantity: 5 }]);
+      expect(lines).not.toHaveProperty(['job.line_crafted']);
+      expect(renderMessage(msg, 'ru')).toContain('отчеканено в казну рода');
+      expect(Number((await items.getSkill(database, w.id, 'minting')).practice)).toBeGreaterThan(0);
+      expect((await world.getCellInfo(database, b.q, b.r)).pollution).toHaveProperty('thief_crow', 0.25);
     });
 
     test('неудача сырьё не тратит', async () => {

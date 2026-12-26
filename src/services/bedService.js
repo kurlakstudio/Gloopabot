@@ -14,6 +14,7 @@ const world = require('../repositories/world');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
 const items = require('../repositories/items');
+const roadsRepo = require('../repositories/roads');
 const land = require('../repositories/land');
 const houseService = require('./houseService');
 const { BUILDINGS } = require('../constants/buildings');
@@ -26,7 +27,7 @@ const SLEEP_EVENT = 'slime.activity'; // конец сна — обычное с
 async function routeTo(db, slime, cell, now) {
   const fx = worldSim.effectsAt(now);
   const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
-  const route = findPath({ q: slime.q, r: slime.r }, { q: cell.q, r: cell.r }, terrainAt);
+  const route = findPath({ q: slime.q, r: slime.r }, { q: cell.q, r: cell.r }, terrainAt, { roads: await roadsRepo.activeRoads(db) });
   if (!route) return null;
   const slow = (await items.stepFactorOf(db, slime.id)).factor * (needs.isExhausted(slime.fatigue) ? BED.lastStrengthStep : 1);
   return {

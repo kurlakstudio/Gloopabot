@@ -113,7 +113,7 @@ export type Action =
   | { name: 'storage_discard'; storageId: number; itemId: number; typeKey: string; quality: number | null; max: number; quantity?: number | null }
   | { name: 'storage_accept'; storageId: number; typeKey: string; accept: boolean }
   | { name: 'storage_put_all'; storageId: number; mode: 'all' | 'nofood' }
-  | { name: 'settle'; id: number } | { name: 'evict'; id: number; residentId: number; residentName: string } | { name: 'building_name'; id: number; newName?: string } | { name: 'rent'; id: number; coin: string; price: number }
+  | { name: 'settle'; id: number } | { name: 'evict'; id: number; residentId: number; residentName: string } | { name: 'building_name'; id: number; newName?: string } | { name: 'building_product'; id: number; product: string; output: string } | { name: 'rent'; id: number; coin: string; price: number }
   | { name: 'room_price'; id: number; coin?: string; price?: number }
   | { name: 'job_open'; buildingId: number; post: string }
   | { name: 'job_terms'; jobId: number; minPractice?: number | null; salaryAmount?: number | null }
@@ -141,6 +141,7 @@ export type Action =
   | { name: 'realm_propose'; kind: 'oath' | 'invite' | 'alliance'; house?: string; houseId?: number } | { name: 'realm_break'; houseId: number; houseName: string | null } | { name: 'realm_respond'; id: number; kind: string; accept?: boolean }
   | { name: 'realm_leave' } | { name: 'realm_release'; houseId: number; houseName: string | null } | { name: 'realm_tax'; houseId: number; houseName: string | null; rate: number } | { name: 'realm_name'; newName?: string }
   | { name: 'war_declare'; casus?: string; defenderId?: number; territoryId?: number } | { name: 'war_call'; id: number; join?: boolean } | { name: 'war_peace'; warId: number } | { name: 'siege' }
+  | { name: 'road'; op: 'build' | 'repair' | 'break'; dir: string; cost: Record<string, number> }
   | { name: 'party_invite'; targetName?: string } | { name: 'party_respond'; id: number; accept?: boolean } | { name: 'party_guard'; guard: boolean } | { name: 'party_leave'; leader: boolean } | { name: 'party_attack' }
   | { name: 'pvp_attack'; targetId: number; targetName: string; outlaw: boolean } | { name: 'pvp_turn'; action: 'melee' | 'ranged' | 'block' | 'flee' } | { name: 'banditry'; buildingId: number; kind: string }
   // 🔨 Охота и бой, 🟢 остальное (этап 7)
@@ -259,7 +260,7 @@ export interface WorkView {
 
 /** Категория вещи для порядка и фильтра (src/sim/itemOrder.js). */
 export type ItemCategory = 'food' | 'gear' | 'raw' | 'other';
-export interface GearBonus { damage: Record<string, number>; armor: number; tool: string | null; toolSlow?: number | null; gatherSpeed: Record<string, number>; moveSpeed?: number }
+export interface GearBonus { damage: Record<string, number>; armor: number; tool: string | null; toolSlow?: number | null; gatherSpeed: Record<string, number>; moveSpeed?: number; props?: string[] }
 
 export interface Item {
   id: number; typeKey: string; kind: 'gear' | 'book' | 'food' | 'other'; category: ItemCategory; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null;
@@ -428,6 +429,7 @@ export interface HoldingBuilding { id: number; kind: string; name: string | null
 export interface Holdings {
   territories: { territoryId: number; name: Named; buildings: HoldingBuilding[] }[];
   attention: { neglected: number; stalled: number; applications: number; debt: number };
+  upkeep?: Record<string, number>;
   storages: { id: number; kind: string; name: string | null; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
   coins: { typeKey: string; quantity: number }[];
 }
@@ -459,6 +461,7 @@ export interface BuildingView {
   territory: { id: number; name: Named };
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
   harm: { spoiled: string[]; radius: number; share: number; monster: string; active: boolean } | null;
+  process: { inputs: Record<string, number>; output: string; recipe: string | null; choices: string[]; byInputQuality: boolean } | null;
   shelter: { occupants: number; capacity: number; home: boolean; residents: Resident[]; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
   storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[]; accepts: { typeKey: string; accept: boolean }[] | null } | null;
   site: { pct: number; builder: number; need: { type: string; used: number; stock: number; total: number; have: number }[] } | null;
@@ -559,6 +562,8 @@ export interface WorldChunk {
   now: string; center: { q: number; r: number }; radius: number; visionRadius: number; self: SlimeCore | null; season: string;
   cells: WorldCell[]; territories: Record<string, { ru: string | null; en: string | null; starter: boolean }>;
   buildings: WorldBuilding[]; slimes: WorldSlime[]; bosses: WorldBoss[];
+  /** Мощёные дороги (GDD §3.9.10): рёбра между соседними клетками. */
+  roads?: { a: { q: number; r: number }; b: { q: number; r: number }; broken: boolean }[];
 }
 
 /** Верхняя полоса игры (/api/hud): род, монеты рода, запас вдохновения, слаймы, сезон и погода. */

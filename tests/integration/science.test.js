@@ -159,13 +159,11 @@ describeDb('слой 9c: наука страны (PostgreSQL)', () => {
     await grant(R.houseId, 'big_storage');
     expect(await houseService.storageSlots(database, st)).toBe(90);
 
-    // Застройка: усадьба + 3 постройки (библиотека — одна из них); со знанием — ещё одна.
+    // Лимит построек снят (GDD §3.9.1): сверх «усадьба + 3» можно и без знания «Застройка».
     await database.query('DELETE FROM buildings WHERE id = $1', [st.id]);
     for (const c of cells.slice(1, LAND.extraBuildings)) await built('storage', c, R.houseId);
     const free = cells[LAND.extraBuildings];
     await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [R.slime.id, free.q, free.r]);
-    await expect(tx(async (db) => landService.startSite(db, await players.getSlime(db, R.slime.id), 'tavern'))).rejects.toMatchObject({ code: 'limit' });
-    await grant(R.houseId, 'building_up');
     await tx(async (db) => landService.startSite(db, await players.getSlime(db, R.slime.id), 'tavern'));
     await database.query("DELETE FROM buildings WHERE territory_id = $1 AND kind IN ('storage', 'tavern')", [target]);
 
@@ -173,18 +171,24 @@ describeDb('слой 9c: наука страны (PostgreSQL)', () => {
     await items.addToInventory(database, S.slime.id, { typeKey: 'copper_ingot', quantity: 4 }); // меч — 2 медных слитка
     await expect(activity.startCraft(S.slime.id, 'copper_sword')).rejects.toMatchObject({ code: 'need_knowledge' });
     await grant(S.houseId, 'copper_casting');
-    // Мастерство страны владельца кузницы — +2 к качеству.
-    const smithy = await built('smithy', cells[2], R.houseId);
+    // Меч куётся где угодно; кузница бонуса ремеслу не даёт (GDD §3.9.9, 2026-12-26).
     await activity.startCraft(S.slime.id, 'copper_sword');
+    expect((await players.getSlime(database, S.slime.id)).activity.qualityBonus).toBe(0);
+    await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [S.slime.id]);
+    await database.query("DELETE FROM scheduled_events WHERE type = 'slime.activity'");
+    // Мастерство страны владельца кожевни — +2 к качеству.
+    await items.addToInventory(database, S.slime.id, { typeKey: 'hide', quantity: 6 });
+    const tannery = await built('tannery', cells[2], R.houseId);
+    await activity.startCraft(S.slime.id, 'hide_armor');
     expect((await players.getSlime(database, S.slime.id)).activity.qualityBonus).toBe(1);
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [S.slime.id]);
     await database.query("DELETE FROM scheduled_events WHERE type = 'slime.activity'");
     await grant(R.houseId, 'mastery');
-    await activity.startCraft(S.slime.id, 'copper_sword');
+    await activity.startCraft(S.slime.id, 'hide_armor');
     expect((await players.getSlime(database, S.slime.id)).activity.qualityBonus).toBe(SCIENCE.effects.masteryQuality);
     await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [S.slime.id]);
     await database.query("DELETE FROM scheduled_events WHERE type = 'slime.activity'");
-    await database.query('DELETE FROM buildings WHERE id = $1', [smithy.id]);
+    await database.query('DELETE FROM buildings WHERE id = $1', [tannery.id]);
 
     // Завоевание: повод против соседа по границе.
     const { rows: [nb] } = await database.query(

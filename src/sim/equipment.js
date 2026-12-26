@@ -19,7 +19,8 @@ function effects(typeKey, quality) {
   const faster = (m) => 1 - (1 - m) * k;
   return {
     damage: each(g.damage, (n) => round2(n * k)), armor: round2((g.armor || 0) * k), tool: g.tool?.skill || null,
-    gatherSpeed: each(g.gatherSpeed, faster), moveSpeed: g.moveSpeed ? faster(g.moveSpeed) : 1
+    gatherSpeed: each(g.gatherSpeed, faster), moveSpeed: g.moveSpeed ? faster(g.moveSpeed) : 1,
+    props: [...(g.props || [])]
   };
 }
 
@@ -29,6 +30,11 @@ const durabilityFactor = (typeKey, quality) => (GEAR[typeKey].fixedDurability ? 
 /** Прочность новой вещи этого качества; не снаряжение — null. */
 function fullDurability(typeKey, quality) {
   return GEAR[typeKey] ? Math.round(GEAR[typeKey].durability * durabilityFactor(typeKey, quality)) : null;
+}
+
+/** Есть ли у вещи свойство (GDD §3.13.1), например indestructible. */
+function hasProp(typeKey, prop) {
+  return Boolean(GEAR[typeKey]?.props?.includes(prop));
 }
 
 function working(equipped) {
@@ -157,4 +163,4 @@ function repairPlan(item) {
   };
 }
 
-module.exports = { effects, fullDurability, power, hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, gatherWear, maxDurability, repairPlan };
+module.exports = { hasProp, effects, fullDurability, power, hasToolFor, brokenToolFor, shownDurability, pickBest, gatherSpeedMultiplier, moveSpeedMultiplier, combatBonuses, itemsWornBy, gatherWear, maxDurability, repairPlan };

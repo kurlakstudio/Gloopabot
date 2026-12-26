@@ -187,6 +187,7 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
       {!total ? <p className="muted">{t('web.house_no_buildings')}</p> : (
         <>
           <p>{parts.length ? t('holdings.attention', { list: parts.join(' · ') }) : t('holdings.attention_ok')}</p>
+          {h.upkeep && Object.keys(h.upkeep).length > 0 && <Html text={t('holdings.upkeep_total', { list: costText(t, h.upkeep) })} />}
           {h.territories.map((tr) => (
             <div key={tr.territoryId}>
               <p className="skill-head">{pick(lang, tr.name)}</p>
@@ -363,6 +364,8 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
       {b.status !== 'site' && <p>{t(`building.desc_${b.kind}`)}</p>}
       {find('building_name') && <NameForm b={b} busy={busy} onSave={(name) => act({ name: 'building_name', id: b.id, newName: name })} />}
       {b.harm && b.harm.spoiled.length > 0 && <p>{t('building.spoiled', { list: b.harm.spoiled.map((k) => t(`item.${k}`)).join(', ') })}</p>}
+      {b.process && <p>{t(b.process.byInputQuality ? 'building.process_quality' : 'building.process', { item: t(`item.${b.process.output}`), inputs: Object.entries(b.process.inputs).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ') })}</p>}
+      {find('building_product') && <div className="refine"><ActionButtons actions={acts} only={['building_product']} onAct={act} pendingKey={action.pendingKey} /></div>}
       {b.harm && <p>{t(b.harm.active ? 'building.pollution' : 'building.pollution_off', { radius: b.harm.radius, share: b.harm.share, monster: t(`monster.${b.harm.monster}`) })}</p>}
       {b.durability && <p>{t('house.durability', { dur: b.durability.value, max: b.durability.max })} · {b.upkeep ? t('house.upkeep', { list: costText(t, b.upkeep) }) : t('house.upkeep_none')}</p>}
       {b.status === 'neglected' && <p className="err">{t('house.neglected')}</p>}

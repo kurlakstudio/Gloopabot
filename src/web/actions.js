@@ -85,7 +85,7 @@ const FEATURE_OF = Object.freeze({
   scenario_share: 'slimes', shared_apply: 'slimes', shared_delete: 'slimes', bell_ring: 'slimes',
   scenario_stop_hp: 'scenario_extras', scenario_seasons: 'scenario_extras', scenario_stock: 'scenario_extras', reaction: 'reactions', hold: 'hold',
   house_rename: 'slimes', slime_emoji: 'slimes', slime_new: 'slimes',
-  site_new: 'land', site_deliver: 'land', site_cancel: 'land', build: 'land', land_access: 'land', land_pk: 'land',
+  road: 'land', site_new: 'land', site_deliver: 'land', site_cancel: 'land', build: 'land', land_access: 'land', land_pk: 'land',
   storage_take: 'storage', storage_put: 'storage', storage_put_all: 'storage', storage_discard: 'storage', storage_accept: 'storage',
   job_open: 'shift', job_terms: 'shift', job_order: 'shift', job_close: 'shift', job_apply: 'shift', job_decide: 'shift', job_hire_own: 'shift', job_fire: 'shift', job_quit: 'shift', shift: 'shift',
   market_buy: 'market', market_collect: 'market', market_take: 'market', market_list: 'market', market_commission: 'market',
@@ -96,14 +96,14 @@ const FEATURE_OF = Object.freeze({
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
-  hunt: 'hunt', raid: 'bosses', demolish: 'land', evict: 'holdings', building_name: 'holdings',
+  hunt: 'hunt', raid: 'bosses', demolish: 'land', evict: 'holdings', building_product: 'land', building_name: 'holdings',
   book_literacy: 'books', book_read: 'books', book_copy: 'books', book_write: 'books',
   inspiration_activate: 'inspiration', inspiration_auto: 'inspiration', inspiration_seen: 'inspiration',
   digest_now: 'digest', notify_freq: 'notify', notify_category: 'notify', notify_dnd: 'notify', notify_dnd_hours: 'notify', notify_tz: 'notify'
 });
 
 /** Ручные действия: выключают АФК и самоиграйку (те же, что MANUAL_ACTIONS бота: s:mv, s:goto, a:g, a:sleep, a:c, a:rp). */
-const MANUAL = new Set(['gather', 'sleep', 'bed', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
+const MANUAL = new Set(['gather', 'sleep', 'bed', 'craft', 'repair', 'step', 'move', 'goto', 'build', 'road', 'siege', 'pvp_attack', 'pvp_turn', 'banditry', 'party_attack', 'hunt', 'raid']);
 
 const ALL_SLOTS = new Set([...SLOTS.combat, ...SLOTS.civil]);
 
@@ -373,6 +373,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     settle: (slime, body) => database.transaction(async (db) => { await houseService.settleHome(db, slime, id(body.id, 'id'), new Date()); return { settled: true }; }),
     // Выселить своего и назвать постройку — издалека (GDD §3.5.1, §3.9.8).
     evict: (slime, body) => database.transaction(async (db) => { await houseService.evict(db, slime, id(body.id, 'id'), id(body.residentId, 'residentId'), new Date()); return { evicted: true }; }),
+    building_product: (slime, body) => database.transaction(async (db) => ({ product: await houseService.setProduct(db, slime, id(body.id, 'id'), str(body.product, 'product')) })),
     building_name: (slime, body) => database.transaction(async (db) => ({ name: await houseService.renameBuilding(db, slime, id(body.id, 'id'), typeof body.name === 'string' ? body.name : null) })),
     rent: (slime, body) => database.transaction(async (db) => ({ until: (await houseService.rentRoom(db, slime, id(body.id, 'id'), new Date())).toISOString() })),
     room_price: (slime, body) => {
@@ -522,6 +523,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     war_call: (slime, body) => database.transaction(async (db) => { await warService.respondCall(db, slime.house_id, id(body.id, 'id'), Boolean(body.join)); return { joined: Boolean(body.join) }; }),
     war_peace: (slime, body) => database.transaction(async (db) => ({ made: Boolean(await warService.proposePeace(db, slime.house_id, id(body.warId, 'warId'), new Date())) })),
     siege: (slime) => activity.startSiege(slime.id),
+    road: (slime, body) => activity.startRoad(slime.id, str(body.op, 'op'), str(body.dir, 'dir')),
     party_invite: (slime, body) => database.transaction(async (db) => {
       const { rows: [target] } = await db.query('SELECT id FROM slimes WHERE lower(name) = lower($1)', [String(body.name ?? '').trim()]);
       if (!target) throw new partyService.PartyError('not_found');

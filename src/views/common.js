@@ -61,6 +61,7 @@ const TEXT = {
   craft: (a) => [RECIPES[a.recipe]?.skill === 'cooking' ? 'slime.crafting' : 'slime.making', { item: ref(`item.${RECIPES[a.recipe]?.output || a.recipe}`) }],
   sleep: (a) => [a.shelter ? 'slime.sleeping_shelter' : 'slime.sleeping_rough', {}],
   siege: () => ['slime.siege', {}],
+  road: (a) => [`slime.road_${a.op}`, { dir: ref(`dir.${a.dir}`) }],
   city: (a) => [`slime.city_${a.role}`, {}],
   shift: (a) => ['slime.shift', { post: ref(`job.post_${a.post}`), round: a.round + 1, rounds: a.rounds }],
   research: (a) => ['slime.research', { knowledge: ref(`science.k_${a.target}`) }],

@@ -30,6 +30,8 @@ const { leftText } = require('./afk-view');
 const { BUILDINGS, TAVERN, LAND } = require('../constants/buildings');
 const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const { FOODS } = require('../constants/items');
+const { RECIPES } = require('../constants/recipes');
+const { processOf } = require('../sim/processing');
 const knowledgeService = require('../services/knowledgeService');
 const settlementService = require('../services/settlementService');
 const { UPGRADE_KIND } = require('../constants/settlement');
@@ -120,6 +122,15 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const harm = b.status === 'site' ? null : await houseService.harmOf(database, b);
     if (harm?.spoiled.length) lines.push(ctx.t('building.spoiled', { list: harm.spoiled.map((k) => ctx.t(`item.${k}`)).join(', ') }));
     if (harm) lines.push(ctx.t(harm.active ? 'building.pollution' : 'building.pollution_off', { radius: harm.radius, share: harm.share, monster: ctx.t(`monster.${harm.monster}`) }));
+    // Что делает: рецепт и, у кузницы, выбор хозяина (GDD §3.9.9).
+    const work = b.status === 'site' ? null : processOf(b);
+    const products = [];
+    if (work) {
+      lines.push(ctx.t(work.byInputQuality ? 'building.process_quality' : 'building.process', {
+        item: ctx.t(`item.${work.output}`), inputs: Object.entries(work.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ')
+      }));
+      if (mine) products.push(...work.choices.filter((x) => x !== work.recipe));
+    }
     // Свою постройку грабят прямо сейчас — кто и сколько ещё (GDD §6.3.3).
     if (mine) for (const x of (await intruderService.raidersOf(database, [b.id])).get(Number(b.id)) || []) lines.push(raiderLine(ctx, x, now));
     // Содержание и ремонт (GDD §3.9.5): слаймы сдают нужное из сумки на клетке постройки.
@@ -134,6 +145,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }
     const kb = new InlineKeyboard();
     const active = b.status === 'active';
+    for (const x of products) kb.text(ctx.t('building.btn_product', { item: ctx.t(`item.${RECIPES[x].output}`) }), `h:pr:${b.id}:${x}`).row();
     if (restore) kb.text(ctx.t(`restore.btn_${restore.phase}`), `h:rs:${b.id}`).row();
 
     if (def.shelter) {
@@ -290,6 +302,12 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
   }));
 
   // Своё название постройки (GDD §3.9.8): h:nm — ждать текст, h:nmx — убрать название.
+  // Кузница: что делать (GDD §3.9.9).
+  bot.callbackQuery(/^h:pr:(\d+):([a-z_]+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const ok = await attempt(ctx, () => database.transaction((db) => houseService.setProduct(db, slime, Number(ctx.match[1]), ctx.match[2])), 'building.product_set');
+    return ok ? showBuilding(ctx, slime, Number(ctx.match[1])) : undefined;
+  }));
+
   const awaitingName = pendingInput(database, 'building_name');
   bot.callbackQuery(/^h:nm:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
     const b = await land.getBuilding(database, Number(ctx.match[1]));

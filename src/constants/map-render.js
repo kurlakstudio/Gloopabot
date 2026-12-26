@@ -112,6 +112,9 @@ const AFK_ROUTE = Object.freeze({
   craft: { cooking: 'buildings/tavern', smithing: 'buildings/smithy', tanning: 'buildings/tannery', weaving: 'buildings/weaving', carpentry: 'buildings/_site' }
 });
 
+// Мощёные дороги (GDD §3.9.10): ширина полотна и цвета кромки, камня, булыжников и обломков.
+const ROAD = Object.freeze({ width: 15, edge: '#5b4a39', stone: '#a79f93', cobble: '#cfc8ba', broken: '#b3aa9c' });
+
 // Границы стран на карте окрестности: сдвиг линии внутрь клетки (доля от вершины к центру),
 // прозрачность полосы, толщина линии и полосы — своя страна толще.
 const REALM_BORDER = Object.freeze({ inset: 0.11, bandAlpha: 0.5, line: { own: 5, other: 4 }, band: { own: 20, other: 16 } });
@@ -172,5 +175,5 @@ const SEASON_LOOK = Object.freeze({
 
 module.exports = {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, DECOR, OBJECT_SIZE, SLOTS,
-  MAP_VIEWS, MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, REALM_BORDER, REALM_LABEL
+  MAP_VIEWS, MAX_SLIMES_SHOWN, SEASON_LOOK, DECOR_JITTER, MOUND, SHADOW, MONSTER_LOOK, TOWN_HALL_SCALE, COORDS, AFK_ROUTE, ROAD, REALM_BORDER, REALM_LABEL
 };

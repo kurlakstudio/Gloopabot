@@ -125,10 +125,11 @@ function bestFood(inventory, foodSlots, now, reactions = DEFAULT_REACTIONS, { al
     .sort((a, b) => worth(b) - worth(a) || (b.quality ?? 3) - (a.quality ?? 3))[0] || null;
 }
 
-/** У слайма есть инструмент для навыка, но он сломан, и рабочего нет. */
-function toolBroken(equipped, skill) {
+/** Инструмент навыка сломался, и рабочего нет: надет сломанный (неразрушимый) или прежний исчез — broken (slimes.broken_tool). */
+function toolBroken(equipped, skill, broken = null) {
   const tools = (equipped || []).filter((i) => GEAR[i.type_key]?.tool?.skill === skill);
-  return tools.length > 0 && tools.every((i) => Number(i.durability) <= 0);
+  if (!tools.length) return broken === skill;
+  return tools.every((i) => Number(i.durability) <= 0);
 }
 
 /**
@@ -174,7 +175,7 @@ function evalStep(step, i, state, w) {
         }
       };
     }
-    if (g.heavy && toolBroken(w.equipped, g.skill) && w.reactions.toolBroken.action === 'skip') return { done: true };
+    if (g.heavy && toolBroken(w.equipped, g.skill, w.brokenTool) && w.reactions.toolBroken.action === 'skip') return { done: true };
     return { action: { type: 'gather', resource: step.resource } };
   }
 
@@ -309,7 +310,7 @@ function evalStep(step, i, state, w) {
 /**
  * Решить, что делать слайму в АФК.
  * @param {object} w мир слайма: behavior, afkState, hpPct, fatigue, foodSlots, q, r, cell,
- *   inventory [{id,type_key,quantity}], counts {type_key: n}, equipped, mastered Set,
+ *   inventory [{id,type_key,quantity}], counts {type_key: n}, equipped, brokenTool (навык сломавшегося инструмента), mastered Set,
  *   targets {'<scenarioId>:<stepIndex>': {q,r}} — клетки шагов «Идти», now,
  *   blocked {resource: 'depleted'|'out_of_season'} — чего на клетке сейчас не добыть,
  *   limits — лимиты сумки, shelter {q,r}|null — убежище,

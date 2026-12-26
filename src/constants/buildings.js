@@ -8,7 +8,8 @@
 // station — без постройки рецепт недоступен; workshop — ускорение и качество ремесла навыка;
 // ownerOnly — пользоваться может только род-владелец; farm — поле фермы; townHall — ратуша;
 // upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
-// process — переработка (GDD §3.9.9): inputs → output на складе постройки; pollution — загрязнение вокруг
+// process — переработка (GDD §3.9.9): inputs → output на складе постройки (recipes — рецепт из списка выбирает
+// хозяин, byInputQuality — продукции столько, каково качество сырья); pollution — загрязнение вокруг
 // (monster — кто выходит вместо дичи).
 // Решение владельца 2026-12-14 (GDD §3.9.4): закладываются усадьба, шалаш, добывающие и перерабатывающие —
 // остальные перерабатываются; построенные и начатые работают и достраиваются как раньше.
@@ -20,11 +21,7 @@ const BUILDINGS = Object.freeze({
   // Дом рода объединён с усадьбой: новые не закладываются, построенные работают как раньше.
   house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true, disabled: true },
   storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true, disabled: true },
-  // Монетный двор пока выключен (disabled): чеканки нет, монеты — только медные из лута (GDD §4.1).
-  mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 50, upkeep: { coin_copper: 10 }, durability: 400, station: 'mint', ownerOnly: true, disabled: true },
   tavern:     { cost: { wood: 50, stone: 30, reed: 20 }, builder: 30, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4, rent: true }, disabled: true },
-  smithy:     { cost: { stone: 40, wood: 20, copper_ore: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300,
-                workshop: { skill: 'smithing', speed: 0.75, quality: 1, repairDiscount: 0.25 }, disabled: true },
   tannery:    { cost: { wood: 40, stone: 20, hide: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
                 workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 }, disabled: true },
   weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving', disabled: true },
@@ -46,6 +43,16 @@ const BUILDINGS = Object.freeze({
                 storage: { slots: 3, only: ['wood', 'clay', 'ceramics'] },
                 process: { inputs: { clay: 2, wood: 1 }, output: 'ceramics' },
                 pollution: { monster: 'mudling', radius: 1, share: 0.25 } },
+  // Кузница (GDD §3.9.9, 2026-12-26; раньше — мастерская с бонусом ремеслу): делает то, что выбрал хозяин.
+  smithy:     { cost: { stone: 40, wood: 20, copper_ore: 10 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                storage: { slots: 4, only: ['wood', 'copper_ingot', 'copper_pick', 'copper_axe'] },
+                process: { recipes: ['copper_pick', 'copper_axe'] },
+                pollution: { monster: 'soot_imp', radius: 1, share: 0.25 } },
+  // Монетный двор (GDD §3.9.9, §4.1): монет — по качеству сырья, сразу в казну рода.
+  mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 400, ownerOnly: true,
+                storage: { slots: 2, only: ['wood', 'copper_ingot'] },
+                process: { inputs: { copper_ingot: 1, wood: 1 }, output: 'coin_copper', byInputQuality: true },
+                pollution: { monster: 'thief_crow', radius: 1, share: 0.25 } },
   ...extractionBuildings(),
   // Ратуша (слой 9d): территория — поселение, лимит построек снят; в лимит сама не входит.
   town_hall:  { cost: { wood: 60, stone: 60, coin_copper: 20 }, builder: 40, upkeep: { wood: 10, stone: 5 }, durability: 500, townHall: true, disabled: true },
@@ -128,7 +135,8 @@ const DEMOLISH = Object.freeze({ refundShare: 0.5, protectedKinds: Object.freeze
 const FARMING = Object.freeze({ minutes: 10, sowPerAction: 10 });
 
 const LAND = Object.freeze({
-  extraBuildings: 3,         // усадьба + 3 постройки на территорию
+  limitBuildings: false,     // лимит построек на территорию пока снят (решение владельца 2026-12-26); true — вернуть
+  extraBuildings: 3,         // при включённом лимите: усадьба + 3 постройки на территорию
   hutsPerHouse: 3,           // шалашей у рода (по одному на территорию)
   nameMax: 24,               // своё название постройки — до 24 символов (GDD §3.9.8)
   hutDays: 7,                // шалаш — временный: через 7 дней реального времени сносится сам

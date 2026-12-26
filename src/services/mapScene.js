@@ -112,6 +112,7 @@ function slotPoint(tile, slot) {
  * @param {Object<number, {reserves, counts, bosses}>} [input.territories]
  * @param {Object<number, {rulerId, own, name}>} [input.realms] страна территории (правитель, своя ли, название) —
  *   границы стран и подписи за островом
+ * @param {{a:{q,r}, b:{q,r}, broken}[]} [input.roads] мощёные дороги (GDD §3.9.10)
  * @param {string} input.lang
  * @param {Date} input.now
  * @param {object} [input.view] MAP_VIEWS.bot (по умолчанию) или MAP_VIEWS.wide — радиус и лист
@@ -451,6 +452,23 @@ function buildMapScene(input) {
     for (const o of t.objects) o.y -= moundLift(m, o.x - t.x, o.y - t.y);
   }
 
+  // Мощёные дороги (GDD §3.9.10): от центра клетки до середины ребра — половинами, чтобы линия
+  // следовала высоте своей клетки и куполу холма; конец за островом не рисуется.
+  const roads = [];
+  for (const road of input.roads || []) {
+    for (const [from, to] of [[road.a, road.b], [road.b, road.a]]) {
+      const t = tileAt.get(hex.key(from.q, from.r));
+      const dir = t && hex.directionTo(from, to);
+      if (!dir) continue;
+      const [a, b] = EDGE_OF_DIR[dir].map((i) => vertex(t, i));
+      const end = { x: (a.x + b.x) / 2 - t.x, y: (a.y + b.y) / 2 - t.y };
+      const points = [0, 0.25, 0.5, 0.75, 1].map((k) => ({
+        x: t.x + end.x * k, y: t.y + end.y * k - (t.mound ? moundLift(t.mound, end.x * k, end.y * k) : 0)
+      }));
+      roads.push({ q: t.q, r: t.r, dir, broken: Boolean(road.broken), points });
+    }
+  }
+
   // Порядок: ряды сзади вперёд; внутри ряда — плитки слева направо, затем объекты по y.
   const rows = [];
   const rowMap = new Map();
@@ -468,7 +486,7 @@ function buildMapScene(input) {
 
   for (const t of tiles) { delete t._cell; delete t._free; }
   return {
-    width: view.width, height: view.height, view: view.key, chrome: view.chrome, center: { ...center }, tiles, rows, labels, realmLabels, context,
+    width: view.width, height: view.height, view: view.key, chrome: view.chrome, center: { ...center }, tiles, rows, roads, labels, realmLabels, context,
     climate: climateOf(now, lang),
     climateTop: view.climateTop,                // y плашки сезона и погоды
     climateCenterY: view.originY                // середина острова — туман гуще к краям от неё
@@ -602,6 +620,7 @@ function sceneSignature(scene) {
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     rl: (scene.realmLabels || []).map((l) => [l.text, l.own ? 1 : 0, l.color, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),
+    ...(scene.roads?.length ? { rd: scene.roads.map((x) => [x.q, x.r, x.dir, x.broken ? 1 : 0]) } : {}),
     v: scene.view || 'bot',
     w: scene.climate ? [scene.climate.season, scene.climate.weather, scene.climate.weatherFrom, scene.climate.lines] : null,
     f: scene.tiles.filter((t) => t.flooded).map((t) => [t.q, t.r])

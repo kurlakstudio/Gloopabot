@@ -191,6 +191,26 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     if (t) ctx.drawImage(t, p.x - t.width / 2, p.y - S * SQ - 1);
   }
 
+  // Мощёные дороги (GDD §3.9.10): полотно и булыжники; разрушенная — редкие обломки. Зеркало drawRoads сервера.
+  const roads = (chunk.roads ?? []).map((rd) => ({ broken: rd.broken, a: toWorld(rd.a.q, rd.a.r), b: toWorld(rd.b.q, rd.b.r) }))
+    .filter(({ a, b }) => onScreen(a.x, a.y) || onScreen(b.x, b.y));
+  const passes: [boolean, string, number, number[], number][] = [
+    [true, '#5b4a39', 16, [11, 9], 1], [true, '#b3aa9c', 11, [7, 13], -1],
+    [false, '#5b4a39', 20, [], 0], [false, '#a79f93', 15, [], 0], [false, '#cfc8ba', 10, [6, 3], 0]
+  ];
+  for (const [broken, color, width, dash, offset] of roads.length ? passes : []) {
+    ctx.lineCap = dash.length ? 'butt' : 'round';
+    ctx.setLineDash(dash);
+    ctx.lineDashOffset = offset;
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const rd of roads) if (rd.broken === broken) { ctx.moveTo(rd.a.x, rd.a.y); ctx.lineTo(rd.b.x, rd.b.y); }
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+
   // Границы территорий: пунктир на ребре к клетке другой территории (видно и в тумане — политическая карта).
   const corners = hexCorners(S);
   ctx.setLineDash([9, 6]);

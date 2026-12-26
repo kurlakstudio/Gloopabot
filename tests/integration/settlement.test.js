@@ -102,22 +102,23 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     while (await scheduler.runOnce()) { /* дело */ }
   }
 
-  test('ратуша: одна на территорию, в лимит не входит и снимает его', async () => {
+  test('ратуша: одна на территорию; постройки — без лимита и до неё', async () => {
     O = await newHouse(cells[0]);
     await land.setOwner(database, target, O.houseId, clock.now());
     await built('manor', cells[0], O.houseId);
     for (const c of cells.slice(1, 1 + LAND.extraBuildings)) await built('storage', c, O.houseId);
     const free = cells[1 + LAND.extraBuildings];
     let s = await moveTo(O.slime, free);
-    await expect(tx((db) => landService.startSite(db, s, 'tavern'))).rejects.toMatchObject({ code: 'limit' });
+    const early = await tx((db) => landService.startSite(db, s, 'tavern')); // лимит снят (GDD §3.9.1)
+    await database.query('DELETE FROM buildings WHERE id = $1', [early.id]);
     await expect(tx((db) => landService.startSite(db, s, 'town_hall_town'))).rejects.toMatchObject({ code: 'unknown' });
-    const site = await tx((db) => landService.startSite(db, s, 'town_hall')); // сверх лимита
+    const site = await tx((db) => landService.startSite(db, s, 'town_hall'));
     await tx(async (db) => landService.completeBuilding(db, await land.getBuilding(db, site.id), clock.now()));
     hall = await land.getBuilding(database, site.id);
     expect(await settlement.sizeOf(database, target)).toBe(1);
     s = await moveTo(O.slime, cells[1 + LAND.extraBuildings + 1]);
     await expect(tx((db) => landService.startSite(db, s, 'town_hall'))).rejects.toMatchObject({ code: 'has_hall' });
-    const tavern = await tx((db) => landService.startSite(db, s, 'tavern')); // лимита больше нет
+    const tavern = await tx((db) => landService.startSite(db, s, 'tavern'));
     await database.query('DELETE FROM buildings WHERE id = $1', [tavern.id]);
     // Клетка для мастерских теста бонусов.
     await database.query('DELETE FROM buildings WHERE q = $1 AND r = $2', [cells[3].q, cells[3].r]);
@@ -193,15 +194,14 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     expect(marketService.listingFee(100, 10, 2)).toBe(Math.ceil(100 * 10 * 0.02 * 0.8));
     expect(marketService.listingFee(100, 10, 0)).toBe(20);
 
-    // Мастерская: 25 мин × 0.75 × 0.9.
-    const smithy = await built('smithy', cells[3], O.houseId);
-    s = await moveTo(O.slime, smithy);
-    await items.addToInventory(database, s.id, { typeKey: 'copper_ingot', quantity: 2 });
-    await items.addToInventory(database, s.id, { typeKey: 'wood', quantity: 1 });
-    await activity.startCraft(s.id, 'copper_pick');
-    expect((await reload(s)).activity.minutes).toBeCloseTo(25 * 0.75 * 0.9);
+    // Мастерская: 20 мин × 0.75 × 0.9.
+    const tannery = await built('tannery', cells[3], O.houseId);
+    s = await moveTo(O.slime, tannery);
+    await items.addToInventory(database, s.id, { typeKey: 'hide', quantity: 3 });
+    await activity.startCraft(s.id, 'hide_armor');
+    expect((await reload(s)).activity.minutes).toBeCloseTo(20 * 0.75 * 0.9);
     await finishActivity();
-    await database.query('DELETE FROM buildings WHERE id = $1', [smithy.id]);
+    await database.query('DELETE FROM buildings WHERE id = $1', [tannery.id]);
 
     // Библиотека: 1 + 2 очка.
     const lib = await built('library', cells[3], O.houseId);
@@ -297,7 +297,7 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     await expect(tx((db) => landService.startSite(db, s, 'market'))).rejects.toMatchObject({ code: 'quarter_kind' });
     await expect(tx((db) => landService.startSite(db, s, 'farm'))).rejects.toMatchObject({ code: 'not_in_quarter' });
     await expect(tx((db) => landService.startSite(db, s, 'manor'))).rejects.toMatchObject({ code: 'not_in_quarter' });
-    for (const kind of ['smithy', 'tannery', 'weaving', 'quest_board', 'library']) await tx((db) => landService.startSite(db, s, kind));
+    for (const kind of ['storage', 'tannery', 'weaving', 'quest_board', 'library']) await tx((db) => landService.startSite(db, s, kind));
     await expect(tx((db) => landService.startSite(db, s, 'tavern'))).rejects.toMatchObject({ code: 'quarters_full', details: { max: 6 } });
 
     // Экраны: «что строим» на клетке ратуши — кварталы; на экране ратуши — список города.

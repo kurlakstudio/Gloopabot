@@ -57,6 +57,13 @@ describe('действия рода', () => {
     expect(actionErrorText(t, 'threshold', { key: 'inspiration.error_threshold' })).toBe('Новый слайм пока недоступен — условия на экране.');
   });
 
+  it('кузница: что делать (GDD §3.9.9) — подпись, тело, ключ', () => {
+    const a = { name: 'building_product', id: 5, product: 'copper_axe', output: 'copper_axe' } as const;
+    expect(actionLabel(t, a)).toMatch(/^🔁 Делать: .*топор/);
+    expect(actionBody(a, 7)).toMatchObject({ id: 5, product: 'copper_axe' });
+    expect(actionKey(a)).toBe('building_product:5:copper_axe');
+  });
+
   it('«Идти и спать» и «Стоять здесь» (GDD §3.5.8–3.5.9): подпись, тело, ключ', () => {
     const bed = { name: 'bed', where: 'home', kind: 'hut', steps: 2, time: '0:20' } as const;
     expect(actionLabel(t, bed)).toMatch(/^🏠 Домой и спать: .+ · 2 кл\. · ~0:20 ч$/);

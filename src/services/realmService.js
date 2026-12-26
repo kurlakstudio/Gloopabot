@@ -248,5 +248,5 @@ async function releaseVassals(db, houseId) {
 }
 
 module.exports = {
-  RealmError, ALLIANCE_END_EVENT, breakAlliance, handleAllianceEnd, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
+  allianceOf, RealmError, ALLIANCE_END_EVENT, breakAlliance, handleAllianceEnd, propose, respond, pendingFor, setTax, taxOn, transferTerritory, releaseVassals, notifyHouse, leave, release
 };

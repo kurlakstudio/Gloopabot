@@ -6,6 +6,8 @@ const coords = require('../sim/coords');
 const hex = require('../sim/hex');
 const { planMove, advanceMove } = require('../sim/movement');
 const world = require('../repositories/world');
+const roadsRepo = require('../repositories/roads');
+const { roadFactor } = require('../sim/roads');
 const players = require('../repositories/players');
 const events = require('../repositories/events');
 const needs = require('../sim/needs');
@@ -79,7 +81,7 @@ function createMovementService({ database, clock, random = Math.random }) {
       const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
       // Перегруз (GDD §3.13.2) — шаг вдвое дольше; черевички (§3.13.1) — быстрее.
       const slow = (await items.stepFactorOf(db, slime.id)).factor * (weary ? BED.lastStrengthStep : 1);
-      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier * slow);
+      const plan = planMove({ q: slime.q, r: slime.r }, target, terrainAt, fx.stepMultiplier * slow, await roadsRepo.activeRoads(db));
       if (!plan) throw new MovementError('no_path');
       if (weary && plan.activity.path.length > strength) throw new MovementError('too_far');
 
@@ -156,7 +158,9 @@ function createMovementService({ database, clock, random = Math.random }) {
     const terrainAt = worldSim.seasonalTerrain(await world.loadTerrainMap(db), fx.flooded);
     const { factor, load } = await items.stepFactorOf(db, slime.id); // перегруз и обувь (GDD §3.13)
     const slow = factor * (slime.activity.weary ? BED.lastStrengthStep : 1); // последние силы (GDD §3.5.8)
-    const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier * slow);
+    // Дороги клетки, куда слайм пришёл: и пройденный шаг, и следующий (GDD §3.9.10).
+    const roads = await roadsRepo.activeRoadsAt(db, slime.activity.path[slime.activity.step]);
+    const result = advanceMove(slime.activity, terrainAt, fx.stepMultiplier * slow, roads);
     // Ходьба утомляет (техдизайн слоя 2, §3.1); летом и в жару — сильнее (слой 6).
     const stepTerrain = terrainAt(result.position.q, result.position.r);
     if (slime.activity.weary) {
@@ -166,7 +170,7 @@ function createMovementService({ database, clock, random = Math.random }) {
         await players.updateSlimeNeeds(db, slime.id, { fatigue: slime.fatigue });
       }
     } else {
-      slime.fatigue = needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain) * fx.fatigueMultiplier);
+      slime.fatigue = needs.fatigueAfter(slime.fatigue, 'move', stepMinutes(stepTerrain) * roadFactor(roads, slime, result.position) * fx.fatigueMultiplier);
       await players.updateSlimeNeeds(db, slime.id, { fatigue: slime.fatigue });
     }
     // «Странствие» растёт от шагов и увеличивает грузоподъёмность (слой 7c).

@@ -158,6 +158,8 @@ async function equip(db, slimeId, itemId, slot) {
       WHERE id = $3 AND container_type = $1 AND container_id = $2 AND equipped_slot IS NULL`,
     [SLIME, slimeId, itemId, slot]
   );
+  // Новый инструмент — поломка прежнего забыта (реакция АФК «Инструмент сломан»).
+  if (rowCount === 1 && slot === 'tool') await db.query('UPDATE slimes SET broken_tool = NULL WHERE id = $1 AND broken_tool IS NOT NULL', [slimeId]);
   return rowCount === 1;
 }
 
@@ -176,8 +178,13 @@ async function wearItems(db, itemIds, amount) {
   return rows.filter((r) => Number(r.durability) <= 0);
 }
 
-/** Износ долей от максимума (штраф гибели): durability -= max * share. */
-/** Износ надетого на долю share от полной прочности. @returns [{ typeKey, from, to }] — что и как изношено */
+/** Сломанное исчезает (GDD §3.13.1). toolSkill — навык сломавшегося надетого инструмента: запомнить у слайма. */
+async function removeBroken(db, slimeId, itemIds, toolSkill = null) {
+  if (itemIds.length) await db.query('DELETE FROM items WHERE id = ANY($1::bigint[])', [itemIds]);
+  if (toolSkill) await db.query('UPDATE slimes SET broken_tool = $2 WHERE id = $1', [slimeId, toolSkill]);
+}
+
+/** Износ надетого на долю share от полной прочности. @returns [{ id, typeKey, from, to, broke }] — что и как изношено; broke — сломалось сейчас */
 async function wearEquippedShare(db, slimeId, share, fullOf) {
   const worn = [];
   for (const it of await listEquipped(db, slimeId)) {
@@ -186,7 +193,7 @@ async function wearEquippedShare(db, slimeId, share, fullOf) {
     const from = Number(it.durability);
     const to = Math.max(0, from - max * share);
     await db.query('UPDATE items SET durability = $2 WHERE id = $1', [it.id, to]);
-    worn.push({ typeKey: it.type_key, from: Math.round(from), to: Math.round(to) });
+    worn.push({ id: it.id, broke: from > 0 && to <= 0, typeKey: it.type_key, from: Math.round(from), to: Math.round(to) });
   }
   return worn;
 }
@@ -268,6 +275,6 @@ async function listSkills(db, slimeId) {
 module.exports = {
   spendable,
   listInventory, addToInventory, takeFromInventory, takeOneById, countByType,
-  addGear, listEquipped, equip, unequip, wearItems, wearEquippedShare, loseResourcesShare,
+  addGear, listEquipped, equip, unequip, wearItems, removeBroken, wearEquippedShare, loseResourcesShare,
   getSkill, saveSkill, listSkills, inventoryLimits, addTheory, giveBack, overloadOf, stepFactorOf
 };

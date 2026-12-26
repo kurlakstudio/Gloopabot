@@ -96,7 +96,7 @@ async function siteCheck(db, slime, kind, at = { q: slime.q, r: slime.r }, { loc
     if (BUILDINGS[kind].townHall && hall) throw new LandError('has_hall');
     if (!BUILDINGS[kind].townHall && !hall) {
       const others = buildings.filter((b) => !BUILDINGS[b.kind]?.claims && !BUILDINGS[b.kind]?.townHall && !BUILDINGS[b.kind]?.claimless && !b.upgrade_of);
-      const max = LAND.extraBuildings + ((await require('./knowledgeService').has(db, slime.house_id, 'building_up')) ? SCIENCE.effects.extraBuildings : 0);
+      const max = buildingSim.buildingLimit((await require('./knowledgeService').has(db, slime.house_id, 'building_up')) ? SCIENCE.effects.extraBuildings : 0);
       if (others.length >= max) throw new LandError('limit', { max });
     }
   }

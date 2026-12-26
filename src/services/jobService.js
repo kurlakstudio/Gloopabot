@@ -516,12 +516,17 @@ async function deposit(db, houseId, territoryId, product) {
     await require('./houseService').addToContainer(db, 'storage', storageId, product.typeKey, product.quantity || 1, product.quality ?? 3);
     return true;
   }
+  await insertProduct(db, storageId, product);
+  return true;
+}
+
+/** Изделие (со своим мастером, редкостью и прочностью) — отдельной строкой на склад storageId. */
+async function insertProduct(db, storageId, product) {
   await db.query(
     `INSERT INTO items (type_key, quantity, quality, rarity, maker_slime_id, maker_name, durability, container_type, container_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'storage', $8)`,
     [product.typeKey, product.quantity || 1, product.quality ?? 3, product.rarity || 1, product.makerSlimeId || null, product.makerName || null, product.durability ?? null, storageId]
   );
-  return true;
 }
 
 // ── Проверка воркером: сутки и закрытые места ─────────────────────────────────
@@ -554,5 +559,5 @@ module.exports = {
   workPlan, signOf, signParams,
   JobError, postOf, usable, liveJob, jobOf, unfitReason, openVacancy, cycleTerm, closeVacancy,
   apply, decide, hireOwn, quit, fire, applicationsSince: since, setTerms, setOrder,
-  rejectAll, rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, scheduleCheck, handleCheckEvent, CHECK_EVENT
+  rejectAll, rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, insertProduct, scheduleCheck, handleCheckEvent, CHECK_EVENT
 };

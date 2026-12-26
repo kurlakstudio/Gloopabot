@@ -472,7 +472,7 @@ function createCombatService({ database, clock, rng = null }) {
     await events.cancelEvent(db, slime.activity_event_id);
     const lost = await items.loseResourcesShare(db, slime.id, DEATH.lostResourcesShare,
       (k) => ITEM_TYPES[k]?.kind === 'resource');
-    const worn = await items.wearEquippedShare(db, slime.id, DEATH.gearWearShare, (it) => equipment.fullDurability(it.type_key, it.quality));
+    const worn = await gearService.wearShare(db, slime, DEATH.gearWearShare);
     const reviveAt = reviveAtOverride || new Date(now.getTime() + minutesToMs(DEATH.reviveMinutes));
     const eventId = await events.scheduleEvent(db, { type: REVIVE_EVENT, dueAt: reviveAt, payload: { slimeId: slime.id } });
     await players.updateSlimeNeeds(db, slime.id, { hp: 0, hp_at: now, state: 'dead', revive_at: reviveAt });

@@ -106,14 +106,18 @@ describeDb('владения рода (PostgreSQL)', () => {
     expect(text).toContain('🏚 запустение — 1');
     expect(text).toContain('🧱 стройки без материалов — 1');
     expect(text).toContain('📋 заявки на работу — 1');
+    // Кузница, склад и ферма в запустении; стройка таверны не в счёт.
+    const { BUILDINGS: B } = require('../../src/constants/buildings');
+    const wood = ['smithy', 'storage', 'farm'].reduce((s, k) => s + (B[k].upkeep?.wood || 0), 0);
+    expect(text).toContain(`🧾 <b>Содержание построек в неделю:</b> 🪵 Древесина ×${wood}`);
     expect(text).toContain('🏠 Кузница');
     expect(text).toContain('здесь');
     expect(text).toContain('📋 Кузнец: вакансия · заявок 1');
     expect(text).toMatch(/🏗 Таверна — стройка 0 % .* · 🧱 нет материалов/);
     expect(text).toContain('🏚 Ферма — запустение');
-    expect(text).toContain('• Склад рода');
+    expect(text).toContain('• Склад (');
     expect(text).toContain('1/60 видов');
-    expect(text).toContain('🏦 Запас рода: 🪙 Медная монета ×30');
+    expect(text).toContain('🏦 Казна рода: 🪙 Медная монета ×30');
     expect(buttons(extra)).toEqual(expect.arrayContaining([
       `h:bd:${smithy.id}`, `h:bd:${storage.id}`, `h:bd:${farm.id}`, `l:s:${site.id}`, `ho:s:${storage.id}`, 'm:slime'
     ]));

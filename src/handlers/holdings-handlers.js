@@ -76,6 +76,8 @@ async function holdingsScreen(db, ctx, slime, now = new Date()) {
     lines.push('', ctx.t('holdings.empty'));
   } else {
     lines.push(attentionLine(ctx, o.attention));
+    const upkeep = Object.entries(o.upkeep).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+    if (upkeep) lines.push(ctx.t('holdings.upkeep_total', { list: upkeep }));
     let shown = 0;
     for (const t of o.territories) {
       if (shown >= MAX_BUILDINGS) break;

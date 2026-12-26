@@ -103,7 +103,10 @@
     "autoplay_hint": "🌀 This is idle play: the slime acts on its temperament. Any action of yours — a move in a fight, a step, gathering — gives it back to you.",
     "shift": "💼 On shift: {{post}} · round {{round}}/{{rounds}} · ends in {{left}}",
     "sleeping_shelter": "🛏 Sleeping in the shelter — {{left}} left",
-    "sleeping_rough": "💤 Sleeping rough — {{left}} left"
+    "sleeping_rough": "💤 Sleeping rough — {{left}} left",
+    "road_build": "🛤 Paving a road {{dir}} — {{left}}",
+    "road_repair": "🔧 Repairing a road {{dir}} — {{left}}",
+    "road_break": "⛏ Breaking a road {{dir}} — {{left}}"
   },
   "move": {
     "error_no_bed": "Can't reach a bed: no room nearby or it's too far.",
@@ -189,7 +192,15 @@
     "error_shift_not_here": "A shift is only on your building's cell.",
     "error_shift_no_inspiration": "Only a slime with active inspiration can work.",
     "error_starter_zone": "The starter zone is safe: no banditry here.",
-    "error_guarded": "A worker on shift guards the storage — beat them first (⚔️ Attack)."
+    "error_guarded": "A worker on shift guards the storage — beat them first (⚔️ Attack).",
+    "error_road_exists": "There is already a road here.",
+    "error_road_terrain": "No road can go there: the cell is impassable.",
+    "error_road_not_own_land": "Roads are built only on your own country’s land — both cells must belong to it.",
+    "error_no_road": "There is no road here.",
+    "error_road_intact": "The road is intact — nothing to repair.",
+    "error_road_own": "This is your country’s land — you do not break your own roads.",
+    "error_road_ally": "This is an ally’s land — you do not break their roads.",
+    "error_road_defended": "A slime of the owning country is on this cell — the road cannot be broken while it is here."
   },
   "gather": {
     "slow_line": "🐢 {{resource}} — slower: {{why}}",
@@ -435,6 +446,7 @@
     "field_mouse": "Field mouse",
     "soot_imp": "Soot imp",
     "mudling": "Mudling",
+    "thief_crow": "🐦‍⬛ Thieving crow",
     "beetle_queen": "Beetle queen",
     "beetle_queen_young": "Young beetle queen",
     "toad_queen": "Toad queen",
@@ -446,6 +458,7 @@
   "gear": {
     "broken": "💔 broken, no effect",
     "broke": "💔 {{name}}: {{item}} is broken and no longer works.\n<i>“It broke by itself!”</i>",
+    "gone": "💔 {{name}}: {{item}} broke and fell apart.\n<i>“It broke by itself!”</i>",
     "btn_repair": "🔧 Repair",
     "btn_best": "⬆️ Equip the best",
     "btn_off_all": "⬇️ Take all off",
@@ -466,7 +479,8 @@
     "bonus_armor": "armor {{n}}",
     "bonus_tool": "tool: {{skill}} (time ×{{n}} without it)",
     "bonus_speed": "{{skill}} −{{pct}}% time",
-    "bonus_move": "map step −{{pct}}% time"
+    "bonus_move": "map step −{{pct}}% time",
+    "prop_indestructible": "♾️ indestructible"
   },
   "slot": {
     "helmet": "Helmet",
@@ -4618,6 +4632,12 @@
       "{{name}} builds the workshop and kneads the clay with its whole body. It knows no other way.",
       "The workshop shelves are ready. {{name}} put itself on one, for decoration."
     ],
+    "build_step_mint": [
+      "{{name}} builds the mint and counts the stones like coins. One is missing.",
+      "{{name}} laid the mint floor perfectly flat, so coins won’t roll away.",
+      "The mint rises. {{name}} already knows whose portrait goes on the coin.",
+      "{{name}} nailed up a sign, “No money yet”, and keeps building."
+    ],
     "build_complete_clay_pit": [
       "The clay pit is ready! The clay squelches happily.",
       "The pit is open. The first pot is already made — out of sheer joy.",
@@ -4632,6 +4652,12 @@
       "The potter’s workshop is ready! The first pot came out crooked, but with character.",
       "The workshop is open. Mudlings have already come to see their relatives.",
       "The workshop stands. The wheel spins, the clay flies, and the walls are no longer white."
+    ],
+    "build_complete_mint": [
+      "The mint is ready! The first coin was solemnly dropped. The search continues.",
+      "The mint is finished. The crows in the next tree exchanged glances.",
+      "The mint is open. The press was tested: a fine pancake.",
+      "Money is made here now. Please don’t stand under the chute with a sack."
     ],
     "build_step_reed_bed": [
       "{{name}} sets up the reed bed. The frogs demand a separate entrance.",
@@ -5753,6 +5779,38 @@
       "{{name}} beat a mudling. The worms inside applauded as best they could.",
       "The mudling landed on its back. {{name}} never worked out where its back was."
     ],
+    "fight_win_thief_crow": [
+      "{{name}} beat a thieving crow. No loot: it had already hidden everything.",
+      "The thieving crow left without a coin or its dignity. {{name}} won.",
+      "{{name}} beat the crow. The sack was full of buttons.",
+      "The crow cawed “mine!”. {{name}} disagreed.",
+      "{{name}} beat the thief. The mask didn’t suit it anyway.",
+      "The crow tried to steal {{name}}’s shine. The shine stayed.",
+      "{{name}} drove off a thieving crow. Now it robs someone else.",
+      "The crow dropped a coin, the coin rolled off, {{name}} won the fight and lost the chase.",
+      "{{name}} beat a crow. Three feathers, zero coins, lots of noise.",
+      "The thieving crow pretended to be stuffed. {{name}} wasn’t fooled.",
+      "{{name}} snatched victory right out of the beak.",
+      "The crow promised to reform. {{name}} checked its pockets just in case.",
+      "{{name}} beat the thieving crow, but it stole the last word: “Caw”.",
+      "The crow’s sack tore. {{name}} found its own spoon inside.",
+      "{{name}} fought off a crow. Being shiny today was a mistake.",
+      "The crow pecked {{name}} and got stuck. That ended the fight.",
+      "{{name}} won. The crow demands a lawyer and nuts.",
+      "The thieving crow fled empty-clawed. {{name}} waves goodbye.",
+      "{{name}} caught the thief red-clawed: the coin was fresh from the press.",
+      "The crow tried to bribe {{name}}. With {{name}}’s own coin.",
+      "{{name}} beat a thieving crow and gave the shine back to the world.",
+      "The crow counted its losses: one feather, all its reputation. {{name}} is pleased.",
+      "{{name}} won. The crow forgot its mask and left fully recognised.",
+      "The thieving crow landed on {{name}} and stuck. The trial was short.",
+      "{{name}} distracted the crow with a button. Old trick, new victory.",
+      "The crow carried off a coin’s shadow. {{name}} kept the coin.",
+      "{{name}} beat a crow. The witnesses are two magpies, both on bail.",
+      "The thieving crow hit the road, but hit {{name}} first.",
+      "{{name}} cawed louder. The crow admitted defeat.",
+      "The crow flew off to surrender. {{name}} pointed the way."
+    ],
     "fight_win_beetle_queen": [
       "The beetle queen came to find out who hurt her children. {{name}} modestly kept quiet.",
       "{{name}} beat the beetle queen. The shell was tough, slime patience was tougher.",
@@ -6225,9 +6283,13 @@
     "desc_manor": "Claim to the land: the territory becomes yours. Inside — beds for your house (spare ones can be rented to travellers) and a small storage.",
     "desc_house_home": "Shelter for the house’s slimes: sleeping here gives rest.",
     "desc_storage": "Shared storage on this territory.",
-    "desc_mint": "Mints coins from ore. Disabled for now: only copper coins from loot exist.",
+    "desc_mint": "Processing building: once an hour its worker may mint 1–5 copper coins from a copper ingot and wood in the building's storage — the better their quality, the more coins. Coins go straight to the house treasury. Goes on any cell of your own land. ⚠️ Once built, it destroys one random resource of its cell for good, and while it works it pollutes the area.",
+    "process": "⚙️ Makes: {{item}} (from {{inputs}})",
+    "process_quality": "⚙️ Makes: {{item}} — 1–5 by raw material quality (from {{inputs}})",
+    "btn_product": "🔁 Make: {{item}}",
+    "product_set": "Done: from the next hour",
     "desc_tavern": "Shelter rooms for other houses, for a fee.",
-    "desc_smithy": "Faster, better smithing; cheaper metal repairs.",
+    "desc_smithy": "Processing building: once an hour its worker may make a copper pickaxe or a copper axe — the owner's choice — from copper ingots and wood in the building's storage. Goes on any cell of your own land. ⚠️ Once built, it destroys one random resource of its cell for good, and while it works it pollutes the area.",
     "desc_tannery": "Faster, better tanning; cheaper leather repairs.",
     "desc_weaving": "Weaving: flax → cloth → shirt. No weaving without it.",
     "desc_farm": "Farming: sow in spring, water in summer, harvest in autumn.",
@@ -6969,7 +7031,7 @@
     "k_big_storage": "📦 Big storages",
     "d_big_storage": "Storage holds 90 types instead of 60.",
     "k_building_up": "🏗 Building up",
-    "d_building_up": "One more building on each own territory.",
+    "d_building_up": "One more building on each own territory. The building limit is currently lifted, so this knowledge gives nothing.",
     "k_copper_casting": "🔔 Copper casting",
     "d_copper_casting": "Unlocks the copper sword smithing recipe.",
     "k_mastery": "🎖 Mastery",
@@ -7122,7 +7184,8 @@
     "slimes_enemy": "enemies and outlaws: {{n}}",
     "title_other": "👑 {{title}} — {{house}}: {{way}}",
     "building_ally": "of your realm or an ally",
-    "building_enemy": "enemy's"
+    "building_enemy": "enemy's",
+    "road": "paved road"
   },
   "guide": {
     "btn_open": "📚 Guide",
@@ -7133,7 +7196,7 @@
     "title_needs": "😴 Sleep, food, rest",
     "text_needs": "• <b>Fatigue</b> 0–{{fatigueMax}}: grows from work, walking and fights. At {{fatigueMax}} the slime can do nothing until it sleeps. In AFK it goes to bed at {{afkSleep}}.\n• <b>Sleep</b> removes {{sleepPerHour}} fatigue per hour ({{sleepHut}} in a hut, {{sleepShelter}} in a manor or other shelter) and restores health and stamina faster. A sleeping slime doesn’t eat — neither on its own nor from your hand: “Eat” comes back once it wakes up.\n• <b>Food</b>: {{slots}} slots, each food in one slot only. Food raises <b>maximum</b> ❤️ and ⚡ (without food — {{base}} each) and speeds up all activities by {{speed}}% per slot.\n• Food lasts {{foodMin}} real minutes: full strength for {{fullMin}}, then it fades. The same food can be eaten again below {{eatBelow}}% strength.\n• Food <b>quality</b> multiplies its bonus: {{foodQ}}. Duration does not depend on quality.\n• <b>Stale food</b>: ⚪ poisons {{poisonPoor}}% of the time, 🟢 — {{poisonBad}}%. Poisoning takes a slot for {{poisonMin}} min, each food has its own (diarrhea, vomiting, visions…), and {{poisonOther}}% of the time a random other one. The <b>Health</b> skill grows from poisonings and lowers the chance. On its own (AFK, autoplay) a slime will not eat a food that poisoned it until that poison slot frees up. AFK has a “Stale food” reaction.\n• Hunger does not kill — the slime is just weak and slow.\n• <b>Rest</b>: sleeping in a shelter (manor, tavern) gives +{{rest}}% practice growth for {{restHours}} real hours; in a hut — +{{hutRest}}%. Shown in 🟢 Slime and 🔨 Work.\n• <b>How to sleep in a shelter</b>: the slime must stand on its cell — then Work shows “🛏 Sleep in the shelter”, otherwise “💤 Sleep rough” (no rest) and “🧭 Go to the shelter”. The “🛏 Shelter” line shows where it is and how many steps away. While asleep, the screen says where.\n• <b>Way home</b>: in AFK the slime leaves for bed early enough to get there. Where to sleep — “🧠 AFK” → “⚙️ Reactions”: at home if it is close (up to {{bedCells}} cells), always at home, or on the spot. At {{fatigueMax}} it runs on its <b>last strength</b>: up to {{bedLast}} cells to a bed, or {{bedLast}} cells in total anywhere else until it sleeps, each step twice as long; the “Go home and sleep” buttons are in “🔨 Work”.",
     "title_work": "🧺 Gathering and crafting",
-    "text_work": "• 🔨 Work shows what can be gathered on the cell, plus the «🏰 Land» button: buildings and sites on this cell (how many more on the territory — in one line; all of yours — in 🏘 Holdings), new construction, access. If the cell has a construction site your slime can work on right now (enough skill and delivered materials), a «🔨 Build» button is right in Work; if your bag has something a site needs, there is “🏗 Hand in materials”. Every building and site shows whose it is: “your house”, “house “name”” or “a nameless house” — you may help build others’ too: the bot asks “help house …?” first, and the site owner gets “… helped you” (at most once per {{helpHours}} h per helper slime). Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. If there are materials for one more, the “cooked” / “made” message has a “🍳 Cook again” / “🔨 Make again” button. Product quality grows with the maker’s practice. For gear it multiplies power and durability: {{gearQ}}. Items of the same kind and quality always form one stack, whoever cooked them; only gear carries the maker’s mark.\n• The <b>bag</b> is limited by weight and slots. Without storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out: 1 durability per {{wearMin}} min of work, at most 1 per attempt; they are repaired with the material they are made of. The hat and the shirt speed up foraging, the copper pick and axe — ore and wood, chitin booties (Tanning, chitin from beetles) — map steps (−{{shoes}}% time; they wear with every step). What an item gives is written next to it in 🎒 Items and 🛡 Gear.",
+    "text_work": "• 🔨 Work shows what can be gathered on the cell, plus the «🏰 Land» button: buildings and sites on this cell (how many more on the territory — in one line; all of yours — in 🏘 Holdings), new construction, access. If the cell has a construction site your slime can work on right now (enough skill and delivered materials), a «🔨 Build» button is right in Work; if your bag has something a site needs, there is “🏗 Hand in materials”. Every building and site shows whose it is: “your house”, “house “name”” or “a nameless house” — you may help build others’ too: the bot asks “help house …?” first, and the site owner gets “… helped you” (at most once per {{helpHours}} h per helper slime). Each gathering is an activity of a few minutes and may fail.\n• The <b>reserve</b> of a resource is shared by the territory. Low reserve — slower and more failures: medium ×{{midTime}} time and −{{midFail}} pp success, low ×{{lowTime}} and −{{lowFail}} pp. When it runs out a raid boss wakes up (see “Bosses”).\n• <b>Quality</b> of everything gathered in Mezhdurechye: {{i1}} very poor — {{q1}}%, {{i2}} poor — {{q2}}%, {{i3}} normal — {{q3}}%. Nothing goes above {{cap}} for now.\n• <b>Crafting and cooking</b> (🔨 → Cook): materials are taken from the worst stacks; “Stop” returns them at the same quality. If there are materials for one more, the “cooked” / “made” message has a “🍳 Cook again” / “🔨 Make again” button. Product quality grows with the maker’s practice. For gear it multiplies power and durability: {{gearQ}}. Items of the same kind and quality always form one stack, whoever cooked them; only gear carries the maker’s mark.\n• The <b>bag</b> is limited by weight and slots. Without storage a raid reward is carried beyond the limit — <b>🐌 overload</b>: steps take {{overload}}× longer until unloaded. The “🐌 Overload” line is shown in 🟢 Slime, 🔨 Work, 🗺 Map and 🎒 Items.\n• Tools speed up gathering and wear out: 1 durability per {{wearMin}} min of work, at most 1 per attempt; they are repaired with the material they are made of. At zero durability an item <b>disappears</b> — repair it in time; only <b>♾️ indestructible</b> gear (boss items) stays and waits for repair. The hat and the shirt speed up foraging, the copper pick and axe — ore and wood, chitin booties (Tanning, chitin from beetles) — map steps (−{{shoes}}% time; they wear with every step). What an item gives is written next to it in 🎒 Items and 🛡 Gear.",
     "title_hunt": "🏹 Hunting and fights",
     "text_hunt": "• <b>Hunting</b>: if there is game, the fight starts at once. No game — the slime searches in vain for {{search}} min (longer when game is scarce); the time and effort are spent (miss chance {{midFail}}% at medium game, {{lowFail}}% at low).\n• Found — a round-based <b>fight</b>. Actions: lunge, spit, block. Lunge beats block, block beats spit, spit beats lunge: the winner deals ×{{win}} damage, the loser ×{{lose}}.\n• Every move spends <b>stamina</b> ⚡: Lunge and Spit cost {{costAttack}} each, Block costs {{costBlock}}. Not enough for an attack — the slime blocks whatever button you press, but that block is free and gives back {{tiredRestore}} ⚡, so you can strike again next turn. ⚡ is shown on the fight screen. It comes back on its own — {{staminaRegen}} a minute, twice as fast asleep; food only raises the ⚡ maximum.\n• Every beast has a <b>habit</b> — a favourite action ({{habit}}% of rounds). Guess it and you win.\n• {{turn}} s per turn; no choice — the slime blocks. Fleeing works {{flee}}% of the time, the Flee skill adds 1 pp per {{fleeStep}} practice, up to {{fleeMax}}%; it grows with every attempt to flee, successful or not; a fight lasts at most {{rounds}} rounds.\n• A win gives loot and takes one unit of the territory’s game.\n• <b>Death</b>: {{lost}}% of carried resources are lost, gear −{{wear}}% durability; after {{revive}} min the slime revives with {{reviveHp}}% health at the cell of its shelter (hut, manor, paid room), or at a random cell of the starter zone if it has none.\n• <b>Gear in combat</b>: a weapon adds to the damage of its action (club — Melee +3, copper sword +6); <b>armor</b> is subtracted from every hit on the slime (hide armor — 3; beasts hit for 3–8), a hit is never below 1. What each item gives is written next to it in 🎒 Items and 🛡 Gear.",
     "title_beasts": "🐾 Beasts and migrations",
@@ -7149,15 +7212,15 @@
     "title_world": "🗺 World and map",
     "text_world": "• The world is the <b>Mezhdurechye</b> biome made of hex cells. Cells form <b>territories</b>, territories form districts.\n• Cell coordinates are “x, y”: x — column from the left, y — row from the bottom, origin in the bottom-left corner of the map.\n• <b>Geography</b>: mountains in the west (Foothills with ore beside them), the sea in the east (the Delta, capes, dry paths to the water), rivers in the north and south; forest by the northern river, steppe by the southern one.\n• Each cell has a <b>terrain</b>: it sets resources, beasts and step time. Rivers, mountains and the sea are impassable.\n• 🗺 Map shows the surroundings, direction arrows with step time and “🧭 Go to…” (starter zone, house buildings, waypoints, territories).\n• When your selected slime arrives by hand, the map screen with arrows comes right away — keep going.\n• In the mode for blind players (/access), “Go to…” items on the Map and in the AFK “Go” step show the direction and steps from the slime’s cell: “— north-east, steps: 7”.\n• <b>Waypoints</b> are shared by the house for “Go to…”; a slime with Travel sets them.\n• <b>Seasons</b> last a real week each: spring — flood, summer — heat, autumn — harvest, winter — rains. <b>Weather</b> changes within hours. Seasons and weather slow cells down but never close them. Forecast is on the Map.\n• The biome map shows countries, the starter zone and your house slimes’ AFK routes: a dotted line through their “Go to…” stops and badges for what each slime does there.\n• <b>📜 World chronicle</b> — in the game group <a href=\"https://t.me/AFKSlime/4037\">@AFKSlime</a>: new houses, “first in the world”, bosses, buildings, titles, wars — with jokes. Players chat there too.\n• <b>Slime colours</b> on maps: 🔵 your house (look depends on temperament), 🟢 your country and allies, 🟡 strangers, 🔴 war enemies and outlaws.\n• <b>A flag on a building</b> on the map means it is not yours, same colours: 🟢 your realm and allies, 🟡 strangers, 🔴 enemies.",
     "title_house": "🏡 House, land, buildings",
-    "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron. A manor cannot be built in the starter zone: the nearest way out is in “🧭 Go to…” on the Map (“🌾 Leave the starter zone”) and on the “🏰 Land” screen. It has beds for {{manorBeds}} of your house (spare ones can be rented to travellers at your price) and storage for {{manorSlots}} kinds on its cell. A hut may stand on the manor cell — then «🎒 Items» shows both «🛖 Hut stash» and «🏰 Manor storage».\n• On your territory — up to {{extra}} more buildings: storage, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone, claims no land and takes no cell: small storage and a bed. It is temporary — after {{hutDays}} days it falls apart and its items go to your storage on the territory (none — to a slime’s bag beyond its limit). Up to {{huts}} per house, one house hut per cell. Herbs are handed in on the site cell («📦 Hand in materials»), and the percentage grows from «🔨 Build». If your house is already building a hut, the bot asks before a new one and lists the sites — cancel a spare one and the materials come back.\n• A <b>town hall</b> makes the territory a settlement: no building limit, and its cell has <b>quarters</b> for buildings ({{quarters}} by size, one of each kind). The town hall cell is a town: no gathering, no beasts.\n• <b>Storage</b> is shared by all slimes of the house on that territory. To take or put a stack — «×1», the whole stack or «✏️»: the bot asks for a number; more than the stack moves the whole stack. If it doesn't fit in the bag, you take as much as fits. A long storage is paged by 30 stacks (◀️ / ▶️).\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map. A house without a name is shown as “nameless” everywhere.\n• <b>🏘 Holdings</b> (in 🟢 Slime) — all buildings and sites of your house by territory, wherever the slime is: status, steps away, workers and vacancies, storages and house treasury. On top — what needs attention. Hiring, salary, prices and the library topic can be changed remotely; delivering materials, building, working and taking from storage — only on the spot («🧭 Go here»). Discarding extras from a storage and choosing what it accepts (“⚙️ What to accept”) also works remotely.\n• <b>Demolition</b> — «🧱 Demolish» on your building's card, remotely, with confirmation: your house gets back {{refund}} % of the construction resources, stored items go to your storage on the territory (none — to a slime’s bag beyond its limit), residents lose their bed, the worker is dismissed and paid. A manor or town hall cannot be demolished; a market with lots or revenue and a board with quests or box items must be emptied first.\n• <b>Upkeep</b> — once a week from your storages (storage first, then manor, hut and extraction storages). Not enough — <b>🏚 neglect</b>: functions are off, durability −{{neglect}} % a week, at zero the building is destroyed. A neglected building's storage stays open. To lift the neglect at once — «📦 Hand in for upkeep» on the building's card: a slime on its cell hands in a week's upkeep from its bag (in parts, any house may help).\n• <b>Repair</b> — «🔨 Hand in for repair» in the same place: {{repair}} % of the construction resources × the share of lost durability (rounded up); once collected, durability is full. The card shows what has been handed in.",
+    "text_house": "• A <b>manor</b> is the only thing you can build on unowned land: the territory becomes yours and you become a baron. A manor cannot be built in the starter zone: the nearest way out is in “🧭 Go to…” on the Map (“🌾 Leave the starter zone”) and on the “🏰 Land” screen. It has beds for {{manorBeds}} of your house (spare ones can be rented to travellers at your price) and storage for {{manorSlots}} kinds on its cell. A hut may stand on the manor cell — then «🎒 Items» shows both «🛖 Hut stash» and «🏰 Manor storage».\n• On your territory — any number of buildings, one per cell: storage, smithy, market, quest board, library and more. Several players can carry materials and build.\n• A <b>hut</b> ({{hutCost}} herbs) can even go in the starter zone, claims no land and takes no cell: small storage and a bed. It is temporary — after {{hutDays}} days it falls apart and its items go to your storage on the territory (none — to a slime’s bag beyond its limit). Up to {{huts}} per house, one house hut per cell. Herbs are handed in on the site cell («📦 Hand in materials»), and the percentage grows from «🔨 Build». If your house is already building a hut, the bot asks before a new one and lists the sites — cancel a spare one and the materials come back.\n• A <b>town hall</b> makes the territory a settlement: no building limit, and its cell has <b>quarters</b> for buildings ({{quarters}} by size, one of each kind). The town hall cell is a town: no gathering, no beasts.\n• <b>Storage</b> is shared by all slimes of the house on that territory. To take or put a stack — «×1», the whole stack or «✏️»: the bot asks for a number; more than the stack moves the whole stack. If it doesn't fit in the bag, you take as much as fits. A long storage is paged by 30 stacks (◀️ / ▶️).\n• Land without house inspiration for {{unclaim}} days becomes unowned.\n• You can name your house and country; countries show on the biome map. A house without a name is shown as “nameless” everywhere.\n• <b>🏘 Holdings</b> (in 🟢 Slime) — all buildings and sites of your house by territory, wherever the slime is: status, steps away, workers and vacancies, storages and house treasury. On top — what needs attention. Hiring, salary, prices and the library topic can be changed remotely; delivering materials, building, working and taking from storage — only on the spot («🧭 Go here»). Discarding extras from a storage and choosing what it accepts (“⚙️ What to accept”) also works remotely.\n• <b>Demolition</b> — «🧱 Demolish» on your building's card, remotely, with confirmation: your house gets back {{refund}} % of the construction resources, stored items go to your storage on the territory (none — to a slime’s bag beyond its limit), residents lose their bed, the worker is dismissed and paid. A manor or town hall cannot be demolished; a market with lots or revenue and a board with quests or box items must be emptied first.\n• <b>Upkeep</b> — once a week from your storages (storage first, then manor, hut and extraction storages). Not enough — <b>🏚 neglect</b>: functions are off, durability −{{neglect}} % a week, at zero the building is destroyed. A neglected building's storage stays open. To lift the neglect at once — «📦 Hand in for upkeep» on the building's card: a slime on its cell hands in a week's upkeep from its bag (in parts, any house may help).\n• <b>Repair</b> — «🔨 Hand in for repair» in the same place: {{repair}} % of the construction resources × the share of lost durability (rounded up); once collected, durability is full. The card shows what has been handed in.",
     "title_economy": "🪙 Money and trade",
-    "text_economy": "• For now there is one coin — <b>🪙 copper</b>. Coins drop from the coin golem (hills and foothills outside the starter zone); there are no other sources — no NPC buyers in this world.\n• <b>No minting yet</b>: the mint cannot be built; tin, bronze and other coins will come with updates.\n• A <b>market</b> is a player building. A lot stays {{lotDays}} days; the {{fee}}% listing fee burns, the market owner’s commission is their choice (usually {{commission}}%).\n• <b>Quest board</b>: player quests with coin rewards (deliver, gather, craft, hunt…).\n• <b>Toll</b>: a land owner may charge coins for every gathering by strangers.\n• Metal gear is repaired with coins, which are destroyed.\n• Trade between players is in 🗺 Map when slimes are close.",
+    "text_economy": "• For now there is one coin — <b>🪙 copper</b>. It is minted at the <b>mint</b> from a copper ingot and wood: 1–5 coins per successful try, by raw material quality. Coins also drop from the coin golem (hills and foothills outside the starter zone); there are no NPC buyers in this world.\n• Tin, bronze and other coins will come with updates.\n• A <b>market</b> is a player building. A lot stays {{lotDays}} days; the {{fee}}% listing fee burns, the market owner’s commission is their choice (usually {{commission}}%).\n• <b>Quest board</b>: player quests with coin rewards (deliver, gather, craft, hunt…).\n• <b>Toll</b>: a land owner may charge coins for every gathering by strangers.\n• Metal gear is repaired with coins, which are destroyed.\n• Trade between players is in 🗺 Map when slimes are close.",
     "title_conflict": "⚔️ Attacks and war",
     "text_conflict": "• Outside the starter zone you can attack a slime of another house on your cell — the “⚔️ Attack” button in “🔨 Work”. The list and the fight show the opponent’s house: “(house “name”)” or “(nameless)”. The winner takes {{loot}}% of the loser’s carried resources; the house treasury is safe from PK.\n• A land owner may forbid attacks there. Attack on such land and you become an <b>outlaw</b> for {{outlaw}} days: everyone sees it, anyone may attack you freely and put a bounty on you. Fighting in a war or attacking an outlaw is not a crime.\n• <b>Banditry</b> — looting storages and construction sites and damaging buildings on foreign land, except in the starter zone; each act gives the victim a cause for war.\n• <b>Strangers at your buildings.</b> A slime of another house heads to the cell of your manor, storage or hut — you get “👀 … is heading there, arrives in ~N min” right away (at most once per {{intruder}} min per slime; your own slimes, workers, lodgers and the starter zone don’t count). When your building is plundered, the alarm says when the looting ends, and its card and 🏘 Holdings show “🚨 … is plundering — m:ss left”. When your manor is besieged, you get a message on every strike and its result; bring a slime to the territory and the siege fails.\n• <b>War</b> between houses and countries: seizing territories (destroying manors) and sieging buildings.\n• In AFK the slime answers an attack with its reaction: fight or flee.\n• A slime that fled a fight can neither attack nor be attacked for {{flee}} s.",
     "title_buildings": "🏛 Buildings",
-    "text_buildings": "What you can build and what it gives. A manor goes on unowned land, a hut anywhere (even the starter zone), extraction buildings on your territory (up to three, see the extraction section), processing buildings on any cell of your territory.\n\n<b>Processing buildings</b> count toward the same limit. Slimes bring raw materials to their storage, and the worker tries to process them once an hour. Once built, it destroys one random resource of its cell <b>for good</b>: demolition does not bring it back. While it works, the area is <b>polluted</b>: some hunting encounters are pollution monsters instead of game (see the section on beasts).\n\n{{list}}\n\n<i>Not buildable for now (being reworked; existing ones keep working): {{off}}.</i>",
+    "text_buildings": "What you can build and what it gives. A manor goes on unowned land, a hut anywhere (even the starter zone), extraction buildings on your territory (see the extraction section), processing buildings on any cell of your territory.\n\nSlimes bring raw materials to the storage of <b>processing buildings</b>, and the worker tries to process them once an hour. Once built, it destroys one random resource of its cell <b>for good</b>: demolition does not bring it back. While it works, the area is <b>polluted</b>: some hunting encounters are pollution monsters instead of game (see the section on beasts).\n\n<b>Paved roads</b> (“🏰 Land” → “🛤 Roads”) link neighbouring cells of your own country: steps along a road are twice as fast for everyone. Each needs {{roadUpkeep}} a week from house storages. Strangers may break a road; anyone may repair it.\n\n{{list}}\n\n<i>Not buildable for now (being reworked; existing ones keep working): {{off}}.</i>",
     "title_extraction": "⛏ Extraction buildings",
-    "text_extraction": "• One building per resource. It goes only on <b>your own territory</b> and only on a cell of <b>its terrain</b>; it counts toward the building limit and can't go into town quarters.\n• While it stands, the territory's <b>reserve</b> of its resource is ×{{boost}} (a second one of the same kind doesn't multiply). The bonus is immediate; when the building is gone, the reserve goes back.\n• <b>Building storage</b> holds only its resource; take and put on its cell. It can be robbed while the worker is off shift.\n• The <b>worker</b> tries to gather 1 unit every shift round (once an hour): the same chance as by hand, quality one grade above natural: {{xq}}. It comes out of the territory's reserve (deplete it — a raid boss wakes up). Out of season or reserve depleted — only guards. The gamekeeper gets meat without fighting.\n• Cost: {{cost}}, builder from {{min}}, weekly upkeep: {{upkeep}}. Copper mine — {{mineCost}}, upkeep {{mineUpkeep}}.\n\n{{list}}",
+    "text_extraction": "• One building per resource. It goes only on <b>your own territory</b> and only on a cell of <b>its terrain</b>; it can't go into town quarters.\n• While it stands, the territory's <b>reserve</b> of its resource is ×{{boost}} (a second one of the same kind doesn't multiply). The bonus is immediate; when the building is gone, the reserve goes back.\n• <b>Building storage</b> holds only its resource; take and put on its cell. It can be robbed while the worker is off shift.\n• The <b>worker</b> tries to gather 1 unit every shift round (once an hour): the same chance as by hand, quality one grade above natural: {{xq}}. It comes out of the territory's reserve (deplete it — a raid boss wakes up). Out of season or reserve depleted — only guards. The gamekeeper gets meat without fighting.\n• Cost: {{cost}}, builder from {{min}}, weekly upkeep: {{upkeep}}. Copper mine — {{mineCost}}, upkeep {{mineUpkeep}}.\n\n{{list}}",
     "title_jobs": "💼 Jobs and hiring",
     "text_jobs": "• In any building but a hut the owner can hire a <b>worker</b> — one, of their own house or another. Only a slime with <b>active inspiration</b> can work.\n• The owner opens a <b>vacancy</b> on the building screen (🏰 Land → building → «💼 Worker»): a skill threshold and a <b>salary</b> — coins per shift hour, 0 to {{salaryMax}}.\n• Another house's slime on the building's cell <b>applies</b> — the owner gets a «Hire / Decline» message. An application lasts {{apply}} h, one at a time. The owner hires their own slimes at once.\n• A slime has one job; quit in 🟢 Slime, the owner can fire at any time.\n• A <b>shift</b> — «💼 Start a shift» in 🔨 Work on the building's cell: {{shift}} h, duties in rounds of {{round}} min, one message at the end. «Stop» counts what was worked.\n• The <b>quota</b> is {{quota}} h of shifts per {{day}} h. Missed — an <b>absence</b>; {{absences}} in a row — fired. Left a shift by hand — AFK makes up the rest.\n• The <b>salary</b> is paid every hour from the owner's house treasury to the worker's house treasury. No coins — the owner's debt, no new hires until it's paid.\n• <b>Overwork</b>: no sleeping on shift — fatigue grows past 100, up to {{overMax}}. While above 100 — rounds {{slow}}% slower, {{fail}}% of rounds wasted, no health regen. At {{overMax}} the slime collapses and sleeps where it fell.\n• <b>AFK and autoplay</b>: work is a step of the ladder after sleep and food, before scenarios and temperament. Until the quota is met, the slime walks to the building and starts a shift on its own; at fatigue {{sleepAt}} or more it sleeps first. Between rounds it eats from its bag if a food slot is empty. The owner gets a “💼 workers” line in the digest.\n• <b>Guard</b>: while a worker is on shift, their building's storage can't be robbed without beating them.\n• <b>Extraction buildings</b>: the worker tries to gather the building's resource into its storage once an hour — see \"⛏ Extraction buildings\".\n• The <b>manor warden</b> guards and each round has a {{coin}}% chance to find a copper coin for the house treasury; the Management skill adds {{coinStep}} pp per 100 practice, up to {{coinMax}}%.\n\n<b>Who works where:</b>\n{{posts}}",
     "b_cost": "build: {{cost}}, builder from {{min}}",
@@ -7250,6 +7313,7 @@
     "post_miner": "Miner",
     "post_founder": "Founder",
     "post_potter": "Potter",
+    "post_minter": "Minter",
     "post_clay_digger": "Clay digger",
     "post_reed_cutter": "Reed cutter",
     "post_fisher": "Fisher",
@@ -7261,7 +7325,7 @@
     "post_gamekeeper": "Gamekeeper",
     "duty_keeper": "Guards the storage and beds: while on shift, the storage can't be robbed without beating them.",
     "duty_storekeeper": "Guards the storage: while on shift, it can't be robbed without beating them.",
-    "duty_smith": "Forges the owner's order from the storage materials; goods go to the storage.",
+    "duty_smith": "Once an hour may make the owner's choice (copper pickaxe or axe) from ingots and wood in the building's storage. No raw materials — guards.",
     "duty_tanner": "Makes the owner's order from the storage hides; goods go to the storage.",
     "duty_weaver": "Weaves the owner's order from the storage flax and cloth; goods go to the storage.",
     "duty_farmhand": "Sows grain from the storage in spring, waters in summer, harvests to the storage in autumn; guards in winter.",
@@ -7275,6 +7339,7 @@
     "duty_miner": "Once an hour may gather copper ore into the building storage (one quality grade above natural); guards.",
     "duty_founder": "Once an hour may smelt a copper ingot from 2 copper ore and 1 wood in the building's storage; the ingot goes there too. No raw materials — guards.",
     "duty_potter": "Once an hour may fire ceramics from 2 clay and 1 wood in the building's storage; the ceramics go there too. No raw materials — guards.",
+    "duty_minter": "Once an hour may mint 1–5 copper coins from an ingot and wood in the building's storage, by their quality; coins go to the owner's treasury. No raw materials — guards.",
     "duty_clay_digger": "Once an hour may gather clay into the building storage (one quality grade above natural); guards.",
     "duty_reed_cutter": "Once an hour may gather reed into the building storage (one quality grade above natural); guards.",
     "duty_fisher": "Once an hour may gather fish into the building storage (one quality grade above natural); guards.",
@@ -7378,6 +7443,7 @@
     "btn_order_recipe": "📜 {{item}}",
     "btn_order_count": "🔢 ×{{n}}",
     "line_crafted": "🔨 made for the owner (to the storage): {{list}}",
+    "line_minted": "🪙 minted for the house treasury: {{list}}",
     "line_misfired": "💨 failed attempts: {{n}} (materials kept)",
     "line_no_raw": "📦 not enough raw materials in the building's storage — guarded",
     "line_sown": "🌱 sown: {{n}}",
@@ -7395,6 +7461,7 @@
     "empty": "Your house has no buildings yet. To lay one — «🏰 Land» in 🔨 Work.",
     "attention": "⚠️ <b>Needs attention:</b> {{list}}",
     "attention_ok": "✅ All in order.",
+    "upkeep_total": "🧾 <b>Weekly upkeep of all buildings:</b> {{list}}",
     "att_neglected": "🏚 neglected — {{n}}",
     "att_stalled": "🧱 sites without materials — {{n}}",
     "att_applications": "📋 job applications — {{n}}",
@@ -9635,7 +9702,10 @@
     "sang_stump": "sang a serenade to a stump",
     "coward": "ran from a fight: {{monster}}",
     "fight_held_out": "held out to the end: {{monster}}, loot: {{loot}}",
-    "raid_trophy": "item from the boss {{monster}}: {{item}}"
+    "raid_trophy": "item from the boss {{monster}}: {{item}}",
+    "road_build": "paved a road by cell {{x}}, {{y}}",
+    "road_repair": "repaired a road by cell {{x}}, {{y}}",
+    "road_break": "broke a road by cell {{x}}, {{y}}"
   },
   "bell": {
     "btn_open": "🔔 Summon",
@@ -9728,5 +9798,30 @@
     "btn_tab_countries": "🏳 Realms",
     "find_prompt": "🔎 Type the house name:",
     "gone": "This no longer exists."
+  },
+  "road": {
+    "btn_open": "🛤 Roads",
+    "title": "🛤 <b>Paved roads</b> · cell {{x}}, {{y}}",
+    "rules": "A road links two neighbouring cells both ways, and steps along it are twice as fast for everyone. Build on your own country’s land, break on foreign land; anyone may repair.\nBuilding: {{cost}}. Repair: {{repair}}. Weekly upkeep of each: {{upkeep}} from house storages; if there is not enough, the road breaks.",
+    "house_total": "Your house’s roads: {{n}}, needed per week: {{upkeep}}.",
+    "house_none": "Your house has no roads yet.",
+    "line_none": "▫️ {{dir}} — {{terrain}}: no road",
+    "line_active": "🛤 {{dir}} — {{terrain}}: road",
+    "line_broken": "🚧 {{dir}} — {{terrain}}: broken road",
+    "nothing": "<i>Nothing to do with roads from here: they are built only between cells of your own country and broken only on foreign land.</i>",
+    "btn_build": "🛤 Pave {{dir}}",
+    "btn_repair": "🔧 Repair {{dir}}",
+    "btn_break": "⛏ Break {{dir}}",
+    "started_build": "Paving the road",
+    "started_repair": "Repairing the road",
+    "started_break": "Breaking the road",
+    "error_no_inputs": "Not enough materials in the bag. Needed: {{cost}}.",
+    "done_build": "🛤 {{name}} paved a road {{dir}}. Steps along it are now twice as fast.",
+    "done_repair": "🔧 {{name}} repaired the road {{dir}}.",
+    "done_break": "⛏ {{name}} broke the road {{dir}}.",
+    "failed": "🛤 {{name}}: the road {{dir}} did not work out. {{reason}} The materials are back in the bag.",
+    "alarm": "⛏ {{name}} of house “{{house}}” is breaking a road (cell {{x}}, {{y}}) — done in ~{{min}} min. A slime of your country on that cell will stop it.",
+    "broken_by": "💥 {{name}} of house “{{house}}” broke a road (cell {{x}}, {{y}}). Any slime can repair it from either end.",
+    "upkeep_failed": "🚧 Storages did not have enough for road upkeep. Broken: {{n}}. They can be repaired: “🏰 Land” → “🛤 Roads”."
   }
 }

@@ -20,6 +20,8 @@ const land = require('../repositories/land');
 const houseService = require('../services/houseService');
 const jobService = require('../services/jobService');
 const bedService = require('../services/bedService');
+const roadService = require('../services/roadService');
+const { roadCost } = require('../sim/roads');
 const { AFK } = require('../constants/afk');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { REST } = require('../constants/buildings');
@@ -141,12 +143,13 @@ function fightOf(slime) {
  * ресурса клетки, охота (есть звери; с конца пути), бой с боссом или стражем руин территории
  * (с конца пути) и сон (где заснёт — по убежищу). Сбор и сон открыты с рождения.
  */
-function workActions(slime, { resources, shelter, monsters = [], bosses = [], beds = [], sites = [] }, unlocked = () => true) {
+function workActions(slime, { resources, shelter, monsters = [], bosses = [], beds = [], sites = [], roads = [] }, unlocked = () => true) {
   const actions = [];
   if (slime.activity?.type === 'fight') return FIGHT_ACTIONS.map((action) => ({ name: 'fight_turn', action }));
   if (stoppable(slime)) actions.push({ name: 'stop' });
   if (slime.activity || slime.state === 'dead') return actions;
   for (const s of sites) actions.push({ name: 'site_deliver', ...s });
+  for (const o of roads) if (o.op) actions.push({ name: 'road', op: o.op, dir: o.dir, cost: roadCost(o.op) });
   for (const r of resources) actions.push({ name: 'gather', resource: r.resource, minutes: r.minutes, chance: r.chance, inSeason: r.inSeason, depleted: r.depleted });
   if (monsters.length && unlocked('hunt')) actions.push({ name: 'hunt', monsters });
   for (const b of bosses) actions.push({ name: 'raid', bossId: b.id, bossKey: b.bossKey, ruins: b.ruins });
@@ -172,6 +175,8 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
   const tired = !slime.activity && slime.state !== 'dead' && Number(slime.fatigue) >= AFK.sleepAtFatigue && !shelter?.here;
   const beds = tired ? await bedService.bedOptions(db, slime, now) : [];
   const sites = !slime.activity && slime.state !== 'dead' && unlocked('land') ? await deliverableSites(db, slime) : [];
+  // Мощёные дороги из клетки (GDD §3.9.10): построить, починить, разрушить.
+  const roads = !slime.activity && slime.state !== 'dead' && !cell.is_starter_zone && unlocked('land') ? await roadService.optionsOf(db, slime) : [];
   const shownBosses = unlocked('bosses') ? bosses : [];
   return {
     now: now.toISOString(),
@@ -188,7 +193,7 @@ async function workModel(db, slime, { now = new Date(), unlocked = () => true } 
     overload: load.over ? { weight: Math.round(load.weight * 10) / 10, max: load.max, multiplier: OVERLOAD.stepMultiplier } : null,
     fleeSeconds: pvpSim.fleeProtectionLeft(slime.fled_until, now) || 0,
     job: jobView,
-    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses, beds, sites }, unlocked)
+    actions: workActions(slime, { resources, shelter, monsters, bosses: shownBosses, beds, sites, roads }, unlocked)
   };
 }
 

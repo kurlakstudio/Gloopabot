@@ -25,6 +25,8 @@ const needs = require('../sim/needs');
 const { stepDurationMs } = require('../sim/movement');
 const { remainingRoute } = require('../services/biomeMap');
 const { findPath } = require('../sim/pathfind');
+const { roadFactor } = require('../sim/roads');
+const roadsRepo = require('../repositories/roads');
 
 /** Наибольший радиус куска: 469 клеток — карта на большом экране с запасом для панорамы. */
 const MAX_CHUNK_RADIUS = 12;
@@ -101,6 +103,10 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
     neighbourhood.listSlimesAround(db, center.q, center.r, rad)
   ]);
   const isSeen = (c) => seen.has(hex.key(c.q, c.r));
+  // Дороги (GDD §3.9.10): свои — всегда, чужие — если виден хотя бы один конец.
+  const roads = (await roadsRepo.listAround(db, center.q, center.r, rad))
+    .filter((x) => x.house_id === house.id || isSeen({ q: x.aq, r: x.ar }) || isSeen({ q: x.bq, r: x.br }))
+    .map((x) => ({ a: { q: x.aq, r: x.ar }, b: { q: x.bq, r: x.br }, broken: x.status === 'broken' }));
   const seenCells = cells.filter(isSeen);
   const info = await neighbourhood.territoriesInfo(db, seenCells.map((c) => c.territory_id));
 
@@ -174,6 +180,7 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
     season: worldSim.seasonAt(now).key,
     cells: outCells,
     territories,
+    roads,
     buildings: outBuildings,
     slimes: outSlimes,
     bosses
@@ -190,9 +197,10 @@ async function pathPreview(db, slime, to, now = new Date()) {
   const slow = (await items.stepFactorOf(db, slime.id)).factor;
   const from = { q: slime.q, r: slime.r };
   if (from.q === to.q && from.r === to.r) return { steps: 0, ms: 0, path: [] };
-  const route = findPath(from, to, terrainAt);
+  const roads = await roadsRepo.activeRoads(db);
+  const route = findPath(from, to, terrainAt, { roads });
   if (!route || !route.path.length) return null;
-  const ms = route.path.reduce((sum, c) => sum + stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier * slow), 0);
+  const ms = route.path.reduce((sum, c, i) => sum + stepDurationMs(terrainAt(c.q, c.r), fx.stepMultiplier * slow * roadFactor(roads, i ? route.path[i - 1] : from, c)), 0);
   return { steps: route.path.length, ms, path: route.path.map((c) => ({ q: c.q, r: c.r })) };
 }
 

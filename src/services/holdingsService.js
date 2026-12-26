@@ -18,7 +18,7 @@ const { STORAGE_KINDS } = houseService;
 
 /**
  * @param {object} from клетка выбранного слайма { q, r } — от неё шаги до построек
- * @returns {{ territories, attention, storages, coins }}
+ * @returns {{ territories, attention, upkeep, storages, coins }}
  */
 async function overview(db, houseId, from, now = new Date()) {
   const buildings = await land.listHoldings(db, houseId);
@@ -40,7 +40,7 @@ async function overview(db, houseId, from, now = new Date()) {
     storages.push({ building: b, types: new Set(content.map((i) => i.type_key)).size, max: await houseService.storageSlots(db, b) });
   }
   const coins = (await inspirationRepo.listStock(db, houseId)).filter((x) => x.type_key.startsWith('coin_'));
-  return { territories: holdingsSim.byTerritory(list), attention: holdingsSim.attention(list, posts), storages, coins };
+  return { territories: holdingsSim.byTerritory(list), attention: holdingsSim.attention(list, posts), upkeep: holdingsSim.weeklyUpkeep(list), storages, coins };
 }
 
 /** Склад рода (шалаша, усадьбы) по id — только свой и действующий; иначе null. */

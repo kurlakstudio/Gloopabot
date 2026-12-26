@@ -45,7 +45,7 @@ export const MENU: WindowKey[] = ['work', 'items', 'afk', 'house', 'trade', 'rea
 /** Значок занятия слайма в полосе слаймов. */
 const ACTIVITY_ICON: Record<string, string> = {
   gather: '⛏', craft: '🔨', sleep: '💤', move: '🚶', fight: '⚔️', hunt_search: '🔍', dead: '💀', build: '🏗', shift: '💼',
-  book: '📖', repair: '🔧', farm: '🌾', research: '📚', pvp: '⚔️', siege: '🏰', city: '🏙', banditry: '🗡'
+  book: '📖', repair: '🔧', farm: '🌾', research: '📚', pvp: '⚔️', siege: '🏰', road: '🛤', city: '🏙', banditry: '🗡'
 };
 
 const isWindow = (w: string | null): w is WindowKey => !!w && (WINDOWS as readonly string[]).includes(w);

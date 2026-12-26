@@ -3,7 +3,7 @@
 // Стройка (GDD §3.9.2; техдизайн слоя 7, §4). Чистые правила: сколько ещё нужно, сколько
 // вложит строитель за действие, готова ли постройка.
 
-const { BUILDINGS, CONSTRUCTION, UPKEEP } = require('../constants/buildings');
+const { BUILDINGS, CONSTRUCTION, LAND, UPKEEP } = require('../constants/buildings');
 
 /** Сколько ещё нужно снести: cost − вложено − лежит на стройке. stock: { type: n } */
 function remainingNeed(kind, used, stock) {
@@ -106,4 +106,9 @@ function restoreNeed(b, stock = {}) {
   return { phase, total, need };
 }
 
-module.exports = { remainingNeed, progress, unitsPerStep, buildStep, hutPrompt, repairCost, restoreNeed };
+/** Сколько построек, кроме усадьбы, помещается на территории (GDD §3.9.1); лимит снят — без предела. */
+function buildingLimit(bonus = 0, { limitBuildings, extraBuildings } = LAND) {
+  return limitBuildings ? extraBuildings + bonus : Infinity;
+}
+
+module.exports = { buildingLimit, remainingNeed, progress, unitsPerStep, buildStep, hutPrompt, repairCost, restoreNeed };

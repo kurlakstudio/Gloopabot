@@ -10,6 +10,7 @@ const neighbourhood = require('../repositories/neighbourhood');
 const { withRelations, withBuildingRelations } = require('../repositories/relations');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
+const roadsRepo = require('../repositories/roads');
 const hex = require('../sim/hex');
 const players = require('../repositories/players');
 const mapScene = require('./mapScene');
@@ -80,17 +81,19 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     let hidden = new Set();
     let shownBuildings = buildings;
     let shownSlimes = slimes;
+    let roads = (await roadsRepo.listAround(db, q, r, radius)).map((x) => ({ a: { q: x.aq, r: x.ar }, b: { q: x.bq, r: x.br }, broken: x.status === 'broken', house_id: x.house_id }));
     if (view.radius > MAP_VIEWS.bot.radius && slime.house_id != null) {
       const { visionOf } = require('../views/worldView');
       const own = await players.listSlimesOfHouse(db, slime.house_id);
       const seen = visionOf(own);
       hidden = new Set(inner.filter((c) => !seen.has(hex.key(c.q, c.r))).map((c) => hex.key(c.q, c.r)));
       shownBuildings = buildings.filter((b) => b.house_id === slime.house_id || !hidden.has(hex.key(b.q, b.r)));
+      roads = roads.filter((x) => x.house_id === slime.house_id || [x.a, x.b].some((c) => seen.has(hex.key(c.q, c.r))));
       shownSlimes = slimes.filter((s) => s.house_id === slime.house_id || !hidden.has(hex.key(s.q, s.r)));
     }
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id, temperament: slime.temperament }, selfOutlaw: !!me?.outlaw,
-      cells, buildings: shownBuildings, slimes: shownSlimes.filter((s) => s.id !== slime.id), territories, realms, lang, now: now(), view, hidden
+      cells, buildings: shownBuildings, slimes: shownSlimes.filter((s) => s.id !== slime.id), territories, realms, roads, lang, now: now(), view, hidden
     });
   }
 

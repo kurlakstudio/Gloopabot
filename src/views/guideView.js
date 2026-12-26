@@ -19,6 +19,7 @@ const { INTRUDERS } = require('../constants/intruders');
 const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
 const { WAR } = require('../constants/war');
+const { ROADS } = require('../constants/roads');
 const { OVERLOAD, RECIPES } = require('../constants/recipes');
 const { BOOKS } = require('../constants/books');
 const { GEAR, GEAR_QUALITY, WEAR } = require('../constants/equipment');
@@ -102,13 +103,13 @@ const SECTIONS = Object.freeze({
   }),
   world: () => ({}),
   house: () => ({
-    extra: LAND.extraBuildings, huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
+    huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
     manorBeds: BUILDINGS.manor.shelter.capacity, manorSlots: BUILDINGS.manor.storage.slots,
     hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / '), refund: pct(DEMOLISH.refundShare),
     neglect: pct(UPKEEP.neglectLoss), repair: pct(UPKEEP.repairShare)
   }),
   // Постройки: список собирается из BUILDINGS — цена, строитель, содержание, ночлег, склад (GDD §3.9).
-  buildings: (t) => ({ list: buildingLines(t), off: offLines(t) }),
+  buildings: (t) => ({ list: buildingLines(t), off: offLines(t), roadUpkeep: listOf(t, ROADS.upkeep) }),
   // Добывающие постройки (GDD §3.9.4): цена, запас, качество — из BUILDINGS и EXTRACTION.
   extraction: (t) => {
     const def = Object.values(BUILDINGS).find((d) => d.extract);

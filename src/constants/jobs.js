@@ -11,7 +11,6 @@ const JOB_POSTS = Object.freeze({
   manor:       { post: 'warden', skill: 'management', minPractice: 0 },
   tavern:      { post: 'keeper', skill: 'guarding', minPractice: 0 },
   storage:     { post: 'storekeeper', skill: 'guarding', minPractice: 0 },
-  smithy:      { post: 'smith', skill: 'smithing', minPractice: 25, craft: true },
   tannery:     { post: 'tanner', skill: 'tanning', minPractice: 25, craft: true },
   weaving:     { post: 'weaver', skill: 'weaving', minPractice: 0, craft: true },
   farm:        { post: 'farmhand', skill: 'farming', minPractice: 0, farm: true },
@@ -22,6 +21,8 @@ const JOB_POSTS = Object.freeze({
   // Перерабатывающие (GDD §3.9.9): раз в час — попытка переработать сырьё со склада постройки.
   smelter:     { post: 'founder', skill: 'smithing', minPractice: 0, process: true },
   potter_workshop: { post: 'potter', skill: 'pottery', minPractice: 0, process: true },
+  smithy:      { post: 'smith', skill: 'smithing', minPractice: 0, process: true },
+  mint:        { post: 'minter', skill: 'minting', minPractice: 0, process: true },
   // Добывающие постройки (GDD §3.9.4): раз в час — шанс добыть единицу на склад постройки.
   forestry:       { post: 'woodcutter', skill: 'woodcutting', minPractice: 0, extract: true },
   quarry:         { post: 'stonecutter', skill: 'mining', minPractice: 0, extract: true },

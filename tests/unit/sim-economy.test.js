@@ -72,3 +72,25 @@ describe('монетный голем (GDD §4.1)', () => {
     expect(loot[0].quantity).toBe(8);
   });
 });
+
+describe('свойства снаряжения (GDD §3.13.1)', () => {
+  const equipment = require('../../src/sim/equipment');
+  const { GEAR, GEAR_PROPS } = require('../../src/constants/equipment');
+  const { translate } = require('../../src/locales');
+
+  test('«неразрушимое» — ровно у вещей с боссов; подпись есть на обоих языках; видно в бонусах', () => {
+    for (const [key, g] of Object.entries(GEAR)) {
+      expect(equipment.hasProp(key, 'indestructible')).toBe(Boolean(g.fixedDurability));
+      for (const p of g.props || []) expect(GEAR_PROPS).toContain(p);
+    }
+    for (const lang of ['ru', 'en']) for (const p of GEAR_PROPS) expect(translate(lang, `gear.prop_${p}`)).not.toBe(`gear.prop_${p}`);
+    expect(equipment.effects('ore_pick', 3).props).toEqual(['indestructible']);
+    expect(equipment.effects('copper_pick', 3).props).toEqual([]);
+  });
+
+  test('миграция 0065 не трогает ровно неразрушимое', () => {
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../../sql/migrations/0065_broken_gear.sql'), 'utf8');
+    const kept = sql.match(/type_key NOT IN \(([^)]*)\)/)[1].match(/[a-z_]+/g).sort();
+    expect(kept).toEqual(Object.keys(GEAR).filter((k) => equipment.hasProp(k, 'indestructible')).sort());
+  });
+});

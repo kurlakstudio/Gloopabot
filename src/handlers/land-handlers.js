@@ -115,6 +115,8 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
         }
       }
     }
+    // Мощёные дороги из этой клетки (GDD §3.9.10): строить — на земле своей страны, ломать — на чужой.
+    if (!cell.is_starter_zone && cell.territory_id) kb.text(ctx.t('road.btn_open'), 'rd:o').row();
     // Чужая земля — карточка рода-хозяина (GDD §3.8.6).
     if (info?.owner_house_id && !mine && can(ctx, 'realm')) kb.text(ctx.t('politics.btn_owner', { house: info.house_name || ctx.t('common.house_nameless') }), `rl:h:${info.owner_house_id}:l`).row();
     kb.text(ctx.t('common.back'), 'm:work');

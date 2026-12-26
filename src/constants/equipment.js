@@ -8,7 +8,11 @@ const SLOTS = Object.freeze({
   civil: ['hat', 'clothing', 'shoes', 'talisman', 'tentacles', 'tool', 'appearance']
 });
 
-// Предметы снаряжения: слот, прочность (максимум), эффекты.
+// Свойства снаряжения (GDD §3.13.1). indestructible — «неразрушимое»: на нуле не действует, но не исчезает.
+// Подпись — gear.prop_<ключ>. Новые и случайные свойства — позже.
+const GEAR_PROPS = Object.freeze(['indestructible']);
+
+// Предметы снаряжения: слот, прочность (максимум), эффекты, props — свойства.
 // tool.skill — ускоряет добычу этим навыком (без инструмента дерево и руда вдвое дольше);
 // gatherSpeed — множитель времени добычи навыком; damage — бонус урона действию;
 // armor — характеристика «броня» (GDD §3.12.2); moveSpeed — множитель времени шага по карте
@@ -30,16 +34,16 @@ const GEAR = Object.freeze({
   // Хитиновые черевички (решение владельца 2026-12-13): +10 % к скорости странствий — шаг −10 % времени.
   chitin_shoes: { slot: 'shoes', durability: 200, moveSpeed: 0.9, repair: { material: 'chitin', full: 2, skill: 'tanning' } },
   // Вещи с рейд-боссов (GDD §3.13.1): только добыть; fixedDurability — качество прочность не умножает.
-  ent_club:   { slot: 'weapon', durability: 120, fixedDurability: true, damage: { melee: 7 },            repair: { material: 'wood', full: 8, skill: 'carpentry' } },
-  pack_claws: { slot: 'weapon', durability: 120, fixedDurability: true, damage: { melee: 5 }, armor: 1,  repair: { material: 'hide', full: 5, skill: 'tanning' } },
-  pike_maw:   { slot: 'weapon', durability: 120, fixedDurability: true, damage: { ranged: 5 },           repair: { material: 'fish', full: 8, skill: 'tanning' } },
-  clay_shell: { slot: 'armor',  durability: 100, fixedDurability: true, armor: 5,                        repair: { material: 'clay', full: 8, skill: 'carpentry' } },
-  bush_hat:   { slot: 'hat',    durability: 120, fixedDurability: true, gatherSpeed: { foraging: 0.8 },  repair: { material: 'herbs', full: 8, skill: 'weaving' } },
-  ore_pick:   { slot: 'tool',   durability: 250, fixedDurability: true, tool: { skill: 'mining' }, gatherSpeed: { mining: 0.65 },
+  ent_club:   { slot: 'weapon', durability: 120, fixedDurability: true, props: ['indestructible'], damage: { melee: 7 },            repair: { material: 'wood', full: 8, skill: 'carpentry' } },
+  pack_claws: { slot: 'weapon', durability: 120, fixedDurability: true, props: ['indestructible'], damage: { melee: 5 }, armor: 1,  repair: { material: 'hide', full: 5, skill: 'tanning' } },
+  pike_maw:   { slot: 'weapon', durability: 120, fixedDurability: true, props: ['indestructible'], damage: { ranged: 5 },           repair: { material: 'fish', full: 8, skill: 'tanning' } },
+  clay_shell: { slot: 'armor',  durability: 100, fixedDurability: true, props: ['indestructible'], armor: 5,                        repair: { material: 'clay', full: 8, skill: 'carpentry' } },
+  bush_hat:   { slot: 'hat',    durability: 120, fixedDurability: true, props: ['indestructible'], gatherSpeed: { foraging: 0.8 },  repair: { material: 'herbs', full: 8, skill: 'weaving' } },
+  ore_pick:   { slot: 'tool',   durability: 250, fixedDurability: true, props: ['indestructible'], tool: { skill: 'mining' }, gatherSpeed: { mining: 0.65 },
                 repair: { material: 'coin_copper', full: 30, skill: 'smithing' } },
-  queen_shoes: { slot: 'shoes', durability: 300, fixedDurability: true, moveSpeed: 0.85,                 repair: { material: 'chitin', full: 4, skill: 'tanning' } },
-  toad_cloak: { slot: 'clothing', durability: 120, fixedDurability: true, gatherSpeed: { fishing: 0.8 }, repair: { material: 'reed', full: 8, skill: 'weaving' } },
-  crab_claw:  { slot: 'weapon', durability: 120, fixedDurability: true, damage: { block: 4 },            repair: { material: 'stone', full: 6, skill: 'carpentry' } }
+  queen_shoes: { slot: 'shoes', durability: 300, fixedDurability: true, props: ['indestructible'], moveSpeed: 0.85,                 repair: { material: 'chitin', full: 4, skill: 'tanning' } },
+  toad_cloak: { slot: 'clothing', durability: 120, fixedDurability: true, props: ['indestructible'], gatherSpeed: { fishing: 0.8 }, repair: { material: 'reed', full: 8, skill: 'weaving' } },
+  crab_claw:  { slot: 'weapon', durability: 120, fixedDurability: true, props: ['indestructible'], damage: { block: 4 },            repair: { material: 'stone', full: 6, skill: 'carpentry' } }
 });
 
 // Качество снаряжения (GDD §3.13.3): power — множитель урона, брони и ускорения, durability — прочности.
@@ -59,4 +63,4 @@ const REPAIR = Object.freeze({ maxLoss: 0.05, minutes: 5 });
 // работы: 1 за gatherMinutes игровых минут, но не больше perUse за попытку.
 const WEAR = Object.freeze({ perUse: 1, gatherMinutes: 10 });
 
-module.exports = { SLOTS, GEAR, GEAR_QUALITY, WEAR, REPAIR };
+module.exports = { SLOTS, GEAR_PROPS, GEAR, GEAR_QUALITY, WEAR, REPAIR };

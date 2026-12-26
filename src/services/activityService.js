@@ -24,6 +24,11 @@ const bedService = require('./bedService');
 const gearService = require('./gearService');
 const realmService = require('./realmService');
 const warService = require('./warService');
+const roadService = require('./roadService');
+const roadsRepo = require('../repositories/roads');
+const { ROADS, ROAD_OPS } = require('../constants/roads');
+const { roadCost } = require('../sim/roads');
+const hex = require('../sim/hex');
 const knowledgeService = require('./knowledgeService');
 const settlementService = require('./settlementService');
 const { SETTLEMENT } = require('../constants/settlement');
@@ -159,7 +164,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       const counts = await items.spendable(db, slime.id);
       const missing = crafting.missingInputs(recipeKey, counts);
       if (missing.length) throw new ActivityError('no_inputs', { missing });
-      // Мастерские (слой 7b): станок обязателен для чеканки и ткачества; мастерская навыка
+      // Мастерские (слой 7b): станок обязателен для ткачества; мастерская навыка
       // ускоряет и улучшает качество.
       const here = await landService.buildingHere(db, slime, (b, def) => (recipe.station && def.station === recipe.station) || def.workshop?.skill === recipe.skill);
       const usable = here?.usable ? here : null;
@@ -195,7 +200,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       );
       const plan = rows[0] && equipment.repairPlan(rows[0]);
       if (!plan) throw new ActivityError('nothing_to_repair');
-      // В кузнице и кожевне починка их навыка дешевле (слой 7b).
+      // В кожевне починка её навыка дешевле (слой 7b).
       const here = await landService.buildingHere(db, slime, (b, def) => def.workshop?.skill === plan.skill);
       const discount = here?.usable && here.def.workshop?.skill === plan.skill ? here.def.workshop.repairDiscount : 0;
       if (discount) plan.cost = Math.max(1, Math.ceil(plan.cost * (1 - discount)));
@@ -417,6 +422,41 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     });
   }
 
+  /**
+   * Мощёная дорога (GDD §3.9.10) с клетки слайма в сторону dir: op — build | repair | break.
+   * Материалы берутся из сумки сразу; прервал — возвращаются.
+   */
+  async function startRoad(slimeId, op, dir) {
+    if (!ROAD_OPS.includes(op) || !hex.DIRECTIONS[dir]) throw new ActivityError('no_road');
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await lockFreeSlime(db, slimeId);
+      const reason = await roadService.check(db, slime, dir, op);
+      if (reason) throw new ActivityError(reason);
+      const cost = roadCost(op);
+      const taken = await takeCost(db, slime, cost);
+      const minutes = ROADS.minutes[op] * needs.durationMultiplier(slime.food_slots, now);
+      const res = await schedule(db, slime, { type: 'road', op, dir, cost, taken }, minutes);
+      if (op === 'break') await roadAlarm(db, slime, dir, 'road.alarm', { min: intruders.etaMinutes(minutesToMs(minutes)) });
+      return res;
+    });
+  }
+
+  /** Сообщить хозяевам дороги, что её ломают или сломали. */
+  async function roadAlarm(db, slime, dir, key, params = {}) {
+    const road = await roadsRepo.getRoad(db, slime, hex.neighbor(slime.q, slime.r, dir));
+    for (const houseId of await roadService.interested(db, slime, road)) {
+      await realmService.notifyHouse(db, houseId, key, {
+        name: escapeHtml(slimeLabel(slime)), house: await realmRepo.houseLabelParam(db, slime.house_id, { html: true }), ...coords.params(slime), ...params
+      }, { buttons: [] });
+    }
+  }
+
+  /** Вернуть взятое на занятие, если оно не состоялось. */
+  async function giveBackCost(db, slime, act) {
+    for (const [k, n] of Object.entries(act.cost || {})) await items.giveBack(db, slime.id, k, act.taken?.[k], n);
+  }
+
   /** Лечь спать «где придётся» (убежища — слой 7). */
   /** opts.napMinutes — Соня в самоиграйке спит и без усталости (GDD §3.5.7). */
   // ── Смена (GDD §3.14.2): работа на клетке постройки кругами по часу ────────────
@@ -569,7 +609,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
    * постройки, продукция — туда же. Неудача сырьё не тратит; сырья нет — сторожит.
    */
   async function processRound(db, slime, b, post, k, rng) {
-    const { inputs, output } = BUILDINGS[b.kind].process;
+    const { inputs, output, recipe, byInputQuality } = processingSim.processOf(b);
     const have = {};
     for (const i of await houseService.listStorage(db, b.id)) have[i.type_key] = (have[i.type_key] || 0) + i.quantity;
     const noRaw = { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, noRaw: 1 } };
@@ -577,9 +617,17 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const skill = await items.getSkill(db, slime.id, post.skill);
     const roll = processingSim.rollProcessing(rng, skill.practice, k);
     if (!roll.success) return { skill: post.skill, success: false, done: { misfired: 1 } };
-    if (!(await houseService.takeItemsFrom(db, [b.id], inputs))) return noRaw; // сырьё забрали в этот миг
-    await depositHere(db, b, output, 1, roll.quality);
-    return { skill: post.skill, success: true, done: { crafted: { [output]: 1 } } };
+    const taken = {};
+    if (!(await houseService.takeItemsFrom(db, [b.id], inputs, taken))) return noRaw; // сырьё забрали в этот миг
+    const n = byInputQuality ? processingSim.yieldByQuality(taken) : 1; // монеты — по качеству слитка и дерева
+    if (recipe) {
+      // Кузница: изделие с прочностью, редкостью и подписью мастера — на склад самой постройки.
+      await jobService.insertProduct(db, b.id, {
+        typeKey: output, quality: roll.quality, rarity: crafting.rollRarity(rng),
+        makerSlimeId: slime.id, makerName: slime.name, durability: equipment.fullDurability(output, roll.quality)
+      });
+    } else await depositHere(db, b, output, n, roll.quality);
+    return { skill: post.skill, success: true, done: { crafted: { [output]: n } } };
   }
 
   /** Итог смены — одним сообщением (GDD §3.14.7): что сделано, оклад или долг, норма суток. */
@@ -596,7 +644,11 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (d.coins) lines.push({ key: 'job.line_coins', params: { n: d.coins }, keys: { coin: `item.${STEWARD.coin}` } });
     if (d.filth || d.disease || d.crime) lines.push({ key: 'job.line_mayor', params: { filth: d.filth || 0, disease: d.disease || 0, crime: d.crime || 0 } });
     if (d.science) lines.push({ key: 'job.line_science', params: { points: d.science } });
-    if (d.crafted) lines.push({ key: 'job.line_crafted', lists: { list: Object.entries(d.crafted).map(([typeKey, quantity]) => ({ typeKey, quantity })) } });
+    // Отчеканенное (GDD §3.9.9) — в казну рода, прочее — на склад.
+    const made = Object.entries(d.crafted || {}).map(([typeKey, quantity]) => ({ typeKey, quantity }));
+    const [minted, crafted] = [made.filter((x) => treasury.isCoin(x.typeKey)), made.filter((x) => !treasury.isCoin(x.typeKey))];
+    if (crafted.length) lines.push({ key: 'job.line_crafted', lists: { list: crafted } });
+    if (minted.length) lines.push({ key: 'job.line_minted', lists: { list: minted } });
     if (d.sown) lines.push({ key: 'job.line_sown', params: { n: d.sown } });
     if (d.watered) lines.push({ key: 'job.line_watered' });
     if (d.harvested) lines.push({ key: 'job.line_harvested', params: { n: d.harvested } });
@@ -820,6 +872,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         if (a.op === 'read') await bookService.addBook(db, slime.id, { skill: a.skill, milestone: a.milestone, author: a.author, copyist: a.copyist || null });
         else for (const [k, n] of Object.entries(a.cost || {})) await items.giveBack(db, slime.id, k, a.taken?.[k], n);
       }
+      if (slime.activity.type === 'road') await giveBackCost(db, slime, slime.activity);
       if (slime.activity.type === 'repair') {
         await items.giveBack(db, slime.id, slime.activity.material, slime.activity.taken, slime.activity.cost);
       }
@@ -1115,6 +1168,26 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       return 'done';
     }
 
+    if (act.type === 'road') {
+      const res = await roadService.complete(db, slime, act);
+      if (!res.ok) await giveBackCost(db, slime, act);
+      const skill = ROADS.skill[act.op];
+      const after = await applySkill(db, slime, skill, res.ok, now);
+      await players.updateSlimeNeeds(db, slime.id, {
+        fatigue: needs.fatigueAfter(slime.fatigue, 'work', act.minutes * worldSim.effectsAt(now).fatigueMultiplier)
+      });
+      if (res.ok) {
+        await events.addJournalEntry(db, { houseId: owner.house_id, slimeId: slime.id, type: `road.${act.op}`, params: { q: slime.q, r: slime.r, dir: act.dir } });
+        if (act.op === 'break') await roadAlarm(db, slime, act.dir, 'road.broken_by');
+      }
+      await finish(db, slime);
+      await notify(db, slime, res.ok ? `road.done_${act.op}` : 'road.failed', {}, {
+        keys: { dir: `dir.${act.dir}`, ...(res.ok ? {} : { reason: `activity.error_${res.reason}` }) }, buttons: [{ key: 'road.btn_open', data: 'rd:o' }]
+      });
+      await afterSkillNotes(db, slime, skill, after, {});
+      return 'done';
+    }
+
     if (act.type === 'siege') {
       const war = await warService.getWar(db, act.warId, { forUpdate: true });
       const skill = await items.getSkill(db, slime.id, 'siege');
@@ -1280,7 +1353,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startResearch, startCityWork, startShift, interrupt, startSleep, eat, eatFromStorage, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startRoad, startResearch, startCityWork, startShift, interrupt, startSleep, eat, eatFromStorage, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };

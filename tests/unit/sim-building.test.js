@@ -1,5 +1,13 @@
 const b = require('../../src/sim/building');
 
+describe('лимит построек на территорию (GDD §3.9.1)', () => {
+  test('пока снят; включить — усадьба + 3 и прибавка знания', () => {
+    expect([b.buildingLimit(), b.buildingLimit(1)]).toEqual([Infinity, Infinity]);
+    const on = { limitBuildings: true, extraBuildings: 3 };
+    expect([b.buildingLimit(0, on), b.buildingLimit(1, on)]).toEqual([3, 4]);
+  });
+});
+
 describe('стройка (GDD §3.9.2, техдизайн слоя 7, §4)', () => {
   test('сколько ещё снести: стоимость − вложено − на стройке', () => {
     expect(b.remainingNeed('manor', { wood: 50 }, { wood: 10, stone: 5 })).toEqual({ stone: 55, clay: 30 });

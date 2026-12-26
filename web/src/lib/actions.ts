@@ -74,6 +74,7 @@ export function actionLabel(t: T, a: Action): string {
     case 'storage_put_all': return t(a.mode === 'nofood' ? 'house.btn_put_all_but_food' : 'house.btn_put_all');
     case 'settle': return t('house.btn_settle');
     case 'evict': return `🚪 ${t('web.evict')}: ${a.residentName}`;
+    case 'building_product': return t('building.btn_product', { item: t(`item.${a.output}`) });
     case 'building_name': return t('house.btn_name');
     case 'rent': return t('house.btn_rent', { price: a.price, coin: t(`item.${a.coin}`) });
     case 'room_price': return t('house.btn_price', { price: a.price ?? '' });
@@ -120,6 +121,10 @@ export function actionLabel(t: T, a: Action): string {
     case 'war_call': return t(a.join === false ? 'war.btn_refuse' : 'war.btn_join');
     case 'war_peace': return t('war.btn_peace', { id: a.warId });
     case 'siege': return t('war.btn_siege');
+    case 'road': {
+      const cost = Object.entries(a.cost).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+      return t(`road.btn_${a.op}`, { dir: t(`dir.${a.dir}`) }) + (cost ? ` (${cost})` : '');
+    }
     case 'party_invite': return t('party.btn_invite');
     case 'party_respond': return t(a.accept === false ? 'realm.btn_decline' : 'realm.btn_accept');
     case 'party_guard': return t(a.guard ? 'party.btn_guard_off' : 'party.btn_guard_on');
@@ -208,6 +213,7 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'step_delete': body.id = a.id; body.index = a.index; break;
     case 'reaction': body.key = a.key; body.value = a.value; break;
     case 'evict': body.id = a.id; body.residentId = a.residentId; break;
+    case 'building_product': body.id = a.id; body.product = a.product; break;
     case 'building_name': body.id = a.id; body.name = a.newName ?? ''; break;
     case 'house_rename': body.name = a.newName ?? ''; break;
     case 'slime_emoji': body.slimeId = a.slimeId; body.emoji = a.emoji ?? null; break;
@@ -321,6 +327,7 @@ export function actionKey(a: Action): string {
     case 'notify_freq': return `notify_freq:${a.n}`;
     case 'notify_category': return `notify_category:${a.category}`;
     case 'notify_tz': return `notify_tz:${a.offset}`;
+    case 'building_product': return `building_product:${a.id}:${a.product}`;
     default: return 'id' in a ? `${a.name}:${a.id}` : a.name;
   }
 }

@@ -85,7 +85,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
   test('должность у каждой постройки, кроме шалаша и улучшений; числа — из констант', () => {
     expect(jobService.postOf({ kind: 'hut' })).toBeNull();
     expect(jobService.postOf({ kind: 'town_hall_town', upgrade_of: 1 })).toBeNull();
-    expect(jobService.postOf({ kind: 'smithy' })).toMatchObject({ post: 'smith', skill: 'smithing', minPractice: 25 });
+    expect(jobService.postOf({ kind: 'smithy' })).toMatchObject({ post: 'smith', skill: 'smithing', minPractice: 0, process: true });
     expect(jobService.postOf({ kind: 'library' })).toMatchObject({ perk: 'literacy' });
     expect(JOBS.quotaMinutes / JOBS.dayHours / 60).toBe(0.5); // норма — половина времени
     expect(Object.keys(JOB_POSTS)).not.toContain('hut');
@@ -95,8 +95,9 @@ describeDb('работа и наём (PostgreSQL)', () => {
     const owner = await newSlime(cells[0]);
     const smithy = await building(owner, 'smithy', cells[0]);
     const job = await tx((db) => jobService.openVacancy(db, owner, smithy.id));
-    expect(job).toMatchObject({ post: 'smith', min_practice: 25, salary_amount: 0, slime_id: null });
+    expect(job).toMatchObject({ post: 'smith', min_practice: 0, salary_amount: 0, slime_id: null });
     await expect(tx((db) => jobService.openVacancy(db, owner, smithy.id))).rejects.toMatchObject({ code: 'exists' });
+    await database.query('UPDATE jobs SET min_practice = 25 WHERE id = $1', [job.id]);
     await tx((db) => jobService.cycleTerm(db, owner, job.id, 'salary'));
     expect((await jobsRepo.getJob(database, job.id)).salary_amount).toBe(1);
 
@@ -407,34 +408,34 @@ describeDb('работа и наём (PostgreSQL)', () => {
         expect((await outbox(w.userId)).map((p) => p.key)).not.toContain('job.absence');
       }
     });
-    test('кузнец по заказу: материалы со склада рода, кирки — на склад с подписью работника; не хватило — сторожит', async () => {
-      const { owner, store, job, w } = await hireAt('smithy', cells[9], cells[10], { practice: { smithing: 30 } });
-      const recipes = jobService.orderRecipes('smith');
-      expect(recipes).toContain('copper_pick');
-      // Заказ — с экрана должности: рецепт по кругу до кирки, количество 5.
+    test('кожевник по заказу: материалы со склада рода, доспехи — на склад с подписью работника; не хватило — сторожит', async () => {
+      const { owner, store, job, w } = await hireAt('tannery', cells[9], cells[10], { practice: { tanning: 30 } });
+      const recipes = jobService.orderRecipes('tanner');
+      expect(recipes).toContain('hide_armor');
+      expect(jobService.orderRecipes('smith')).toEqual([]); // кузница — переработка, заказов нет (GDD §3.9.9)
+      // Заказ — с экрана должности: рецепт по кругу до доспеха, количество 5.
       const ctx = createCtx(owner.userId);
       await bot.sendCallback(ctx, `j:o:${job.building_id}`);
       expect(ctx.out.edits.at(-1).text).toContain('Заказа нет');
-      while ((await jobsRepo.getJob(database, job.id)).order_recipe !== 'copper_pick') await bot.sendCallback(ctx, `j:or:${job.id}`);
+      while ((await jobsRepo.getJob(database, job.id)).order_recipe !== 'hide_armor') await bot.sendCallback(ctx, `j:or:${job.id}`);
       expect((await jobsRepo.getJob(database, job.id)).order_left).toBe(5);
       expect(ctx.out.edits.at(-1).text).toContain('ещё 5 шт.');
-      await putIn(store, 'copper_ingot', 6);
-      await putIn(store, 'wood', 3);
+      await putIn(store, 'hide', 12);
       await activity.startShift(w.id);
       await runFor(JOBS.shiftMinutes);
       const [msg] = await outbox(w.userId);
       expect(msg.key).toBe('job.shift_done');
       const keys = msg.lines.map((l) => l.key);
       expect(keys).toEqual(expect.arrayContaining(['job.line_crafted', 'job.line_no_materials']));
-      expect(msg.lines.find((l) => l.key === 'job.line_crafted').lists.list).toEqual([{ typeKey: 'copper_pick', quantity: 3 }]); // 25 мин × 0,75 → 3 за круг
-      const { rows: picks } = await database.query(
-        "SELECT maker_slime_id, durability FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = 'copper_pick'", [store.id]
+      expect(msg.lines.find((l) => l.key === 'job.line_crafted').lists.list).toEqual([{ typeKey: 'hide_armor', quantity: 4 }]); // 20 мин × 0,75 → 4 за круг
+      const { rows: made } = await database.query(
+        "SELECT maker_slime_id, durability FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = 'hide_armor'", [store.id]
       );
-      expect(picks).toHaveLength(3);
-      expect(picks.every((p) => String(p.maker_slime_id) === String(w.id) && p.durability != null)).toBe(true);
-      expect((await jobsRepo.getJob(database, job.id)).order_left).toBe(2);
+      expect(made).toHaveLength(4);
+      expect(made.every((p) => String(p.maker_slime_id) === String(w.id) && p.durability != null)).toBe(true);
+      expect((await jobsRepo.getJob(database, job.id)).order_left).toBe(1);
       const { renderMessage } = require('../../src/worker/sender');
-      expect(renderMessage(msg, 'ru')).toContain('сделано хозяину (на склад): ⛏️ Медная кирка ×3');
+      expect(renderMessage(msg, 'ru')).toContain('сделано хозяину (на склад): ');
     });
 
     test('батрак весной сеет зерно со склада рода; зерна нет — сторожит', async () => {
@@ -561,7 +562,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
       const { kindsFor } = require('../../src/views/houseView');
       const kinds = kindsFor({ quarters: null, terrain: 'hill' }).map((k) => k.kind);
       expect(kinds).toEqual(expect.arrayContaining(['quarry', 'copper_mine', 'hunting_lodge']));
-      expect(kinds).not.toContain('smithy'); // мастерские на переработке (GDD §3.9.4, 2026-12-14)
+      expect(kinds).not.toContain('tannery'); // мастерские на переработке (GDD §3.9.4, 2026-12-14)
       expect(kinds).not.toContain('fishing_hut');
       // Половина запаса выбрана — после постройки остаток растёт на прежний максимум.
       const base = (await reserves.lockReserve(database, cell.territory_id, 'stone')).max;

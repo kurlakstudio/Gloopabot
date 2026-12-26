@@ -119,9 +119,58 @@ describeDb('снаряжение и сводка (PostgreSQL)', () => {
     expect(await worn()).toEqual([]);
   });
 
-  test('поломка — одно сообщение с починкой; на экранах «сломано», а не 0/40', async () => {
-    await add('club', 2);
-    const id = await wear('club');
+  test('сломалась — исчезает, одно сообщение без починки; гибель ломает так же; инструмент помнит АФК', async () => {
+    const gone = async () => (await database.query("SELECT payload FROM outbox WHERE payload->>'key' = 'gear.gone'")).rows.map((r) => r.payload);
+    const fresh = async () => (await database.query('SELECT * FROM slimes WHERE id = $1', [slime.id])).rows[0];
+    await database.query("DELETE FROM outbox");
+    await add('stone_axe', 1);
+    await add('club', 5);
+    await wear('stone_axe');
+    await wear('club');
+    const equipped = await items.listEquipped(database, slime.id);
+    await gearService.wear(database, slime, equipped);
+    expect(await worn()).toEqual(['club']);
+    expect(await bag()).toHaveLength(0);
+    const [msg, ...rest] = await gone();
+    expect(rest).toEqual([]);
+    expect(msg.buttons.map((b) => b.data.split('@')[0])).toEqual(['a:gear']);
+    expect(renderMessage(msg, 'ru')).toContain('Каменный топор — сломано и рассыпалось');
+    expect((await fresh()).broken_tool).toBe('woodcutting');
+    // Новый инструмент — поломка забыта.
+    await add('stone_axe', 60);
+    await wear('stone_axe');
+    expect((await fresh()).broken_tool).toBeNull();
+
+    // Штраф гибели: дубина рассыпалась, вещь с босса осталась с нулём, топор уцелел.
+    await add('toad_cloak', 1);
+    await wear('toad_cloak');
+    const list = await gearService.wearShare(database, slime, 0.2);
+    expect(list).toContainEqual({ typeKey: 'club', from: 4, to: 0 });
+    expect(await worn()).toEqual(['stone_axe', 'toad_cloak']);
+    expect(await gone()).toHaveLength(2);
+    expect((await database.query("SELECT 1 FROM outbox WHERE payload->>'key' = 'gear.broke'")).rows).toHaveLength(1);
+    await gearService.wearShare(database, slime, 0.2); // уже сломанная — без второго сообщения
+    expect((await database.query("SELECT 1 FROM outbox WHERE payload->>'key' = 'gear.broke'")).rows).toHaveLength(1);
+    await database.query('DELETE FROM outbox');
+  });
+
+  test('миграция 0065: сломанное раньше убирает — кроме неразрушимого, целого и того, что чинят', async () => {
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../../sql/migrations/0065_broken_gear.sql'), 'utf8');
+    await add('copper_pick', 0);
+    await wear('copper_pick');
+    for (const [k, d] of [['club', 0], ['reed_hat', 0], ['ore_pick', 0], ['club', 7]]) await add(k, d);
+    const hat = (await bag()).find((i) => i.type_key === 'reed_hat');
+    await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [slime.id, JSON.stringify({ type: 'repair', itemId: Number(hat.id) })]);
+    await database.query(sql);
+    expect((await bag()).map((i) => [i.type_key, Number(i.durability)]).sort()).toEqual([['club', 7], ['ore_pick', 0], ['reed_hat', 0]]);
+    expect(await worn()).toEqual([]);
+    expect((await database.query('SELECT broken_tool FROM slimes WHERE id = $1', [slime.id])).rows[0].broken_tool).toBe('mining');
+    await database.query('UPDATE slimes SET activity = NULL, broken_tool = NULL WHERE id = $1', [slime.id]);
+  });
+
+  test('неразрушимое: поломка — одно сообщение с починкой; на экранах «сломано», а не 0/120', async () => {
+    await add('ent_club', 2);
+    const id = await wear('ent_club');
     const one = async () => gearService.wear(database, slime, await items.listEquipped(database, slime.id));
     const sent = async () => (await database.query("SELECT payload FROM outbox WHERE payload->>'key' = 'gear.broke'")).rows;
     await one();
@@ -130,13 +179,14 @@ describeDb('снаряжение и сводка (PostgreSQL)', () => {
     const rows = await sent();
     expect(rows).toHaveLength(1);
     expect(rows[0].payload.buttons.map((b) => b.data.split('@')[0])).toEqual([`a:rp:${id}`, 'a:gear']);
-    expect(renderMessage(rows[0].payload, 'ru')).toContain('Дубина — сломано');
+    expect(renderMessage(rows[0].payload, 'ru')).toContain('Дубина древня — сломано и больше не действует');
 
     await bot.sendCallback(ctx, 'a:gear');
     expect(last().text).toContain('💔 сломано, не действует');
-    expect(last().text).not.toContain('0/40');
+    expect(last().text).not.toContain('0/120');
+    expect(last().text).toContain('♾️ неразрушимое');
     await bot.sendCallback(ctx, 'm:items');
-    expect(last().text).toMatch(/Надето: .*Дубина 💔 сломано/);
+    expect(last().text).toMatch(/Надето: .*Дубина древня 💔 сломано/);
   });
 
   test('Вещи: фильтр по категории; склад: фильтр остаётся в кнопках «взять»', async () => {

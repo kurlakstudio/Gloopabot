@@ -95,6 +95,14 @@ async function harmOf(db, b) {
   return { spoiled: cell?.spoiled || [], radius: pollution.radius, share: Math.round(pollution.share * 100), monster: pollution.monster, active: b.status === 'active' };
 }
 
+/** Хозяин выбирает, что делает постройка с несколькими рецептами (кузница, GDD §3.9.9); можно издалека. */
+async function setProduct(db, slime, buildingId, product) {
+  const b = await require('../repositories/land').getBuilding(db, buildingId, { forUpdate: true });
+  if (!b || Number(b.house_id) !== Number(slime.house_id) || !BUILDINGS[b.kind]?.process?.recipes?.includes(product)) throw new HouseError('no_access');
+  await db.query("UPDATE buildings SET state = COALESCE(state, '{}'::jsonb) || $2 WHERE id = $1", [b.id, JSON.stringify({ product })]);
+  return product;
+}
+
 /**
  * Склад здесь: с storageId — именно он, если доступен отсюда; без — главный (шалаш, усадьба,
  * «Склад» — в таком порядке; его же берёт АФК).
@@ -388,11 +396,15 @@ async function takeItemsFromStorages(db, houseId, territoryId, need) {
   return takeItemsFrom(db, stores.map((s) => s.id), need);
 }
 
-/** Списать need = {type: n} со складов ids по порядку строк; не хватило — ничего не списано. @returns {boolean} */
-async function takeItemsFrom(db, ids, need) {
+/**
+ * Списать need = {type: n} со складов ids по порядку строк; не хватило — ничего не списано.
+ * taken — сюда пишется, что списано: { вид: [{ quality, quantity }] }.
+ * @returns {boolean}
+ */
+async function takeItemsFrom(db, ids, need, taken = {}) {
   if (!ids.length) return false;
   const { rows: have } = await db.query(
-    `SELECT id, type_key, quantity FROM items WHERE container_type = $1 AND container_id = ANY($2::bigint[]) ORDER BY id FOR UPDATE`,
+    `SELECT id, type_key, quantity, quality FROM items WHERE container_type = $1 AND container_id = ANY($2::bigint[]) ORDER BY id FOR UPDATE`,
     [STORAGE, ids]
   );
   for (const [type, n] of Object.entries(need)) {
@@ -403,6 +415,7 @@ async function takeItemsFrom(db, ids, need) {
     for (const i of have.filter((x) => x.type_key === type)) {
       if (left <= 0) break;
       const q = Number(i.quantity);
+      (taken[type] ||= []).push({ quality: Number(i.quality), quantity: Math.min(q, left) });
       if (q <= left) { await db.query('DELETE FROM items WHERE id = $1', [i.id]); left -= q; } else {
         await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [i.id, left]);
         left = 0;
@@ -655,12 +668,13 @@ async function collectUpkeep(db, now) {
 
 async function handleUpkeepEvent(db, event, now) {
   await collectUpkeep(db, now);
+  await require('./roadService').collectUpkeep(db); // дороги — после построек (GDD §3.9.10)
   await events.scheduleEvent(db, { type: UPKEEP_EVENT, dueAt: worldSim.nextSeasonStart(new Date(Math.max(now.getTime(), new Date(event.due_at).getTime()) + 1000)), payload: {} });
   return 'done';
 }
 
 module.exports = {
-  storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
+  setProduct, storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
   HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, storageFits, takeItemsFrom, harmOf, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, restMultiplier,
   fieldNow, scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT

@@ -13,6 +13,8 @@ const worldSim = require('../sim/world');
 const coords = require('../sim/coords');
 const { isPassable } = require('../sim/terrain');
 const { stepDurationMs } = require('../sim/movement');
+const { roadFactor } = require('../sim/roads');
+const roadsRepo = require('../repositories/roads');
 const { remainingRoute } = require('../services/biomeMap');
 const mapScene = require('../services/mapScene');
 const world = require('../repositories/world');
@@ -40,12 +42,13 @@ async function arrowsOf(db, slime, now, slow = 1) {
   const fx = worldSim.effectsAt(now);
   const raw = await world.loadTerrainMap(db);
   const terrainAt = worldSim.seasonalTerrain(raw, fx.flooded);
+  const roads = await roadsRepo.activeRoadsAt(db, slime);
   return DIRS.map((dir) => {
     const to = hex.neighbor(slime.q, slime.r, dir);
     const terrain = raw(to.q, to.r) || null;
     const passable = Boolean(terrain) && isPassable(terrain);
     const flooded = passable && terrainAt(to.q, to.r) !== terrain;
-    return { dir, q: to.q, r: to.r, xy: coords.display(to.q, to.r), terrain, passable, flooded, stepMs: passable ? stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier * slow) : null };
+    return { dir, q: to.q, r: to.r, xy: coords.display(to.q, to.r), terrain, passable, flooded, stepMs: passable ? stepDurationMs(terrainAt(to.q, to.r), fx.stepMultiplier * slow * roadFactor(roads, slime, to)) : null };
   });
 }
 
