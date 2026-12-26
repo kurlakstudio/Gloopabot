@@ -7,6 +7,7 @@
 // земли и верха (?layer=ground|top), а объекты рисует сама — спрайты по scene.objects, ход слайма
 // анимирует по motion.
 
+const { shownKind } = require('../sim/building');
 const crypto = require('crypto');
 const hex = require('../sim/hex');
 const worldSim = require('../sim/world');
@@ -250,7 +251,7 @@ async function mapModel(db, slime, { now = new Date(), unlocked = () => true, la
       q: slime.q, r: slime.r, xy: coords.display(slime.q, slime.r), terrain: cell.terrain, territoryId: cell.territory_id ?? null, starterZone: Boolean(cell.is_starter_zone),
       region: { ru: cell.region_ru, en: cell.region_en }, district: { ru: cell.district_ru, en: cell.district_en }, territory: { ru: cell.territory_ru, en: cell.territory_en },
       owner: owner?.owner_house_id ? { houseId: owner.owner_house_id, own: owner.owner_house_id === slime.house_id, houseName: owner.house_name || null, firstSlime: owner.first_slime || null, realmName: owner.realm_name || null, access: owner.access, toll: owner.access === 'toll' ? { coin: owner.toll_coin, amount: owner.toll_amount } : null } : null,
-      buildings: here.filter((b) => b.status !== 'abandoned').map((b) => ({ id: b.id, kind: b.kind, status: b.status, houseId: b.house_id, own: b.house_id === slime.house_id }))
+      buildings: here.filter((b) => b.status !== 'abandoned').map((b) => ({ id: b.id, kind: b.kind, look: shownKind(b), status: b.status, houseId: b.house_id, own: b.house_id === slime.house_id }))
     },
     climate: climateOf(now),
     nearby: (await withRelations(db, slime.house_id, nearby)).map((s) => ({ id: s.id, relation: s.relation, name: s.name, houseId: s.house_id, houseName: s.house_name || null, own: s.house_id === slime.house_id })),

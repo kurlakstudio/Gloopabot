@@ -4,6 +4,22 @@
 // вложит строитель за действие, готова ли постройка.
 
 const { BUILDINGS, CONSTRUCTION, LAND, UPKEEP } = require('../constants/buildings');
+const { SEAT_KIND } = require('../constants/seats');
+
+/** Ступень усадьбы (GDD §3.9.3a): 1 — усадьба, 2 — замок, 3 — цитадель, 4 — дворец. */
+function seatLevel(b) {
+  return b.kind === 'manor' ? Number(b.state?.level) || 1 : 1;
+}
+
+/** Как постройка называется, выглядит и сколько выдерживает: улучшенная усадьба — замок, цитадель, дворец. */
+function shownKind(b) {
+  return SEAT_KIND[seatLevel(b)] || b.kind;
+}
+
+/** Полная прочность постройки. */
+function maxDurability(b) {
+  return BUILDINGS[shownKind(b)]?.durability;
+}
 
 /** Сколько ещё нужно снести: cost − вложено − лежит на стройке. stock: { type: n } */
 function remainingNeed(kind, used, stock) {
@@ -94,7 +110,7 @@ function restoreNeed(b, stock = {}) {
     phase = 'upkeep';
     total = def.upkeep;
   } else {
-    total = repairCost(b.kind, b.durability);
+    total = repairCost(shownKind(b), b.durability);
     if (Object.keys(total).length) phase = 'repair';
   }
   if (!phase) return null;
@@ -111,4 +127,4 @@ function buildingLimit(bonus = 0, { limitBuildings, extraBuildings } = LAND) {
   return limitBuildings ? extraBuildings + bonus : Infinity;
 }
 
-module.exports = { buildingLimit, remainingNeed, progress, unitsPerStep, buildStep, hutPrompt, repairCost, restoreNeed };
+module.exports = { seatLevel, shownKind, maxDurability, buildingLimit, remainingNeed, progress, unitsPerStep, buildStep, hutPrompt, repairCost, restoreNeed };

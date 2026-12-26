@@ -179,12 +179,12 @@ async function restore(db, slime, buildingId, now = new Date()) {
   let next = null;
   if (done) {
     await land.takeRestoreStock(db, b.id, after.total);
-    const def = BUILDINGS[b.kind];
-    const fresh = r.phase === 'upkeep' ? { ...b, status: 'active' } : { ...b, durability: def.durability };
+    const durability = buildingSim.maxDurability(b);
+    const fresh = r.phase === 'upkeep' ? { ...b, status: 'active' } : { ...b, durability };
     if (r.phase === 'upkeep') {
       await land.setStatus(db, b.id, 'active');
       await require('./husbandryService').begin(db, b, now); // стадо — заново (GDD §3.9.11)
-    } else await land.setStatus(db, b.id, b.status, { durability: def.durability });
+    } else await land.setStatus(db, b.id, b.status, { durability });
     next = buildingSim.restoreNeed(fresh, await land.restoreStock(db, b.id));
   }
   return { phase: r.phase, moved, done, need: after.need, next };
@@ -212,6 +212,22 @@ async function cancelSite(db, building, now, { reason = 'cancelled' } = {}) {
 /** Постройка готова. Усадьба делает род владельцем земли; чужие стройки усадеб отменяются. */
 async function completeBuilding(db, building, now) {
   const def = BUILDINGS[building.kind];
+  // Улучшение усадьбы (GDD §3.9.3a): замок, цитадель, дворец.
+  if (def.upgradeOf === 'manor') {
+    await land.clearSiteStock(db, building.id);
+    if (!(await require('./seatService').completeUpgrade(db, building))) return;
+    const t = await land.getTerritory(db, building.territory_id);
+    await worldFeed.onBuilt(db, building, t);
+    const { rows: [h] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
+    await events.enqueueMessage(db, {
+      chatId: h.user_id,
+      payload: {
+        key: 'seat.done', localized: names(t), keys: { kind: `building.${building.kind}` }, params: {},
+        joke: { key: 'journal.build_complete_manor', i: Math.floor(Math.random() * 1e6) }
+      }
+    });
+    return;
+  }
   // Улучшение ратуши (слой 9d): уровень — ратуше, стройплощадка закрывается.
   if (def.upgradeOf) {
     await land.clearSiteStock(db, building.id);
@@ -235,8 +251,8 @@ async function completeBuilding(db, building, now) {
   const spoiled = def.process ? await require('./worldService').spoilBy(db, building) : null;
   const t = await land.getTerritory(db, building.territory_id, { forUpdate: true });
   const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [building.house_id]);
-  // Построил на захваченной земле — срок закрепления выполнен (слой 9b).
-  if (t.hold_until && t.owner_house_id === building.house_id) await db.query('UPDATE territories SET hold_until = NULL WHERE id = $1', [t.id]);
+  // Построил на захваченной земле — срок закрепления выполнен (слой 9b); на выкупленной нужна усадьба (GDD §3.9.3a).
+  if (t.hold_until && t.owner_house_id === building.house_id && (def.claims || !(await require('./seatService').isBoughtHold(db, t)))) await db.query('UPDATE territories SET hold_until = NULL WHERE id = $1', [t.id]);
   if (def.claims && t.owner_house_id !== building.house_id) {
     await land.setOwner(db, t.id, building.house_id, now);
     await require('./ruinsService').clearOnClaim(db, t.id);

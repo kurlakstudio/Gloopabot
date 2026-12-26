@@ -153,6 +153,7 @@ export type Action =
   | { name: 'digest_now' } | { name: 'notify_freq'; n: number } | { name: 'notify_category'; category: string; on: boolean }
   | { name: 'notify_dnd'; enabled: boolean } | { name: 'notify_dnd_hours'; start: number; end: number } | { name: 'notify_tz'; offset: number; delta: number }
   | { name: 'accessible'; on: boolean }
+  | { name: 'seat_upgrade'; id: number; kind: string } | { name: 'land_buy'; id: number }
   | { name: 'demolish'; id: number; kind: string; refund: Record<string, number> };
 
 export type FightAction = 'melee' | 'ranged' | 'block' | 'flee';
@@ -341,7 +342,7 @@ export interface MapView {
     q: number; r: number; xy: XY; terrain: string; territoryId: number | null; starterZone: boolean;
     region: Named; district: Named; territory: Named;
     owner: { houseId: number; own: boolean; houseName: string | null; firstSlime: string | null; realmName: string | null; access: string; toll: { coin: string; amount: number } | null } | null;
-    buildings: { id: number; kind: string; status: string; houseId: number; own: boolean }[];
+    buildings: { id: number; kind: string; look?: string; status: string; houseId: number; own: boolean }[];
   };
   climate?: { season: string; day: number; weather: string };
   nearby?: { relation: Relation; id: number; name: string; houseId: number; houseName: string | null; own: boolean }[];
@@ -425,15 +426,15 @@ export interface NextSlime { ok: boolean; mastered: number; need: number; notIns
 export interface JobBrief { id: number; post: string; slimeId: number | null; workerName: string | null; hours: number; quota: number; debt: number; salaryCoin: string; apps: number }
 /** Кто грабит постройку прямо сейчас (GDD §6.3.3). */
 export interface Raider { name: string; emoji: string | null; houseName: string | null; endsAt: string }
-export interface HoldingBuilding { id: number; kind: string; name: string | null; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null; raiders?: Raider[] }
+export interface HoldingBuilding { id: number; kind: string; look?: string; name: string | null; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; pct: number | null; stalled: boolean; job: JobBrief | null; raiders?: Raider[] }
 export interface Holdings {
   territories: { territoryId: number; name: Named; buildings: HoldingBuilding[] }[];
   attention: { neglected: number; stalled: number; applications: number; debt: number };
   upkeep?: Record<string, number>;
-  storages: { id: number; kind: string; name: string | null; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
+  storages: { id: number; kind: string; look?: string; name: string | null; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
   coins: { typeKey: string; quantity: number }[];
 }
-export interface LandBuilding { id: number; kind: string; status: string; q: number; r: number; xy: XY; here: boolean; own: boolean; houseId: number; houseName: string | null; pct: number | null }
+export interface LandBuilding { id: number; kind: string; look?: string; status: string; q: number; r: number; xy: XY; here: boolean; own: boolean; houseId: number; houseName: string | null; pct: number | null }
 export interface LandView {
   territoryId: number | null; name: Named; starterZone: boolean; town?: boolean;
   owner: { houseId: number; name: string | null; own: boolean; access: string; tollCoin: string | null; tollAmount: number | null; realm: string | null; pkForbidden: boolean } | null;
@@ -457,6 +458,10 @@ export interface HouseView {
 export interface Stack { durability?: number | null; durMax?: number | null; bonus?: GearBonus | null; category: ItemCategory; id: number; typeKey: string; quantity: number; quality: number | null; makerName: string | null; equippedSlot: string | null }
 export interface BuildingView {
   now: string; slime: SlimeCore;
+  /** look — как называется и выглядит: усадьба после перестройки — замок, цитадель, дворец (GDD §3.9.3a); seat — следующая ступень. */
+  look?: string; seat?: { kind: string; title: string; cost: Record<string, number>; blocked: string | null; siteId: number | null } | null;
+  /** Цена следующего названия; null — постройка чужая. */
+  nameRules?: { price: number; have: number } | null;
   id: number; kind: string; name: string | null; nameMax: number; status: string; q: number; r: number; xy: XY; steps: number; here: boolean; own: boolean; houseId: number; houseName: string | null;
   territory: { id: number; name: Named };
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
@@ -516,6 +521,12 @@ export interface RealmBlock {
   liege: (HouseRef & { rate: number }) | null; top: HouseRef | null;
   pending: { id: number; kind: 'oath' | 'invite' | 'alliance'; from: HouseRef | null }[]; nameRules: NameRules;
   titles: { kind: string; id: number; name: Named; price: number }[]; vassals: (HouseRef & { knight: boolean; rate: number })[]; allies: (HouseRef & { endingAt: string | null })[]; taxRates: number[];
+  /** «Выкуп земель» (GDD §3.9.3a); null — нет ни титула, ни замка. */
+  buyout?: Buyout | null;
+}
+export interface Buyout {
+  seat: { id: number; kind: string; status: string } | null; active: boolean; nextAt: string | null; price: number; coin: string; holdDays: number; have: number;
+  lands: { id: number; name: Named; district: Named }[];
 }
 // Карточки рода и страны, рейтинги (GDD §3.8.6): /api/politics/…
 export interface CountryRef { rulerId: number; name: string | null; ruler: HouseRef }
@@ -556,7 +567,7 @@ export interface WorldCell {
   /** Клетка в тумане: виды, что здесь водятся по местности и сезону (GDD §15.6). */
   habitat?: string[];
 }
-export interface WorldBuilding { id: number; q: number; r: number; kind: string; status: string; own: boolean; relation: Relation | null; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null }; attention: string[] }
+export interface WorldBuilding { id: number; q: number; r: number; kind: string; look?: string; status: string; own: boolean; relation: Relation | null; level: number | null; asset: { asset: string; fallback?: string; overlay: string | null }; attention: string[] }
 /** Отношение рода слайма к роду игрока — цвет на карте (GDD §15.5). */
 export type Relation = 'own' | 'ally' | 'stranger' | 'enemy';
 export interface WorldSlime { relation: Relation; temperament: string | null; id: number; q: number; r: number; name: string; emoji: string | null; own: boolean; selected: boolean; houseName: string | null; outlaw: boolean; state: string | null; activityType: string | null; afk: boolean; attention: string[]; route: { q: number; r: number }[] }

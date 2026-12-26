@@ -91,6 +91,7 @@ describeDb('слой 1: перемещение через планировщик
     );
     expect(rows).toHaveLength(1);
     expect(rows[0].payload.mapOf).toBe(slime.id);
+    expect(rows[0].payload.joke).toMatchObject({ key: 'move.arrived_jokes' });
 
     // Отправитель шлёт «дошёл» картинкой окрестности с текстом в подписи; без картинки — текстом.
     const sent = [];

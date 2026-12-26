@@ -15,6 +15,8 @@ const treasury = require('../repositories/treasury');
 const gathering = require('../sim/gathering');
 const worldSim = require('../sim/world');
 const worldFeed = require('./worldFeedService');
+const { shownKind, maxDurability } = require('../sim/building');
+const { RENAME } = require('../constants/renames');
 const { BUILDINGS, TAVERN, UPKEEP, REST, LAND } = require('../constants/buildings');
 const { ITEM_TYPES } = require('../constants/items');
 const { categoryOf } = require('../sim/itemOrder');
@@ -517,15 +519,27 @@ async function sheltersFor(db, slime, now) {
   return out.sort((a, b) => a.steps - b.steps || a.id - b.id);
 }
 
-/** Своё название постройки (GDD §3.9.8); пустая строка или null — убрать. @returns {string|null} */
+/**
+ * Своё название постройки (GDD §3.9.8, §4.2): первое бесплатно, дальше — монеты казны; пустая строка
+ * или null — убрать, даром. Новое название видят все в «Летописи мира», поэтому знаки — как в именах.
+ * @returns {{ name: string|null, price: number }}
+ */
 async function renameBuilding(db, slime, buildingId, text) {
   const b = await land.getBuilding(db, buildingId, { forUpdate: true });
   if (!b || ['ruined', 'cancelled', 'abandoned'].includes(b.status)) throw new HouseError('no_item');
   if (Number(b.house_id) !== Number(slime.house_id)) throw new HouseError('no_access');
   const name = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-  if ([...name].length > LAND.nameMax) throw new HouseError('bad_name', { max: LAND.nameMax });
-  await db.query('UPDATE buildings SET name = $2 WHERE id = $1', [b.id, name || null]);
-  return name || null;
+  if (name === (b.name || '')) return { name: name || null, price: 0 };
+  if (!name) {
+    await db.query('UPDATE buildings SET name = NULL WHERE id = $1', [b.id]);
+    return { name: null, price: 0 };
+  }
+  if ([...name].length > LAND.nameMax || !/^[\p{L}\p{N} '\-]+$/u.test(name)) throw new HouseError('bad_name', { max: LAND.nameMax });
+  const price = require('./renameService').buildingPrice(b);
+  if (!(await treasury.take(db, b.house_id, RENAME.coin, price))) throw new HouseError('no_money', { n: price });
+  await db.query('UPDATE buildings SET name = $2, renames = renames + 1 WHERE id = $1', [b.id, name]);
+  await require('./worldFeedService').onBuildingNamed(db, b, await land.getTerritory(db, b.territory_id), name);
+  return { name, price };
 }
 
 /** Убежища рода, где свои живут бесплатно: усадьба, (старый) дом рода, шалаш. */
@@ -642,7 +656,8 @@ async function collectUpkeep(db, now) {
       out.paid++;
       continue;
     }
-    const durability = Math.max(0, Number(b.durability ?? def.durability) - Math.ceil(def.durability * UPKEEP.neglectLoss));
+    const max = maxDurability(b); // у замка, цитадели и дворца — своя (GDD §3.9.3a)
+    const durability = Math.max(0, Number(b.durability ?? max) - Math.ceil(max * UPKEEP.neglectLoss));
     const { rows: [house] } = await db.query('SELECT user_id FROM houses WHERE id = $1', [b.house_id]);
     const t = await land.getTerritory(db, b.territory_id);
     const localized = { territory: { ru: t.name_ru, en: t.name_en } };
@@ -650,7 +665,7 @@ async function collectUpkeep(db, now) {
       await db.query("UPDATE buildings SET status = 'neglected', durability = $2 WHERE id = $1", [b.id, durability]);
       out.neglected++;
       const lost = b.status === 'active' ? await require('./husbandryService').flee(db, b) : null; // стадо разбежалось (GDD §3.9.11)
-      await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.neglected', localized, keys: { kind: `building.${b.kind}` }, params: { durability, max: def.durability }, ...(lost ? { lines: [{ key: lost }] } : {}) } });
+      await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.neglected', localized, keys: { kind: `building.${shownKind(b)}` }, params: { durability, max }, ...(lost ? { lines: [{ key: lost }] } : {}) } });
       continue;
     }
     await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE id = $1", [b.id]);
@@ -658,9 +673,10 @@ async function collectUpkeep(db, now) {
     // Ратуша рухнула — кварталы города рушатся вместе с ней (GDD §3.9.6).
     if (b.kind === 'town_hall') fallenHalls.add(Number(b.id));
     if (b.kind === 'town_hall') await db.query("UPDATE buildings SET status = 'ruined', durability = 0 WHERE quarter_of = $1 AND status NOT IN ('ruined', 'cancelled')", [b.id]);
+    if (b.kind === 'manor') await require('./seatService').dropUpgrade(db, b.id, now); // недостроенный замок — вместе с усадьбой
     out.ruined++;
     if (b.kind === 'library') await require('./knowledgeService').libraryDestroyed(db, b);
-    await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.ruined', localized, keys: { kind: `building.${b.kind}` }, params: {} } });
+    await events.enqueueMessage(db, { chatId: house.user_id, payload: { key: 'upkeep.ruined', localized, keys: { kind: `building.${shownKind(b)}` }, params: {} } });
     if (def.claims && t.owner_house_id === b.house_id) {
       for (const other of await land.listBuildings(db, t.id)) {
         if (other.id !== b.id && other.status !== 'site' && !BUILDINGS[other.kind]?.claimless) await land.setStatus(db, other.id, 'abandoned', { at: now });

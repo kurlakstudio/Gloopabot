@@ -48,9 +48,12 @@ const MONSTERS = Object.freeze({
     loot: [{ item: 'coin_copper', min: 3, max: 8 }]
   },
   // Монстры загрязнения (GDD §3.9.9) — вместо дичи возле перерабатывающих построек: копотник — у плавильни
-  // и кузницы, грязевик — у гончарной, ворона-воровка — у монетного двора. Без добычи; where пуст: это не дичь — запас и счёт побед не трогает.
+  // и кузницы, грязевик — у гончарной, ворона-воровка — у монетного двора, обезображенный льняник — у ткацкой, горький тростинщик — у сахароварни, прогорклый похлёбыш — у трактира. Без добычи; where пуст: это не дичь — запас и счёт побед не трогает.
   soot_imp: { hp: 30, damage: 5, armor: 1, habit: 'ranged', pollution: true, where: { terrains: [] }, loot: [] },
   mudling:  { hp: 40, damage: 4, armor: 2, habit: 'block', pollution: true, where: { terrains: [] }, loot: [] },
+  disfigured_flaxling: { hp: 35, damage: 5, armor: 0, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
+  bitter_reedling: { hp: 30, damage: 6, armor: 0, habit: 'ranged', pollution: true, where: { terrains: [] }, loot: [] },
+  rancid_brothling: { hp: 40, damage: 5, armor: 0, habit: 'block', pollution: true, where: { terrains: [] }, loot: [] },
   // Одичавшие соседи фермерских построек (GDD §3.9.11): тот же механизм, что загрязнение; добычи нет.
   rogue_weed:    { hp: 35, damage: 5, armor: 1, habit: 'melee', pollution: true, where: { terrains: [] }, loot: [] },
   feral_sheep:   { hp: 35, damage: 5, armor: 2, habit: 'block', pollution: true, where: { terrains: [] }, loot: [] },

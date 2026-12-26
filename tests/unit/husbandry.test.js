@@ -188,7 +188,7 @@ describe('постройки, продукты и блюда', () => {
 
   test('блюда из фермерских продуктов действуют 2 часа и сильнее дикой еды; обычная еда — час (регрессия)', () => {
     const farm = Object.keys(FOODS).filter((k) => FOODS[k].minutes);
-    expect(farm).toHaveLength(7);
+    expect(farm).toHaveLength(10);
     const power = (k) => (FOODS[k].hp || 0) + (FOODS[k].stamina || 0);
     const wild = Math.max(...Object.keys(FOODS).filter((k) => !FOODS[k].minutes).map(power));
     const now = Date.now();
@@ -196,13 +196,35 @@ describe('постройки, продукты и блюда', () => {
     for (const k of farm) {
       expect(RECIPES[k]).toMatchObject({ skill: 'cooking', output: k });
       expect(FOOD_POISON.kinds[k]).toBeTruthy();
-      expect(power(k)).toBeGreaterThan(wild);
+      if (!FOODS[k].temperament) expect(power(k)).toBeGreaterThan(wild); // чай бонуса не даёт
       expect(needs.foodStrength(slot(k, 59), now)).toBe(1);
       expect(needs.foodStrength(slot(k, 90), now)).toBeCloseTo(0.5);
       expect(needs.foodStrength(slot(k, 121), now)).toBe(0);
     }
     expect(needs.foodStrength(slot('fried_meat', 45), now)).toBeCloseTo(0.5);
     expect(needs.foodStrength(slot('fried_meat', 61), now)).toBe(0);
+  });
+
+  test('сок и пиво: поднимают один максимум и восполняют именно его; прочая еда ничего не восполняет (регрессия)', () => {
+    expect(FOODS.vital_juice).toEqual({ hp: 70, stamina: 0, minutes: 120, restore: 'hp' });
+    expect(FOODS.primitive_beer).toEqual({ hp: 0, stamina: 70, minutes: 120, restore: 'stamina' });
+    expect(Object.keys(FOODS).filter((k) => FOODS[k].restore)).toEqual(['vital_juice', 'primitive_beer']);
+  });
+
+  test('травяной чай: без бонуса, 2 часа; сам слайм его не пьёт; характер — всегда другой, любой из остальных (GDD §3.5.7)', () => {
+    expect(FOODS.herbal_tea).toEqual({ hp: 0, stamina: 0, minutes: 120, temperament: true });
+    const now = new Date('2026-12-26T12:00:00Z');
+    const { bestFood } = require('../../src/sim/behavior');
+    const tea = { id: 1, type_key: 'herbal_tea', quality: 3, quantity: 1 };
+    expect(bestFood([tea], [], now, undefined, { allowJunk: true })).toBeNull();
+    expect(bestFood([tea, { id: 2, type_key: 'berries', quality: 3, quantity: 1 }], [], now).id).toBe(2);
+    expect(require('../../src/sim/behaviorSteps').STORE_FOODS).not.toContain('herbal_tea');
+    const { TEMPERAMENT_KEYS } = require('../../src/constants/autoplay');
+    const { anotherTemperament } = require('../../src/sim/temperament');
+    for (const from of [...TEMPERAMENT_KEYS, null]) {
+      const got = new Set(Array.from({ length: 100 }, (_, i) => anotherTemperament({ next: () => i / 100 }, from)));
+      expect([...got].sort()).toEqual(TEMPERAMENT_KEYS.filter((k) => k !== (from || 'glutton')).sort());
+    }
   });
 
   test('все строки описания есть в обеих локалях', () => {

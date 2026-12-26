@@ -268,6 +268,7 @@ async function siegeHit(db, war, practiceValue, now) {
     return { damage, left, captured: false };
   }
   await db.query("UPDATE buildings SET durability = 0, status = 'ruined' WHERE id = $1", [manor.id]);
+  await require('./seatService').dropUpgrade(db, manor.id, now); // улучшение без усадьбы не строится (GDD §3.9.3a)
   const spoils = await capture(db, war, now);
   return { damage, left: 0, captured: true, territory: spoils.territory };
 }

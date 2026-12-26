@@ -256,9 +256,9 @@ function scenario(id, kind, steps) {
   return { kind, scenario: { id, name: `decree:${kind}`, enabled: true, steps: plain, refine: { repeat: true } }, targets };
 }
 
-const foodTotal = (stock) => Object.keys(FOODS).reduce((s, k) => s + Number(stock[k] || 0), 0);
+const foodTotal = (stock) => Object.keys(FOODS).filter((k) => !FOODS[k].temperament).reduce((s, k) => s + Number(stock[k] || 0), 0);
 /** Блюда, все ингредиенты которых добываются (сахар — ресурс, не еда, GDD §3.13.4). */
-const COOKING = Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && FOODS[RECIPES[k].output] && Object.keys(RECIPES[k].inputs).every((i) => GATHERABLES[i]));
+const COOKING = Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && !RECIPES[k].station && FOODS[RECIPES[k].output] && Object.keys(RECIPES[k].inputs).every((i) => GATHERABLES[i]));
 
 /** Текущий ресурс сценария указа из id («decree:<kind>:<resource>:…»), чтобы слайм не метался. */
 function currentResource(afkState, kind) {
@@ -556,7 +556,7 @@ async function foodSteps(db, w) {
   if (missing <= 0) return null;
   if (bestFood(w.inventory, w.foodSlots, w.now, w.reactions)) return { id: 'eat', steps: Array.from({ length: missing }, () => ({ type: 'eat' })) };
   // Лежит в сумке, а не ест (реакция «несвежая еда») — такое же второй раз не нести.
-  const edible = (k) => FOODS[k] && !FOODS[k].junk && !(w.counts[k] > 0) && !needs.eatRefusal(w.foodSlots, k, w.now) && !needs.poisonedBy(w.foodSlots, k, w.now);
+  const edible = (k) => FOODS[k] && !FOODS[k].junk && !FOODS[k].temperament && !(w.counts[k] > 0) && !needs.eatRefusal(w.foodSlots, k, w.now) && !needs.poisonedBy(w.foodSlots, k, w.now);
   const kinds = (st) => Object.keys(st.counts).filter((k) => st.counts[k] > 0 && edible(k) && w.fits(k));
   const st = w.storages.filter((x) => kinds(x).length).sort(near(w.slime))[0];
   if (!st) return await cookSteps(db, w, edible) || { without: true };

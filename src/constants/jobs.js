@@ -12,7 +12,6 @@ const JOB_POSTS = Object.freeze({
   tavern:      { post: 'keeper', skill: 'guarding', minPractice: 0 },
   storage:     { post: 'storekeeper', skill: 'guarding', minPractice: 0 },
   tannery:     { post: 'tanner', skill: 'tanning', minPractice: 25, craft: true },
-  weaving:     { post: 'weaver', skill: 'weaving', minPractice: 0, craft: true },
   farm:        { post: 'farmhand', skill: 'farming', minPractice: 0, yard: true },
   pasture:     { post: 'herder', skill: 'husbandry', minPractice: 0, yard: true },
   coop:        { post: 'poultry_keeper', skill: 'husbandry', minPractice: 0, yard: true },
@@ -24,6 +23,9 @@ const JOB_POSTS = Object.freeze({
   smelter:     { post: 'founder', skill: 'smithing', minPractice: 0, process: true },
   potter_workshop: { post: 'potter', skill: 'pottery', minPractice: 0, process: true },
   smithy:      { post: 'smith', skill: 'smithing', minPractice: 0, process: true },
+  weaving:     { post: 'weaver', skill: 'weaving', minPractice: 0, process: true },
+  sugar_house: { post: 'sugar_boiler', skill: 'cooking', minPractice: 0, process: true },
+  eatery:      { post: 'innkeeper', skill: 'cooking', minPractice: 0, process: true },
   mint:        { post: 'minter', skill: 'minting', minPractice: 0, process: true },
   // Добывающие постройки (GDD §3.9.4): раз в час — шанс добыть единицу на склад постройки.
   forestry:       { post: 'woodcutter', skill: 'woodcutting', minPractice: 0, extract: true },

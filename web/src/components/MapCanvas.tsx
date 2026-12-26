@@ -7,6 +7,7 @@ import {
   clampCamera, fitZoom, MAX_ZOOM, newRig, panBy, rectOf, sceneToView, VIEW, viewBoxOf, ZOOM_STEP, zoomAt,
   type Camera, type CameraRig, type Size
 } from '../lib/camera';
+import { ATTENTION } from '../lib/worldRender';
 import { MapStage, layerUrl as buildLayerUrl, preloadScene } from './MapStage';
 
 type AnyTile = MapTile | MapContextTile;
@@ -83,6 +84,20 @@ const selfOf = (sc: MapScene): Pt | null => {
   const o = sc.objects.find((x) => x.self);
   return o ? { x: o.x, y: o.y } : null;
 };
+
+/** Значок внимания с центром (x, y): медальон /ui/att/<код>.png, нет картинки — кружок с эмодзи, как на обзорной карте. */
+function AttMark({ code, x, y }: { code: string; x: number; y: number }) {
+  const [failed, setFailed] = useState(false);
+  if (!failed) return <image href={`/ui/att/${code}.png`} className="att-mark" x={x - 22} y={y - 22} width={44} height={44} onError={() => setFailed(true)} />;
+  const a = ATTENTION[code];
+  if (!a) return null;
+  return (
+    <g className="att-mark">
+      <circle cx={x} cy={y} r={18} fill="#fff8e6" stroke={a.color} strokeWidth={3} />
+      <text x={x} y={y + 1} fontSize={20} textAnchor="middle" dominantBaseline="middle">{a.icon}</text>
+    </g>
+  );
+}
 
 /**
  * Карта окрестности. Живая (docs/tech/web-client.md §3.5): широкая сцена (радиус 4) на PixiJS —
@@ -310,8 +325,7 @@ export function MapCanvas({
             const x = at.get(k);
             if (!x || !codes.length) return null;
             return codes.slice(0, 2).map((code, i) => (
-              <image key={`m${k}${code}`} href={`/ui/att/${code}.png`} className="att-mark"
-                x={x.x - 22 + (i - (Math.min(codes.length, 2) - 1) / 2) * 46} y={x.y - size * squash * 1.9} width={44} height={44} />
+              <AttMark key={`m${k}${code}`} code={code} x={x.x + (i - (Math.min(codes.length, 2) - 1) / 2) * 46} y={x.y - size * squash * 1.9 + 22} />
             ));
           })}
           {!live && routePts.length > 0 && self && (

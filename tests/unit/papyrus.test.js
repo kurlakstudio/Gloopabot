@@ -22,11 +22,11 @@ describe('папирус', () => {
     expect(BUILDINGS.library.cost).toEqual({ wood: 40, stone: 30, papyrus: 10 });
   });
 
-  test('полотно идёт только на одежду: рубаху и её починку (регрессия)', () => {
+  test('полотно идёт только на одежду и её починку (регрессия)', () => {
     expect(RECIPES.linen_cloth.inputs).toEqual({ flax: 4 });
     expect(RECIPES.linen_shirt.inputs).toEqual({ linen_cloth: 2 });
     const users = Object.entries(RECIPES).filter(([, r]) => r.inputs.linen_cloth).map(([k]) => k);
-    expect(users).toEqual(['linen_shirt']);
+    expect(users).toEqual(['linen_shirt', 'linen_kerchief', 'linen_mittens', 'linen_cloak']);
     const buildings = Object.entries(BUILDINGS).filter(([, b]) => b.cost && b.cost.linen_cloth).map(([k]) => k);
     expect(buildings).toEqual([]);
     expect(GEAR.linen_shirt.repair.material).toBe('linen_cloth');

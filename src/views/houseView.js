@@ -41,6 +41,8 @@ const { categoryOf } = require('../sim/itemOrder');
 const { gearBonusOf } = require('./itemsView');
 const { gearOf, bagOf } = require('./summaryView');
 const { demolishable, refundOf } = require('../services/demolishService');
+const seatService = require('../services/seatService');
+const { RENAME } = require('../constants/renames');
 const { activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork, buildingGroup } = require('./common');
 
 const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
@@ -66,7 +68,7 @@ function jobBrief(j, now) {
 
 function buildingBrief(b, slime, now) {
   return {
-    id: Number(b.id), kind: b.kind, name: b.name || null, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime),
+    id: Number(b.id), kind: b.kind, look: buildingSim.shownKind(b), name: b.name || null, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime),
     pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null,
     stalled: holdingsSim.stalled(b), job: jobBrief(b.job, now),
     raiders: (b.raiders || []).map((x) => ({ name: x.name, emoji: x.emoji, houseName: x.houseName, endsAt: x.endsAt }))
@@ -116,7 +118,7 @@ async function holdingsOf(db, slime, now) {
     territories: o.territories.map((t) => ({ territoryId: t.territoryId, name: named(t.ru, t.en), buildings: t.buildings.map((b) => buildingBrief(b, slime, now)) })),
     attention: o.attention,
     upkeep: o.upkeep, // содержание всех построек в неделю
-    storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, name: s.building.name || null, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
+    storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, look: buildingSim.shownKind(s.building), name: s.building.name || null, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
     coins: o.coins.map((c) => ({ typeKey: c.type_key, quantity: Number(c.quantity) }))
   };
 }
@@ -144,7 +146,7 @@ async function landOf(db, slime) {
   const info = await land.ownerInfo(db, t.id);
   const mine = Number(info?.owner_house_id) === Number(slime.house_id);
   const buildings = (await land.listBuildings(db, t.id)).map((b) => ({
-    id: Number(b.id), kind: b.kind, status: b.status, ...place(b), here: here(b, slime), own: Number(b.house_id) === Number(slime.house_id),
+    id: Number(b.id), kind: b.kind, look: buildingSim.shownKind(b), status: b.status, ...place(b), here: here(b, slime), own: Number(b.house_id) === Number(slime.house_id),
     houseId: Number(b.house_id), houseName: b.house_name || null, pct: b.status === 'site' ? Math.floor(buildingSim.progress(b.kind, b.used || {}) * 100) : null
   }));
   const occupied = await land.cellOccupied(db, slime.q, slime.r);
@@ -155,7 +157,8 @@ async function landOf(db, slime) {
   const ownManorSite = buildings.some((b) => b.kind === 'manor' && b.status === 'site' && b.own);
   const can = {
     hut: !ownHut && (cell.is_starter_zone || free || mine),
-    manor: free && !occupied && !ownManorSite,
+    // Ничья земля — или своя без усадьбы: захваченная или выкупленная (GDD §3.8.5, §3.9.3a).
+    manor: !cell.is_starter_zone && (free || (mine && !buildings.some((b) => b.kind === 'manor'))) && !occupied && !ownManorSite,
     building: mine && !cell.is_starter_zone && (quarters ? quarters.used < quarters.max : !occupied),
     access: mine && !cell.is_starter_zone
   };
@@ -329,9 +332,15 @@ function buildingActions(slime, m, unlocked) {
     }
   }
   if (!m.here && m.own) a.push({ name: 'goto', target: `b${m.id}`, kind: 'building', q: m.q, r: m.r, steps: m.steps });
+  if (m.seat && !m.seat.blocked && m.here && slime.state !== 'dead' && unlocked('land')) a.push({ name: 'seat_upgrade', id: m.id, kind: m.seat.kind });
   // Снос (GDD §3.9.7): своя постройка, кроме усадьбы и ратуши; издалека.
   if (m.own && unlocked('land') && demolishable({ kind: m.kind, status: m.status, upgrade_of: null })) a.push({ name: 'demolish', id: m.id, kind: m.kind, refund: refundOf(m.kind) });
   return a;
+}
+
+/** Цена следующего названия постройки и сколько монет в казне (GDD §3.9.8, §4.2). */
+async function buildingNameRules(db, b) {
+  return { price: renames.buildingPrice(b), have: await treasury.count(db, b.house_id, RENAME.coin) };
 }
 
 /** Карточка постройки или стройки для слайма; чужая — тоже (без склада и заявок хозяина). null — нет такой. */
@@ -344,14 +353,16 @@ async function buildingModel(db, slime, buildingId, { now = new Date(), unlocked
   const houseName = mine ? null : (await db.query('SELECT name FROM houses WHERE id = $1', [b.house_id])).rows[0]?.name || null;
   const m = {
     now: now.toISOString(), slime: slimeCore(slime, now),
-    id: Number(b.id), kind: b.kind, name: mine ? b.name || null : null, nameMax: LAND.nameMax, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime), own: mine, houseId: Number(b.house_id), houseName,
+    id: Number(b.id), kind: b.kind, look: buildingSim.shownKind(b), name: mine ? b.name || null : null, nameMax: LAND.nameMax,
+    nameRules: mine ? await buildingNameRules(db, b) : null, status: b.status, ...place(b), steps: hex.distance(slime, b), here: here(b, slime), own: mine, houseId: Number(b.house_id), houseName,
     territory: { id: Number(b.territory_id), name: named(t?.name_ru, t?.name_en) },
-    durability: b.status === 'site' ? null : { value: Number(b.durability ?? def.durability) || 0, max: def.durability || 0 },
+    durability: b.status === 'site' ? null : { value: Number(b.durability ?? buildingSim.maxDurability(b)) || 0, max: buildingSim.maxDurability(b) || 0 },
     upkeep: def.upkeep || null,
     harm: b.status === 'site' ? null : await houseService.harmOf(db, b), // вред переработки (GDD §3.9.9)
     process: b.status === 'site' ? null : processOf(b), // что делает переработка (GDD §3.9.9)
     yard: husbandry.model(b, now), // поле или стадо (GDD §3.9.11)
     hutUntil: b.kind === 'hut' && b.completed_at ? new Date(new Date(b.completed_at).getTime() + LAND.hutDays * 24 * 3600 * 1000).toISOString() : null,
+    seat: mine && b.kind === 'manor' && b.status !== 'site' ? await seatService.nextStep(db, b) : null, // следующая ступень (GDD §3.9.3a)
     shelter: b.status === 'site' ? null : await shelterOf(db, slime, b, mine, now),
     storage: await storageOf(db, slime, b, mine),
     site: await siteOf(db, slime, b),

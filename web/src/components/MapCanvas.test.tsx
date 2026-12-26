@@ -100,6 +100,17 @@ describe('MapCanvas (камера, широкая сцена)', () => {
   });
 });
 
+describe('MapCanvas: значки внимания', () => {
+  test('картинка не загрузилась — кружок с эмодзи, а не битая картинка', () => {
+    const { container } = render(
+      <MapCanvas scene={scene} imageBase="/api/map/image/7?lang=ru" center={{ q: 0, r: 0 }} route={[]} onPick={null} lang="ru" marks={{ '1,0': ['exhausted'] }} />
+    );
+    fireEvent.error(container.querySelector('image.att-mark')!);
+    expect(container.querySelector('image.att-mark')).toBeNull();
+    expect(container.querySelector('g.att-mark')?.textContent).toBe('😵');
+  });
+});
+
 describe('MapCanvas: слои главного экрана (docs/tech/web-client-v2.md)', () => {
   test('туман, подсветка стройки, путь до клика, выбранная клетка, значки внимания; клик — окно клетки, бросок карточки', () => {
     const fogScene: MapScene = { ...scene, tiles: [tile(0, 0, 450, 400), tile(1, 0, 550, 400, { fog: true }), tile(0, 1, 500, 470)] };

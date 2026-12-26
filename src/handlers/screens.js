@@ -141,7 +141,7 @@ async function buildingsHereLine(db, ctx, slime) {
       labels.set(b.house_id, b.house_id === slime.house_id ? ctx.t('slimes.house_own') : escapeHtml(await realm.houseLabel(db, b.house_id, ctx.lang)));
     }
     const site = b.status === 'site' ? ` ${ctx.t('slimes.building_site')}` : '';
-    parts.push(`${ctx.t(`building.${b.kind}`)}${site} (${labels.get(b.house_id)})`);
+    parts.push(`${ctx.t(`building.${buildingSim.shownKind(b)}`)}${site} (${labels.get(b.house_id)})`);
   }
   return ctx.t('slimes.buildings_here', { list: parts.join(', ') }).trim();
 }
@@ -318,6 +318,7 @@ function foodLines(ctx, slime, now = new Date()) {
     const b = needs.foodBonus(s.food, s.quality, k); // качество умножает бонус (GDD §3.5.2)
     const bonus = [b.hp ? `+${Math.round(b.hp)} ❤️` : '', b.stamina ? `+${Math.round(b.stamina)} ⚡` : ''].filter(Boolean).join(' ');
     const left = untilText(new Date(new Date(s.eaten_at).getTime() + needs.foodMinutes(s.food) * 60000), now); // реальное время
+    if (!bonus) return ctx.t('slime.food_slot_plain', { item: stackName(ctx, { type_key: s.food, quality: s.quality ?? 3 }), left }); // травяной чай
     return ctx.t('slime.food_slot', { item: stackName(ctx, { type_key: s.food, quality: s.quality ?? 3 }), bonus, pct: Math.round(k * 100), left });
   });
   const speed = Math.round((1 - needs.durationMultiplier(slime.food_slots, now)) * 100);

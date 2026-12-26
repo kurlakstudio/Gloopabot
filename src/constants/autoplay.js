@@ -23,7 +23,9 @@ const TEMPERAMENTS = Object.freeze({
   tourist: { icon: '🧭', radius: 10, lostChance: 0.25, lostFatigue: 5, souvenirChance: 0.2 },
   inventor: { icon: '🧪', boomChance: 0.7, boomFatigue: 10 },               // Изобретатель: «бабах»
   minstrel: { icon: '🎵', seekRadius: 5, singerHours: 3, targetHours: 24 }, // Менестрель: серенады
-  coward: { icon: '🐰', courageMinutes: 60 }                                // Трусливый охотник: плевок — и бежать
+  coward: { icon: '🐰', courageMinutes: 60 },                               // Трусливый охотник: плевок — и бежать
+  // Грибной плутала (2026-12-26): ищет грибы, раз в snackMinutes ест сырой; видения; заплутал — на strayMin…strayMax клеток.
+  rambler: { icon: '🍄', resource: 'mushrooms', radius: 10, seekRadius: 10, snackMinutes: 30, visionChance: 0.5, strayChance: 0.5, strayMin: 3, strayMax: 6 }
 });
 const TEMPERAMENT_KEYS = Object.freeze(Object.keys(TEMPERAMENTS));
 

@@ -40,7 +40,8 @@ const SEASON_LOOK_CARD = Object.freeze({
 /** Где глаза у облика slimes/own_<характер> (обрезанного): середина x, y и расстояние — доли ширины и высоты. */
 const EYES = Object.freeze({
   brawler: [0.43, 0.44, 0.29], coward: [0.55, 0.4, 0.25], fisher: [0.49, 0.53, 0.22], glutton: [0.48, 0.35, 0.33], hamster: [0.37, 0.56, 0.23],
-  inventor: [0.48, 0.44, 0.26], minstrel: [0.54, 0.43, 0.26], sleepy: [0.54, 0.61, 0.3], tourist: [0.36, 0.33, 0.24], none: [0.5, 0.45, 0.38]
+  inventor: [0.48, 0.44, 0.26], minstrel: [0.54, 0.43, 0.26], sleepy: [0.54, 0.61, 0.3], tourist: [0.36, 0.33, 0.24],
+  rambler: [0.38, 0.45, 0.21], none: [0.5, 0.45, 0.38]
 });
 
 module.exports = { SKILL_ART, SEASON_LOOK_CARD, EYES };

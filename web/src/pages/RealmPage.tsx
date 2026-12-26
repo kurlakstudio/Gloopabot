@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api, type Action, type HouseRef, type Named, type PartyBlock, type PvpBlock, type RealmBlock, type RealmView, type ScienceBlock, type WarBlock } from '../lib/api';
+import { api, type Action, type Buyout, type HouseRef, type Named, type PartyBlock, type PvpBlock, type RealmBlock, type RealmView, type ScienceBlock, type WarBlock } from '../lib/api';
 import { useLocale } from '../lib/locale';
 import { actionErrorText, PVP_EMOJI, renamePriceText } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
@@ -103,6 +103,7 @@ function RealmBlockView({ r, house, actions, action, onOpen }: { r: RealmBlock; 
           <p className="hint">{t('realm.hint')}</p>
         </>
       )}
+      {r.buyout && <BuyoutBlock b={r.buyout} actions={actions} action={action} />}
       {r.allies.length > 0 && (
         <>
           <p>{t('web.politics_allies')}</p>
@@ -133,6 +134,42 @@ function RealmBlockView({ r, house, actions, action, onOpen }: { r: RealmBlock; 
       </div>
       {form === 'name' && <NameForm busy={busy} placeholder={t('realm.country_prompt', r.nameRules)} onCancel={() => setForm(null)} onSubmit={(v) => { action.act({ name: 'realm_name', newName: v }); setForm(null); }} />}
       {form && form !== 'name' && <NameForm busy={busy} placeholder={t(`realm.prompt_${form}`)} onCancel={() => setForm(null)} onSubmit={(v) => { action.act({ name: 'realm_propose', kind: form, house: v }); setForm(null); }} />}
+    </>
+  );
+}
+
+/** «💰 Выкуп земель» (GDD §3.9.3a): право, что можно выкупить, покупка раз в день — с вопросом. */
+function BuyoutBlock({ b, actions, action }: { b: Buyout; actions: Action[]; action: Act }) {
+  const { t, lang } = useLocale();
+  const [open, setOpen] = useState(false);
+  const kind = b.seat ? t(`building.${b.seat.kind}`) : '';
+  const [wait, after] = t('seat.buyout_wait', { left: '\u0000' }).split('\u0000');
+  const state = !b.seat ? 'seat.buyout_no_seat' : b.active ? 'seat.buyout_seat' : b.seat.status === 'active' ? 'seat.buyout_no_title' : 'seat.buyout_neglected';
+  return (
+    <>
+      <p><button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{t('seat.btn_buyout')}</button></p>
+      {open && (
+        <div className="refine">
+          <p className="hint">{t('seat.buyout_rules', { price: b.price, days: b.holdDays })}</p>
+          <p>{t('seat.buyout_have', { have: b.have })}</p>
+          <p>{t(state, { kind })}</p>
+          {b.active && b.nextAt && <p>{wait}<Timer endsAt={b.nextAt} />{after}</p>}
+          {b.active && !b.nextAt && b.have < b.price && <p className="err">{t('seat.error_no_money', { n: b.price })}</p>}
+          {b.active && <p>{b.lands.length ? t('seat.buyout_lands', { n: b.lands.length }) : t('seat.buyout_empty')}</p>}
+          <ul className="items">
+            {b.lands.map((x) => {
+              const buy = actions.find((a) => a.name === 'land_buy' && a.id === x.id);
+              return (
+                <li key={x.id}>
+                  {t('seat.land_line', { territory: pick(lang, x.name), district: pick(lang, x.district) })}{' '}
+                  {buy && <button type="button" className="btn small" disabled={action.pendingKey != null}
+                    onClick={() => { if (window.confirm(t('seat.buy_confirm', { territory: pick(lang, x.name), n: b.price, have: b.have, days: b.holdDays }))) action.act(buy); }}>{t('seat.btn_buy', { n: b.price })}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </>
   );
 }

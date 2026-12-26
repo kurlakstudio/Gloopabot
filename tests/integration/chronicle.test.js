@@ -158,7 +158,7 @@ describeDb('летопись мира (PostgreSQL)', () => {
       (db) => f.onRaidSpawn(db, names, 'old_oak', 'wood'), (db) => f.onRaidDefeated(db, names, boss, null), (db) => f.onRaidDefeated(db, names, boss, a),
       (db) => f.onRuinsDungeon(db, t), (db) => f.onRuinsCleared(db, t, null), (db) => f.onRuinsCleared(db, t, a),
       (db) => f.onSiteStarted(db, smithy, t), (db) => f.onBuilt(db, smithy, t), (db) => f.onBuilt(db, { ...smithy, kind: 'manor' }, t, { claimed: true }),
-      (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall' }, t, { level: 1 }), (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall_city' }, t, { level: 3 }), (db) => f.onLandLost(db, t, a.house_id),
+      (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall' }, t, { level: 1 }), (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall_city' }, t, { level: 3 }), (db) => f.onLandLost(db, t, a.house_id), (db) => f.onLandBought(db, a.house_id, t, 'castle'), (db) => f.onBuildingNamed(db, smithy, t, 'Искра'),
       (db) => f.onLandRenamed(db, a.house_id, { ...t, kind: 'county' }, 'Омут'),
       async (db) => {
         await db.query('DELETE FROM titles');

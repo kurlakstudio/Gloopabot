@@ -20,6 +20,7 @@ const { LOOT_SHARE, OUTLAW_DAYS, FLEE_PROTECTION_SECONDS } = require('../sim/pvp
 const { INTRUDERS } = require('../constants/intruders');
 const { QUARTERS } = require('../constants/settlement');
 const { SCIENCE } = require('../constants/science');
+const { BUYOUT } = require('../constants/seats');
 const { WAR } = require('../constants/war');
 const { ROADS } = require('../constants/roads');
 const { OVERLOAD, RECIPES } = require('../constants/recipes');
@@ -95,7 +96,9 @@ const SECTIONS = Object.freeze({
     load: TM.hamster.maxLoad, drop: pct(TM.hamster.dropChance), junk: pct(TM.fisher.junkChance), river: pct(TM.fisher.riverChance),
     riverF: TM.fisher.riverFatigue, stump: pct(TM.brawler.stumpChance), tRadius: TM.tourist.radius, lost: pct(TM.tourist.lostChance),
     lostF: TM.tourist.lostFatigue, souvenir: pct(TM.tourist.souvenirChance), boom: pct(TM.inventor.boomChance), boomF: TM.inventor.boomFatigue,
-    courage: TM.coward.courageMinutes, sing: TM.minstrel.singerHours, target: TM.minstrel.targetHours, seek: TM.minstrel.seekRadius
+    courage: TM.coward.courageMinutes, sing: TM.minstrel.singerHours, target: TM.minstrel.targetHours, seek: TM.minstrel.seekRadius,
+    mRadius: TM.rambler.seekRadius, snack: TM.rambler.snackMinutes, visions: pct(TM.rambler.visionChance), stray: pct(TM.rambler.strayChance),
+    strayMin: TM.rambler.strayMin, strayMax: TM.rambler.strayMax
   }),
   // Книги на папирусе (2026-12-13): цена письма и переписки, рецепт папируса — из констант.
   skills: (t) => ({
@@ -105,7 +108,7 @@ const SECTIONS = Object.freeze({
   }),
   world: () => ({}),
   house: () => ({
-    renameSlime: RENAME.slime, renameHouse: RENAME.house,
+    renameSlime: RENAME.slime, renameHouse: RENAME.house, renameBuilding: RENAME.building,
     huts: LAND.hutsPerHouse, hutCost: BUILDINGS.hut.cost.herbs, unclaim: LAND.unclaimAfterDays,
     manorBeds: BUILDINGS.manor.shelter.capacity, manorSlots: BUILDINGS.manor.storage.slots,
     hutDays: LAND.hutDays, quarters: Object.values(QUARTERS.slots).join(' / '), refund: pct(DEMOLISH.refundShare),
@@ -113,6 +116,7 @@ const SECTIONS = Object.freeze({
   }),
   // Постройки: список собирается из BUILDINGS — цена, строитель, содержание, ночлег, склад (GDD §3.9).
   buildings: (t) => ({ list: buildingLines(t), off: offLines(t), roadUpkeep: listOf(t, ROADS.upkeep) }),
+  processing: (t) => ({ list: processingLines(t) }),
   // Добывающие постройки (GDD §3.9.4): цена, запас, качество — из BUILDINGS и EXTRACTION.
   extraction: (t) => {
     const def = Object.values(BUILDINGS).find((d) => d.extract);
@@ -144,7 +148,7 @@ const SECTIONS = Object.freeze({
   realm: (t) => ({
     renameBarony: RENAME.land.barony, renameCounty: RENAME.land.county, renameDuchy: RENAME.land.duchy, renameKingdom: RENAME.land.kingdom,
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
-    holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
+    buyout: BUYOUT.price, buyoutDays: BUYOUT.holdDays, holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
     decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),
@@ -165,7 +169,7 @@ function recipeLines(t) {
 }
 
 /** Все постройки, которые можно заложить, — что делают и чего стоят (числа — из BUILDINGS). */
-function buildingLines(t, only = (def) => !def.yard) { // фермерские — свой раздел
+function buildingLines(t, only = (def) => !def.yard && !def.process) { // фермерские и перерабатывающие — свои разделы
   const out = [];
   for (const [kind, def] of Object.entries(BUILDINGS)) {
     if (def.disabled || def.upgradeOf || def.extract || !only(def)) continue; // добывающие — свой раздел
@@ -175,19 +179,30 @@ function buildingLines(t, only = (def) => !def.yard) { // фермерские �
     if (def.storage) facts.push(t('guide.b_storage', { n: def.storage.slots }));
     out.push(`• <b>${t(`building.${kind}`)}</b> — ${t(`building.desc_${kind}`)}\n   ${facts.join(' · ')}`);
   }
-  const ups = Object.entries(BUILDINGS).filter(([, d]) => d.upgradeOf && !d.disabled)
-    .filter(([, d]) => only(d)).map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
-  if (ups.length) out.push(t('guide.b_upgrades', { list: ups.join('; ') }));
+  // Улучшения усадьбы (GDD §3.9.3a) и ратуши — стройки на клетке самой постройки.
+  for (const [base, key] of [['manor', 'guide.b_seats'], ['town_hall', 'guide.b_upgrades']]) {
+    const ups = Object.entries(BUILDINGS).filter(([, d]) => d.upgradeOf === base && !d.disabled && only(d))
+      .map(([kind, d]) => `${t(`building.${kind}`)}: ${listOf(t, d.cost)} (${t('guide.b_builder', { min: d.builder })})`);
+    if (ups.length) out.push(t(key, { list: ups.join('; ') }));
+  }
   return out.join('\n');
 }
 
 /** Должность каждой постройки: кто, что делает, порог навыка (числа — из JOB_POSTS). */
-function jobLines(t) {
-  return Object.entries(JOB_POSTS).filter(([, p]) => !p.extract && !p.yard).map(([kind, p]) => { // добывающие и фермерские — в своих разделах
+function jobLines(t, only = (kind, p) => !p.extract && !p.yard && !BUILDINGS[kind].process) {
+  return Object.entries(JOB_POSTS).filter(([kind, p]) => only(kind, p)).map(([kind, p]) => { // добывающие, фермерские и перерабатывающие — в своих разделах
     const req = p.skill ? t('job.req_skill', { skill: t(`skill.${p.skill}`), min: p.minPractice }) : t('job.req_none');
     const perk = p.perk ? ` · ${t('job.req_perk', { perk: t(`job.perk_${p.perk}`) })}` : '';
     return `• <b>${t(`building.${kind}`)}</b> — ${t(`job.post_${p.post}`)} (${req}${perk}): ${t(`job.duty_${p.post}`)}`;
   }).join('\n');
+}
+
+/** Перерабатывающие постройки (GDD §3.9.9): работник и что он делает, цена и содержание. */
+function processingLines(t) {
+  return Object.entries(BUILDINGS).filter(([, d]) => d.process && !d.disabled).map(([kind, d]) => [
+    jobLines(t, (k) => k === kind),
+    `   ${t('guide.b_cost', { cost: listOf(t, d.cost), min: d.builder })} · ${t('guide.b_upkeep', { list: listOf(t, d.upkeep) })}`
+  ].join('\n')).join('\n');
 }
 
 /** Добывающие постройки (GDD §3.9.4): ресурс, работник с навыком, где ставится — из BUILDINGS и JOB_POSTS. */
@@ -245,4 +260,4 @@ function guideView(lang) {
   return Object.keys(SECTIONS).map((key) => ({ key, title: t(`guide.title_${key}`), text: t(`guide.text_${key}`, SECTIONS[key](t)) }));
 }
 
-module.exports = { SECTIONS, guideView, recipeLines, buildingLines, jobLines, extractionLines, offLines, beastLines };
+module.exports = { SECTIONS, guideView, recipeLines, buildingLines, processingLines, jobLines, extractionLines, offLines, beastLines };

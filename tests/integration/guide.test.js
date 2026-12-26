@@ -55,12 +55,19 @@ describe('справочник', () => {
     await bot.sendCallback(ctx, 'g:s:buildings');
     const b = ctx.out.edits.at(-1).text;
     for (const [kind, def] of Object.entries(BUILDINGS)) {
-      if (def.upgradeOf || def.extract || def.yard) continue; // добывающие и фермерские — свои разделы
+      if (def.upgradeOf || def.extract || def.yard || (def.process && !def.disabled)) continue; // добывающие, фермерские и перерабатывающие — свои разделы
       expect(b).toContain(translate('ru', `building.${kind}`));
       if (!def.disabled) expect(b).toContain(translate('ru', `building.desc_${kind}`));
     }
     expect(b).toContain('Пока не строятся (перерабатываются; построенные работают): Дом рода, Склад, Таверна, Кожевня');
     expect(b).not.toContain('Улучшения ратуши'); // улучшения тоже на переработке (2026-12-14)
+    expect(b).toContain('Улучшения усадьбы'); // замок, цитадель, дворец (GDD §3.9.3a)
+    await bot.sendCallback(ctx, 'g:s:processing');
+    const pr = ctx.out.edits.at(-1).text;
+    for (const [kind, def] of Object.entries(BUILDINGS)) {
+      if (def.process && !def.disabled) expect(pr).toContain(`<b>${translate('ru', `building.${kind}`)}</b>`);
+      if (def.process) expect(b).not.toContain(translate('ru', `building.desc_${kind}`));
+    }
     // Добывающие постройки (GDD §3.9.4) — свой раздел: каждая с ресурсом и работником; запас и качество — из констант.
     await bot.sendCallback(ctx, 'g:s:extraction');
     const x = ctx.out.edits.at(-1).text;

@@ -286,6 +286,114 @@ describeDb('самоиграйка: характеры второй волны (
     expect(await afk.autoplayThink(await players.getSlime(database, c.id), clock.now())).not.toBe('autoplay:hunt');
   });
 
+  describe('🍄 Грибной плутала (2026-12-26)', () => {
+    const hex = require('../../src/sim/hex');
+    const { TEMPERAMENTS } = require('../../src/constants/autoplay');
+    const R = TEMPERAMENTS.rambler;
+    const cellAt = (c) => world.getCellInfo(database, c.q, c.r);
+    /** Слайм без сытости: слоты свободны. */
+    async function rambler(cell, bag = 0) {
+      const s = await autoSlime(cell, 'rambler');
+      await database.query("UPDATE slimes SET food_slots = '[]', stamina = 40, stamina_at = $2 WHERE id = $1", [s.id, clock.now()]);
+      if (bag) await items.addToInventory(database, s.id, { typeKey: 'mushrooms', quantity: bag, quality: 1 });
+      return { ...(await players.getSlime(database, s.id)), userId: s.userId };
+    }
+    const reload = (s) => players.getSlime(database, s.id);
+    const count = async (s) => (await items.countByType(database, s.id)).mushrooms || 0;
+
+    test('идёт к ближайшим грибам и собирает их', async () => {
+      setup(() => 0.99);
+      const s = await rambler(meadow);
+      expect(await afk.autoplayThink(s, clock.now())).toBe('autoplay:move');
+      const { target } = (await reload(s)).activity;
+      expect((await cellAt(target)).terrain).toBe('grove');
+      expect(hex.distance(target, s)).toBeLessThanOrEqual(R.seekRadius);
+      await run(hex.distance(target, s) * 90 + 60);
+      expect((await journal(s.id, 'gather.success')).some((e) => e.params.resource === 'mushrooms')).toBe(true);
+    });
+
+    test('ест сырым: видения — выносливость в ноль и слот занят; заплутал — уходит не туда в пределах радиуса', async () => {
+      setup(() => 0); // rng занятий 0 — видения; бросок характера 0 — заплутал
+      const s = await rambler(meadow, 3);
+      expect(await afk.autoplayThink(s, clock.now())).toBe('autoplay:eat_raw');
+      const sick = await reload(s);
+      expect(await count(s)).toBe(2);
+      expect(Number(sick.stamina)).toBe(0);
+      expect(sick.food_slots).toEqual([expect.objectContaining({ food: 'mushrooms', poison: 'visions' })]);
+      expect(sick.autoplay_state).toMatchObject({ stray: true });
+      expect(Number((await items.getSkill(database, s.id, 'health')).practice)).toBeGreaterThan(0);
+      expect(await journal(s.id, 'autoplay.visions')).toHaveLength(1);
+      expect(await afk.autoplayThink(sick, clock.now())).toBe('autoplay:move');
+      const lost = await reload(s);
+      const { target, path } = lost.activity;
+      expect(hex.distance(target, s)).toBeGreaterThanOrEqual(R.strayMin);
+      expect(path.length).toBeLessThanOrEqual(R.strayMax);
+      for (const c of path) expect((await cellAt(c)).is_starter_zone).toBe(true); // новичка из стартовой зоны не уводит
+      expect(await journal(s.id, 'autoplay.strayed')).toEqual([{ params: { q: target.q, r: target.r } }]);
+      expect(lost.autoplay_state.stray).toBeUndefined(); // одни видения — один раз
+      expect(await outboxOf(s.userId)).toHaveLength(0);
+      // Пока видения держатся — больше не ест и не плутает.
+      await database.query('UPDATE slimes SET activity = NULL, activity_event_id = NULL WHERE id = $1', [s.id]);
+      clock.advance(40 * 60000);
+      expect(await afk.autoplayThink(await reload(s), clock.now())).not.toBe('autoplay:eat_raw');
+      expect(await journal(s.id, 'autoplay.strayed')).toHaveLength(1);
+    });
+
+    test('обошлось без видений: слот свободен, выносливость прежняя, плутать не идёт', async () => {
+      const { activity } = setup(() => 0);
+      const calm = createActivityService({ database, clock, rngFor: () => ({ next: () => 0.99 }) });
+      const s = await rambler(meadow, 2);
+      const item = (await items.listInventory(database, s.id)).find((i) => i.type_key === 'mushrooms');
+      expect(await calm.eatRaw(s.id, item.id)).toEqual({ visions: false });
+      const after = await reload(s);
+      expect(after.food_slots).toEqual([]);
+      expect(Number(after.stamina)).toBe(40);
+      expect(await journal(s.id, 'autoplay.raw')).toHaveLength(1);
+      // Игрок сырым не кормит: ни обычной едой, ни вне самоиграйки.
+      await expect(activity.eat(s.id, item.id)).rejects.toMatchObject({ code: 'not_food' });
+      await database.query('UPDATE slimes SET autoplay_since = NULL WHERE id = $1', [s.id]);
+      await expect(calm.eatRaw(s.id, item.id)).rejects.toMatchObject({ code: 'busy' });
+      expect(await count(s)).toBe(1);
+    });
+
+    test('чужая закрытая земля вокруг: не плутает и за грибами туда не идёт', async () => {
+      setup(() => 0);
+      const s = await rambler(meadow, 1);
+      const other = await autoSlime(meadow, 'glutton');
+      const { rows: before } = await database.query('SELECT id, owner_house_id, access FROM territories');
+      try {
+        await database.query("UPDATE territories SET owner_house_id = $1, access = 'closed'", [other.house_id]);
+        await afk.autoplayThink(s, clock.now());
+        expect((await reload(s)).autoplay_state.stray).toBe(true);
+        await afk.autoplayThink(await reload(s), clock.now());
+        expect(await journal(s.id, 'autoplay.strayed')).toHaveLength(0);
+        expect((await reload(s)).activity).toBeNull();
+      } finally {
+        for (const t of before) await database.query('UPDATE territories SET owner_house_id = $2, access = $3 WHERE id = $1', [t.id, t.owner_house_id, t.access]);
+      }
+    });
+
+    test('«Стоять здесь»: сырое не ест и не плутает; ручное действие на пути «не туда» возвращает слайма', async () => {
+      const { manualTakeover } = require('../../src/handlers/manual-takeover');
+      const { createCtx } = require('../utils/fake-bot');
+      const { movement } = setup(() => 0);
+      const back = (await database.query("SELECT q, r FROM cells WHERE terrain = 'meadow' AND abs(q - $1) + abs(r - $2) = 1 LIMIT 1", [meadow.q, meadow.r])).rows[0];
+      const h = await rambler(meadow, 2);
+      await database.query('UPDATE slimes SET hold = true WHERE id = $1', [h.id]);
+      expect(await afk.autoplayThink(await reload(h), clock.now())).toBe('hold:wait');
+      expect(await count(h)).toBe(2);
+
+      const s = await rambler(meadow, 2);
+      await afk.autoplayThink(s, clock.now());
+      await afk.autoplayThink(await reload(s), clock.now());
+      expect((await reload(s)).activity.type).toBe('move');
+      await manualTakeover({ database, afk })({ ...createCtx(s.userId), callbackQuery: { data: 's:mv:0' } }, async () => { await movement.startMove(s.id, back); });
+      const mine = await reload(s);
+      expect(mine.autoplay_since).toBeNull();
+      expect(mine.activity.target).toMatchObject(back); // идёт туда, куда послал игрок
+    });
+  });
+
   test('🗞 Весточка: о самом ярком провале — одна за сутки, сколько бы кругов ни прошло', async () => {
     setup(() => 0, new Date().toISOString());
     const s = await autoSlime(meadow, 'sleepy');

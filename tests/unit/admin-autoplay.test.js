@@ -89,7 +89,7 @@ describe('adminAutoplayService: /admin_news', () => {
     expect(parseNewsKind('sang_stump')).toBe('sang_stump');
     expect(parseNewsKind('fled 2')).toBeNull();
     expect(parseNewsKind('xyz')).toBeNull();
-    expect(NEWS_KINDS).toHaveLength(13);
+    expect(NEWS_KINDS).toHaveLength(15); // +2: видения и «заплутал» Грибного плуталы (2026-12-26)
   });
 
   test('каждый провал: текст Весточки с шуткой, без пустых подстановок; в базу не пишет', async () => {

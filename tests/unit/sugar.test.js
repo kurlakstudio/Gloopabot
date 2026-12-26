@@ -30,6 +30,7 @@ describe('сахар', () => {
 
   test('указ «Еда» — только блюда: прежние остались, сахара нет', () => {
     expect([...decreeService.COOKING].sort()).toEqual(['baked_mushrooms', 'berry_mix', 'flatbread', 'fried_fish']);
-    expect(autoplay.COOKING).toEqual(expect.arrayContaining(['fried_meat', 'bread', 'berry_pie']));
+    // Блюда трактира (GDD §3.9.9) — только на его клетке: самоиграйка и указ их не берут.
+    expect([...autoplay.COOKING].sort()).toEqual(['baked_mushrooms', 'berry_mix', 'flatbread', 'fried_fish', 'fried_meat']);
   });
 });

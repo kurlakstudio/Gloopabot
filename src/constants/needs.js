@@ -60,6 +60,9 @@ const FOOD_POISON = Object.freeze({
     stew: { key: 'visions', icon: '😵‍💫', staminaZero: true },
     meat_pie: { key: 'indigestion', icon: '🪨', slow: 0.2 },
     berry_pie: { key: 'diarrhea', icon: '🚽', fatigue: 20 },
+    vital_juice: { key: 'diarrhea', icon: '🚽', fatigue: 20 },
+    primitive_beer: { key: 'visions', icon: '😵‍💫', staminaZero: true },
+    herbal_tea: { key: 'sour_belly', icon: '😖', hpRegen: 0.5 },
     seaweed: { key: 'vomit', icon: '🤮', hp: -15, always: true },      // хлам: отравление наверняка
     rusty_can: { key: 'indigestion', icon: '🪨', slow: 0.2, always: true }
   }

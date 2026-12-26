@@ -62,6 +62,7 @@ const demolishService = require('../services/demolishService');
 const gearService = require('../services/gearService');
 const husbandry = require('../services/husbandryService');
 const renames = require('../services/renameService');
+const seatService = require('../services/seatService');
 const { peaceAt } = require('../services/realmPeace');
 const { RENAME } = require('../constants/renames');
 const { FIGHT_ACTIONS } = require('../views/workView');
@@ -96,7 +97,7 @@ const FEATURE_OF = Object.freeze({
   auction_bid: 'auction', auction_cancel: 'auction', auction_list: 'auction',
   trade_open: 'trade', trade_open_remote: 'trade', trade_put: 'trade', trade_put_inspiration: 'trade', trade_put_coins: 'trade', trade_take_back: 'trade', trade_confirm: 'trade', trade_cancel: 'trade',
   quest_take: 'quest_board', quest_hand_in: 'quests', quest_cancel: 'quest_board', quest_pickup: 'quest_board', quest_post: 'quest_board', quest_fee: 'quest_board',
-  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_break: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm', land_rename: 'realm',
+  realm_propose: 'realm', realm_respond: 'realm', realm_leave: 'realm', realm_break: 'realm', realm_release: 'realm', realm_tax: 'realm', realm_name: 'realm', land_rename: 'realm', land_buy: 'realm', seat_upgrade: 'land',
   war_declare: 'siege', war_call: 'siege', war_peace: 'siege', siege: 'siege',
   party_invite: 'party', party_respond: 'party', party_guard: 'party', party_leave: 'party', party_attack: 'party',
   pvp_attack: 'pvp', pvp_turn: 'pvp', banditry: 'pvp',
@@ -380,7 +381,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
     yard_op: (slime, body) => activity.startFarm(slime.id, id(body.id, 'id'), str(body.op, 'op')),
     yard_animal: (slime, body) => database.transaction(async (db) => ({ animal: await husbandry.setAnimal(db, slime, id(body.id, 'id'), str(body.animal, 'animal'), new Date()) })),
     yard_keep: (slime, body) => database.transaction(async (db) => ({ keep: await husbandry.setKeep(db, slime, id(body.id, 'id'), int(body.keep, 'keep')) })),
-    building_name: (slime, body) => database.transaction(async (db) => ({ name: await houseService.renameBuilding(db, slime, id(body.id, 'id'), typeof body.name === 'string' ? body.name : null) })),
+    building_name: (slime, body) => database.transaction((db) => houseService.renameBuilding(db, slime, id(body.id, 'id'), typeof body.name === 'string' ? body.name : null)),
     rent: (slime, body) => database.transaction(async (db) => ({ until: (await houseService.rentRoom(db, slime, id(body.id, 'id'), new Date())).toISOString() })),
     room_price: (slime, body) => {
       const coin = str(body.coin, 'coin');
@@ -528,6 +529,9 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       if (!RENAME.land[kind]) throw new ActionError('bad_request', { param: 'kind' }, 400);
       return renaming((db) => renames.renameLand(db, slime.house_id, kind, id(body.id, 'id'), body.newName));
     },
+    // Замок, цитадель, дворец и выкуп ничьей земли (GDD §3.9.3a).
+    seat_upgrade: (slime, body) => database.transaction(async (db) => ({ id: Number((await seatService.startUpgrade(db, slime, id(body.id, 'id'))).id) })),
+    land_buy: (slime, body) => database.transaction((db) => seatService.buyLand(db, slime.house_id, id(body.id, 'id'), new Date())),
     war_declare: async (slime, body) => {
       if (!(await realmRepo.hasRealm(database, slime.house_id))) throw new ActionError('no_realm', {}, 409, 'realm.error_no_realm');
       return database.transaction(async (db) => ({ id: Number((await warService.declare(db, slime.house_id, { casus: str(body.casus, 'casus'), defenderId: id(body.defenderId, 'defenderId'), territoryId: id(body.territoryId, 'territoryId') }, new Date())).id) }));
@@ -735,6 +739,7 @@ function createActions({ database, activity, movement, afk, inspiration = null, 
       if (err instanceof warService.WarError) throw new ActionError(err.code, err.details, 409, `war.error_${err.code}`);
       if (err instanceof partyService.PartyError) throw new ActionError(err.code, { max: PARTY_MAX }, 409, `party.error_${err.code}`);
       if (err instanceof PvpError) throw new ActionError(err.code, err.params || {}, 409, `pvp.error_${err.code}`);
+      if (err instanceof seatService.SeatError) throw new ActionError(err.code, err.details, 409, `seat.error_${err.code}`);
       if (err instanceof demolishService.DemolishError) throw new ActionError(err.code, err.details, 409, `demolish.error_${err.code}`);
       if (err instanceof CombatError) throw new ActionError(err.code, {}, 409, `fight.error_${err.code}`);
       throw err;

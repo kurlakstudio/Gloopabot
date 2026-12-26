@@ -133,7 +133,8 @@ function registerLifeHandlers(bot, { database, activity, movement, combat, showS
     let res = null;
     const ok = await run(ctx, async () => { res = await activity.eat(slime.id, ctx.match[1]); }, 'inventory.eaten', () => (res?.poison
       ? { text: ctx.t('inventory.poisoned', { name: slime.name, poison: ctx.t(`poison.${res.poison}`), effect: poisonEffect(ctx.t, res.poison) }), show_alert: true }
-      : null));
+      : res?.temperament ? { text: ctx.t('inventory.eaten_temperament', { name: slime.name, t: ctx.t(`temperament.${res.temperament}`) }), show_alert: true }
+      : res?.restored ? { text: ctx.t(`inventory.eaten_${res.restored}`) } : null));
     if (ok) await showSection(ctx, 'items', { edit: true });
   }));
 

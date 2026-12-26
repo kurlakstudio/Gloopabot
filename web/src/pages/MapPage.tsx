@@ -80,7 +80,7 @@ export function MapPage({ inWindow = false }: { inWindow?: boolean } = {}) {
     <>
       <p>{t('slime.address', { region: pick(lang, cell.region), district: pick(lang, cell.district), territory: pick(lang, cell.territory) })}</p>
       <p>{t('slime.terrain', { terrain: t(`terrain.${cell.terrain}`), x: cell.xy.x, y: cell.xy.y })} · {ownerLine()}</p>
-      {cell.buildings.length > 0 && <p>{t('slimes.buildings_here', { list: cell.buildings.map((b) => `${t(`building.${b.kind}`)}${b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} (${b.own ? t('slimes.house_own') : '…'})`).join(', ') })}</p>}
+      {cell.buildings.length > 0 && <p>{t('slimes.buildings_here', { list: cell.buildings.map((b) => `${t(`building.${b.look ?? b.kind}`)}${b.status === 'site' ? ` ${t('slimes.building_site')}` : ''} (${b.own ? t('slimes.house_own') : '…'})`).join(', ') })}</p>}
       <p className="muted">{t('world.season_line', { season: t(`season.${m.climate!.season}`), day: m.climate!.day, weather: t(`weather.${m.climate!.weather}`) })}</p>
       <p>{m.nearby!.length ? t('slime.nearby', { list: m.nearby!.map((s) => RELATION_DOT[s.relation] + ' ' + t('slime.nearby_item', { name: s.name, house: s.houseName || t('common.house_nameless') })).join(', ') }) : t('slime.nearby_none')}</p>
       {m.overload && <p className="err">{t('web.map_overload')}</p>}

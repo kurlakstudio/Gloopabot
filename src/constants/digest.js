@@ -67,6 +67,8 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'autoplay.snore': 72,
   'autoplay.stump': 71,
   'autoplay.fled': 70,
+  'autoplay.strayed': 70,
+  'autoplay.visions': 69,
   'autoplay.boom': 69,
   'autoplay.river': 68,
   'autoplay.sang': 67,
@@ -76,6 +78,7 @@ const HIGHLIGHT_WEIGHT = Object.freeze({
   'autoplay.souvenir': 48,
   'autoplay.invent': 47,
   'autoplay.sang_stump': 46,
+  'autoplay.raw': 20,
   'autoplay.work': 45,
   'autoplay.wander': 6,
   'item.dropped': 5

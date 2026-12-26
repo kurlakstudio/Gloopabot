@@ -21,6 +21,7 @@ const { KNOWLEDGE, SCIENCE } = require('../constants/science');
 const { COMBAT } = require('../constants/monsters');
 const { peaceAt } = require('../services/realmPeace');
 const renames = require('../services/renameService');
+const seatService = require('../services/seatService');
 const { resolveSlime, unlockedFor, tutorialOf, slimeCore, freeForWork } = require('./common');
 
 const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
@@ -35,7 +36,15 @@ async function houseOf(db, id) {
 
 // ── Страна (GDD §3.8.3–3.8.4) ──────────────────────────────────────────────────
 
-async function realmOf(db, houseId) {
+/** «Выкуп земель» (GDD §3.9.3a) для сайта; null — нет ни титула, ни замка. */
+function buyoutView(b) {
+  return b && {
+    ...b, nextAt: iso(b.nextAt),
+    lands: b.lands.map((x) => ({ id: Number(x.id), name: named(x.name_ru, x.name_en), district: named(x.district_ru, x.district_en) }))
+  };
+}
+
+async function realmOf(db, houseId, now = new Date()) {
   const h = await realm.getHouse(db, houseId);
   const hasRealm = await realm.hasRealm(db, houseId);
   const chain = await realm.liegeChain(db, houseId);
@@ -51,7 +60,7 @@ async function realmOf(db, houseId) {
     top: chain.length ? await houseOf(db, chain[chain.length - 1].id) : null,
     pending, nameRules: await renames.rules(db, houseId, 0)
   };
-  if (!hasRealm) return { ...out, titles: [], vassals: [], allies: [], taxRates: [] };
+  if (!hasRealm) return { ...out, titles: [], vassals: [], allies: [], taxRates: [], buyout: null };
   // Титулы от старшего, с ценой нового имени владения (GDD §4.2).
   const titles = (await renames.lands(db, houseId)).map((u) => ({ kind: u.kind, id: u.id, name: named(u.name_ru, u.name_en), price: u.price }));
   const vassals = [];
@@ -60,7 +69,7 @@ async function realmOf(db, houseId) {
   }
   const allies = (await politics.alliancesOf(db, houseId)).map((a) => ({ id: a.id, name: a.name, endingAt: iso(a.endingAt) }));
   const max = (await knowledgeService.has(db, houseId, 'tax_law')) ? SCIENCE.effects.taxMax.tax_law : SCIENCE.effects.taxMax.base;
-  return { ...out, titles, vassals, allies, taxRates: TAX.rates.filter((r) => r <= max) };
+  return { ...out, titles, vassals, allies, taxRates: TAX.rates.filter((r) => r <= max), buyout: buyoutView(await seatService.buyoutOf(db, houseId, now)) };
 }
 
 // ── Наука (слой 9c) ───────────────────────────────────────────────────────────
@@ -158,6 +167,8 @@ function realmActions(slime, m, unlocked) {
     else {
       if (r.ruler) { a.push({ name: 'realm_name' }); a.push({ name: 'realm_propose', kind: 'oath' }); }
       for (const u of r.titles || []) a.push({ name: 'land_rename', kind: u.kind, id: u.id, price: u.price });
+      const b = r.buyout;
+      if (b?.active && !b.nextAt && b.have >= b.price) for (const x of b.lands) a.push({ name: 'land_buy', id: x.id });
       if (r.hasTitle) a.push({ name: 'realm_propose', kind: 'invite' });
       a.push({ name: 'realm_propose', kind: 'alliance' });
       for (const x of r.allies || []) if (!x.endingAt) a.push({ name: 'realm_break', houseId: x.id, houseName: x.name });
@@ -194,7 +205,7 @@ async function realmModel(db, slime, { now = new Date(), unlocked = () => true, 
   if (!['realm', 'siege', 'party', 'pvp'].some(unlocked)) {
     return { now: now.toISOString(), locked: tutorialOf(user) || { step: 'digest', n: 8, total: 8 }, slime: slimeCore(slime, now) };
   }
-  const realmView = unlocked('realm') ? await realmOf(db, slime.house_id) : null;
+  const realmView = unlocked('realm') ? await realmOf(db, slime.house_id, now) : null;
   const m = {
     now: now.toISOString(), locked: null, slime: slimeCore(slime, now), free: freeForWork(slime),
     house: await houseOf(db, slime.house_id),

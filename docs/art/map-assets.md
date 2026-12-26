@@ -204,6 +204,9 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `field_mouse` | Полевая мышь | поле | a stocky sandy-brown field mouse reared up on hind legs, huge round ears, sharp front teeth, gripping a wheat ear like a spear |
 | `soot_imp` | Копотник | загрязнение возле плавильни (GDD §3.9.9) | a small round imp made of billowing dark soot and smoke, glowing orange ember eyes and a wide mischievous toothy grin, stubby clawed arms, little curled smoke horns, a few glowing embers in its body |
 | `mudling` | Грязевик | загрязнение возле гончарной (GDD §3.9.9) | a squat blob-like creature of wet brown mud, dripping sides, two pale pebble eyes under a heavy angry mud brow, a wide gap-toothed mouth, thick stubby mud arms, a broken terracotta pot stuck on its head like a helmet, a few grass blades and pebbles in its body |
+| `disfigured_flaxling` | Обезображенный льняник | загрязнение возле ткацкой (GDD §3.9.9) | a small hunched creature made of tangled torn flax stalks and frayed linen threads, lopsided body bound with crooked knots, one big glowing pale-green eye and one tiny one, a crooked stitched mouth, long uneven stringy arms, a few wilted blue flax flowers sprouting from its head, a broken wooden weaving shuttle stuck in its side |
+| `bitter_reedling` | Горький тростинщик | загрязнение возле сахароварни (GDD §3.9.9) | a small grumpy creature made of a bundle of burnt brown-green reed stalks tied with a cord, dripping dark sticky molasses, a sour scrunched-up face with squinting yellow eyes and puckered lips, cattail tufts as messy hair, thin jointed reed arms, a cracked sugar lump stuck to its shoulder |
+| `rancid_brothling` | Прогорклый похлёбыш | загрязнение возле трактира (GDD §3.9.9) | a squat grumpy creature of thick murky green-brown spoiled soup spilling out of a cracked clay cooking pot that it wears as a body, a dented pot lid held as a shield, a ladle in the other blobby hand, bulging mismatched yellow eyes, bubbles, a bay leaf, a boiled carrot and a fish bone sticking out, two tiny flies |
 | `thief_crow` | Ворона-воровка | загрязнение возле монетного двора (GDD §3.9.9) | a plump glossy blue-black thief crow with a sly squinting amber eye and ruffled head feathers, a tiny ragged burglar mask across its eyes, wings half-spread, clutching a shiny copper coin in its big beak, a small bulging cloth sack of copper coins gripped in one foot |
 | `rogue_weed` | Злой сорняк | округа фермы (GDD §3.9.11) | an angry walking weed plant with a thick thorny green stem body, jagged leaf arms like claws, a purple thistle flower as a mohawk, furious yellow eyes, a toothy leafy mouth, root legs |
 | `feral_sheep` | Одичавшая овца | округа пастбища с овцами | a shaggy overgrown sheep with a huge dirty cream tangled fleece full of twigs and burrs, a dark angry face with glaring amber eyes, stomping hooves |
@@ -289,6 +292,9 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | key | Постройка | Сюжет (en) |
 |---|---|---|
 | `manor` | Усадьба | a cozy fortified manor house of stone and timber with a small tower and a banner |
+| `castle` | Замок (GDD §3.9.3a) | a proud count's castle of warm beige stone and timber with red shingled roofs: a tall central keep with an arched wooden double gate, two round corner towers with conical roofs, a crenellated curtain wall, green banners with a slime face and a small golden crown, drips of green slime on the battlements, warm windows, small bushes |
+| `citadel` | Цитадель (GDD §3.9.3a) | a duke's mighty citadel of grey-beige stone in two tiers: thick bastion walls with copper-plated battlements, a heavy gatehouse with a raised copper portcullis, a broad square donjon and four squat round towers with dark teal-green copper roofs, long green banners with a slime face and a crown, thick drips of slime, two braziers at the gate; heavier than a castle |
+| `royal_palace` | Королевский дворец (GDD §3.9.3a) | a king's royal palace: cream stone walls, a central hall with a big translucent green slime-shaped dome wearing a golden crown, slender side towers with royal purple roofs and golden spires, glazed ceramic tiles, a wide staircase to a golden door, stained-glass windows, purple and green banners, trimmed bushes and a tiny fountain |
 | `house_home` | Дом рода | a round cottage with a thatched roof, round door and a little garden |
 | `hut` | Шалаш | a small humble hut shelter made of bundled dry grass and reeds, a rounded sheaf-like thatched lean-to with a low open entrance, big enough for two small slimes, with a small woven basket cache beside it |
 | `storage` | Склад рода | a sturdy timber barn-warehouse with crates and barrels by the door |
@@ -321,6 +327,8 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `hunting_lodge` | Охотничий домик | a small timber hunting lodge with wooden antlers over the door, a lookout ladder and a drying rack with hides |
 | `smelter` | Плавильня (GDD §3.9.9) | a small copper smelter: a stout round stone-and-clay furnace with a glowing orange mouth and a tall sooty chimney puffing a small dark smoke cloud, an open timber shed roof beside it, a heap of green-orange copper ore, a stack of split logs and a neat pile of shiny copper ingots; scorched bare ground |
 | `potter_workshop` | Гончарная (GDD §3.9.9) | a small potter's workshop: a cosy clay-plastered hut with a wide thatched roof and an open front, a big potter's wheel with a half-made pot, a low beehive-shaped clay kiln, shelves with terracotta and blue-glazed pots, a heap of wet clay, a small stack of split logs, muddy puddles |
+| `sugar_house` | Сахароварня (GDD §3.9.9) | a cosy open-front sugar boiling house with a wide reed-thatched roof and a brick chimney with sweet steam, a big copper cauldron of bubbling golden syrup over a stone hearth, a little green slime in a cook's cap stirring it with a paddle, bundles of cut reeds, split logs, clay cone moulds and white sugar loaves on a shelf |
+| `eatery` | Трактир (GDD §3.9.9) | a cosy open-front slime eatery with a warm red-brown shingled roof and a stone chimney with steam, a brick oven with glowing fire and a loaf inside, a wooden counter with a pot of soup, a pie, clay jugs of red berry juice and foamy clay mugs of beer, a little green slime in an apron holding a ladle, one small round table with stools, a hanging blank wooden sign shaped like a pot |
 
 Добывающие постройки (GDD §3.9.4) и их стройки сгенерированы 2026-12-14 в ChatGPT по этим промптам; в начало
 промпта добавлено «Generate an image with a real transparent background (PNG alpha, not a drawn checkerboard)» —
@@ -344,7 +352,7 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 
 `ruined` и `cancelled` не рисуются.
 
-### Руины — `buildings/ruins/<key>.png` (33)
+### Руины — `buildings/ruins/<key>.png` (38)
 
 Заброшенная постройка (`abandoned`, данж §3.9.5) рисуется руинами **своего** здания: у каждого вида из
 `BUILDINGS` своя картинка, у ратуши — по размеру (`town_hall`, `town_hall_town/city/capital`). Нет файла —
@@ -383,6 +391,8 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 | `town_hall` | a modest timber village hall under construction: timber frame with an unfinished bell turret without the bell, scaffolding, piles of logs, stone blocks and a small open chest of copper coins |
 | `smelter` | a small copper smelter under construction: a half-built round stone-and-clay furnace without a chimney, wooden scaffolding, a bare timber shed frame, piles of stone blocks, clay bricks and logs |
 | `potter_workshop` | a small potter's workshop under construction: half-plastered walls over a bare timber frame, only the first bundles of thatch on the roof, an unfinished kiln, a potter's wheel without a pot, piles of clay, logs and stones |
+| `sugar_house` | the same sugar boiling house under construction: bare timber frame, half-built stone hearth without fire, an empty copper cauldron on the ground, only the first bundles of thatch on the roof, scaffolding, piles of clay, logs, stones and reeds |
+| `eatery` | the same eatery under construction: bare timber frame, only a few shingles on the roof, half-built brick oven without fire, unfinished counter, scaffolding, piles of logs, stones and clay |
 | `hut` | a small grass hut under construction: a dome frame of bent sticks with only a few bundles of dry grass tied on, loose piles of cut grass and green herbs nearby, an empty woven basket |
 | `forestry` | a small log forester's lodge at the edge of a grove under construction: bare timber frame, scaffolding, piles of logs and stones |
 | `quarry` | a small open stone quarry cut into a hillside under construction: bare timber frame, scaffolding, piles of logs and stones |
@@ -436,7 +446,7 @@ belong to a village of cute slimes…» + сюжет + ОБЪЕКТ.
 
 Картинка перерисовывается при смене погоды (сезон и погода — в подписи сцены для кеша `file_id`).
 
-## 8б. Реквизит летописи — `src/images/feed/` (23)
+## 8б. Реквизит летописи — `src/images/feed/` (26)
 
 Сцены летописи (GDD §8.2.3) собирает `src/services/feedScenes.js` из слаймов, построек, зверей и значков сайта; этих
 вещей там не было. Два листа 4×3 одним чатом, образец стиля — значки сайта; вырезаны по непрозрачному, до 384 px.
@@ -445,7 +455,7 @@ reference…, strict grid of 4 columns and 3 rows, generous equal empty spacing,
 
 | Файлы | Сюжет (en) |
 |---|---|
-| `item_stone_axe`, `item_stone_pick`, `item_club`, `item_reed_hat`, `item_hide_armor`, `item_chitin_shoes`, `item_copper_pick`, `item_copper_axe`, `item_copper_sword`, `item_linen_shirt` | изделия: stone axe / stone pickaxe / knobbly wooden club / wide hat woven from reeds / leather hide vest / shoes of dark glossy beetle shell / copper pickaxe / copper axe / copper short sword / cream linen shirt |
+| `item_stone_axe`, `item_stone_pick`, `item_club`, `item_reed_hat`, `item_hide_armor`, `item_chitin_shoes`, `item_copper_pick`, `item_copper_axe`, `item_copper_sword`, `item_linen_shirt`, `item_linen_kerchief`, `item_linen_mittens`, `item_linen_cloak` | изделия: stone axe / stone pickaxe / knobbly wooden club / wide hat woven from reeds / leather hide vest / shoes of dark glossy beetle shell / copper pickaxe / copper axe / copper short sword / cream linen shirt / cream linen headscarf tied with a knot / pair of cream linen mittens with leather cross-stitches / cream linen hooded cloak with a wooden clasp (последние три — отдельный лист 3×1, образец — рубаха) |
 | `wreath`, `catapult` | golden laurel wreath; wooden catapult |
 | `crown_county`, `crown_duchy`, `crown_kingdom` | simple small golden coronet; richer duke's coronet with leaves and red gems; grand king's crown with red velvet |
 | `dove`, `swords`, `flame`, `contract` | white dove with an olive branch; two crossed steel swords; campfire flame only; parchment contract with a red wax seal |

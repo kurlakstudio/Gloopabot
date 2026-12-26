@@ -69,7 +69,7 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     if (!here.length) lines.push(ctx.t('land.no_buildings'));
     const kb = new InlineKeyboard();
     for (const b of here) {
-      const kind = ctx.t(`building.${b.kind}`);
+      const kind = ctx.t(`building.${buildingSim.shownKind(b)}`);
       // Чей это (шалаши в стартовой зоне стоят у разных родов рядом — баг 2026-12-11).
       const whoseText = await whose(database, ctx, b, slime.house_id);
       const whoseBtn = await whose(database, ctx, b, slime.house_id, { html: false });
@@ -107,7 +107,11 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       if (mine) {
         // Клетка своей ратуши — постройка в квартал города; иначе — на свободную клетку.
         if (cell.is_town) kb.text(ctx.t('land.btn_new_quarter'), 'l:nk').row();
-        else if (!occupied) kb.text(ctx.t('land.btn_new_building'), 'l:nk').row();
+        else if (!occupied) {
+          // Захваченная или выкупленная земля ещё без усадьбы (GDD §3.8.5, §3.9.3a) — её и ставят первой.
+          if (!buildings.some((b) => b.kind === 'manor')) kb.text(ctx.t('land.btn_new_manor'), 'l:new:manor').row();
+          kb.text(ctx.t('land.btn_new_building'), 'l:nk').row();
+        }
         kb.text(ctx.t('land.btn_access'), 'l:acc').row();
         // Доходы без склада рода копятся в запасе рода (со складом — на складе).
         const coins = (await inspirationRepo.listStock(database, slime.house_id)).filter((x) => x.type_key.startsWith('coin_'));

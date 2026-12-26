@@ -6,6 +6,7 @@
 //   текстом); rl:leave → rl:leaveok — рыцарь уходит из страны; rl:rel:<houseId> — отпустить рыцаря;
 //   rl:y:<id> / rl:n:<id> — принять / отклонить предложение; rl:tx:<vassalHouseId> —
 //   следующая ставка налога вассалу; rl:sc — наука страны; rl:rn — название страны (правитель);
+//   rl:by:<страница> — выкуп ничьих земель, rl:bq:<id> — спросить, rl:bk:<id> — купить (GDD §3.9.3a);
 //   rl:nl:<страница> — названия владений, rl:nm:<титул>:<id> — переименовать владение (текстом, за монеты).
 
 const { InlineKeyboard } = require('grammy');
@@ -27,6 +28,8 @@ const politics = require('../services/politicsService');
 const { registerPoliticsHandlers } = require('./politics-handlers');
 
 const renames = require('../services/renameService');
+const seats = require('../services/seatService');
+const { leftText } = require('./afk-view');
 const { priceLine, paidLine, renameFailed } = require('./rename-view');
 
 const LANDS_PAGE = 8;
@@ -136,6 +139,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     }
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_country_name'), 'rl:rn').row();
     if (all.length) kb.text(ctx.t('rename.btn_lands'), 'rl:nl:0').row();
+    if (await seats.buyoutOf(database, house.id)) kb.text(ctx.t('seat.btn_buyout'), 'rl:by:0').row();
     if (!h.liege_house_id) kb.text(ctx.t('realm.btn_oath'), 'rl:oath');
     kb.text(ctx.t('realm.btn_invite'), 'rl:inv').row()
       .text(ctx.t('war.btn_open'), 'wr:o').text(ctx.t('science.btn_open'), 'rl:sc').row();
@@ -264,6 +268,62 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     await awaitingLand.delete(ctx.from.id);
     await ctx.reply(ctx.t('rename.land_named', { title: ctx.t(`realm.title_${done.kind}`, { name: escapeHtml(done.name) }) }) + paidLine(ctx, done.price), { parse_mode: 'HTML' });
     return showLands(ctx, 0, { reply: true });
+  });
+
+  // Выкуп ничьих земель держателем замка, цитадели, дворца (GDD §3.9.3a): список → вопрос → покупка.
+  async function showBuyout(ctx, page) {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.reply(ctx.t('start.need_start'));
+    const now = new Date();
+    const b = await seats.buyoutOf(database, house.id, now);
+    if (!b) return show(ctx);
+    const lines = [ctx.t('seat.buyout_title'), '', ctx.t('seat.buyout_rules', { price: b.price, days: b.holdDays }), '', ctx.t('seat.buyout_have', { have: b.have })];
+    lines.push(b.seat ? ctx.t(b.active ? 'seat.buyout_seat' : b.seat.status === 'active' ? 'seat.buyout_no_title' : 'seat.buyout_neglected', { kind: ctx.t(`building.${b.seat.kind}`) }) : ctx.t('seat.buyout_no_seat'));
+    const kb = new InlineKeyboard();
+    if (b.active) {
+      if (b.nextAt) lines.push(ctx.t('seat.buyout_wait', { left: leftText(ctx.t, b.nextAt, now) }));
+      lines.push('', b.lands.length ? ctx.t('seat.buyout_lands', { n: b.lands.length }) : ctx.t('seat.buyout_empty'));
+      const pages = Math.max(1, Math.ceil(b.lands.length / LANDS_PAGE));
+      const at = Math.min(page, pages - 1);
+      for (const x of b.lands.slice(at * LANDS_PAGE, (at + 1) * LANDS_PAGE)) {
+        const label = ctx.t('seat.land_line', { territory: pick(ctx.lang, x.name_ru, x.name_en), district: pick(ctx.lang, x.district_ru, x.district_en) });
+        lines.push(`• ${escapeHtml(label)}`);
+        if (!b.nextAt) kb.text(label, `rl:bq:${x.id}`).row();
+      }
+      if (pages > 1) kb.text('◀️', `rl:by:${(at + pages - 1) % pages}`).text(`${at + 1}/${pages}`, `rl:by:${at}`).text('▶️', `rl:by:${(at + 1) % pages}`).row();
+    }
+    kb.text(ctx.t('common.back'), 'rl:o');
+    return edit(ctx, lines.join('\n'), kb);
+  }
+
+  bot.callbackQuery(/^rl:by:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    return showBuyout(ctx, Number(ctx.match[1]));
+  });
+
+  bot.callbackQuery(/^rl:bq:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.reply(ctx.t('start.need_start'));
+    const b = await seats.buyoutOf(database, house.id);
+    const x = b?.lands.find((l) => Number(l.id) === Number(ctx.match[1]));
+    if (!x || b.nextAt) return showBuyout(ctx, 0);
+    const kb = new InlineKeyboard().text(ctx.t('seat.btn_buy', { n: b.price }), `rl:bk:${x.id}`).text(ctx.t('common.back'), 'rl:by:0');
+    return edit(ctx, ctx.t('seat.buy_confirm', { territory: escapeHtml(pick(ctx.lang, x.name_ru, x.name_en)), n: b.price, have: b.have, days: b.holdDays }), kb);
+  });
+
+  bot.callbackQuery(/^rl:bk:(\d+)$/, async (ctx) => {
+    const house = await players.getHouseByUser(database, ctx.from.id);
+    if (!house) return ctx.answerCallbackQuery(ctx.t('start.need_start'));
+    let done;
+    try {
+      done = await database.transaction((db) => seats.buyLand(db, house.id, Number(ctx.match[1]), new Date()));
+    } catch (err) {
+      if (!(err instanceof seats.SeatError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`seat.error_${err.code}`, { n: err.details.n }), show_alert: true });
+    }
+    await ctx.answerCallbackQuery();
+    return edit(ctx, ctx.t('seat.bought', { territory: escapeHtml(pick(ctx.lang, done.name.ru, done.name.en)), days: done.holdDays }), new InlineKeyboard().text(ctx.t('common.back'), 'rl:o'));
   });
 
   bot.callbackQuery(/^rl:(oath|inv|al)$/, async (ctx) => {

@@ -11,13 +11,13 @@ const bellSim = require('./bell');
 const { RECIPES } = require('../constants/recipes');
 const { FOODS } = require('../constants/items');
 const { FOOD } = require('../constants/needs');
-const { AFK } = require('../constants/afk');
+const { AFK, BAD_FOOD } = require('../constants/afk');
 const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 
 const MINUTE = 60 * 1000;
 
 /** Рецепты еды — готовка (кулинария); сахар — ресурс, не еда (GDD §3.13.4). */
-const COOKING = Object.freeze(Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && FOODS[RECIPES[k].output]));
+const COOKING = Object.freeze(Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && FOODS[RECIPES[k].output] && !RECIPES[k].station));
 
 /** Что «съестное» можно добыть: сама еда (ягоды) и всё, из чего готовят. */
 const FOOD_SOURCES = Object.freeze(new Set([
@@ -200,9 +200,43 @@ function decideCoward(w) {
   return wanderOrWait(w);
 }
 
+/**
+ * Гриб, который Плутала съест сырым сейчас, или null: видений нет, слот еды свободен, прошло snackMinutes с
+ * прошлого. Реакция «Несвежая еда» действует; первым — худший по качеству.
+ */
+function rawMushroom(w) {
+  const { resource } = TEMPERAMENTS.rambler;
+  if (w.nextSnackAt && new Date(w.now) < new Date(w.nextSnackAt)) return null;
+  if (needs.activeSlots(w.foodSlots, w.now).length >= FOOD.slots || needs.poisonedBy(w.foodSlots, resource, w.now)) return null;
+  const minQ = BAD_FOOD.minQuality[w.reactions?.badFood?.action] || 1;
+  return w.inventory.filter((i) => i.type_key === resource && (i.quality ?? 3) >= minQ)
+    .sort((a, b) => (a.quality ?? 3) - (b.quality ?? 3))[0] || null;
+}
+
+/**
+ * «Грибной плутала»: ест грибы сырыми, собирает их и идёт туда, где они есть; от видений может уйти не туда
+ * (w.strayTarget). Шансы видений и «заплутал», цели — в сервисе.
+ */
+function decideRambler(w) {
+  const b = basics(w);
+  if (b.action) return b;
+  if (w.strayTarget) return { action: { type: 'move', to: w.strayTarget }, strayed: true };
+  const raw = rawMushroom(w);
+  if (raw) {
+    const { snackMinutes } = TEMPERAMENTS.rambler;
+    return { action: { type: 'eat_raw', itemId: raw.id }, nextSnackAt: new Date(new Date(w.now).getTime() + snackMinutes * MINUTE) };
+  }
+  const meal = eatIfHungry(b);
+  if (meal) return meal;
+  if (w.gatherHere.includes(TEMPERAMENTS.rambler.resource)) return { action: { type: 'gather', resource: TEMPERAMENTS.rambler.resource } };
+  if (w.mushroomTarget) return { action: { type: 'move', to: w.mushroomTarget } };
+  return wanderOrWait(w);
+}
+
 const DECIDERS = Object.freeze({
   glutton: decideGlutton, sleepy: decideSleepy, hamster: decideHamster, fisher: decideFisher,
-  brawler: decideBrawler, tourist: decideTourist, inventor: decideInventor, minstrel: decideMinstrel, coward: decideCoward
+  brawler: decideBrawler, tourist: decideTourist, inventor: decideInventor, minstrel: decideMinstrel, coward: decideCoward,
+  rambler: decideRambler
 });
 
 /**

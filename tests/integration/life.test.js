@@ -197,6 +197,44 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await expect(activity.eat(slime.id, rest.id)).rejects.toMatchObject({ code: 'same_food' });
   });
 
+  test('живительный сок восполняет всё ❤️, примитивное пиво — всю ⚡, до нового максимума (GDD §3.5.2)', async () => {
+    const slime = await slimeAt(meadowCell);
+    await database.query("UPDATE slimes SET hp = 5, hp_at = $2, stamina = 5, stamina_at = $2, food_slots = '[]' WHERE id = $1", [slime.id, clock.now()]);
+    const drink = async (typeKey) => {
+      await items.addToInventory(database, slime.id, { typeKey, quantity: 1, quality: 3 });
+      return activity.eat(slime.id, (await items.listInventory(database, slime.id)).find((i) => i.type_key === typeKey).id);
+    };
+    expect(await drink('vital_juice')).toEqual({ food: 'vital_juice', restored: 'hp' });
+    let s = await players.getSlime(database, slime.id);
+    expect([Number(s.hp), Number(s.stamina)]).toEqual([120, 5]); // 50 + 70; выносливость не тронута
+    expect(await drink('primitive_beer')).toEqual({ food: 'primitive_beer', restored: 'stamina' });
+    s = await players.getSlime(database, slime.id);
+    expect([Number(s.hp), Number(s.stamina)]).toEqual([120, 120]);
+  });
+
+  test('травяной чай меняет характер на другой, держит слот 2 часа и виден в «Последних делах»; отравился — характер прежний (GDD §3.5.7)', async () => {
+    const slime = await slimeAt(meadowCell);
+    await database.query("UPDATE slimes SET temperament = 'sleepy', food_slots = '[]' WHERE id = $1", [slime.id]);
+    const drink = async (service, quality) => {
+      await items.addToInventory(database, slime.id, { typeKey: 'herbal_tea', quantity: 1, quality });
+      return service.eat(slime.id, (await items.listInventory(database, slime.id)).find((i) => i.type_key === 'herbal_tea').id);
+    };
+    const res = await drink(activity, 3);
+    const s = await players.getSlime(database, slime.id);
+    expect(res).toEqual({ food: 'herbal_tea', temperament: s.temperament });
+    expect(s.temperament).not.toBe('sleepy');
+    expect(s.food_slots.map((x) => x.food)).toEqual(['herbal_tea']);
+    await expect(drink(activity, 3)).rejects.toMatchObject({ code: 'same_food' });
+    const { rows: [j] } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'temperament.changed'", [slime.id]);
+    expect(j.params).toEqual({ from: 'sleepy', to: s.temperament });
+    // ⚪ чай и бросок 0 — отравление.
+    await database.query("UPDATE slimes SET food_slots = '[]' WHERE id = $1", [slime.id]);
+    const unlucky = createActivityService({ database, clock, rngFor: () => ({ next: () => 0, int: () => 0 }) });
+    await database.query("DELETE FROM items WHERE container_type = 'slime' AND container_id = $1", [slime.id]);
+    expect((await drink(unlucky, 1)).poison).toBeTruthy();
+    expect((await players.getSlime(database, slime.id)).temperament).toBe(s.temperament);
+  });
+
   test('еда поднимает только максимум ❤️ — текущее не прыгает, сколько бы слайм ни был здоров (баг 2026-12-16)', async () => {
     for (const idleMin of [0, 10, 600]) {
       const slime = await slimeAt(meadowCell);

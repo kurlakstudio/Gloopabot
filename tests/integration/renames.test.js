@@ -10,6 +10,7 @@ const { registerRealmHandlers } = require('../../src/handlers/realm-handlers');
 const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { realmView } = require('../../src/views/realmView');
 const renames = require('../../src/services/renameService');
+const houseService = require('../../src/services/houseService');
 const treasury = require('../../src/repositories/treasury');
 const players = require('../../src/repositories/players');
 const land = require('../../src/repositories/land');
@@ -96,6 +97,28 @@ describeDb('переименования за монеты (PostgreSQL)', () => 
     const res = await Promise.all(['Разом Один', 'Разом Два'].map((n) => tx((db) => renames.renameSlime(db, p.houseId, p.slimeId, n))));
     expect(res.map((r) => r.price).sort()).toEqual([0, 5]);
     expect(await p.have()).toBe(0);
+  });
+
+  test('постройка: первое название бесплатно, дальше 5; убрать — даром; каждое новое — в летописи с картинкой', async () => {
+    const p = await player(9);
+    const stranger = await player(9);
+    const { rows: [c] } = await database.query('SELECT q, r, territory_id FROM cells WHERE territory_id = $1 LIMIT 1', [district[district.length - 1].id]);
+    const { rows: [b] } = await database.query("INSERT INTO buildings (territory_id, q, r, kind, house_id, status, state) VALUES ($1, $2, $3, 'manor', $4, 'active', '{\"level\":2}') RETURNING *", [c.territory_id, c.q, c.r, p.houseId]);
+    const rename = (name, who = p) => tx((db) => houseService.renameBuilding(db, { house_id: who.houseId }, b.id, name));
+    await expect(rename('<b>')).rejects.toMatchObject({ code: 'bad_name' });
+    await expect(rename('я'.repeat(25))).rejects.toMatchObject({ code: 'bad_name' });
+    await expect(rename('Чужое', stranger)).rejects.toMatchObject({ code: 'no_access' });
+    expect(await rename(' Тихий  Омут ')).toEqual({ name: 'Тихий Омут', price: 0 });
+    expect(await rename('Тихий Омут')).toEqual({ name: 'Тихий Омут', price: 0 });
+    expect(await rename('Громкий Омут')).toEqual({ name: 'Громкий Омут', price: 5 });
+    expect(await p.have()).toBe(4);
+    await expect(rename('Третий')).rejects.toMatchObject({ code: 'no_money', details: { n: 5 } });
+    expect(await rename('')).toEqual({ name: null, price: 0 });
+    expect(await p.have()).toBe(4);
+    const feed = (await database.query("SELECT payload FROM outbox WHERE kind = 'feed' AND payload->>'key' = 'feed.building_named' ORDER BY id")).rows.map((r) => r.payload);
+    expect(feed.map((m) => [m.lang, m.params.name, m.building.kind])).toEqual([['ru', 'Тихий Омут', 'castle'], ['en', 'Тихий Омут', 'castle'], ['ru', 'Громкий Омут', 'castle'], ['en', 'Громкий Омут', 'castle']]);
+    expect(renderFeed(feed[2])).toContain('отныне зовётся <b>«Громкий Омут»</b>');
+    await database.query('DELETE FROM buildings WHERE id = $1', [b.id]);
   });
 
   test('владения: баронство 10, графство 25, герцогство 50, королевство 100; только держатель; имя уникально на своей ступени', async () => {

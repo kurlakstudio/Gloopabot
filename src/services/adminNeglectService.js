@@ -6,7 +6,8 @@
 // Действует только на усадьбу рода вызвавшего; повтор — «уже».
 
 const land = require('../repositories/land');
-const { BUILDINGS, UPKEEP } = require('../constants/buildings');
+const { UPKEEP } = require('../constants/buildings');
+const { maxDurability } = require('../sim/building');
 
 /**
  * @param {'on'|'off'} mode
@@ -22,7 +23,7 @@ async function setNeglect(db, slimeId, mode) {
     [s.house_id]
   );
   if (!b) return { ok: false, reason: 'no_manor' };
-  const max = BUILDINGS.manor.durability;
+  const max = maxDurability(b);
   const durability = mode === 'off' ? max : max - Math.ceil(max * UPKEEP.neglectLoss);
   const status = mode === 'off' ? 'active' : 'neglected';
   const stock = await land.restoreStock(db, b.id);

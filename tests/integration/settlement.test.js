@@ -297,8 +297,13 @@ describeDb('слой 9d-1: поселения (PostgreSQL)', () => {
     await expect(tx((db) => landService.startSite(db, s, 'market'))).rejects.toMatchObject({ code: 'quarter_kind' });
     await expect(tx((db) => landService.startSite(db, s, 'farm'))).rejects.toMatchObject({ code: 'not_in_quarter' });
     await expect(tx((db) => landService.startSite(db, s, 'manor'))).rejects.toMatchObject({ code: 'not_in_quarter' });
-    for (const kind of ['storage', 'tannery', 'weaving', 'quest_board', 'library']) await tx((db) => landService.startSite(db, s, kind));
-    await expect(tx((db) => landService.startSite(db, s, 'tavern'))).rejects.toMatchObject({ code: 'quarters_full', details: { max: 6 } });
+    for (const kind of ['storage', 'tannery', 'tavern', 'quest_board', 'library']) await tx((db) => landService.startSite(db, s, kind));
+    // Ткацкая — перерабатывающая (GDD §3.9.9): не для кварталов. Седьмой вид для квартала — только старый дом рода.
+    await expect(tx((db) => landService.startSite(db, s, 'weaving'))).rejects.toMatchObject({ code: 'not_in_quarter' });
+    delete BUILDINGS.house_home.disabled;
+    try {
+      await expect(tx((db) => landService.startSite(db, s, 'house_home'))).rejects.toMatchObject({ code: 'quarters_full', details: { max: 6 } });
+    } finally { BUILDINGS.house_home.disabled = true; }
 
     // Экраны: «что строим» на клетке ратуши — кварталы; на экране ратуши — список города.
     const bot = createFakeBot();

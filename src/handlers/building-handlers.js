@@ -36,6 +36,11 @@ const { RECIPES } = require('../constants/recipes');
 const { processOf } = require('../sim/processing');
 const husbandry = require('../services/husbandryService');
 const knowledgeService = require('../services/knowledgeService');
+const seatService = require('../services/seatService');
+const renames = require('../services/renameService');
+const { RENAME } = require('../constants/renames');
+const { priceLine, paidLine } = require('./rename-view');
+const treasury = require('../repositories/treasury');
 const settlementService = require('../services/settlementService');
 const { UPGRADE_KIND } = require('../constants/settlement');
 const landService = require('../services/landService');
@@ -114,8 +119,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const lines = [
       ctx.t('house.building_title', { kind: buildingLabel(ctx, b, { own: mine }), ...coords.params(b) }),
       ctx.t('land.owner_of', { whose: await whose(database, ctx, b, slime.house_id) }),
-      ctx.t(`building.desc_${b.kind}`),
-      ctx.t('house.durability', { dur: b.durability ?? def.durability, max: def.durability }),
+      ctx.t(`building.desc_${buildingSim.shownKind(b)}`),
+      ctx.t('house.durability', { dur: b.durability ?? buildingSim.maxDurability(b), max: buildingSim.maxDurability(b) }),
       def.upkeep
         ? ctx.t('house.upkeep', { list: Object.entries(def.upkeep).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ') })
         : ctx.t('house.upkeep_none')
@@ -148,7 +153,11 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     }
     const kb = new InlineKeyboard();
     const active = b.status === 'active';
-    for (const x of products) kb.text(ctx.t('building.btn_product', { item: ctx.t(`item.${RECIPES[x].output}`) }), `h:pr:${b.id}:${x}`).row();
+    // Много рецептов (трактир) — по две кнопки в ряд.
+    products.forEach((x, i) => {
+      kb.text(ctx.t('building.btn_product', { item: ctx.t(`item.${RECIPES[x].output}`) }), `h:pr:${b.id}:${x}`);
+      if (products.length < 4 || i % 2 === 1 || i === products.length - 1) kb.row();
+    });
     if (restore) kb.text(ctx.t(`restore.btn_${restore.phase}`), `h:rs:${b.id}`).row();
 
     if (def.shelter) {
@@ -169,6 +178,19 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         lines.push(ctx.t(home ? 'house.manor_rent_price' : 'house.room_price', { price, coin: ctx.t(`item.${coin}`) }));
         if (here && active && !(home && mine)) kb.text(ctx.t('house.btn_rent', { price, coin: ctx.t(`item.${coin}`) }), `h:rent:${b.id}`).row();
         if (mine) kb.text(ctx.t('house.btn_coin', { coin: ctx.t(`item.${coin}`) }), `h:tc:${b.id}`).text(ctx.t('house.btn_price', { price }), `h:tp:${b.id}`).row();
+      }
+    }
+    // Следующая ступень усадьбы: замок, цитадель, дворец (GDD §3.9.3a).
+    const step = mine && b.kind === 'manor' && b.status !== 'site' ? await seatService.nextStep(database, b) : null;
+    if (step) {
+      const kind = ctx.t(`building.${step.kind}`);
+      if (step.siteId) kb.text(ctx.t('seat.btn_site', { kind }), `l:s:${step.siteId}`).row();
+      else {
+        const cost = Object.entries(step.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+        const why = step.blocked || (here ? null : 'not_here');
+        lines.push('', ctx.t('seat.next', { kind, title: ctx.t(`seat.title_${step.title}`), cost }));
+        if (why) lines.push(`<i>${ctx.t(`seat.error_${why}`, { title: ctx.t(`seat.title_${step.title}`) })}</i>`);
+        else kb.text(ctx.t('seat.btn_upgrade', { kind }), `h:up:${b.id}`).row();
       }
     }
     // Склад рода, шалаша, усадьбы: на месте — взять/положить; издалека — посмотреть (GDD §8.7).
@@ -322,7 +344,8 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     await ctx.answerCallbackQuery();
     await awaitingName.set(ctx.from.id, { id: Number(b.id) });
     const kb = b.name ? new InlineKeyboard().text(ctx.t('house.btn_name_clear'), `h:nmx:${b.id}`) : undefined;
-    return ctx.reply(ctx.t('house.name_prompt', { kind: buildingLabel(ctx, b), max: LAND.nameMax }), { parse_mode: 'HTML', reply_markup: kb });
+    const price = { price: renames.buildingPrice(b), have: await treasury.count(database, slime.house_id, RENAME.coin) };
+    return ctx.reply(`${ctx.t('house.name_prompt', { kind: buildingLabel(ctx, b), max: LAND.nameMax })}\n\n${priceLine(ctx, price)}`, { parse_mode: 'HTML', reply_markup: kb });
   }));
 
   bot.callbackQuery(/^h:nmx:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
@@ -338,16 +361,16 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const slime = await currentSlime(database, ctx.from.id);
     if (!slime || !ctx.message.text.trim()) return next();
     try {
-      const name = await database.transaction((db) => houseService.renameBuilding(db, slime, w.id, ctx.message.text));
+      const { name, price } = await database.transaction((db) => houseService.renameBuilding(db, slime, w.id, ctx.message.text));
       await awaitingName.delete(ctx.from.id);
       const b = await land.getBuilding(database, w.id);
-      return ctx.reply(ctx.t(name ? 'house.name_saved' : 'house.name_cleared', { kind: buildingLabel(ctx, b) }), {
+      return ctx.reply(ctx.t(name ? 'house.name_saved' : 'house.name_cleared', { kind: buildingLabel(ctx, b) }) + paidLine(ctx, price), {
         parse_mode: 'HTML', reply_markup: new InlineKeyboard().text(ctx.t('house.btn_to_building', { kind: buildingLabel(ctx, b, { html: false }) }), `h:bd:${w.id}`)
       });
     } catch (err) {
       if (!(err instanceof houseService.HouseError)) throw err;
       if (err.code !== 'bad_name') await awaitingName.delete(ctx.from.id); // постройки больше нет — ждать нечего
-      return ctx.reply(ctx.t(`house.error_${err.code}`, { max: err.details.max }));
+      return ctx.reply(ctx.t(`house.error_${err.code}`, { max: err.details.max, n: err.details.n }));
     }
   });
 
@@ -402,6 +425,19 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     await ctx.answerCallbackQuery(ctx.t('house.demolished', { kind: ctx.t(`building.${r.kind}`), refund: refundText(ctx, r.refund) }));
     return edit(ctx, ctx.t('house.demolished', { kind: ctx.t(`building.${r.kind}`), refund: refundText(ctx, r.refund) }),
       new InlineKeyboard().text(ctx.t('holdings.btn_open'), 'ho:o'));
+  }));
+
+  // Замок, цитадель, дворец (GDD §3.9.3a): заложить улучшение усадьбы → экран стройки.
+  bot.callbackQuery(/^h:up:(\d+)$/, (ctx) => withSlime(ctx, async (slime) => {
+    const id = Number(ctx.match[1]);
+    try {
+      await database.transaction((db) => seatService.startUpgrade(db, slime, id));
+    } catch (err) {
+      if (!(err instanceof seatService.SeatError)) throw err;
+      return ctx.answerCallbackQuery({ text: ctx.t(`seat.error_${err.code}`, { title: err.details.title ? ctx.t(`seat.title_${err.details.title}`) : undefined }), show_alert: true });
+    }
+    await ctx.answerCallbackQuery(ctx.t('seat.started'));
+    return showBuilding(ctx, slime, id);
   }));
 
   // ── Ратуша (слой 9d): городские дела и улучшение ───────────────────────────

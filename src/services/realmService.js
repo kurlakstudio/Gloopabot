@@ -221,7 +221,7 @@ async function transferTerritory(db, territoryId, houseId, now) {
   await land.setOwner(db, territoryId, houseId, now);
   await db.query(
     // Своё название (GDD §3.9.8) давал прежний владелец — новому оно не достаётся.
-    "UPDATE buildings SET name = CASE WHEN house_id = $2 THEN name END, house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') AND kind <> 'hut'",
+    "UPDATE buildings SET name = CASE WHEN house_id = $2 THEN name END, renames = CASE WHEN house_id = $2 THEN renames ELSE 0 END, house_id = $2 WHERE territory_id = $1 AND status NOT IN ('ruined', 'cancelled') AND kind <> 'hut'",
     [territoryId, houseId]
   );
   // Усадьба и дом рода — бесплатно только своему роду; снявшие место за плату остаются до срока.

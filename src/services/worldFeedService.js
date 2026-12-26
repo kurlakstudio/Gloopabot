@@ -12,6 +12,7 @@ const realm = require('../repositories/realm');
 const { translate } = require('../locales');
 const { escapeHtml } = require('../utils/html');
 const { MILESTONES } = require('../constants/skills');
+const { shownKind } = require('../sim/building');
 const { BUILDINGS } = require('../constants/buildings');
 
 /** Разделы летописи: заголовок и хештег (chronicle.section_<s>, chronicle.tag_<s>). */
@@ -250,6 +251,23 @@ async function onBuilt(db, building, t, { claimed = false, level = null } = {}) 
   return publish(db, { event: 'built', section: 'build', picture, localized: territoryNames(t), place, params: { house: h }, keys: { kind: `building.${building.kind}` } });
 }
 
+/** Род дал своей постройке новое название (GDD §3.9.8): на картинке — сама постройка или её стройка. */
+async function onBuildingNamed(db, building, t, name) {
+  const kind = shownKind(building);
+  return publish(db, {
+    event: 'building_named', section: 'build', picture: { kind, site: building.status === 'site' }, localized: territoryNames(t), place: { territoryId: t.id },
+    params: { house: await house(db, building.house_id), name: escapeHtml(name) }, keys: { kind: `building.${kind}` }
+  });
+}
+
+/** Род выкупил ничью землю (GDD §3.9.3a); seat — его замок, цитадель или дворец. */
+async function onLandBought(db, houseId, t, seat) {
+  return publish(db, {
+    event: 'land_bought', section: 'land', picture: { kind: seat }, localized: territoryNames(t), place: { territoryId: t.id },
+    params: { house: await house(db, houseId) }
+  });
+}
+
 async function onLandLost(db, t, houseId) {
   return publish(db, { event: 'land_lost', section: 'land', scene: { type: 'land_lost' }, localized: territoryNames(t), place: { houseId }, params: { house: houseId ? await house(db, houseId) : '?' } });
 }
@@ -396,6 +414,6 @@ module.exports = {
   SECTIONS, publish, buildPayload, realmAt, feedTargets, pickJoke, first,
   onNewHouse, onNewSlime, onSkillMastered, onSkillProgress, onMonsterKilled, onCrafted,
   onRaidSpawn, onRaidDefeated, onRuinsDungeon, onRuinsCleared,
-  onSiteStarted, onBuilt, onLandLost, onLandRenamed, announceTitles, onOath, onAlliance, onRealmNamed,
+  onSiteStarted, onBuilt, onLandLost, onLandBought, onBuildingNamed, onLandRenamed, announceTitles, onOath, onAlliance, onRealmNamed,
   onWarDeclared, onSiege, onWarEnd, onOutlaw, onHire, onFired, onQuit, onKnowledge, onSeason
 };

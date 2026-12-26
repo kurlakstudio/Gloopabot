@@ -191,10 +191,12 @@ describeDb('информация для игрока (PostgreSQL)', () => {
     await bot.sendCallback(ctx, `h:nm:${near.id}`);
     await bot.sendText(ctx, 'я'.repeat(25));
     expect(ctx.out.replies.at(-1).text).toContain('до 24 символов');
-    await bot.sendText(ctx, '  <b>Норка</b>  ');
-    expect(ctx.out.replies.at(-1).text).toContain('«&lt;b&gt;Норка&lt;/b&gt;»');
+    await bot.sendText(ctx, '<b>Норка</b>'); // название видят все в летописи: разметка и ссылки не проходят
+    expect(ctx.out.replies.at(-1).text).toContain('не подходит');
+    await bot.sendText(ctx, '  Норка  ');
+    expect(ctx.out.replies.at(-1).text).toContain('«Норка»');
     await bot.sendCallback(ctx, `h:bd:${near.id}`);
-    expect(last(ctx).text).toContain('&lt;b&gt;Норка');
+    expect(last(ctx).text).toContain('Норка');
 
     await bot.sendCallback(ctx, 'h:hs');
     const { text } = last(ctx);
@@ -213,7 +215,7 @@ describeDb('информация для игрока (PostgreSQL)', () => {
     const m = { user, house: { id: me.house_id } };
     expect((await slimeView(database, m, me.id)).shelters.map((s) => [s.id, s.mine])).toEqual([[Number(near.id), true], [Number(far.id), false]]);
     const card = await buildingView(database, m, me.id, near.id);
-    expect(card).toMatchObject({ name: '<b>Норка</b>', shelter: { residents: [{ id: Number(me.id) }] } });
+    expect(card).toMatchObject({ name: 'Норка', nameRules: { price: 5 }, shelter: { residents: [{ id: Number(me.id) }] } });
     expect(card.actions.map((a) => a.name)).toEqual(expect.arrayContaining(['building_name', 'evict']));
 
     await bot.sendCallback(ctx, `h:nmx:${near.id}`);

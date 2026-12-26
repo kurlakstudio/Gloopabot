@@ -65,6 +65,16 @@ describe('значки внимания над слаймом', () => {
   });
 });
 
+test('у каждого значка внимания на карте сайта есть картинка web/public/ui/att/<код>.png', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const web = path.join(__dirname, '../../web');
+  const src = fs.readFileSync(path.join(web, 'src/lib/worldRender.ts'), 'utf8');
+  const codes = [...src.slice(src.indexOf('export const ATTENTION')).split('};')[0].matchAll(/(\w+): \{ icon/g)].map((m) => m[1]);
+  expect(codes).toEqual(expect.arrayContaining(['idle', 'exhausted', 'dead']));
+  expect(codes.filter((c) => !fs.existsSync(path.join(web, `public/ui/att/${c}.png`)))).toEqual([]);
+});
+
 describe('режим стройки: каталог и кандидаты', () => {
   const { catalog, candidate } = require('../../src/views/buildView');
   const { BUILDINGS } = require('../../src/constants/buildings');
@@ -76,14 +86,14 @@ describe('режим стройки: каталог и кандидаты', () =
     expect(kinds.slice(0, 2).map((k) => k.kind).sort()).toEqual(['hut', 'manor']);
     expect(kinds.find((k) => k.kind === 'quarry')).toMatchObject({ group: 'extract', cost: BUILDINGS.quarry.cost, builder: BUILDINGS.quarry.builder });
     // Пока перерабатываются (GDD §3.9.4, 2026-12-14): только усадьба, шалаш, добывающие, перерабатывающие (§3.9.9) и фермерские (§3.9.11).
-    expect(kinds.filter((k) => !['manor', 'hut'].includes(k.kind) && !BUILDINGS[k.kind].extract).map((k) => k.kind)).toEqual(['smelter', 'potter_workshop', 'smithy', 'mint', 'farm', 'pasture', 'coop']);
+    expect(kinds.filter((k) => !['manor', 'hut'].includes(k.kind) && !BUILDINGS[k.kind].extract).map((k) => k.kind)).toEqual(['smelter', 'potter_workshop', 'smithy', 'weaving', 'sugar_house', 'eatery', 'mint', 'farm', 'pasture', 'coop']);
   });
 
   test('каталог идёт блоками: земля, добывающие, перерабатывающие, фермерские', () => {
     const groups = catalog().map((k) => k.group);
     expect([...new Set(groups)]).toEqual(['land', 'extract', 'process', 'farm']);
     expect(groups.filter((g, i) => g !== groups[i - 1])).toHaveLength(4); // блоки не перемешаны
-    expect(catalog().filter((k) => k.group === 'process').map((k) => k.kind)).toEqual(['smelter', 'potter_workshop', 'smithy', 'mint']);
+    expect(catalog().filter((k) => k.group === 'process').map((k) => k.kind)).toEqual(['smelter', 'potter_workshop', 'smithy', 'weaving', 'sugar_house', 'eatery', 'mint']);
     for (const k of catalog().filter((x) => x.group === 'extract')) expect(BUILDINGS[k.kind].extract).toBeTruthy();
   });
 

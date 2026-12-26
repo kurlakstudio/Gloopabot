@@ -54,11 +54,16 @@ function rollPoisonKind(rng, foodKey) {
   return others[Math.min(others.length - 1, Math.floor(rng.next() * others.length))];
 }
 
+/** Во сколько раз навык «Здоровье» снижает шанс отравления (GDD §3.5.2). */
+function healthFactor(practice = 0) {
+  return Math.max(FOOD_POISON.minFactor, 1 - Number(practice) * FOOD_POISON.perPractice);
+}
+
 /** Шанс отравиться едой качества quality при практике «Здоровья» practice. */
 function poisonChance(quality, practice = 0, foodKey = null) {
   if (FOOD_POISON.kinds[foodKey]?.always) return 1; // хлам «со вкусом еды» — отравление наверняка
   const base = FOOD_POISON.chance[quality ?? 3] || 0;
-  return base * Math.max(FOOD_POISON.minFactor, 1 - Number(practice) * FOOD_POISON.perPractice);
+  return base * healthFactor(practice);
 }
 
 /** Множитель бонуса еды от качества (GDD §3.5.2); без качества — 🔵 (×1). */
@@ -184,5 +189,5 @@ function sleepMinutes(fatigue, shelter = null) {
 module.exports = {
   poisonedBy,
   foodMinutes, foodStrength, activeSlots, foodBonuses, maxStats, eatRefusal, eat, durationMultiplier,
-  currentStamina, currentHp, fatigueAfter, isOverworked, isExhausted, sleepRate, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, poisonChance, rollPoisonKind
+  currentStamina, currentHp, fatigueAfter, isOverworked, isExhausted, sleepRate, sleepMinutes, qualityMultiplier, foodBonus, activePoisons, healthFactor, poisonChance, rollPoisonKind
 };

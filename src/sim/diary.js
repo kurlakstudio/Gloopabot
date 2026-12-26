@@ -57,6 +57,7 @@ const ENTRIES = {
   'book.copy': (p) => ({ key: 'book_copy', params: { milestone: MILESTONES[p.milestone] ?? '' }, keys: { skill: `skill.${p.skill}` } }),
   'skill.mastered': (p) => ({ key: 'mastered', keys: { skill: `skill.${p.skill}` } }),
   'food.poisoned': (p) => ({ key: 'poisoned', keys: { item: itemKey(p.food), poison: `poison.${p.poison}` } }),
+  'temperament.changed': (p) => ({ key: 'temperament', keys: { from: `temperament.${p.from}`, to: `temperament.${p.to}` } }),
   'item.dropped': (p) => ({ key: 'dropped', params: { n: p.quantity ?? 1 }, keys: { item: itemKey(p.item) } }),
   'pvp.kill': (p) => ({ key: 'pvp_kill', names: { victim: p.victim || '?' } }),
   'pvp.attacked': (p) => ({ key: 'pvp_attacked', names: { with: p.with || '?' } }),
@@ -83,7 +84,10 @@ const ENTRIES = {
   'autoplay.souvenir': (p) => ({ key: 'souvenir', keys: { item: itemKey(p.item) } }),
   'autoplay.sang': (p) => ({ key: 'sang', names: { to: p.to_name || '?' } }),
   'autoplay.sang_stump': () => ({ key: 'sang_stump' }),
-  'autoplay.fled': (p) => ({ key: 'coward', keys: { monster: `monster.${p.monster}` } })
+  'autoplay.fled': (p) => ({ key: 'coward', keys: { monster: `monster.${p.monster}` } }),
+  'autoplay.raw': () => ({ key: 'raw' }),
+  'autoplay.visions': () => ({ key: 'visions' }),
+  'autoplay.strayed': (p) => ({ key: 'strayed', params: at(p) })
 };
 
 /** Виды записей, которые показываются (для выборки из журнала). */

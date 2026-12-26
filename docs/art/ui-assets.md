@@ -37,9 +37,9 @@ ChatGPT (решение владельца 2026-12-14); каждая карти�
 | `menu` | build, work, items, afk, house, trade, realm, path | 4×2 | кнопки нижнего меню |
 | `menu2` | more, bell, guide, logout, center, zoom_in, zoom_out, close | 4×2 | кнопки полос и окон |
 | `res` | coin, inspiration, slimes, season_spring, season_summer, season_autumn, season_winter, storm | 4×2 | верхняя полоса |
-| `att` | neglected, stalled, applications, debt, storage_full, revenue, idle, fight | 4×2 | значки внимания на карте |
+| `att` | neglected, stalled, applications, debt, storage_full, revenue, idle, fight; exhausted, dead | 4×2; 2×1 | значки внимания на карте |
 | `frame` | wood, parchment | по одному | бесшовные материалы: дерево — полосы и заголовки окон, пергамент — окна и панели |
-| `portrait` | glutton, sleepy, hamster, fisher, brawler, tourist, inventor, minstrel, coward | 3×3 | портрет слайма по характеру: полоса слаймов, шапка слайма |
+| `portrait` | glutton, sleepy, hamster, fisher, brawler, tourist, inventor, minstrel, coward; rambler | 3×3; 1×1 | портрет слайма по характеру: полоса слаймов, шапка слайма |
 
 ### Описания значков
 
@@ -53,7 +53,8 @@ ChatGPT (решение владельца 2026-12-14); каждая карти�
   сезоны — росток, солнце, кленовый лист, снежинка; storm — грозовая туча.
 - **att** (круглые медальоны с рисунком): neglected — паутина; stalled — пустой ящик;
   applications — свиток с пером; debt — треснувшая монета; storage_full — переполненный ящик;
-  revenue — мешочек с монетами; idle — «zzz» облачко; fight — скрещённые мечи.
+  revenue — мешочек с монетами; idle — «zzz» облачко; fight — скрещённые мечи; exhausted — расплывшийся слайм с
+  глазами-спиралями, оранжевый ободок; dead — добродушный череп, сливовый ободок.
 
 ## 3. Журнал генерации
 
@@ -70,3 +71,8 @@ ChatGPT (решение владельца 2026-12-14); каждая карти�
   крапинки вокруг значка (пятна меньше 0,4 % от крупнейшего), «z» и ноты остаются. Текстуры уменьшены до
   512 px JPEG (`web/public/ui/frame/{wood,parchment}.jpg`, 24–32 КБ), швы проверены плиткой 2×2.
   В CSS дерево притемнено, пергамент осветлён полупрозрачным слоем — текст читается.
+- **2026-12-26** — лист 2×1 `exhausted`, `dead` (у этих двух статусов картинок не было, на живой карте сайта вместо них была
+  битая картинка). `node scripts/slice-sheet.js <лист> web/public/ui/att 2x1 exhausted,dead 128`.
+- **2026-12-26** — портрет `rambler` (Грибной плутала): новый чат ChatGPT, образцы — портреты `tourist` и `coward`; грибы —
+  коричневые боровики, без красных шляпок (мухомор — рейд-босс). `node scripts/slice-sheet.js <картинка> web/public/ui/portrait 1x1 rambler 192`,
+  спрайт карты `own_rambler` — `scripts/build-slime-sprites.js`; глаза — `EYES` в `src/constants/feed-art.js`.

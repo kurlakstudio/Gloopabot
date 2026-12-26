@@ -5,6 +5,7 @@
 // коротко по направлениям, сезон и погода. Функции принимают t (ключ → строка) и язык, а не ctx:
 // описание нужно и экрану карты, и сообщению «дошёл» из воркера.
 
+const { shownKind } = require('../sim/building');
 const coords = require('../sim/coords');
 const neighbourhood = require('../repositories/neighbourhood');
 const { withRelations, withBuildingRelations } = require('../repositories/relations');
@@ -102,7 +103,7 @@ function thingsAt(t, q, r, data, self) {
   for (const b of data.buildings.filter((x) => x.q === q && x.r === r && !x.upgrade_of)) {
     const whose = b.house_id === self.house_id ? t('a11y.ours') : `${b.relation ? `${DOTS[b.relation]} ` : ''}${t(['ally', 'enemy'].includes(b.relation) ? `a11y.building_${b.relation}` : 'a11y.theirs')}`;
     const state = b.status === 'site' ? t('a11y.site') : b.status === 'abandoned' ? t('a11y.abandoned') : '';
-    out.push(`🏠 ${t(`building.${b.kind}`)}${state ? ` (${state})` : ''}, ${whose}`);
+    out.push(`🏠 ${t(`building.${shownKind(b)}`)}${state ? ` (${state})` : ''}, ${whose}`);
   }
   const here = data.slimes.filter((s) => s.q === q && s.r === r);
   const outlaws = here.filter((s) => s.outlaw).length;

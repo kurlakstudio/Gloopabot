@@ -1322,7 +1322,7 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(after.reasons.hut_here).toBe(1);
       await database.query("UPDATE buildings SET status = 'cancelled' WHERE kind = 'hut' AND house_id = $1 AND status NOT IN ('ruined', 'cancelled')", [house.id]);
       expect((await get('/api/world/build?kind=../x')).status).toBe(400);
-      expect((await get('/api/world/build?kind=weaving')).body).toMatchObject({ kind: null, reasons: { unknown: 1 } });
+      expect((await get('/api/world/build?kind=tannery')).body).toMatchObject({ kind: null, reasons: { unknown: 1 } });
     });
 
     test('путь новичка не пройден — каталог закрыт', async () => {

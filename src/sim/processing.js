@@ -20,7 +20,7 @@ function rollProcessing(rng, practice, k = 1) {
 }
 
 /**
- * Что постройка перерабатывает сейчас: у кузницы — рецепт, выбранный хозяином (state.product), иначе первый.
+ * Что постройка перерабатывает сейчас: у кузницы и ткацкой — рецепт, выбранный хозяином (state.product), иначе первый.
  * @returns {{ inputs, output, recipe: string|null, choices: string[], byInputQuality: boolean }|null}
  */
 function processOf(b) {

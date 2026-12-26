@@ -62,7 +62,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       JOIN territories t ON t.id = c.territory_id
       WHERE NOT t.is_starter_zone AND t.owner_house_id IS NULL AND c.terrain = 'hill'
         AND (SELECT count(*) FROM cells x WHERE x.territory_id = c.territory_id AND x.terrain = 'hill') > 1
-      ORDER BY c.territory_id, c.q, c.r LIMIT 12`));
+      ORDER BY c.territory_id, c.q, c.r LIMIT 13`));
     const clock = createFakeClock(NEUTRAL_TIME);
     bot = createFakeBot();
     const activity = createActivityService({ database, clock });
@@ -258,7 +258,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
         clock.advance(HOUR);
         while (await scheduler.runOnce()) { /* события */ }
       }
-      const [msg] = await outbox(w.userId);
+      const msg = (await outbox(w.userId)).find((m) => m.lines); // итог смены; рядом могут быть и другие сообщения
       return { msg, lines: Object.fromEntries(msg.lines.map((l) => [l.key, l])) };
     }
 
@@ -280,6 +280,42 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect(renderMessage(msg, 'ru')).toContain('🏺 Керамика ×4');
       expect(Number((await items.getSkill(database, w.id, 'pottery')).practice)).toBeGreaterThan(0);
       expect((await world.getCellInfo(database, b.q, b.r)).pollution).toEqual({ mudling: 0.25 });
+    });
+
+    test('сахаровар: сахар из 4 тростника и дерева, растёт «Кулинария»', async () => {
+      const { b, w } = await hired(hills[10], { reed: 9, wood: 4 }, 'sugar_house');
+      await shift(w);
+      expect(await storageOf(b)).toEqual({ reed: 1, wood: 2, sugar: 2 });
+      expect(Number((await items.getSkill(database, w.id, 'cooking')).practice)).toBeGreaterThan(0);
+    });
+
+    test('трактирщик: по умолчанию хлеб, хозяин сменил — живительный сок; блюда стопкой на складе', async () => {
+      const { owner, b, w } = await hired(hills[12], { wheat: 16, ceramics: 4, sugar: 4, berries: 12 }, 'eatery');
+      await shift(w);
+      expect(await storageOf(b)).toEqual({ bread: 4, ceramics: 4, sugar: 4, berries: 12 });
+      expect((await world.getCellInfo(database, b.q, b.r)).pollution).toEqual({ rancid_brothling: 0.25 });
+      await tx((db) => houseService.setProduct(db, owner, b.id, 'vital_juice'));
+      await database.query('DELETE FROM outbox');
+      await shift(w);
+      const left = await storageOf(b);
+      expect(left.vital_juice).toBeGreaterThan(0);
+      expect(left.bread).toBe(4);
+      expect((left.sugar || 0) + left.vital_juice).toBe(4);
+    });
+
+    test('ткач: полотно — стопкой, хозяин сменил — рубахи из него же, с прочностью и подписью', async () => {
+      const { owner, b, w } = await hired(hills[11], { flax: 16 }, 'weaving');
+      await shift(w);
+      expect(await storageOf(b)).toEqual({ linen_cloth: 4 });
+      const { rows } = await database.query("SELECT durability FROM items WHERE container_type = 'storage' AND container_id = $1", [b.id]);
+      expect(rows).toEqual([{ durability: null }]); // одна стопка, не четыре вещи
+      expect((await world.getCellInfo(database, b.q, b.r)).pollution).toEqual({ disfigured_flaxling: 0.25 });
+      await tx((db) => houseService.setProduct(db, owner, b.id, 'linen_shirt'));
+      await database.query('DELETE FROM outbox');
+      await shift(w);
+      const { rows: shirts } = await database.query("SELECT maker_name, durability FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = 'linen_shirt'", [b.id]);
+      expect(shirts).toHaveLength(2);
+      expect(shirts.every((s) => s.maker_name === w.name && s.durability > 0)).toBe(true);
     });
 
     test('кузнец: сначала кирка, хозяин сменил — топор; изделие с прочностью и подписью; чужой не сменит', async () => {

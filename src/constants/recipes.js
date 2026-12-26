@@ -9,13 +9,17 @@ const RECIPES = Object.freeze({
   flatbread:       { skill: 'cooking', minutes: 4, inputs: { wild_grain: 3 },   output: 'flatbread' },
   fried_meat:      { skill: 'cooking', minutes: 5, inputs: { meat: 1 },         output: 'fried_meat' },
   // Из фермерских продуктов (GDD §3.9.11)
-  bread:           { skill: 'cooking', minutes: 6, inputs: { wheat: 4 }, output: 'bread' },
-  fried_eggs:      { skill: 'cooking', minutes: 3, inputs: { egg: 3 }, output: 'fried_eggs' },
-  cheese:          { skill: 'cooking', minutes: 8, inputs: { milk: 4 }, output: 'cheese' },
-  chicken_soup:    { skill: 'cooking', minutes: 8, inputs: { poultry: 2, herbs: 1 }, output: 'chicken_soup' },
-  stew:            { skill: 'cooking', minutes: 8, inputs: { tender_meat: 2, mushrooms: 2 }, output: 'stew' },
-  meat_pie:        { skill: 'cooking', minutes: 10, inputs: { wheat: 2, tender_meat: 1, egg: 1 }, output: 'meat_pie' },
-  berry_pie:       { skill: 'cooking', minutes: 10, inputs: { wheat: 2, egg: 1, milk: 1, berries: 2 }, output: 'berry_pie' },
+  bread:           { skill: 'cooking', minutes: 6, inputs: { wheat: 4 }, output: 'bread', station: 'eatery' },
+  fried_eggs:      { skill: 'cooking', minutes: 3, inputs: { egg: 3 }, output: 'fried_eggs', station: 'eatery' },
+  cheese:          { skill: 'cooking', minutes: 8, inputs: { milk: 4 }, output: 'cheese', station: 'eatery' },
+  chicken_soup:    { skill: 'cooking', minutes: 8, inputs: { poultry: 2, herbs: 1, ceramics: 1 }, output: 'chicken_soup', station: 'eatery' },
+  stew:            { skill: 'cooking', minutes: 8, inputs: { tender_meat: 2, mushrooms: 2, ceramics: 1 }, output: 'stew', station: 'eatery' },
+  meat_pie:        { skill: 'cooking', minutes: 10, inputs: { wheat: 2, tender_meat: 1, egg: 1 }, output: 'meat_pie', station: 'eatery' },
+  berry_pie:       { skill: 'cooking', minutes: 10, inputs: { wheat: 2, egg: 1, milk: 1, berries: 2 }, output: 'berry_pie', station: 'eatery' },
+  // В кувшине (GDD §3.9.11): восстанавливают здоровье или выносливость до нового максимума (FOODS.restore)
+  vital_juice:     { skill: 'cooking', minutes: 8, inputs: { ceramics: 1, sugar: 1, berries: 3 }, output: 'vital_juice', station: 'eatery' },
+  primitive_beer:  { skill: 'cooking', minutes: 10, inputs: { ceramics: 1, sugar: 1, wild_grain: 3 }, output: 'primitive_beer', station: 'eatery' },
+  herbal_tea:      { skill: 'cooking', minutes: 8, inputs: { ceramics: 1, sugar: 1, herbs: 3 }, output: 'herbal_tea', station: 'eatery' },
   // Не блюдо, а ресурс (GDD §3.13.4): указ «Еда» и самоиграйка его не варят.
   sugar:           { skill: 'cooking', minutes: 8, inputs: { reed: 4, wood: 1 }, output: 'sugar' },
   stone_axe:       { skill: 'carpentry', minutes: 15, inputs: { stone: 2, wood: 2 }, output: 'stone_axe' },
@@ -34,7 +38,10 @@ const RECIPES = Object.freeze({
   copper_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ingot: 2 }, output: 'copper_sword', knowledge: 'copper_casting' },
   // Ткачество — только в ткацкой (слой 7b).
   linen_cloth:     { skill: 'weaving', minutes: 15, inputs: { flax: 4 }, output: 'linen_cloth', station: 'weaving' },
-  linen_shirt:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_shirt', station: 'weaving' }
+  linen_shirt:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_shirt', station: 'weaving' },
+  linen_kerchief:  { skill: 'weaving', minutes: 15, inputs: { linen_cloth: 1 }, output: 'linen_kerchief', station: 'weaving' },
+  linen_mittens:   { skill: 'weaving', minutes: 15, inputs: { linen_cloth: 1 }, output: 'linen_mittens', station: 'weaving' },
+  linen_cloak:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_cloak', station: 'weaving' }
 });
 
 const INVENTORY = Object.freeze({ baseSlots: 12, baseWeightKg: 30 });

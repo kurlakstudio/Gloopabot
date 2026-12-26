@@ -43,11 +43,14 @@ const ITEM_TYPES = Object.freeze({
   // Снаряжение (подслой 2b; медное — слой 6b)
   copper_pick: { kind: 'gear', weight: 3.0 },
   linen_shirt: { kind: 'gear', weight: 0.5 },
+  linen_kerchief: { kind: 'gear', weight: 0.2 }, // косынка, рукавицы и плащ — из полотна, в ткацкой (GDD §3.9.9)
+  linen_mittens: { kind: 'gear', weight: 0.3 },
+  linen_cloak: { kind: 'gear', weight: 0.8 },
   linen_cloth: { kind: 'resource', weight: 0.5 },
   copper_ingot: { kind: 'resource', weight: 4.0 }, // плавильня (GDD §3.9.9): из 2 руды и дерева
-  ceramics:    { kind: 'resource', weight: 1.5 }, // гончарная (GDD §3.9.9): из 2 глины и дерева; пока только товар
+  ceramics:    { kind: 'resource', weight: 1.5 }, // гончарная (GDD §3.9.9): из 2 глины и дерева; горшок для супа и жаркого, кувшин для сока и пива
   papyrus:     { kind: 'resource', weight: 0.2 }, // из тростника; книги и библиотека (2026-12-13)
-  sugar:       { kind: 'resource', weight: 0.2 }, // из тростника и дерева (GDD §3.13.4); не еда, пока только товар
+  sugar:       { kind: 'resource', weight: 0.2 }, // из тростника и дерева, руками или в сахароварне (GDD §3.13.4, §3.9.9); не еда — идёт в сок и пиво
   // Книга вехи (слой 8a): каждая — отдельная строка, attrs { skill, milestone, author, copyist }.
   book:        { kind: 'book', weight: 0.5 },
   copper_axe:  { kind: 'gear', weight: 2.5 },
@@ -86,7 +89,10 @@ const ITEM_TYPES = Object.freeze({
   chicken_soup:    { kind: 'food', weight: 0.6 },
   stew:            { kind: 'food', weight: 0.7 },
   meat_pie:        { kind: 'food', weight: 0.6 },
-  berry_pie:       { kind: 'food', weight: 0.6 }
+  berry_pie:       { kind: 'food', weight: 0.6 },
+  vital_juice:     { kind: 'food', weight: 1.0 },
+  primitive_beer:  { kind: 'food', weight: 1.0 },
+  herbal_tea:      { kind: 'food', weight: 1.0 }
 });
 
 // Еда: бонусы к максимуму здоровья и выносливости (GDD §3.5.2). Сырые ягоды тоже едят.
@@ -105,6 +111,11 @@ const FOODS = Object.freeze({
   stew:            { hp: 60, stamina: 10, minutes: 120 },
   meat_pie:        { hp: 60, stamina: 30, minutes: 120 },
   berry_pie:       { hp: 35, stamina: 50, minutes: 120 },
+  // restore — съел без отравления: здоровье (hp) или выносливость (stamina) сразу до нового максимума (GDD §3.5.2)
+  vital_juice:     { hp: 70, stamina: 0, minutes: 120, restore: 'hp' },
+  primitive_beer:  { hp: 0, stamina: 70, minutes: 120, restore: 'stamina' },
+  // Травяной чай: бонуса нет, меняет характер на другой случайный (GDD §3.5.7); сам слайм его не пьёт — только с руки игрока
+  herbal_tea:      { hp: 0, stamina: 0, minutes: 120, temperament: true },
   // Хлам, который «пахнет едой» (GDD §3.5.7): бонуса нет, отравление — наверняка; ест только Обжора.
   seaweed:         { hp: 0,  stamina: 0, junk: true },
   rusty_can:       { hp: 0,  stamina: 0, junk: true }

@@ -121,6 +121,8 @@ export function actionLabel(t: T, a: Action): string {
     case 'realm_tax': return t('realm.btn_tax', { house: a.houseName ?? t('common.house_nameless'), rate: a.rate });
     case 'realm_name': return t('realm.btn_country_name');
     case 'land_rename': return t('slime.btn_rename');
+    case 'land_buy': return t('seat.btn_buyout');
+    case 'seat_upgrade': return t('seat.btn_upgrade', { kind: t(`building.${a.kind}`) });
     case 'war_declare': return t('war.btn_declare');
     case 'war_call': return t(a.join === false ? 'war.btn_refuse' : 'war.btn_join');
     case 'war_peace': return t('war.btn_peace', { id: a.warId });
@@ -270,6 +272,7 @@ export function actionBody(a: Action, slimeId: number | null): Record<string, un
     case 'realm_release': body.houseId = a.houseId; break;
     case 'realm_tax': body.houseId = a.houseId; body.rate = a.rate; break;
     case 'realm_name': body.name = a.newName ?? ''; break;
+    case 'land_buy': case 'seat_upgrade': body.id = a.id; break;
     case 'land_rename': body.kind = a.kind; body.id = a.id; body.newName = a.newName ?? ''; break;
     case 'war_declare': body.casus = a.casus; body.defenderId = a.defenderId; body.territoryId = a.territoryId; break;
     case 'war_call': body.id = a.id; body.join = a.join !== false; break;
@@ -321,6 +324,7 @@ export function actionKey(a: Action): string {
     case 'reaction': return `reaction:${a.key}`;
     case 'slime_emoji': return `slime_emoji:${a.slimeId}`;
     case 'site_new': return `site_new:${a.kind}`;
+    case 'land_buy': return `land_buy:${a.id}`;
     case 'land_rename': return `land_rename:${a.kind}:${a.id}`;
     case 'site_deliver': return a.kind ? `site_deliver:${a.id}` : 'site_deliver';
     case 'storage_take': case 'storage_put': case 'storage_discard': return `${a.name}:${a.itemId}`;
@@ -370,7 +374,8 @@ export function actionErrorText(t: T, code: string, details: Record<string, unkn
       left: details.left as string | undefined, name: details.name as string | undefined, coin: details.coin ? t(`item.${String(details.coin)}`) : undefined,
       days: details.days as number | undefined, done: details.done as number | undefined, n: details.n as number | undefined,
       fee: details.fee as number | undefined, feeCoin: details.feeCoin ? t(`item.${String(details.feeCoin)}`) : undefined, seconds: details.seconds as number | undefined,
-      milestone: details.milestone as number | undefined
+      milestone: details.milestone as number | undefined,
+      title: details.key.startsWith('seat.') && details.title ? t(`seat.title_${String(details.title)}`) : undefined
     });
   }
   if (code === 'bad_step') return t('afk.error_bad_step');

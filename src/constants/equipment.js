@@ -31,6 +31,10 @@ const GEAR = Object.freeze({
                   repair: { material: 'coin_copper', full: 20, skill: 'smithing' } },
   copper_sword: { slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } },
   linen_shirt:  { slot: 'clothing', durability: 80, gatherSpeed: { foraging: 0.9 }, repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } },
+  // Льняные вещи ткацкой (GDD §3.9.9, решение владельца 2026-12-26): слабее похожих вещей с рейд-боссов.
+  linen_kerchief: { slot: 'hat',     durability: 80, gatherSpeed: { fishing: 0.9 },     repair: { material: 'linen_cloth', full: 1, skill: 'weaving' } },
+  linen_mittens: { slot: 'tentacles', durability: 80, gatherSpeed: { woodcutting: 0.9 }, repair: { material: 'linen_cloth', full: 1, skill: 'weaving' } },
+  linen_cloak:  { slot: 'clothing', durability: 200, moveSpeed: 0.95,                  repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } },
   // Хитиновые черевички (решение владельца 2026-12-13): +10 % к скорости странствий — шаг −10 % времени.
   chitin_shoes: { slot: 'shoes', durability: 200, moveSpeed: 0.9, repair: { material: 'chitin', full: 2, skill: 'tanning' } },
   // Вещи с рейд-боссов (GDD §3.13.1): только добыть; fixedDurability — качество прочность не умножает.

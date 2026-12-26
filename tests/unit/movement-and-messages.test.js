@@ -59,6 +59,18 @@ describe('сообщения outbox', () => {
     expect(renderMessage(payload, 'en')).toContain('reached');
   });
 
+  test('«дошёл»: 30 фраз слайма, RU и EN парами, без повторов; старое сообщение без фразы — без пустой строки', () => {
+    const { translate } = require('../../src/locales');
+    const pools = ['ru', 'en'].map((lang) => translate(lang, 'move.arrived_jokes'));
+    for (const [n, lang] of ['ru', 'en'].entries()) {
+      expect(new Set(pools[n]).size).toBe(30);
+      expect(pools[n]).toHaveLength(30);
+      pools[n].forEach((line, i) => expect(renderMessage({ ...payload, joke: { key: 'move.arrived_jokes', i } }, lang)).toContain(`\n<i>${line}</i>`));
+      expect(renderMessage(payload, lang)).not.toMatch(/<i>|\{\{joke/);
+    }
+    expect(pools[0][0]).toBe('«Пришли! Лапок у меня нет, но они всё равно устали.»');
+  });
+
   test('координаты, ландшафт по ключу локали и кнопка «Открыть экран»', () => {
     const full = {
       ...payload,

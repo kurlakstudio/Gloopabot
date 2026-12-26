@@ -117,6 +117,9 @@ const TEMPLATE_KEY = {
   'autoplay.sang': 'autoplay_sang',
   'autoplay.sang_stump': 'autoplay_sang_stump',
   'autoplay.fled': 'autoplay_fled',
+  'autoplay.raw': 'autoplay_raw',
+  'autoplay.visions': 'autoplay_visions',
+  'autoplay.strayed': 'autoplay_strayed',
   'autoplay.work': 'autoplay_work'
 };
 
@@ -282,7 +285,7 @@ function buildDigest({ t, variants, entries, slimes, skillsNow, skillsBefore, si
       if (e.type === 'fight.win') count.win++;
       if (e.type === 'fight.fled') count.fled++;
       if (e.type === 'hunt.miss') count.miss++;
-      if (e.type === 'food.poisoned') {
+      if (e.type === 'food.poisoned' || e.type === 'autoplay.visions') { // видения Плуталы — тоже отравление
         count.poison++;
         const kind = e.params?.poison || 'other';
         poisons[kind] = (poisons[kind] || 0) + 1; // по видам: диарея, рвота…

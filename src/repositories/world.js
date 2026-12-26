@@ -76,6 +76,24 @@ async function spoiledCells(db, resource) {
   return new Set(rows.map((c) => hex.key(c.q, c.r)));
 }
 
+/**
+ * Клетки не дальше radius от center — для целей самоиграйки (GDD §3.5.7): ландшафт, территория, город ли это и
+ * стоит ли там постройка не рода houseId.
+ */
+async function listCellsNear(db, center, radius, houseId) {
+  const { rows } = await db.query(
+    `SELECT c.q, c.r, c.terrain, c.spoiled, c.territory_id, COALESCE(t.is_starter_zone, false) AS is_starter_zone,
+            EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.kind = 'town_hall'
+                     AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected')) AS is_town,
+            EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r AND b.house_id <> $4
+                     AND b.status IN ('active', 'neglected')) AS foreign_building
+       FROM cells c LEFT JOIN territories t ON t.id = c.territory_id
+      WHERE c.q BETWEEN $1::int - $3::int AND $1::int + $3::int AND c.r BETWEEN $2::int - $3::int AND $2::int + $3::int
+      ORDER BY c.q, c.r`, [center.q, center.r, radius, houseId]
+  );
+  return rows.filter((c) => hex.distance(c, center) <= radius);
+}
+
 /** Все клетки территории с ландшафтом (карта: постоянная клетка рейд-босса). */
 async function listTerritoryCells(db, territoryId) {
   const { rows } = await db.query('SELECT q, r, terrain FROM cells WHERE territory_id = $1 ORDER BY q, r', [territoryId]);
@@ -160,6 +178,6 @@ async function listRealmOwnership(db) {
 }
 
 module.exports = {
-  loadTerrainMap, loadZoneMap, resetTerrainCache, getCellInfo, spoiledCells, listTerritoriesOfDistrict,
+  loadTerrainMap, loadZoneMap, resetTerrainCache, getCellInfo, listCellsNear, spoiledCells, listTerritoriesOfDistrict,
   getTerritoryCenterCell, listTerritoryCells, getSpawnCell, getRandomSpawnCell, getStarterTerritory, listBiomeCells, listRealmOwnership
 };

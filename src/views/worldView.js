@@ -15,6 +15,7 @@ const neighbourhood = require('../repositories/neighbourhood');
 const players = require('../repositories/players');
 const { withRelations, withBuildingRelations } = require('../repositories/relations');
 const { buildingAssets, bossCell } = require('../services/mapScene');
+const { shownKind } = require('../sim/building');
 const { RUINS } = require('../constants/ruins');
 const { MAP_RENDER } = require('../constants/map-render');
 const { slimeCore } = require('./common');
@@ -133,7 +134,7 @@ async function worldChunk(db, { user, house }, { q, r, radius, slimeId = null, n
   const attention = await buildingAttention(db, house.id, center, now);
   const outBuildings = (await withBuildingRelations(db, house.id, buildings.filter((b) => !b.upgrade_of && (b.house_id === house.id || isSeen(b)))))
     .map((b) => ({
-      id: Number(b.id), q: b.q, r: b.r, kind: b.kind, status: b.status, own: b.house_id === house.id, relation: b.relation,
+      id: Number(b.id), q: b.q, r: b.r, kind: b.kind, look: shownKind(b), status: b.status, own: b.house_id === house.id, relation: b.relation,
       level: b.kind === 'town_hall' ? Number(b.state?.level) || 1 : null, asset: buildingAssets(b),
       attention: b.house_id === house.id ? attention[Number(b.id)] || [] : []
     }))

@@ -3,7 +3,7 @@
 // Перерабатывающие постройки и загрязнение (GDD §3.9.9): чистые правила и числа.
 
 const { BUILDINGS, PROCESSING_KINDS } = require('../../src/constants/buildings');
-const { ITEM_TYPES, QUALITY_CAP } = require('../../src/constants/items');
+const { ITEM_TYPES, FOODS, QUALITY_CAP } = require('../../src/constants/items');
 const { JOB_POSTS } = require('../../src/constants/jobs');
 const { SKILLS } = require('../../src/constants/skills');
 const { RECIPES } = require('../../src/constants/recipes');
@@ -25,7 +25,7 @@ const seq = (...xs) => ({ next: () => { if (!xs.length) throw new Error('лиш�
 
 describe('плавильня: числа и правила', () => {
   test('2 медной руды + 1 дерево → слиток; склад — ровно сырьё и продукция', () => {
-    expect(PROCESSING_KINDS).toEqual(['smelter', 'potter_workshop', 'smithy', 'mint']);
+    expect(PROCESSING_KINDS).toEqual(['smelter', 'potter_workshop', 'smithy', 'weaving', 'sugar_house', 'eatery', 'mint']);
     const def = BUILDINGS.smelter;
     expect(def.process).toEqual({ inputs: { copper_ore: 2, wood: 1 }, output: 'copper_ingot' });
     expect(def.pollution).toEqual({ monster: 'soot_imp', radius: 1, share: 0.25 });
@@ -38,7 +38,7 @@ describe('плавильня: числа и правила', () => {
     expect(def.pollution).toEqual({ monster: 'mudling', radius: 1, share: 0.25 });
     expect(JOB_POSTS.potter_workshop).toEqual({ post: 'potter', skill: 'pottery', minPractice: 0, process: true });
     expect(ITEM_TYPES.ceramics).toMatchObject({ kind: 'resource' });
-    for (const r of Object.values(RECIPES)) expect(Object.keys(r.inputs)).not.toContain('ceramics'); // пока только товар
+    expect(Object.keys(RECIPES).filter((k) => RECIPES[k].inputs.ceramics)).toEqual(['chicken_soup', 'stew', 'vital_juice', 'primitive_beer', 'herbal_tea']); // посуда
   });
 
   test('у каждой переработки: склад — ровно сырьё и продукция, должность с известным навыком, монстр без добычи', () => {
@@ -54,7 +54,7 @@ describe('плавильня: числа и правила', () => {
       expect(quarterKind(kind)).toBe(false);
       for (const terrain of Object.keys(TERRAINS)) expect(extractionSim.fitsTerrain(kind, terrain)).toBe(true);
     }
-    expect(PROCESSING_KINDS.map((k) => BUILDINGS[k].pollution.monster)).toEqual(['soot_imp', 'mudling', 'soot_imp', 'thief_crow']);
+    expect(PROCESSING_KINDS.map((k) => BUILDINGS[k].pollution.monster)).toEqual(['soot_imp', 'mudling', 'soot_imp', 'disfigured_flaxling', 'bitter_reedling', 'rancid_brothling', 'thief_crow']);
   });
 
   test('кузница: рецепт выбирает хозяин, по умолчанию кирка; бонуса ремеслу нет', () => {
@@ -64,6 +64,57 @@ describe('плавильня: числа и правила', () => {
     expect(of({ product: 'copper_sword' }).recipe).toBe('copper_pick'); // меча в кузнице нет
     expect(BUILDINGS.smithy.workshop).toBeUndefined();
     expect(processing.processOf({ kind: 'manor' })).toBeNull();
+  });
+
+  test('ткацкая: только полотно и вещи из полотна, и больше нигде; склад вмещает каждый вид; бонусы (GDD §3.9.9)', () => {
+    const { process, storage } = BUILDINGS.weaving;
+    const woven = Object.keys(RECIPES).filter((k) => RECIPES[k].station === 'weaving');
+    expect(woven).toEqual(process.recipes);
+    for (const k of woven) if (k !== 'linen_cloth') expect([k, Object.keys(RECIPES[k].inputs)]).toEqual([k, ['linen_cloth']]);
+    expect([...storage.only].sort()).toEqual(['flax', ...woven].sort());
+    expect(storage.slots).toBe(storage.only.length);
+    const { GEAR } = require('../../src/constants/equipment');
+    const eq = require('../../src/sim/equipment');
+    const on = (k) => [{ type_key: k, quality: 1, durability: 10 }];
+    expect(['linen_kerchief', 'linen_mittens', 'linen_cloak'].map((k) => GEAR[k].slot)).toEqual(['hat', 'tentacles', 'clothing']);
+    expect(eq.gatherSpeedMultiplier(on('linen_kerchief'), 'fishing')).toBeCloseTo(0.9);
+    expect(eq.gatherSpeedMultiplier(on('linen_mittens'), 'woodcutting')).toBeCloseTo(0.9);
+    expect(eq.moveSpeedMultiplier(on('linen_cloak'))).toBeCloseTo(0.95);
+    expect(eq.itemsWornBy(on('linen_cloak'), { move: true })).toHaveLength(1);
+  });
+
+  test('ткацкая: полотно по умолчанию или рубаха; станок для ручного ткачества остался, заказов нет', () => {
+    const of = (state) => processing.processOf({ kind: 'weaving', state });
+    expect(of(null)).toMatchObject({ recipe: 'linen_cloth', output: 'linen_cloth', inputs: { flax: 4 }, choices: ['linen_cloth', 'linen_shirt', 'linen_kerchief', 'linen_mittens', 'linen_cloak'] });
+    expect(of({ product: 'linen_shirt' })).toMatchObject({ output: 'linen_shirt', inputs: { linen_cloth: 2 } });
+    expect(BUILDINGS.weaving).toMatchObject({ station: 'weaving', ownerOnly: true, builder: 0, pollution: { monster: 'disfigured_flaxling', radius: 1, share: 0.25 } });
+    expect(BUILDINGS.weaving.disabled).toBeUndefined();
+    expect(JOB_POSTS.weaving).toEqual({ post: 'weaver', skill: 'weaving', minPractice: 0, process: true });
+    expect(MONSTERS.disfigured_flaxling).toMatchObject({ hp: 35, damage: 5, armor: 0, habit: 'melee' });
+  });
+
+  test('трактир: все фермерские блюда, сок и пиво по выбору хозяина; трактирщик, прогорклый похлёбыш; таверна — отдельно', () => {
+    const of = (state) => processing.processOf({ kind: 'eatery', state });
+    const farm = Object.keys(FOODS).filter((k) => FOODS[k].minutes);
+    expect(of(null)).toMatchObject({ recipe: 'bread', choices: farm });
+    expect(of({ product: 'vital_juice' })).toMatchObject({ output: 'vital_juice', inputs: { ceramics: 1, sugar: 1, berries: 3 } });
+    expect(of({ product: 'primitive_beer' })).toMatchObject({ output: 'primitive_beer', inputs: { ceramics: 1, sugar: 1, wild_grain: 3 } });
+    expect(of({ product: 'herbal_tea' })).toMatchObject({ output: 'herbal_tea', inputs: { ceramics: 1, sugar: 1, herbs: 3 } });
+    expect(BUILDINGS.eatery.storage.slots).toBe(BUILDINGS.eatery.storage.only.length);
+    expect(of({ product: 'fried_meat' }).recipe).toBe('bread');
+    expect(BUILDINGS.eatery.shelter).toBeUndefined();
+    expect(BUILDINGS.tavern).toMatchObject({ disabled: true, shelter: { rent: true } });
+    expect(JOB_POSTS.eatery).toEqual({ post: 'innkeeper', skill: 'cooking', minPractice: 0, process: true });
+    expect(MONSTERS.rancid_brothling).toMatchObject({ hp: 40, damage: 5, armor: 0, habit: 'block' });
+  });
+
+  test('сахароварня: тот же рецепт, что руками; сахаровар с «Кулинарией», горький тростинщик', () => {
+    const def = BUILDINGS.sugar_house;
+    expect(def.process).toEqual({ inputs: RECIPES.sugar.inputs, output: 'sugar' });
+    expect(def.process.inputs).toEqual({ reed: 4, wood: 1 });
+    expect(def.pollution).toEqual({ monster: 'bitter_reedling', radius: 1, share: 0.25 });
+    expect(JOB_POSTS.sugar_house).toEqual({ post: 'sugar_boiler', skill: 'cooking', minPractice: 0, process: true });
+    expect(MONSTERS.bitter_reedling).toMatchObject({ hp: 30, damage: 6, armor: 0, habit: 'ranged' });
   });
 
   test('монетный двор: монет — среднее качество слитка и дерева, округлённое, 1–5', () => {
@@ -179,9 +230,10 @@ describe('загрязнение', () => {
       for (const key of ['building.smelter', 'building.desc_smelter', 'item.copper_ingot', 'monster.soot_imp', 'job.post_founder', 'job.duty_founder',
         'building.potter_workshop', 'building.desc_potter_workshop', 'item.ceramics', 'monster.mudling', 'skill.pottery', 'job.post_potter', 'job.duty_potter',
         'building.smithy', 'building.mint', 'building.desc_mint', 'building.process', 'building.process_quality', 'building.btn_product', 'building.product_set',
-        'monster.thief_crow', 'skill.minting', 'job.post_minter', 'job.duty_minter', 'job.line_minted', 'job.line_misfired', 'job.line_no_raw', 'land.error_spoiled', 'build.done_spoiled', 'building.pollution']) expect(t(key)).not.toBe(key);
+        'building.eatery', 'building.desc_eatery', 'job.post_innkeeper', 'job.duty_innkeeper', 'monster.rancid_brothling', 'item.vital_juice', 'item.primitive_beer', 'item.herbal_tea',
+        'building.sugar_house', 'building.desc_sugar_house', 'job.post_sugar_boiler', 'job.duty_sugar_boiler', 'monster.bitter_reedling', 'monster.disfigured_flaxling', 'building.desc_weaving', 'job.duty_weaver', 'monster.thief_crow', 'skill.minting', 'job.post_minter', 'job.duty_minter', 'job.line_minted', 'job.line_misfired', 'job.line_no_raw', 'land.error_spoiled', 'build.done_spoiled', 'building.pollution']) expect(t(key)).not.toBe(key);
       const beasts = JSON.stringify(guideView(lang));
-      for (const m of ['monster.soot_imp', 'monster.mudling', 'monster.thief_crow']) expect(beasts).toContain(t(m));
+      for (const m of ['monster.soot_imp', 'monster.mudling', 'monster.disfigured_flaxling', 'monster.bitter_reedling', 'monster.rancid_brothling', 'monster.thief_crow']) expect(beasts).toContain(t(m));
     }
   });
 });

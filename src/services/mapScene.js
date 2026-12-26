@@ -16,6 +16,7 @@ const { RUINS } = require('../constants/ruins');
 const { GAME } = require('../constants/world');
 const { MONSTERS } = require('../constants/monsters');
 const { translate } = require('../locales');
+const { shownKind, seatLevel } = require('../sim/building');
 const { realmColor } = require('./biomeMap');
 const {
   MAP_RENDER, TERRAIN_ELEVATION, TERRAIN_SIDE, DECOR, OBJECT_SIZE, SLOTS, MAX_SLIMES_SHOWN, DECOR_JITTER, MOUND,
@@ -76,7 +77,7 @@ function buildingAssets(b) {
   if (b.upgrade_of) return null;
   // Стройка — недострой своего здания (buildings/site/<kind>); нет картинки — общие леса _site.
   if (b.status === 'site') return { asset: `buildings/site/${b.kind}`, fallback: 'buildings/_site', overlay: null };
-  const kind = b.kind === 'town_hall' ? TOWN_HALL_BY_LEVEL[Number(b.state?.level) || 1] || 'town_hall' : b.kind;
+  const kind = b.kind === 'town_hall' ? TOWN_HALL_BY_LEVEL[Number(b.state?.level) || 1] || 'town_hall' : shownKind(b); // усадьба — и замок, цитадель, дворец
   // Заброшенная (данж) — руины своего здания (buildings/ruins/<kind>, ратуша — по размеру); нет — общие _ruins.
   if (b.status === 'abandoned') return { asset: `buildings/ruins/${kind}`, fallback: 'buildings/_ruins', overlay: null };
   if (b.status !== 'active' && b.status !== 'neglected') return null;
@@ -243,7 +244,8 @@ function buildMapScene(input) {
     };
     if (main) {
       const hall = main.kind === 'town_hall' && main.status !== 'site' && main.status !== 'abandoned';
-      const scale = hall ? TOWN_HALL_SCALE[Number(main.state?.level) || 1] || 1 : 1;
+      const seat = main.status === 'site' || main.status === 'abandoned' ? 1 : seatLevel(main); // замок крупнее усадьбы (GDD §3.9.3a)
+      const scale = TOWN_HALL_SCALE[hall ? Number(main.state?.level) || 1 : seat] || 1;
       draw(main, ['center'], Math.round(OBJECT_SIZE.building * scale));
     }
     for (const q of quarters) draw(q, ['left', 'right', 'frontLeft', 'frontRight'], OBJECT_SIZE.quarter, { quarter: true });

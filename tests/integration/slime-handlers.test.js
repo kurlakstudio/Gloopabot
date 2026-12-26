@@ -791,7 +791,7 @@ describeDb('слой 1: экраны бота (PostgreSQL)', () => {
     expect(buttons(screen.extra)).not.toContain('s:tm');
     await bot.sendCallback(ctx, 's:tm');
     const shown = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
-    expect(shown.text).toContain('не меняется');
+    expect(shown.text).toContain('травяным чаем');
     expect(shown.text).toContain('Менестрель');
     expect(buttons(shown.extra)).toContain('g:o');
   });

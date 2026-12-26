@@ -21,6 +21,7 @@ class RenameError extends Error {
 /** Цена следующего имени: 0 — первое, бесплатное. */
 const slimePrice = (slime) => (Number(slime.renames) < RENAME.free ? 0 : RENAME.slime);
 const housePrice = (house) => (Number(house.renames) < RENAME.free ? 0 : RENAME.house);
+const buildingPrice = (building) => (Number(building.renames) < RENAME.free ? 0 : RENAME.building);
 const landPrice = (kind) => RENAME.land[kind];
 
 /** Правила и цена для экрана: { min, max, price, have }. */
@@ -85,4 +86,4 @@ async function renameLand(db, houseId, kind, unitId, raw) {
   return { name, kind, price: land.price };
 }
 
-module.exports = { RenameError, slimePrice, housePrice, landPrice, rules, renameSlime, renameHouse, lands, landOf, renameLand };
+module.exports = { RenameError, slimePrice, housePrice, buildingPrice, landPrice, rules, renameSlime, renameHouse, lands, landOf, renameLand };

@@ -41,6 +41,8 @@ const { BELL } = require('../constants/bell');
 const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 const combatSim = require('../sim/combat');
 const { isPassable } = require('../sim/terrain');
+const { findPath } = require('../sim/pathfind');
+const roadsRepo = require('../repositories/roads');
 const { AFK, BED, SCENARIO_NAME_MAX, PRESETS, HP_THRESHOLDS, STOP_HP_CHOICES, BAD_FOOD, FAIL_REASONS } = require('../constants/afk');
 
 const THINK_EVENT = 'slime.think';
@@ -194,7 +196,7 @@ async function resolveGoTargets(db, behavior, afkState, slime, now = new Date())
 }
 
 // Провалы самоиграйки по яркости — для «🗞 Весточки от слайма» (GDD §3.5.7).
-const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.fled', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
+const NEWS_ORDER = ['autoplay.snore', 'autoplay.stump', 'autoplay.fled', 'autoplay.strayed', 'autoplay.visions', 'autoplay.boom', 'autoplay.river', 'autoplay.dropped', 'autoplay.junk',
   'autoplay.sang', 'autoplay.lost', 'autoplay.souvenir', 'autoplay.invent', 'autoplay.sang_stump', 'autoplay.wander'];
 
 /**
@@ -714,6 +716,11 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const noFish = kind === 'fisher' ? await world.spoiledCells(database, 'fish') : null;
     if (kind === 'fisher' && roomy) w.fishTarget = nearestCell(slime, terrainAt, (tr, c) => GATHERABLES.fish.terrains.includes(tr) && !noFish.has(hex.key(c.q, c.r)), Math.min(TEMPERAMENTS.fisher.seekRadius, radius), origin);
     if (kind === 'minstrel') Object.assign(w, await minstrelWorld(slime, now));
+    if (kind === 'rambler') {
+      w.nextSnackAt = state.next_snack_at || null;
+      const seek = roomy && !gathering.inventoryFits(inventory, TEMPERAMENTS.rambler.resource, 1, limits);
+      Object.assign(w, await ramblerWorld(slime, { origin, terrainAt, now, seek, stray: Boolean(state.stray) }));
+    }
     const decreePlan = idleAfk ? null : await autoplayDecree(slime, state, { cell, inventory, counts, limits, blocked, reactions: w.reactions, now });
     w.decree = decreePlan?.action ? decreePlan : null;
     const decision = autoplaySim.decide(kind, w);
@@ -723,6 +730,8 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     if (decision.nextWanderAt) nextState.next_wander_at = decision.nextWanderAt;
     if (decision.lastNap !== undefined) nextState.last_nap = decision.lastNap;
     if (decision.braveAt) nextState.brave_at = decision.braveAt;
+    if (decision.nextSnackAt) nextState.next_snack_at = decision.nextSnackAt;
+    delete nextState.stray; // плутает сразу после видений или уже никогда: дела важнее
     // Указ (GDD §3.15.2): ход сценария указа — свой; не по указу — сценарий указа начнётся заново.
     nextState.decree = decision.decree ? decreePlan.state : null;
     const skip = withDecreeSkip(null, state, { decreeFailed: Boolean(decreePlan?.failed) }, now);
@@ -761,9 +770,15 @@ function createAfkService({ database, clock, movement, activity, combat, random 
       } else if (a.type === 'eat') {
         await activity.eat(slime.id, a.itemId);
         await scheduleThink(database, slime.id, now);
+      } else if (a.type === 'eat_raw') {
+        // Грибной плутала: сырой гриб; от видений может тут же уйти не туда.
+        const { visions } = await activity.eatRaw(slime.id, a.itemId);
+        if (visions && random() < TEMPERAMENTS.rambler.strayChance) await players.setAutoplay(database, slime.id, slime.autoplay_since, { ...nextState, stray: true });
+        await scheduleThink(database, slime.id, now);
       } else if (a.type === 'move') {
         try {
           await movement.startMove(slime.id, a.to, a.toShelter ? { bed: {} } : {});
+          if (decision.strayed) await journal('autoplay.strayed', { q: a.to.q, r: a.to.r });
           if (decision.wander) await journal('autoplay.wander', { q: a.to.q, r: a.to.r });
           // Турист: шаг «не туда» — мозоли.
           if (decision.wander && kind === 'tourist' && random() < TEMPERAMENTS.tourist.lostChance) {
@@ -874,6 +889,51 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     });
     if (d.decree) return { kind: decree.kind, action: d.action, state: d.state };
     return d.decreeFailed ? { failed: true } : null;
+  }
+
+  /**
+   * Грибной плутала (GDD §3.5.7): mushroomTarget — ближайшая клетка с грибами, куда есть путь (seek);
+   * strayTarget — случайная клетка «не туда» после видений (stray). Обе — не дальше радиуса прогулок от origin и
+   * без чужих построек; «не туда» ещё и путь — не из стартовой зоны и не по чужой закрытой земле.
+   */
+  async function ramblerWorld(slime, { origin, terrainAt, now, seek, stray }) {
+    const m = TEMPERAMENTS.rambler;
+    if (!seek && !stray) return {};
+    const here = { q: Number(slime.q), r: Number(slime.r) };
+    const cells = (await world.listCellsNear(database, here, m.seekRadius, slime.house_id)).map((c) => ({ ...c, d: hex.distance(c, here) }));
+    const roads = await roadsRepo.activeRoads(database);
+    const byKey = new Map(cells.map((c) => [hex.key(c.q, c.r), c]));
+    const goals = cells.filter((c) => c.d > 0 && !c.foreign_building && isPassable(terrainAt(c.q, c.r)) && hex.distance(c, origin) <= m.radius);
+    const access = new Map(); // территория → что мешает там добывать
+    const blockerOf = async (c) => {
+      if (!access.has(c.territory_id)) access.set(c.territory_id, (await landService.gatherAccess(database, c, slime)).blocker);
+      return access.get(c.territory_id);
+    };
+    const pathTo = (c) => findPath(here, { q: c.q, r: c.r }, terrainAt, { roads })?.path;
+
+    if (stray) {
+      const pool = goals.filter((c) => c.d >= m.strayMin && c.d <= m.strayMax);
+      while (pool.length) {
+        const [c] = pool.splice(Math.floor(random() * pool.length), 1);
+        const path = pathTo(c);
+        if (!path || path.length > m.strayMax) continue; // только в обход — слишком далеко
+        let ok = true;
+        for (const p of path) {
+          const cell = byKey.get(hex.key(p.q, p.r));
+          if (!cell || (byKey.get(hex.key(here.q, here.r))?.is_starter_zone && !cell.is_starter_zone) || await blockerOf(cell) === 'land_closed') { ok = false; break; }
+        }
+        if (ok) return { strayTarget: { q: c.q, r: c.r } };
+      }
+    }
+    if (!seek) return {};
+    const reserve = new Map(); // территория → сезон и запас грибов
+    for (const c of goals.sort((a, b) => a.d - b.d)) {
+      if (!gathering.gatherablesAt(c.terrain, { town: c.is_town, spoiled: c.spoiled }).includes(m.resource)) continue;
+      if (!reserve.has(c.territory_id)) reserve.set(c.territory_id, await worldService.gatherBlocker(database, c, m.resource, now));
+      if (reserve.get(c.territory_id) || await blockerOf(c)) continue;
+      if (pathTo(c)) return { mushroomTarget: { q: c.q, r: c.r } };
+    }
+    return {};
   }
 
   /** Ближайшая клетка с ландшафтом match в радиусе (и не дальше радиуса прогулок от начала). */

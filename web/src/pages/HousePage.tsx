@@ -196,7 +196,7 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
                 {tr.buildings.map((b) => (
                   <li key={b.id} className={b.id === openId ? 'ready' : ''}>
                     <button type="button" className="link" onClick={() => onOpen(b.id)}>
-                      {t(`holdings.line_${b.status}`, { kind: buildingName(t, b.kind, b.name), pct: b.pct ?? 0, where: where(t, b.steps), x: b.xy.x, y: b.xy.y })}{b.stalled ? t('holdings.stalled') : ''}
+                      {t(`holdings.line_${b.status}`, { kind: buildingName(t, b.look ?? b.kind, b.name), pct: b.pct ?? 0, where: where(t, b.steps), x: b.xy.x, y: b.xy.y })}{b.stalled ? t('holdings.stalled') : ''}
                     </button>
                     {(b.raiders ?? []).map((x, i) => (
                       <div key={`r${i}`} className="muted" data-testid="raider">
@@ -219,7 +219,7 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
       )}
       {(h.storages.length > 0 || h.coins.length > 0) && <h4>{t('holdings.storages')}</h4>}
       {h.storages.map((s) => (
-        <p key={s.id}><button type="button" className="link" onClick={() => onOpen(s.id)}>{t('holdings.storage_line', { kind: buildingName(t, s.kind, s.name), n: s.types, max: s.max, x: s.xy.x, y: s.xy.y })}</button> · {where(t, s.steps)}</p>
+        <p key={s.id}><button type="button" className="link" onClick={() => onOpen(s.id)}>{t('holdings.storage_line', { kind: buildingName(t, s.look ?? s.kind, s.name), n: s.types, max: s.max, x: s.xy.x, y: s.xy.y })}</button> · {where(t, s.steps)}</p>
       ))}
       {h.coins.length > 0 && <p>{t('holdings.coins', { list: h.coins.map((c) => `${t(`item.${c.typeKey}`)} ×${c.quantity}`).join(', ') })}</p>}
     </>
@@ -251,7 +251,7 @@ function LandBlock({ m, land: l, action, openId, onOpen }: { m: HouseView; land:
           {l.buildings.map((b) => (
             <li key={b.id} className={b.id === openId ? 'ready' : ''}>
               <button type="button" className="link" onClick={() => onOpen(b.id)}>
-                {b.status === 'site' ? t('land.site_line', { kind: t(`building.${b.kind}`), pct: b.pct ?? 0, x: b.xy.x, y: b.xy.y }) : t(`land.building_${b.status}`, { kind: t(`building.${b.kind}`), x: b.xy.x, y: b.xy.y })} · {whose(t, b.own, b.houseName)}
+                {b.status === 'site' ? t('land.site_line', { kind: t(`building.${b.kind}`), pct: b.pct ?? 0, x: b.xy.x, y: b.xy.y }) : t(`land.building_${b.status}`, { kind: t(`building.${b.look ?? b.kind}`), x: b.xy.x, y: b.xy.y })} · {whose(t, b.own, b.houseName)}
               </button>
             </li>
           ))}
@@ -336,12 +336,18 @@ function NameForm({ b, busy, onSave }: { b: BuildingView; busy: boolean; onSave:
   if (name === null) return <p><button type="button" className="btn small" onClick={() => setName(b.name ?? '')}>{t('house.btn_name')}</button></p>;
   return (
     <>
-      <form className="wp-form" onSubmit={(e) => { e.preventDefault(); onSave(name); setName(null); }}>
+      <form className="wp-form" onSubmit={(e) => {
+        e.preventDefault();
+        const next = name.trim();
+        // Платное название — с вопросом; убрать название — даром (GDD §3.9.8).
+        if (next && next !== (b.name ?? '') && b.nameRules?.price && !window.confirm(renamePriceText(t, b.nameRules))) return;
+        onSave(name); setName(null);
+      }}>
         <input value={name} autoFocus maxLength={b.nameMax} aria-label={t('web.building_name')} placeholder={t('web.building_name')} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="btn small" disabled={busy}>{t('web.building_name_save')}</button>
         <button type="button" className="btn small" onClick={() => setName(null)}>{t('web.afk_cancel')}</button>
       </form>
-      <p className="hint">{t('web.building_name_hint', { max: b.nameMax })}</p>
+      <p className="hint">{t('web.building_name_hint', { max: b.nameMax })}{b.nameRules ? ` ${renamePriceText(t, b.nameRules)}` : ''}</p>
     </>
   );
 }
@@ -363,11 +369,11 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
   return (
     <div className="scenario building-card">
       <div className="scenario-head">
-        <h4>{b.status === 'site' ? t('land.site_title', { kind: t(`building.${b.kind}`), pct: b.site?.pct ?? 0 }) : t('house.building_title', { kind: buildingName(t, b.kind, b.name), x: b.xy.x, y: b.xy.y })}</h4>
+        <h4>{b.status === 'site' ? t('land.site_title', { kind: t(`building.${b.kind}`), pct: b.site?.pct ?? 0 }) : t('house.building_title', { kind: buildingName(t, b.look ?? b.kind, b.name), x: b.xy.x, y: b.xy.y })}</h4>
         <button type="button" className="btn small" onClick={onClose}>{t('web.house_close')}</button>
       </div>
       <p>{t('land.owner_of', { whose: whose(t, b.own, b.houseName) })} · {pick(lang, b.territory.name)} · {where(t, b.steps)}</p>
-      {b.status !== 'site' && <p>{t(`building.desc_${b.kind}`)}</p>}
+      {b.status !== 'site' && <p>{t(`building.desc_${b.look ?? b.kind}`)}</p>}
       {find('building_name') && <NameForm b={b} busy={busy} onSave={(name) => act({ name: 'building_name', id: b.id, newName: name })} />}
       {b.harm && b.harm.spoiled.length > 0 && <p>{t('building.spoiled', { list: b.harm.spoiled.map((k) => t(`item.${k}`)).join(', ') })}</p>}
       {b.process && <p>{t(b.process.byInputQuality ? 'building.process_quality' : 'building.process', { item: t(`item.${b.process.output}`), inputs: Object.entries(b.process.inputs).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ') })}</p>}
@@ -391,6 +397,15 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
       {b.status === 'neglected' && <p className="err">{t('house.neglected')}</p>}
       {b.hutUntil && <p><WithTimer k="house.hut_left" endsAt={b.hutUntil} /></p>}
       {!b.here && <p className="muted">{t('house.go_there')}</p>}
+
+      {b.seat && (
+        <>
+          {b.seat.blocked !== 'upgrading' && <p>{t('seat.next', { kind: t(`building.${b.seat.kind}`), title: t(`seat.title_${b.seat.title}`), cost: costText(t, b.seat.cost) })}</p>}
+          {find('seat_upgrade')
+            ? <ActionButtons actions={acts} only={['seat_upgrade']} onAct={act} pendingKey={action.pendingKey} />
+            : <p className="hint">{t(`seat.error_${b.seat.blocked ?? 'not_here'}`, { title: t(`seat.title_${b.seat.title}`) })}</p>}
+        </>
+      )}
 
       {b.site && (
         <>
@@ -509,7 +524,7 @@ function StorageBlock({ b, action }: { b: BuildingView; action: Act }) {
         <>
           <button type="button" className="btn small" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>{t('holdings.btn_accept')}</button>
           {!filtering && st.accepts.some((x) => !x.accept) && <p className="muted">{t('holdings.refused_line', { list: st.accepts.filter((x) => !x.accept).map((x) => t(`item.${x.typeKey}`)).join(', ') })}</p>}
-          {filtering && <><Html text={t('holdings.accept_title', { kind: buildingName(t, b.kind, b.name) })} /><ActionButtons actions={b.actions} only={['storage_accept']} onAct={action.act} pendingKey={action.pendingKey} /></>}
+          {filtering && <><Html text={t('holdings.accept_title', { kind: buildingName(t, b.look ?? b.kind, b.name) })} /><ActionButtons actions={b.actions} only={['storage_accept']} onAct={action.act} pendingKey={action.pendingKey} /></>}
         </>
       )}
       {!st.usable && <p className="muted">{t('holdings.storage_remote')}</p>}

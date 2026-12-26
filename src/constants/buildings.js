@@ -19,13 +19,16 @@ const BUILDINGS = Object.freeze({
   // (свободные — в аренду чужим, цену задаёт владелец) и небольшой склад на её клетке.
   manor:      { cost: { wood: 60, stone: 60, clay: 30 }, builder: 0, upkeep: { wood: 10 }, durability: 500, claims: true,
                 shelter: { capacity: 4, rent: true }, storage: { slots: 20 } },
+  // Улучшения одной усадьбы рода (GDD §3.9.3a) — стройки на её клетке; ступень живёт в усадьбе (constants/seats.js).
+  castle:       { cost: { stone: 150, wood: 100, clay: 50 }, builder: 0, durability: 1000, upgradeOf: 'manor', level: 2 },
+  citadel:      { cost: { stone: 300, wood: 200, copper_ingot: 20 }, builder: 0, durability: 2000, upgradeOf: 'manor', level: 3 },
+  royal_palace: { cost: { stone: 600, wood: 400, copper_ingot: 50, ceramics: 50 }, builder: 0, durability: 4000, upgradeOf: 'manor', level: 4 },
   // Дом рода объединён с усадьбой: новые не закладываются, построенные работают как раньше.
   house_home: { cost: { wood: 40, stone: 20, reed: 20 }, builder: 20, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4 }, ownerOnly: true, disabled: true },
   storage:    { cost: { wood: 50, stone: 30 }, builder: 20, upkeep: { wood: 5 }, durability: 300, storage: { slots: 60 }, ownerOnly: true, disabled: true },
   tavern:     { cost: { wood: 50, stone: 30, reed: 20 }, builder: 30, upkeep: { wood: 5 }, durability: 300, shelter: { capacity: 4, rent: true }, disabled: true },
   tannery:    { cost: { wood: 40, stone: 20, hide: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300,
                 workshop: { skill: 'tanning', speed: 0.75, quality: 1, repairDiscount: 0.25 }, disabled: true },
-  weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 20, upkeep: { wood: 5 }, durability: 300, station: 'weaving', disabled: true },
   market:     { cost: { wood: 60, stone: 40, clay: 20 }, builder: 40, upkeep: { wood: 10 }, durability: 400, market: true, disabled: true },
   quest_board: { cost: { wood: 30, stone: 10 }, builder: 10, upkeep: { wood: 3 }, durability: 200, board: true, disabled: true },
   library:    { cost: { wood: 40, stone: 30, papyrus: 10 }, builder: 30, upkeep: { wood: 5 }, durability: 300, library: true, disabled: true },
@@ -47,6 +50,25 @@ const BUILDINGS = Object.freeze({
                 storage: { slots: 4, only: ['wood', 'copper_ingot', 'copper_pick', 'copper_axe'] },
                 process: { recipes: ['copper_pick', 'copper_axe'] },
                 pollution: { monster: 'soot_imp', radius: 1, share: 0.25 } },
+  // Ткацкая (GDD §3.9.9, решение владельца 2026-12-26; раньше — мастерская с заказами): полотно или рубаха, что выбрал
+  // хозяин. Станок остался: руками ткут по-прежнему только здесь (station).
+  weaving:    { cost: { wood: 40, reed: 20, flax: 10 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true, station: 'weaving',
+                storage: { slots: 6, only: ['flax', 'linen_cloth', 'linen_shirt', 'linen_kerchief', 'linen_mittens', 'linen_cloak'] },
+                process: { recipes: ['linen_cloth', 'linen_shirt', 'linen_kerchief', 'linen_mittens', 'linen_cloak'] },
+                pollution: { monster: 'disfigured_flaxling', radius: 1, share: 0.25 } },
+  // Сахароварня (GDD §3.9.9, решение владельца 2026-12-26): тот же сахар, что варят руками (constants/recipes.js).
+  sugar_house: { cost: { stone: 30, clay: 30, wood: 30 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
+                storage: { slots: 3, only: ['reed', 'wood', 'sugar'] },
+                process: { inputs: { reed: 4, wood: 1 }, output: 'sugar' },
+                pollution: { monster: 'bitter_reedling', radius: 1, share: 0.25 } },
+  // Трактир (GDD §3.9.9, решение владельца 2026-12-26): блюда из фермерских продуктов, сок и пиво — что выбрал хозяин.
+  // Готовят их только здесь (station): и трактирщик, и слаймы рода руками на её клетке.
+  // Таверна (tavern, комнаты за плату) — другая постройка.
+  eatery:     { cost: { wood: 50, stone: 30, clay: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true, station: 'eatery',
+                storage: { slots: 21, only: ['wheat', 'egg', 'milk', 'poultry', 'herbs', 'tender_meat', 'mushrooms', 'berries', 'wild_grain', 'sugar', 'ceramics',
+                  'bread', 'fried_eggs', 'cheese', 'chicken_soup', 'stew', 'meat_pie', 'berry_pie', 'vital_juice', 'primitive_beer', 'herbal_tea'] },
+                process: { recipes: ['bread', 'fried_eggs', 'cheese', 'chicken_soup', 'stew', 'meat_pie', 'berry_pie', 'vital_juice', 'primitive_beer', 'herbal_tea'] },
+                pollution: { monster: 'rancid_brothling', radius: 1, share: 0.25 } },
   // Монетный двор (GDD §3.9.9, §4.1): монет — по качеству сырья, сразу в казну рода.
   mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 400, ownerOnly: true,
                 storage: { slots: 2, only: ['wood', 'copper_ingot'] },

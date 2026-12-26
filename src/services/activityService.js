@@ -51,7 +51,7 @@ const { minutesToMs } = require('../sim/time');
 const { GATHERABLES, GATHER_RULES } = require('../constants/gathering');
 const { GAME } = require('../constants/world');
 const { RECIPES } = require('../constants/recipes');
-const { QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
+const { ITEM_TYPES, FOODS, QUALITY_CAP, QUALITY_ICON } = require('../constants/items');
 const { FOOD_POISON, FATIGUE, OVERWORK, FOOD } = require('../constants/needs');
 const behaviorSim = require('../sim/behavior');
 const jobService = require('./jobService');
@@ -60,6 +60,7 @@ const { JOBS, STEWARD, EXTRACTION } = require('../constants/jobs');
 const extractionSim = require('../sim/extraction');
 const processingSim = require('../sim/processing');
 const { isAuto } = require('../sim/autoplay');
+const { anotherTemperament } = require('../sim/temperament');
 const { AUTOPLAY } = require('../constants/autoplay');
 const { TEMPERAMENTS, JUNK } = require('../constants/autoplay');
 const { scheduleThink } = require('./afkService');
@@ -635,7 +636,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
    * постройки, продукция — туда же. Неудача сырьё не тратит; сырья нет — сторожит.
    */
   async function processRound(db, slime, b, post, k, rng) {
-    const { inputs, output, recipe, byInputQuality } = processingSim.processOf(b);
+    const { inputs, output, byInputQuality } = processingSim.processOf(b);
     const have = {};
     for (const i of await houseService.listStorage(db, b.id)) have[i.type_key] = (have[i.type_key] || 0) + i.quantity;
     const noRaw = { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, noRaw: 1 } };
@@ -646,8 +647,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const taken = {};
     if (!(await houseService.takeItemsFrom(db, [b.id], inputs, taken))) return noRaw; // сырьё забрали в этот миг
     const n = byInputQuality ? processingSim.yieldByQuality(taken) : 1; // монеты — по качеству слитка и дерева
-    if (recipe) {
-      // Кузница: изделие с прочностью, редкостью и подписью мастера — на склад самой постройки.
+    if (ITEM_TYPES[output]?.kind === 'gear') {
+      // Кузница и ткацкая: изделие с прочностью, редкостью и подписью мастера — на склад самой постройки.
       await jobService.insertProduct(db, b.id, {
         typeKey: output, quality: roll.quality, rarity: crafting.rollRarity(rng),
         makerSlimeId: slime.id, makerName: slime.name, durability: equipment.fullDurability(output, roll.quality)
@@ -906,10 +907,18 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       // Обычно «своё» отравление еды, с шансом 10 % — случайное другое (GDD §3.5.2).
       const kind = poisoned ? needs.rollPoisonKind(rng, item.type_key) : null;
       if (!poisoned) {
-        await players.updateSlimeNeeds(db, slime.id, {
-          food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality), hp, hp_at: now, stamina: v.stamina, stamina_at: now
-        });
-        return { food: item.type_key };
+        const slots = needs.eat(slime.food_slots, item.type_key, now, item.quality);
+        // Сок и пиво (GDD §3.5.2) доливают здоровье или выносливость до нового максимума; прочая еда их не меняет.
+        const { restore, temperament: changes } = FOODS[item.type_key];
+        const full = restore ? { [restore]: needs.maxStats(slots, now)[restore] } : {};
+        await players.updateSlimeNeeds(db, slime.id, { food_slots: slots, hp, hp_at: now, stamina: v.stamina, stamina_at: now, ...full });
+        if (!changes) return { food: item.type_key, ...(restore ? { restored: restore } : {}) };
+        // Травяной чай (GDD §3.5.7): характер — другой случайный.
+        const temperament = anotherTemperament(rng, slime.temperament);
+        await db.query('UPDATE slimes SET temperament = $2 WHERE id = $1', [slime.id, temperament]);
+        const { house_id: houseId } = await players.getSlimeOwner(db, slime.id);
+        await events.addJournalEntry(db, { houseId, slimeId: slime.id, type: 'temperament.changed', params: { from: slime.temperament || 'glutton', to: temperament } });
+        return { food: item.type_key, temperament };
       }
       const patch = { food_slots: needs.eat(slime.food_slots, item.type_key, now, item.quality, kind.key), hp, hp_at: now, stamina: v.stamina, stamina_at: now };
       if (kind.fatigue) patch.fatigue = Math.min(FATIGUE.max, Number(slime.fatigue) + kind.fatigue);
@@ -928,6 +937,39 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       });
       return { food: item.type_key, poison: kind.key };
     }
+  }
+
+  /**
+   * Грибной плутала (GDD §3.5.7) съедает гриб сырым: сытости нет, с шансом visionChance — «Грибные видения».
+   * Только самоиграйка: игрок сырыми грибами не кормит. @returns {{ visions: boolean }}
+   */
+  async function eatRaw(slimeId, itemId) {
+    const { resource, visionChance } = TEMPERAMENTS.rambler;
+    return database.transaction(async (db) => {
+      const now = clock.now();
+      const slime = await players.getSlime(db, slimeId, { forUpdate: true });
+      if (!slime) throw new ActivityError('not_found');
+      if (slime.state === 'dead') throw new ActivityError('dead');
+      if (slime.activity || !slime.autoplay_since) throw new ActivityError('busy');
+      const item = (await items.listInventory(db, slime.id)).find((i) => String(i.id) === String(itemId) && i.type_key === resource);
+      if (!item) throw new ActivityError('not_food');
+      await items.takeOneById(db, slime.id, item.id);
+      const health = await items.getSkill(db, slime.id, FOOD_POISON.skill);
+      const rng = rngFor((now.getTime() ^ Number(slime.id) * 7919) >>> 0);
+      const visions = rng.next() < visionChance * needs.healthFactor(health.practice);
+      if (visions) {
+        const v = vitalsAt(slime, now); // здоровье — на «сейчас» до смены слотов, как у обычной еды
+        await players.updateSlimeNeeds(db, slime.id, {
+          food_slots: needs.eat(slime.food_slots, resource, now, item.quality, 'visions'), hp: v.hp, hp_at: now, stamina: 0, stamina_at: now
+        });
+        await applySkill(db, slime, FOOD_POISON.skill, true, now); // переболел — «Здоровье» растёт
+      }
+      await events.addJournalEntry(db, {
+        houseId: slime.house_id, slimeId: slime.id, type: visions ? 'autoplay.visions' : 'autoplay.raw',
+        params: { item: resource, ...(visions ? { poison: 'visions' } : {}) }
+      });
+      return { visions };
+    });
   }
 
   /** Прервать текущее занятие (не путь — путь останавливает movementService). */
@@ -1461,7 +1503,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (full) await notify(db, slime, 'gather.inventory_full');
   }
 
-  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startRoad, startResearch, startCityWork, startShift, interrupt, startSleep, eat, eatFromStorage, stop, handleActivityEvent, ACTIVITY_EVENT };
+  return { startGather, startCraft, startRepair, startBuild, startFarm, startWrite, startCopy, startRead, startBanditry, startSiege, startRoad, startResearch, startCityWork, startShift, interrupt, startSleep, eat, eatRaw, eatFromStorage, stop, handleActivityEvent, ACTIVITY_EVENT };
 }
 
 module.exports = { createActivityService, ActivityError, ACTIVITY_EVENT };
