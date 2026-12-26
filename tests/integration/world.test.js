@@ -99,7 +99,7 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     expect(inv.reduce((s, i) => s + Number(i.quantity), 0)).toBeGreaterThanOrEqual(2);
     expect((await reserves.listReserves(database, territoryId))[0].amount).toBe(0);
     const [boss] = await reserves.listAliveBosses(database, territoryId);
-    expect(boss).toMatchObject({ resource: 'berries', boss_key: 'thorn_giant_young', hp: 100, max_hp: 100 });
+    expect(boss).toMatchObject({ resource: 'berries', boss_key: 'jam_giant_young', hp: 100, max_hp: 100 });
     expect(await outboxKeys()).toContain('gather.depleted');
     // Для сводки рода — запись в журнале: истощил и разбудил рейд-босса.
     const { rows: dep } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'world.depleted'", [slime.id]);

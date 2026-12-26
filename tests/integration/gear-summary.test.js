@@ -154,6 +154,16 @@ describeDb('снаряжение и сводка (PostgreSQL)', () => {
     await database.query('DELETE FROM outbox');
   });
 
+  test('вещи новых боссов надеваются вместе с прежними и видны в своих слотах', async () => {
+    const keys = ['pike_maw', 'clay_shell', 'berry_amulet', 'straw_wings', 'linen_wraps', 'baron_cap', 'reed_boat', 'boulder_boots'];
+    for (const k of keys) await add(k, 100);
+    await gearService.wearBest(database, slime.id);
+    expect(await worn()).toEqual([...keys].sort());
+    await bot.sendCallback(ctx, 'a:gear');
+    for (const s of ['Амулет', 'Крылья', 'Щупальца', 'Шлем', 'Талисман', 'Ботинки']) expect(last().text).toContain(s);
+    expect(last().text).not.toMatch(/undefined|item\.|slot\./);
+  });
+
   test('миграция 0065: сломанное раньше убирает — кроме неразрушимого, целого и того, что чинят', async () => {
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../../sql/migrations/0065_broken_gear.sql'), 'utf8');
     await add('copper_pick', 0);

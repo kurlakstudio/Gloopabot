@@ -224,9 +224,9 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 
 | key | Босс | За какие ресурсы | Сюжет (en) |
 |---|---|---|---|
-| `thorn_giant` | Чертополох-великан | ягоды, травы, злаки, лён, грибы, тростник | a towering humanoid made of thistle stalks and thorny vines, purple thistle crown |
+| `thorn_giant` | Чертополох-великан | травы | a towering humanoid made of thistle stalks and thorny vines, purple thistle crown |
 | `thorn_giant_young` | Молодой чертополох | — | a small knee-high thistle sprout creature with a single purple flower head, angry face |
-| `clay_golem` | Глиняный голем | глина, камень | a hulking golem of wet orange clay with stones embedded, dripping |
+| `clay_golem` | Глиняный голем | глина | a hulking golem of wet orange clay with stones embedded, dripping |
 | `clay_golem_young` | Глиняный големчик | — | a small chubby clay golem, lumpy, with pebble eyes |
 | `old_oak` | Старый Дуб | древесина | an ancient walking oak tree with a stern bark face, root legs, mossy beard |
 | `old_oak_young` | Дубовый пень | — | a grumpy oak stump creature with a few sprouting leaves and root feet |
@@ -237,14 +237,39 @@ out softly into flat ground with no cliff, no soil edge, no tile» + ОБЪЕК�
 | `pack_leader` | Вожак стаи | дичь | a pack leader raid boss: a huge grizzled alpha wolf with a thick grey-brown mane, an old scar over one eye, glowing amber eyes, standing proud and bracing to charge |
 | `pack_leader_young` | Молодой вожак | — | a young pack leader mini-boss: a scrappy young wolf with a small fluffy grey mane, cocky stance, bright amber eyes, smaller and less scarred |
 
-**Боссы выбитой дичи** (2026-12-25, тем же чатом; M2, GDD §3.6.1). Молодые (`*_young`) — взрослый спрайт ×0.7,
-сохранённый отдельным файлом: сайт берёт картинку по ключу босса:
+**Боссы выбитой дичи** (2026-12-25, тем же чатом; M2, GDD §3.6.1). Молодые (`*_young`) — отдельные рисунки
+(2026-12-26, ниже): сайт берёт картинку по ключу босса:
 
 | key | Босс | Чья | Сюжет (en) |
 |---|---|---|---|
 | `beetle_queen` | Матка жуков | жуки, осы | a massive beetle queen, dark violet and bronze shell, tall crown-like horns, huge serrated mandibles, swollen glowing amber abdomen |
 | `toad_queen` | Царица жаб | жабы | an enormous swamp toad queen, dark teal warty skin, crown of water lilies and reeds, bulging glowing yellow throat |
 | `giant_crab` | Краб-великан | крабы, монетные големы | a colossal crab carrying a craggy mountain peak as a shell, one claw far larger than the other, glowing blue eyes |
+
+**Босс у каждого ресурса** (2026-12-26, ChatGPT, эталон стиля — готовые боссы; GDD §3.6.1). Молодые — отдельные рисунки ниже:
+
+| key | Босс | Ресурс | Сюжет (en) |
+|---|---|---|---|
+| `jam_giant` | Варенье-великан | ягоды | a towering wobbly giant of glossy dark-red berry jam, whole blueberries and raspberries inside, a broken glass jar rim as a crown, sulky face |
+| `grain_colossus` | Колосс | дикое зерно | a colossal humanoid woven of golden wheat sheaves, one enormous ear of wheat as its head, straw fists, stern glowing eyes |
+| `linen_mummy` | Льняная мумия | лён | a big clumsy mummy wrapped in loose cream linen bandages, little blue flax flowers sprouting between them, one glowing blue eye |
+| `amanita_baron` | Мухомор-барон | грибы | a pompous fly agaric mushroom baron, huge red white-spotted cap, monocle, curled moustache, leaf cape, tiny mushroom cane |
+| `reed_lurker` | Камышовый водяной | тростник | a hunched swamp water spirit of green reeds and brown cattails, long dripping reed beard, glowing yellow eyes |
+| `grumpy_boulder` | Валун-ворчун | камень | an enormous grumpy grey boulder with a frowning face, mossy eyebrows, short stone legs and huge stone fists |
+
+**Молодые версии** (2026-12-26, ChatGPT, эталон — взрослые; детские пропорции: большая голова и глаза, «пытается напугать»):
+
+| key | Босс | Сюжет (en) |
+|---|---|---|
+| `jam_giant_young` | Вареньице | a wobbly blob of red berry jam in a little tipped glass jar worn like a diaper, one raspberry on the head, pouting |
+| `grain_colossus_young` | Колосок | a tiny round bundle of golden straw with one sprouting ear of wheat on its head, stubby straw arms raised |
+| `linen_mummy_young` | Льняная мумийка | a toddler mummy tripping over its own trailing bandage, one big glowing blue eye, a blue flax flower |
+| `amanita_baron_young` | Мухомор-баронет | a button-stage fly agaric with a cap too big for it, an oversized golden monocle, a leaf cape |
+| `reed_lurker_young` | Камышовый водяничок | a small round tuft of green reeds with one cattail, big yellow eyes, tiny webbed hands, a water lily |
+| `grumpy_boulder_young` | Камушек-ворчушка | a small round grey pebble creature with a big pout, mossy eyebrows, a tiny sprout on top |
+| `beetle_queen_young` | Молодая матка жуков | a plump violet and bronze beetle grub-princess, crown of stubby horns, softly amber belly |
+| `toad_queen_young` | Жабья царевна | a small round teal toadlet with a water lily and reed tiara, puffed yellow throat, spoiled haughty look |
+| `giant_crab_young` | Молодой краб-великан | a tiny crab carrying a pointed rock like a toy mountain, one claw comically too big, big blue eyes |
 
 ### Страж руин (1)
 | key | Монстр | Где | Сюжет (en) |

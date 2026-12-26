@@ -1,4 +1,4 @@
-import { actionBody, actionErrorText, actionKey, actionLabel } from './actions';
+import { actionBody, actionErrorText, actionKey, actionLabel, byBuildGroup, BUILD_GROUPS } from './actions';
 import type { Action } from './api';
 import { translate, stripTags, type Dict } from './i18n';
 import ru from '../../../src/locales/ru.json';
@@ -72,5 +72,13 @@ describe('действия рода', () => {
     expect(actionLabel(t, { name: 'hold', on: true })).toBe('⚓ Стоять здесь');
     expect(actionLabel(t, { name: 'hold', on: false })).toBe('⚓ Больше не стоять');
     expect(actionBody({ name: 'hold', on: false }, 7)).toMatchObject({ on: false });
+  });
+});
+
+describe('список построек — блоками', () => {
+  test('добывающие отдельно от перерабатывающих, пустых блоков нет, у каждого есть заголовок', () => {
+    const list = [{ k: 'mint', g: 'process' as const }, { k: 'quarry', g: 'extract' as const }, { k: 'smelter', g: 'process' as const }];
+    expect(byBuildGroup(list, (x) => x.g).map((b) => [b.group, b.items.map((x) => x.k)])).toEqual([['extract', ['quarry']], ['process', ['mint', 'smelter']]]);
+    for (const g of BUILD_GROUPS) expect(t(`web.build_group_${g}`)).not.toBe(`web.build_group_${g}`);
   });
 });

@@ -59,6 +59,17 @@ describe('летопись мира: сообщение', () => {
   });
 });
 
+describe('летопись мира: картинка босса', () => {
+  const { drawBossCard } = require('../../src/services/bossCard');
+  const { MONSTERS } = require('../../src/constants/monsters');
+  test('есть у каждого рейд-босса, молодого и стража руин — JPEG; неизвестный ключ — null', () => {
+    const jpeg = (b) => b && b[0] === 0xff && b[1] === 0xd8;
+    for (const [key, m] of Object.entries(MONSTERS)) if (m.raid) expect([key, jpeg(drawBossCard(key))]).toEqual([key, true]);
+    expect(drawBossCard('nope')).toBeNull();
+    expect(drawBossCard('../../x')).toBeNull();
+  });
+});
+
 describe('летопись мира: куда писать', () => {
   const prev = { ...process.env };
   afterEach(() => {

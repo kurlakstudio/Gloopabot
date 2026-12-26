@@ -98,16 +98,17 @@ const SCARCITY = Object.freeze({
 /** Рейд-босс истощённого ресурса. hp — общее здоровье; damage/armor/habit — как у монстров. */
 const RAID_BOSS_OF = Object.freeze({
   game: 'pack_leader',
-  berries: 'thorn_giant', herbs: 'thorn_giant', wild_grain: 'thorn_giant', flax: 'thorn_giant',
-  mushrooms: 'thorn_giant', reed: 'thorn_giant',
-  clay: 'clay_golem', stone: 'clay_golem',
+  berries: 'jam_giant', herbs: 'thorn_giant', wild_grain: 'grain_colossus', flax: 'linen_mummy',
+  mushrooms: 'amanita_baron', reed: 'reed_lurker',
+  clay: 'clay_golem', stone: 'grumpy_boulder',
   wood: 'old_oak',
   fish: 'river_pike',
   copper_ore: 'ore_golem'
 });
 
 const RAID = Object.freeze({
-  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000, pack_leader: 500, beetle_queen: 500, toad_queen: 500, giant_crab: 500 },
+  bossHp: { thorn_giant: 400, clay_golem: 600, old_oak: 600, river_pike: 500, ore_golem: 1000, pack_leader: 500, beetle_queen: 500, toad_queen: 500, giant_crab: 500,
+    jam_giant: 400, grain_colossus: 450, linen_mummy: 400, amanita_baron: 450, reed_lurker: 450, grumpy_boulder: 700 },
   starterScale: 0.25,   // стартовая зона: слабые боссы — обучение (решение 3)
   rewardShare: 0.1,     // награда — 10 % восстановленного запаса, по доле урона
   // Вещь с босса (GDD §3.6.1): шанс на победу; достаётся одному участнику, шанс — по доле урона.
@@ -117,7 +118,9 @@ const RAID = Object.freeze({
   trophies: Object.freeze({
     old_oak: 'ent_club', pack_leader: 'pack_claws', river_pike: 'pike_maw',
     clay_golem: 'clay_shell', thorn_giant: 'bush_hat', ore_golem: 'ore_pick',
-    beetle_queen: 'queen_shoes', toad_queen: 'toad_cloak', giant_crab: 'crab_claw'
+    beetle_queen: 'queen_shoes', toad_queen: 'toad_cloak', giant_crab: 'crab_claw',
+    jam_giant: 'berry_amulet', grain_colossus: 'straw_wings', linen_mummy: 'linen_wraps',
+    amanita_baron: 'baron_cap', reed_lurker: 'reed_boat', grumpy_boulder: 'boulder_boots'
   })
 });
 

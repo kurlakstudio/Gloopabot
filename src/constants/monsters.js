@@ -67,6 +67,13 @@ const MONSTERS = Object.freeze({
 function raidMonsters() {
   const base = {
     thorn_giant: { damage: 6, armor: 1, habit: 'melee' },
+    // У каждого ресурса — свой босс (2026-12-26): ягоды, зерно, лён, грибы, тростник, камень.
+    jam_giant:      { damage: 6, armor: 0, habit: 'ranged' },
+    grain_colossus: { damage: 7, armor: 1, habit: 'melee' },
+    linen_mummy:    { damage: 6, armor: 2, habit: 'block' },
+    amanita_baron:  { damage: 7, armor: 1, habit: 'ranged' },
+    reed_lurker:    { damage: 7, armor: 1, habit: 'ranged' },
+    grumpy_boulder: { damage: 8, armor: 5, habit: 'block' },
     clay_golem:  { damage: 7, armor: 4, habit: 'block' },
     old_oak:     { damage: 8, armor: 3, habit: 'block' },
     river_pike:  { damage: 9, armor: 1, habit: 'ranged' },

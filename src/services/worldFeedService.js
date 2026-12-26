@@ -68,9 +68,10 @@ async function realmAt(db, place) {
 }
 
 /** Сообщение летописи без языка и темы (общее для RU и EN) — для очереди и для /admin_chronicle. */
-async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null }) {
+async function buildPayload(db, { event, section, params = {}, keys = {}, localized = {}, place = null, boss = null }) {
   const withRealm = localized.territory ? { ...params, realm_at: await realmAt(db, place) } : params;
-  return { key: `feed.${event}`, section, params: withRealm, keys, localized };
+  // boss — вид монстра: сообщение уйдёт с его картинкой.
+  return { key: `feed.${event}`, section, params: withRealm, keys, localized, ...(boss ? { boss } : {}) };
 }
 
 /**
@@ -177,7 +178,7 @@ async function onCrafted(db, slime, typeKey) {
 
 async function onRaidSpawn(db, territory, bossKey, resource, territoryId = null) {
   return publish(db, {
-    event: 'raid_spawn', section: 'bosses', localized: territory, place: { territoryId }, keys: { boss: `monster.${bossKey}`, resource: `item.${resource}` }
+    event: 'raid_spawn', section: 'bosses', boss: bossKey, localized: territory, place: { territoryId }, keys: { boss: `monster.${bossKey}`, resource: `item.${resource}` }
   });
 }
 
@@ -185,21 +186,21 @@ async function onRaidSpawn(db, territory, bossKey, resource, territoryId = null)
 async function onRaidDefeated(db, territory, boss, top) {
   const keys = { boss: `monster.${boss.boss_key}`, resource: `item.${boss.resource}` };
   const place = { territoryId: boss.territory_id };
-  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', localized: territory, place, keys });
+  if (!top) return publish(db, { event: 'raid_defeated', section: 'bosses', boss: boss.boss_key, localized: territory, place, keys });
   return publish(db, {
-    event: 'raid_defeated_by', section: 'bosses', localized: territory, place, keys,
+    event: 'raid_defeated_by', section: 'bosses', boss: boss.boss_key, localized: territory, place, keys,
     params: { name: slimeName(top), house: await house(db, top.house_id) }
   });
 }
 
 async function onRuinsDungeon(db, t) {
-  return publish(db, { event: 'ruins_dungeon', section: 'bosses', localized: territoryNames(t), place: { territoryId: t.id } });
+  return publish(db, { event: 'ruins_dungeon', section: 'bosses', boss: 'ruin_guardian', localized: territoryNames(t), place: { territoryId: t.id } });
 }
 
 async function onRuinsCleared(db, t, top) {
-  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', localized: territoryNames(t), place: { territoryId: t.id } });
+  if (!top) return publish(db, { event: 'ruins_cleared', section: 'bosses', boss: 'ruin_guardian', localized: territoryNames(t), place: { territoryId: t.id } });
   return publish(db, {
-    event: 'ruins_cleared_by', section: 'bosses', localized: territoryNames(t), place: { territoryId: t.id },
+    event: 'ruins_cleared_by', section: 'bosses', boss: 'ruin_guardian', localized: territoryNames(t), place: { territoryId: t.id },
     params: { name: slimeName(top), house: await house(db, top.house_id) }
   });
 }

@@ -10,7 +10,7 @@ const coords = require('../sim/coords');
 const neighbourhood = require('../repositories/neighbourhood');
 const landService = require('../services/landService');
 const { BUILDINGS } = require('../constants/buildings');
-const { resolveSlime, unlockedFor, tutorialOf } = require('./common');
+const { resolveSlime, unlockedFor, tutorialOf, buildingGroup, BUILDING_GROUPS } = require('./common');
 
 /** Радиус поиска клеток для подсветки: 127 клеток — вокруг камеры. */
 const BUILD_RADIUS = 6;
@@ -21,11 +21,11 @@ function catalog() {
   for (const [kind, def] of Object.entries(BUILDINGS)) {
     if (def.disabled || def.upgradeOf) continue;
     out.push({
-      kind, cost: def.cost, builder: def.builder, group: def.claims || def.claimless ? 'land' : 'building',
+      kind, cost: def.cost, builder: def.builder, group: buildingGroup(def),
       claims: Boolean(def.claims), claimless: Boolean(def.claimless), townHall: Boolean(def.townHall), quarter: landService.quarterKind(kind)
     });
   }
-  return out.sort((a, b) => (a.group === b.group ? 0 : a.group === 'land' ? -1 : 1));
+  return out.sort((a, b) => BUILDING_GROUPS.indexOf(a.group) - BUILDING_GROUPS.indexOf(b.group));
 }
 
 /** Клетки-кандидаты по владельцу территории: заведомо невозможные не проверяем. */

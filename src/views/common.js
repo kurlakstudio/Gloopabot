@@ -123,4 +123,12 @@ function freeForWork(slime) {
   return slime.state !== 'dead' && (!slime.activity || slime.activity.type === 'move');
 }
 
-module.exports = { statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable, freeForWork };
+/** Блоки списка построек на сайте, по порядку: земля, добывающие, перерабатывающие (GDD §3.9.4, §3.9.9), прочие. */
+const BUILDING_GROUPS = Object.freeze(['land', 'extract', 'process', 'building']);
+
+function buildingGroup(def) {
+  if (def.claims || def.claimless) return 'land';
+  return def.extract ? 'extract' : def.process ? 'process' : 'building';
+}
+
+module.exports = { BUILDING_GROUPS, buildingGroup, statusOf, activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, stoppable, freeForWork };

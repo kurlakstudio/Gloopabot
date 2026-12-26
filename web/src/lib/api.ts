@@ -439,7 +439,7 @@ export interface LandView {
   owner: { houseId: number; name: string | null; own: boolean; access: string; tollCoin: string | null; tollAmount: number | null; realm: string | null; pkForbidden: boolean } | null;
   buildings: LandBuilding[];
   can: { hut?: boolean; manor?: boolean; building?: boolean; access?: boolean };
-  kinds: { kind: string; cost: Record<string, number>; builder: number }[];
+  kinds: { kind: string; cost: Record<string, number>; builder: number; group: BuildGroup }[];
   quarters?: { used: number; max: number } | null;
   exit: { q: number; r: number; xy: XY; dir: string; steps: number } | null;
   tolls: { typeKey: string; quantity: number }[];
@@ -575,7 +575,8 @@ export interface HudView {
 export interface PathPreview { slimeId: number; to: { q: number; r: number }; path: { steps: number; ms: number; path: { q: number; r: number }[] } | null }
 
 /** Режим стройки (/api/world/build): каталог видов и клетки, где выбранный вид можно заложить. */
-export interface BuildKind { kind: string; cost: Record<string, number>; builder: number; group: 'land' | 'building'; claims: boolean; claimless: boolean; townHall: boolean; quarter: boolean }
+export type BuildGroup = 'land' | 'extract' | 'process' | 'building';
+export interface BuildKind { kind: string; cost: Record<string, number>; builder: number; group: BuildGroup; claims: boolean; claimless: boolean; townHall: boolean; quarter: boolean }
 export interface BuildCell { q: number; r: number; xy: XY; here: boolean; quarter: boolean; steps: number }
 export interface BuildView {
   locked: Tutorial | null; kinds: BuildKind[]; kind: string | null; center?: { q: number; r: number }; radius?: number;

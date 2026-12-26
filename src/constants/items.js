@@ -59,6 +59,12 @@ const ITEM_TYPES = Object.freeze({
   queen_shoes: { kind: 'gear', weight: 0.8 },
   toad_cloak: { kind: 'gear', weight: 1.0 },
   crab_claw:  { kind: 'gear', weight: 4.0 },
+  berry_amulet:  { kind: 'gear', weight: 0.3 },
+  straw_wings:   { kind: 'gear', weight: 1.0 },
+  linen_wraps:   { kind: 'gear', weight: 0.5 },
+  baron_cap:     { kind: 'gear', weight: 1.0 },
+  reed_boat:     { kind: 'gear', weight: 0.5 },
+  boulder_boots: { kind: 'gear', weight: 4.0 },
   // Еда (готовка)
   baked_mushrooms: { kind: 'food', weight: 0.2 },
   fried_fish:      { kind: 'food', weight: 0.4 },

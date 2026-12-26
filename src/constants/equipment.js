@@ -43,7 +43,13 @@ const GEAR = Object.freeze({
                 repair: { material: 'coin_copper', full: 30, skill: 'smithing' } },
   queen_shoes: { slot: 'shoes', durability: 300, fixedDurability: true, props: ['indestructible'], moveSpeed: 0.85,                 repair: { material: 'chitin', full: 4, skill: 'tanning' } },
   toad_cloak: { slot: 'clothing', durability: 120, fixedDurability: true, props: ['indestructible'], gatherSpeed: { fishing: 0.8 }, repair: { material: 'reed', full: 8, skill: 'weaving' } },
-  crab_claw:  { slot: 'weapon', durability: 120, fixedDurability: true, props: ['indestructible'], damage: { block: 4 },            repair: { material: 'stone', full: 6, skill: 'carpentry' } }
+  crab_claw:  { slot: 'weapon', durability: 120, fixedDurability: true, props: ['indestructible'], damage: { block: 4 },            repair: { material: 'stone', full: 6, skill: 'carpentry' } },
+  berry_amulet:  { slot: 'amulet',    durability: 120, fixedDurability: true, props: ['indestructible'], damage: { ranged: 2 }, repair: { material: 'berries', full: 8, skill: 'carpentry' } },
+  straw_wings:   { slot: 'wings',     durability: 120, fixedDurability: true, props: ['indestructible'], damage: { melee: 2 }, repair: { material: 'wild_grain', full: 8, skill: 'weaving' } },
+  linen_wraps:   { slot: 'tentacles', durability: 120, fixedDurability: true, props: ['indestructible'], gatherSpeed: { woodcutting: 0.85 }, repair: { material: 'flax', full: 8, skill: 'weaving' } },
+  baron_cap:     { slot: 'helmet',    durability: 120, fixedDurability: true, props: ['indestructible'], damage: { ranged: 1 }, armor: 1, repair: { material: 'mushrooms', full: 8, skill: 'tanning' } },
+  reed_boat:     { slot: 'talisman',  durability: 300, fixedDurability: true, props: ['indestructible'], moveSpeed: 0.92, repair: { material: 'reed', full: 8, skill: 'carpentry' } },
+  boulder_boots: { slot: 'boots',     durability: 120, fixedDurability: true, props: ['indestructible'], damage: { block: 2 }, repair: { material: 'stone', full: 8, skill: 'carpentry' } }
 });
 
 // Качество снаряжения (GDD §3.13.3): power — множитель урона, брони и ускорения, durability — прочности.

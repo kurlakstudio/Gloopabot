@@ -84,6 +84,40 @@ describeDb('летопись мира (PostgreSQL)', () => {
     expect((await feed()).length).toBe(2);
   });
 
+  test('босс: сообщение — с его картинкой в обе темы (одна загрузка); не вышло — текстом; прочие события — текстом', async () => {
+    const slime = await newPlayer('Буль');
+    const names = { territory: { ru: 'Ягодный луг', en: 'Berry Meadow' } };
+    const run = async (sendPhoto) => {
+      const sent = [];
+      const api = {
+        sendMessage: async (chat, text, extra) => { assertTelegramHtml(text, extra); sent.push({ chat, text, thread: extra.message_thread_id }); return { message_id: 1 }; },
+        sendPhoto: async (chat, media, extra) => { assertTelegramHtml(extra.caption, extra); sent.push({ chat, media, text: extra.caption, thread: extra.message_thread_id }); return sendPhoto(); }
+      };
+      await createSender({ database, api, logger: { error: () => {} } }).runOnce();
+      expect((await feed()).every((m) => m.status === 'sent')).toBe(true);
+      await database.query('DELETE FROM outbox');
+      return sent;
+    };
+    const ok = async () => ({ message_id: 9, photo: [{ file_id: 'small' }, { file_id: 'big' }] });
+
+    await database.query('DELETE FROM outbox');
+    await tx((db) => worldFeed.onRaidSpawn(db, names, 'jam_giant_young', 'berries'));
+    expect((await feed())[0].payload.boss).toBe('jam_giant_young');
+    const [ruMsg, enMsg] = await run(ok);
+    expect(ruMsg).toMatchObject({ chat: '@AFKSlime', thread: 4034, media: { filename: 'jam_giant_young.jpg' } });
+    expect(ruMsg.text).toContain('Вареньице');
+    expect(enMsg).toMatchObject({ thread: 4037, media: 'big' });
+
+    await tx((db) => worldFeed.onRaidDefeated(db, names, { boss_key: 'giant_crab', resource: 'game', territory_id: null }, slime));
+    const failed = await run(async () => { throw new Error('Bad Request'); });
+    expect(failed.filter((m) => !m.media)).toHaveLength(2); // текстом — в обе темы
+
+    await tx((db) => worldFeed.onRuinsDungeon(db, { id: null, name_ru: 'Луг', name_en: 'Meadow' }));
+    expect((await run(ok))[0].media.filename).toBe('ruin_guardian.jpg');
+    await newPlayer();
+    expect((await run(ok)).every((m) => !m.media)).toBe(true);
+  });
+
   test('мастерство: первый в мире; другой род — первое мастерство рода; второй навык того же рода — тишина', async () => {
     const a = await newPlayer('<Бульк>');
     const b = await newPlayer();

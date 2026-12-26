@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Action, type Bell, type BuildingView, type HouseSlime, type HouseView, type LandView, type Named, type Stack } from '../lib/api';
 import { useLocale } from '../lib/locale';
-import { actionErrorText, buildingName, stackName } from '../lib/actions';
+import { actionErrorText, buildingName, byBuildGroup, stackName } from '../lib/actions';
 import { screenPath, useSelectedSlime } from '../lib/selectedSlime';
 import { useAction } from '../lib/useAction';
 import { ActionButtons } from '../components/ActionButtons';
@@ -288,15 +288,20 @@ function LandBlock({ m, land: l, action, openId, onOpen }: { m: HouseView; land:
       {showKinds && (
         <div className="wizard">
           <p><b>{l.quarters ? t('land.quarter_title', l.quarters) : t('land.new_title')}</b></p>
-          {others.map((a) => {
-            const k = l.kinds.find((x) => x.kind === a.kind);
-            return (
-              <p key={a.kind}>
-                <button type="button" className="btn small" disabled={busy} onClick={() => { action.act(a); setShowKinds(false); }}>🏗 {t(`building.${a.kind}`)}</button>{' '}
-                {t(`building.desc_${a.kind}`)} <span className="muted">{t('web.house_cost', { cost: costText(t, a.cost ?? {}), min: k?.builder ?? 0 })}</span>
-              </p>
-            );
-          })}
+          {byBuildGroup(others, (a) => l.kinds.find((x) => x.kind === a.kind)?.group ?? 'building').map(({ group, items }) => (
+            <section key={group} className="build-group" aria-label={t(`web.build_group_${group}`)}>
+              <h5>{t(`web.build_group_${group}`)}</h5>
+              {items.map((a) => {
+                const k = l.kinds.find((x) => x.kind === a.kind);
+                return (
+                  <p key={a.kind}>
+                    <button type="button" className="btn small" disabled={busy} onClick={() => { action.act(a); setShowKinds(false); }}>🏗 {t(`building.${a.kind}`)}</button>{' '}
+                    {t(`building.desc_${a.kind}`)} <span className="muted">{t('web.house_cost', { cost: costText(t, a.cost ?? {}), min: k?.builder ?? 0 })}</span>
+                  </p>
+                );
+              })}
+            </section>
+          ))}
         </div>
       )}
 

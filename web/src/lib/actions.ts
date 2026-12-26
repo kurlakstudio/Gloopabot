@@ -1,4 +1,4 @@
-import type { Action } from './api';
+import type { Action, BuildGroup } from './api';
 import type { Params } from './i18n';
 
 // Подписи действий и тексты ошибок — те же ключи локали, что у кнопок и алертов бота
@@ -159,6 +159,13 @@ export function actionLabel(t: T, a: Action): string {
 }
 
 /** «🏰 Усадьба «Тихий угол»» — вид и своё название постройки (GDD §3.9.8). */
+/** Блоки списка построек по порядку; пустые не показываются. */
+export const BUILD_GROUPS: BuildGroup[] = ['land', 'extract', 'process', 'building'];
+
+export function byBuildGroup<T>(list: T[], groupOf: (x: T) => BuildGroup): { group: BuildGroup; items: T[] }[] {
+  return BUILD_GROUPS.map((group) => ({ group, items: list.filter((x) => groupOf(x) === group) })).filter((g) => g.items.length > 0);
+}
+
 export function buildingName(t: T, kind: string, name: string | null | undefined): string {
   return name ? t('house.named', { kind: t(`building.${kind}`), name }) : t(`building.${kind}`);
 }

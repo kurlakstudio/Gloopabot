@@ -4,8 +4,9 @@
 // Текст переводится на языке игрока в момент отправки; троттлинг — в api бота.
 
 const { tagData, keepData } = require('../sim/slime-tag');
-const { fitCaption } = require('../utils/caption');
-const { InlineKeyboard } = require('grammy');
+const { fitCaption, CAPTION_LIMIT } = require('../utils/caption');
+const { drawBossCard } = require('../services/bossCard');
+const { InlineKeyboard, InputFile } = require('grammy');
 const events = require('../repositories/events');
 const players = require('../repositories/players');
 const { describeNeighbourhood } = require('../handlers/map-describe');
@@ -151,7 +152,33 @@ function shouldSkip(msg, now) {
  * @param {object} [deps.mapPhoto] сервис фото окрестности: payload.mapOf = id слайма — сообщение
  *   уходит картинкой окрестности с текстом в подписи (без canvas — обычным текстом).
  */
-function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null }) {
+function createSender({ database, api, config = SENDER, logger = console, clock = { now: () => new Date() }, mapPhoto = null, bossCard = drawBossCard }) {
+  const bossPhotos = new Map(); // босс → Telegram file_id: RU и EN — одна загрузка
+
+  /** Летопись о боссе — с его картинкой (GDD §8.2.3); не вышло или текст длиннее подписи — обычным текстом. */
+  async function sendFeed(msg) {
+    const { boss, chat, thread } = msg.payload;
+    const to = chat || msg.chat_id;
+    const text = renderFeed(msg.payload);
+    const extra = { parse_mode: 'HTML', ...(thread ? { message_thread_id: thread } : {}) };
+    if (boss && text.length <= CAPTION_LIMIT) {
+      try {
+        const known = bossPhotos.get(boss);
+        const drawn = known ? null : bossCard(boss);
+        if (known || drawn) {
+          const sent = await api.sendPhoto(to, known || new InputFile(drawn, `${boss}.jpg`), { caption: text, ...extra });
+          const fileId = sent?.photo?.at(-1)?.file_id;
+          if (fileId) bossPhotos.set(boss, fileId);
+          return sent;
+        }
+      } catch (err) {
+        bossPhotos.delete(boss);
+        logger.error(`[SENDER] Картинка босса к сообщению #${msg.id} не прикреплена:`, err.message);
+      }
+    }
+    return api.sendMessage(to, text, extra);
+  }
+
   /** Отправить картинкой окрестности слайма; false — картинки нет, слать текстом. */
   /**
    * «Дошёл» вручную (GDD §15.5): если дошёл выбранный слайм игрока — сразу экран карты (картинка,
@@ -233,9 +260,7 @@ function createSender({ database, api, config = SENDER, logger = console, clock 
             }
           } else if (msg.kind === 'feed') {
             // Летопись: язык, группа (@имя или id) и тема форума — из сообщения, не из игрока.
-            const sent = await api.sendMessage(msg.payload.chat || msg.chat_id, renderFeed(msg.payload), {
-              parse_mode: 'HTML', ...(msg.payload.thread ? { message_thread_id: msg.payload.thread } : {})
-            });
+            const sent = await sendFeed(msg);
             await events.markOutboxSent(db, msg.id, sent?.message_id);
             continue;
           } else if (msg.kind === 'pvp') {

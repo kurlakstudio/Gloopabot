@@ -88,9 +88,10 @@ describe('свойства снаряжения (GDD §3.13.1)', () => {
     expect(equipment.effects('copper_pick', 3).props).toEqual([]);
   });
 
-  test('миграция 0065 не трогает ровно неразрушимое', () => {
+  test('миграция 0065 не трогает неразрушимое, что было до неё (вещи новых шести боссов появились позже)', () => {
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../../sql/migrations/0065_broken_gear.sql'), 'utf8');
     const kept = sql.match(/type_key NOT IN \(([^)]*)\)/)[1].match(/[a-z_]+/g).sort();
-    expect(kept).toEqual(Object.keys(GEAR).filter((k) => equipment.hasProp(k, 'indestructible')).sort());
+    const later = ['berry_amulet', 'straw_wings', 'linen_wraps', 'baron_cap', 'reed_boat', 'boulder_boots'];
+    expect(kept).toEqual(Object.keys(GEAR).filter((k) => equipment.hasProp(k, 'indestructible') && !later.includes(k)).sort());
   });
 });

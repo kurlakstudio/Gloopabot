@@ -49,6 +49,35 @@ describe('босс выбитой дичи', () => {
   });
 });
 
+describe('босс истощённого ресурса (решение владельца 2026-12-26)', () => {
+  const { RESERVE_PER_CELL } = require('../../src/constants/world');
+  const fs = require('fs');
+  const path = require('path');
+  test('у каждого ресурса — свой; у взрослого и молодого есть числа, имя и картинка', () => {
+    const own = Object.entries(RAID_BOSS_OF).filter(([r]) => r !== 'game');
+    expect(own.map(([r]) => r).sort()).toEqual(Object.keys(RESERVE_PER_CELL).filter((r) => r !== 'game').sort());
+    expect(new Set(own.map(([, b]) => b)).size).toBe(own.length);
+    for (const [resource, boss] of own) {
+      expect(w.raidBossFor(resource, false).hp).toBeGreaterThan(0);
+      expect(w.raidBossFor(resource, true).hp).toBe(Math.round(RAID.bossHp[boss] * 0.25));
+      for (const key of [boss, `${boss}_young`]) {
+        expect(MONSTERS[key].raid).toBe(true);
+        expect(ru.monster[key] && en.monster[key]).toBeTruthy();
+        expect(fs.existsSync(path.join(__dirname, `../../src/images/map/monsters/${key}.png`))).toBe(true);
+      }
+    }
+  });
+  test('прежние боссы на месте (регрессия); новые вещи — в свободных слотах и складываются с прежними', () => {
+    expect(RAID_BOSS_OF).toMatchObject({ herbs: 'thorn_giant', clay: 'clay_golem', wood: 'old_oak', fish: 'river_pike', copper_ore: 'ore_golem' });
+    const on = (...keys) => keys.map((type_key) => ({ type_key, quality: 3, durability: 5 }));
+    expect(['berry_amulet', 'straw_wings', 'linen_wraps', 'baron_cap', 'reed_boat', 'boulder_boots'].map((k) => GEAR[k].slot)).toEqual(['amulet', 'wings', 'tentacles', 'helmet', 'talisman', 'boots']);
+    expect(eq.combatBonuses(on('pike_maw', 'clay_shell', 'berry_amulet', 'straw_wings', 'baron_cap', 'boulder_boots'))).toEqual({ damage: { melee: 2.5, ranged: 10, block: 2.5 }, armor: 7.5 });
+    expect(eq.gatherSpeedMultiplier(on('linen_wraps'), 'woodcutting')).toBeCloseTo(0.8125);
+    expect(eq.moveSpeedMultiplier(on('queen_shoes', 'reed_boat'))).toBeCloseTo(0.8125 * 0.9);
+    expect(eq.itemsWornBy(on('reed_boat', 'linen_wraps', 'straw_wings'), { move: true }).map((i) => i.type_key)).toEqual(['reed_boat']);
+  });
+});
+
 describe('вещь с босса', () => {
   const damage = [{ slime_id: 1, damage: 75 }, { slime_id: 2, damage: 25 }, { slime_id: 3, damage: 0 }];
   test('50 % / 10 %; кому — по доле урона; без урона — никогда', () => {

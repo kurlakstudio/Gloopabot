@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, type BuildView, type Config } from '../lib/api';
+import { byBuildGroup } from '../lib/actions';
 import { useLocale } from '../lib/locale';
 import type { BuildPick } from './WorldMap';
 
@@ -35,7 +36,7 @@ export function BuildPanel({ slimeId, kind, setKind, pick, info, onPlace, onGoAn
   const view = useQuery({ queryKey: ['build', 'catalog', slimeId], queryFn: () => api<BuildView>(`/world/build${slimeId ? `?slime=${slimeId}` : ''}`) });
   const v = config.data?.spritesVersion;
   const cost = (c: Record<string, number>) => Object.entries(c).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
-  const groups: ['land' | 'building', string][] = [['land', 'web.build_group_land'], ['building', 'web.build_group_building']];
+  const groups = byBuildGroup(view.data?.kinds ?? [], (k) => k.group);
   return (
     <aside className="build-panel game-card" aria-label={t('web.build_title')}>
       <div className="scenario-head">
@@ -62,11 +63,11 @@ export function BuildPanel({ slimeId, kind, setKind, pick, info, onPlace, onGoAn
           )}
         </div>
       )}
-      {groups.map(([g, label]) => (
-        <div key={g}>
-          <p className="muted">{t(label)}</p>
+      {groups.map(({ group, items }) => (
+        <section key={group} className="build-group" aria-label={t(`web.build_group_${group}`)}>
+          <h5>{t(`web.build_group_${group}`)}</h5>
           <ul className="build-kinds">
-            {view.data?.kinds.filter((k) => k.group === g).map((k) => (
+            {items.map((k) => (
               <li key={k.kind}>
                 <button type="button" draggable className={`build-kind ${kind === k.kind ? 'on' : ''}`} aria-pressed={kind === k.kind}
                   onClick={() => setKind(kind === k.kind ? null : k.kind)}
@@ -80,7 +81,7 @@ export function BuildPanel({ slimeId, kind, setKind, pick, info, onPlace, onGoAn
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ))}
       {error && <p className="err" role="alert">{error}</p>}
     </aside>

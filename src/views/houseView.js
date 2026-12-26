@@ -39,7 +39,7 @@ const { categoryOf } = require('../sim/itemOrder');
 const { gearBonusOf } = require('./itemsView');
 const { gearOf, bagOf } = require('./summaryView');
 const { demolishable, refundOf } = require('../services/demolishService');
-const { activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork } = require('./common');
+const { activityOf, resolveSlime, unlockedFor, tutorialOf, slimeCore, statusOf, freeForWork, buildingGroup } = require('./common');
 
 const named = (ru, en) => ({ ru: ru ?? null, en: en ?? null });
 const here = (a, b) => Number(a.q) === Number(b.q) && Number(a.r) === Number(b.r);
@@ -129,7 +129,7 @@ function kindsFor({ quarters, terrain = null, spoiled = [] }) {
     if (!extractionSim.fitsTerrain(kind, terrain)) continue; // добывающая — только на своей местности (GDD §3.9.4)
     if (spoiled.includes(def.extract?.resource)) continue; // ресурс клетки уничтожен (GDD §3.9.9)
     if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
-    out.push({ kind, cost: def.cost, builder: def.builder });
+    out.push({ kind, cost: def.cost, builder: def.builder, group: buildingGroup(def) });
   }
   return out;
 }
