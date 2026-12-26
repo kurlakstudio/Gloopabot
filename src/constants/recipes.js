@@ -16,6 +16,8 @@ const RECIPES = Object.freeze({
   stew:            { skill: 'cooking', minutes: 8, inputs: { tender_meat: 2, mushrooms: 2 }, output: 'stew' },
   meat_pie:        { skill: 'cooking', minutes: 10, inputs: { wheat: 2, tender_meat: 1, egg: 1 }, output: 'meat_pie' },
   berry_pie:       { skill: 'cooking', minutes: 10, inputs: { wheat: 2, egg: 1, milk: 1, berries: 2 }, output: 'berry_pie' },
+  // Не блюдо, а ресурс (GDD §3.13.4): указ «Еда» и самоиграйка его не варят.
+  sugar:           { skill: 'cooking', minutes: 8, inputs: { reed: 4, wood: 1 }, output: 'sugar' },
   stone_axe:       { skill: 'carpentry', minutes: 15, inputs: { stone: 2, wood: 2 }, output: 'stone_axe' },
   stone_pick:      { skill: 'carpentry', minutes: 15, inputs: { stone: 3, wood: 2 }, output: 'stone_pick' },
   club:            { skill: 'carpentry', minutes: 10, inputs: { wood: 4 },          output: 'club' },

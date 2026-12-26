@@ -254,6 +254,18 @@ async function onLandLost(db, t, houseId) {
   return publish(db, { event: 'land_lost', section: 'land', scene: { type: 'land_lost' }, localized: territoryNames(t), place: { houseId }, params: { house: houseId ? await house(db, houseId) : '?' } });
 }
 
+/**
+ * Держатель титула переименовал владение (GDD §3.8.3, §4.2). land — единица карты со старым именем
+ * { kind, id, name_ru, name_en }. Страна в скобках — только у баронства: выше земли бывают разных стран.
+ */
+async function onLandRenamed(db, houseId, land, name) {
+  return publish(db, {
+    event: 'land_renamed', section: 'land', scene: { type: 'land_renamed', slime: await faceOf(db, houseId), rank: land.kind },
+    localized: territoryNames(land), place: land.kind === 'barony' ? { territoryId: land.id } : null,
+    params: { house: await house(db, houseId), name: escapeHtml(name) }, keys: { unit: `chronicle.unit_${land.kind}` }
+  });
+}
+
 // ── 👑 Политика ───────────────────────────────────────────────────────────────
 
 /** Новые титулы графа, герцога, короля — каждый (титул, род) один раз. Барон — это «земля обрела владельца». */
@@ -384,6 +396,6 @@ module.exports = {
   SECTIONS, publish, buildPayload, realmAt, feedTargets, pickJoke, first,
   onNewHouse, onNewSlime, onSkillMastered, onSkillProgress, onMonsterKilled, onCrafted,
   onRaidSpawn, onRaidDefeated, onRuinsDungeon, onRuinsCleared,
-  onSiteStarted, onBuilt, onLandLost, announceTitles, onOath, onAlliance, onRealmNamed,
+  onSiteStarted, onBuilt, onLandLost, onLandRenamed, announceTitles, onOath, onAlliance, onRealmNamed,
   onWarDeclared, onSiege, onWarEnd, onOutlaw, onHire, onFired, onQuit, onKnowledge, onSeason
 };

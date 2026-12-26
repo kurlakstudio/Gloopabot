@@ -258,7 +258,15 @@ describeDb('мощёные дороги (PostgreSQL)', () => {
       const { rows: [house] } = await database.query('SELECT * FROM houses WHERE id = $1', [x.house_id]);
       return worldChunk(database, { user: await players.getUser(database, x.userId), house }, { q: a.q, r: a.r, radius: 4, now: clock.now() });
     };
-    expect((await chunk(s)).roads).toEqual([{ a: { q: a.q, r: a.r }, b: { q: b.q, r: b.r }, broken: false }]);
+    expect((await chunk(s)).roads).toEqual([{ a: { q: a.q, r: a.r }, b: { q: b.q, r: b.r }, broken: false, building: false }]);
     expect((await chunk(stranger)).roads).toEqual([]); // далеко, в тумане
+
+    // Строящаяся (GDD §3.9.10): видна, пока слайм мостит; прервал — исчезла.
+    await database.query('DELETE FROM roads');
+    await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [s.id, JSON.stringify({ type: 'road', op: 'build', dir })]);
+    expect((await chunk(s)).roads).toEqual([{ a: { q: a.q, r: a.r }, b: { q: b.q, r: b.r }, broken: false, building: true }]);
+    expect((await chunk(stranger)).roads).toEqual([]);
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [s.id]);
+    expect((await chunk(s)).roads).toEqual([]);
   });
 });

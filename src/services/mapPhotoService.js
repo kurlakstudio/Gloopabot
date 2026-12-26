@@ -10,7 +10,7 @@ const neighbourhood = require('../repositories/neighbourhood');
 const { withRelations, withBuildingRelations } = require('../repositories/relations');
 const world = require('../repositories/world');
 const land = require('../repositories/land');
-const roadsRepo = require('../repositories/roads');
+const roadService = require('./roadService');
 const hex = require('../sim/hex');
 const players = require('../repositories/players');
 const mapScene = require('./mapScene');
@@ -81,7 +81,7 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     let hidden = new Set();
     let shownBuildings = buildings;
     let shownSlimes = slimes;
-    let roads = (await roadsRepo.listAround(db, q, r, radius)).map((x) => ({ a: { q: x.aq, r: x.ar }, b: { q: x.bq, r: x.br }, broken: x.status === 'broken', house_id: x.house_id }));
+    let roads = await roadService.forMap(db, { q, r }, radius);
     if (view.radius > MAP_VIEWS.bot.radius && slime.house_id != null) {
       const { visionOf } = require('../views/worldView');
       const own = await players.listSlimesOfHouse(db, slime.house_id);

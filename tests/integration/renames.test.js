@@ -14,6 +14,7 @@ const treasury = require('../../src/repositories/treasury');
 const players = require('../../src/repositories/players');
 const land = require('../../src/repositories/land');
 const world = require('../../src/repositories/world');
+const { renderFeed } = require('../../src/worker/sender');
 const { createFakeBot, createCtx, buttons } = require('../utils/fake-bot');
 
 const TEST_DB = process.env.DATABASE_URL_TEST;
@@ -23,6 +24,8 @@ const COIN = 'coin_copper';
 describeDb('переименования за монеты (PostgreSQL)', () => {
   let district;
   let nextUser = 77000;
+  const FEED_ENV = ['WORLD_FEED_CHAT_ID', 'BOT_ENV'];
+  const prevEnv = {};
   const tx = (fn) => database.transaction(fn);
 
   beforeAll(async () => {
@@ -37,7 +40,19 @@ describeDb('переименования за монеты (PostgreSQL)', () => 
     ({ rows: district } = await database.query(`SELECT id, district_id FROM territories WHERE NOT is_starter_zone AND district_id =
       (SELECT district_id FROM territories WHERE NOT is_starter_zone GROUP BY district_id HAVING count(*) >= 5 ORDER BY district_id LIMIT 1) ORDER BY id`));
   });
+  // Летопись включена: переименования владений публикуются (GDD §8.2.3).
+  beforeEach(async () => {
+    for (const k of FEED_ENV) prevEnv[k] = process.env[k];
+    delete process.env.BOT_ENV;
+    process.env.WORLD_FEED_CHAT_ID = '@AFKSlime';
+    await database.query('DELETE FROM outbox');
+  });
+  afterEach(() => {
+    for (const k of FEED_ENV) if (prevEnv[k] === undefined) delete process.env[k]; else process.env[k] = prevEnv[k];
+  });
   afterAll(() => database.close());
+
+  const renamedFeed = async () => (await database.query("SELECT payload FROM outbox WHERE kind = 'feed' AND payload->>'key' = 'feed.land_renamed' ORDER BY id")).rows.map((r) => r.payload);
 
   async function player(coins = 0) {
     const userId = ++nextUser;
@@ -109,6 +124,16 @@ describeDb('переименования за монеты (PostgreSQL)', () => 
     await expect(rename('barony', list[4].id, list[3].name_ru)).rejects.toMatchObject({ code: 'taken' });
     expect(await p.have()).toBe(15);
 
+    // Летопись: по событию на каждое из четырёх переименований, в обе темы, со старым именем и картинкой; отказы — без следа.
+    expect(await rename('barony', list[3].id, 'Желейное 3')).toMatchObject({ price: 0 });
+    const feed = await renamedFeed();
+    expect(feed.map((m) => [m.lang, m.scene.type, m.scene.rank])).toEqual(
+      ['kingdom', 'duchy', 'county', 'barony'].flatMap((k) => ['ru', 'en'].map((l) => [l, 'land_renamed', k])));
+    for (const i of [0, 1, 2, 3]) {
+      expect(renderFeed(feed[i * 2])).toContain(`«${list[i].name_ru}» отныне зовётся <b>«Желейное ${i}»</b>`);
+      expect(renderFeed(feed[i * 2 + 1])).toContain(`“${list[i].name_en}” is now called <b>“Желейное ${i}”</b>`);
+    }
+
     // Обновление названий мира имя игрока не стирает.
     await tx((db) => updateNames(db, generateMezhdurechye()));
     const { rows: [t] } = await database.query('SELECT name_ru, base_name_ru FROM territories WHERE id = $1', [list[3].id]);
@@ -141,12 +166,14 @@ describeDb('переименования за монеты (PostgreSQL)', () => 
     expect(last().text).toContain('10 🪙');
     await bot.sendText(ctx, 'Тихий Омут');
     expect(ctx.out.replies.map((r) => r.text).join('\n')).toContain('🏡 Барон: Тихий Омут');
+    expect((await renamedFeed()).map((m) => [m.lang, m.params.name])).toEqual([['ru', 'Тихий Омут'], ['en', 'Тихий Омут']]);
     expect(await p.have()).toBe(2);
     const alerts = ctx.out.answers?.length;
     await bot.sendCallback(ctx, `rl:nm:barony:${t.id}`); // монет не хватает — ввода не ждём
     if (alerts != null) expect(ctx.out.answers.length).toBeGreaterThan(alerts);
     await bot.sendText(ctx, 'Громкий Омут');
     expect((await land.getTerritory(database, t.id)).name_ru).toBe('Тихий Омут');
+    expect(await renamedFeed()).toHaveLength(2); // без монет — без новости
 
     await bot.sendCallback(ctx, 's:rename');
     expect(last().text).toContain('бесплатно');

@@ -22,7 +22,7 @@ describe('справочник: звери и кочевья', () => {
     const text = beastLines(tr('ru'));
     const t = tr('ru');
     const summer = MIGRATIONS.summer.map((r) => t(`guide.region_${r}`)).join(', ');
-    expect(text).toContain('<b>Заяц-кусака</b> — Луг, Поле · добыча: 🥩 Мясо ×1, 🟫 Шкура ×1');
+    expect(text).toContain('<b>Заяц-кусака</b> — Луг, Поле · добыча: 🥩 Жёсткое мясо ×1, 🟫 Шкура ×1');
     expect(text).toContain(`☀️ Лето: ${summer}`);
     expect(text).toContain('🌧 Зима: Дельта, Северное поречье, Южное поречье');
     expect(text).toContain('<b>Степной волк</b> — Луг; только Южное поречье; вне стартовой зоны');

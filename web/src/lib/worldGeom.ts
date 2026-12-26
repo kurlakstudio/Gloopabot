@@ -81,6 +81,41 @@ export const NEIGHBOURS: { dq: number; dr: number; edge: [number, number] }[] = 
   { dq: 0, dr: -1, edge: [5, 0] }   // nw
 ];
 
+/** Холм и предгорье — купол на клетке. Зеркало MOUND сервера (src/constants/map-render.js). */
+export const MOUND: Record<string, { variants: number; width: number; height: number; tint: number }> = {
+  hill: { variants: 2, width: 1.32, height: 26, tint: 0.85 },
+  foothill: { variants: 2, width: 1.3, height: 46, tint: 0.45 }
+};
+
+/** Подъём точки (dx, dy от центра клетки) на холме: в середине — height, к краю — 0; на равнине — 0. */
+export function moundLift(terrain: string | undefined, dx: number, dy: number): number {
+  const m = terrain ? MOUND[terrain] : undefined;
+  if (!m) return 0;
+  return m.height * Math.max(0, 1 - (dx / (S * 0.85)) ** 2 - (dy / (S * SQ * 0.85)) ** 2);
+}
+
+/** Вариант картинки холма клетки (1…variants) — тот же, что у сервера (mapScene.cellHash, соль 60). */
+export function moundVariant(q: number, r: number, variants: number): number {
+  let h = (Math.imul(q, 73856093) ^ Math.imul(r, 19349663) ^ Math.imul(61, 83492791)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+  return (((h ^ (h >>> 16)) >>> 0) % variants) + 1;
+}
+
+const HALF_STEPS = 6;
+/** Линия по земле между центрами соседних клеток: на холме идёт по его куполу. */
+export function groundLine(a: Axial, b: Axial, terrainAt: (q: number, r: number) => string | undefined): { x: number; y: number }[] {
+  const from = toWorld(a.q, a.r);
+  const to = toWorld(b.q, b.r);
+  return Array.from({ length: 2 * HALF_STEPS + 1 }, (_, i) => {
+    const k = i / (2 * HALF_STEPS);
+    const x = from.x + (to.x - from.x) * k;
+    const y = from.y + (to.y - from.y) * k;
+    const [cell, c] = k <= 0.5 ? [a, from] : [b, to];
+    return { x, y: y - moundLift(terrainAt(cell.q, cell.r), x - c.x, y - c.y) };
+  });
+}
+
 /** Гексы, видимые на экране (с запасом на объекты), — диапазон для отрисовки. */
 export function visibleRange(cam: Camera, vp: Viewport): { minR: number; maxR: number; minX: number; maxX: number } {
   const tl = screenToWorld(cam, vp, -S * cam.zoom, -2 * S * cam.zoom);

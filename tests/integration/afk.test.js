@@ -186,7 +186,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     expect(p1).toMatchObject({ key: 'afk.stopped_hp_summary', params: { kills: 2 } });
     const text = renderMessage(p1, 'ru');
     expect(text).toContain('убито 2');
-    expect(text).toContain('Мясо ×2');
+    expect(text).toContain('Жёсткое мясо ×2');
     expect(text).toContain('Ягоды ×3');
     expect(text).not.toContain('Древесина');
     expect(text).not.toContain('Глина');

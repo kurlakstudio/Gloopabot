@@ -16,8 +16,8 @@ const { AUTOPLAY, TEMPERAMENTS } = require('../constants/autoplay');
 
 const MINUTE = 60 * 1000;
 
-/** Рецепты еды — готовка (кулинария). */
-const COOKING = Object.freeze(Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking'));
+/** Рецепты еды — готовка (кулинария); сахар — ресурс, не еда (GDD §3.13.4). */
+const COOKING = Object.freeze(Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && FOODS[RECIPES[k].output]));
 
 /** Что «съестное» можно добыть: сама еда (ягоды) и всё, из чего готовят. */
 const FOOD_SOURCES = Object.freeze(new Set([

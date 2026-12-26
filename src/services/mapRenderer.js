@@ -620,24 +620,28 @@ function drawRealmBorders(ctx, t) {
 }
 
 /**
- * Мощёные дороги (GDD §3.9.10): кромка, камень, булыжники; разрушенные — обломки с просветами.
+ * Мощёные дороги (GDD §3.9.10): кромка, камень, булыжники; разрушенные — обломки с просветами;
+ * строящиеся — земляная колея с редкими камнями.
  * Каждый слой — сразу по всем дорогам, иначе кромка соседнего отрезка перечёркивает стык.
  */
 function drawRoads(ctx, roads) {
   const passes = [
-    [true, ROAD.edge, ROAD.width + 1, [11, 9], 1], [true, ROAD.broken, ROAD.width - 4, [7, 13], -1],
-    [false, ROAD.edge, ROAD.width + 5, []], [false, ROAD.stone, ROAD.width, []], [false, ROAD.cobble, ROAD.width - 5, [6, 3]]
+    ['building', ROAD.edge, ROAD.width + 3, []], ['building', ROAD.soil, ROAD.width - 1, []],
+    ['building', ROAD.edge, ROAD.width - 6, [9, 17], -7], ['building', ROAD.cobble, ROAD.width - 8, [7, 19], -8],
+    ['broken', ROAD.edge, ROAD.width + 1, [11, 9], 1], ['broken', ROAD.broken, ROAD.width - 4, [7, 13], -1],
+    ['ready', ROAD.edge, ROAD.width + 5, []], ['ready', ROAD.stone, ROAD.width, []], ['ready', ROAD.cobble, ROAD.width - 5, [6, 3]]
   ];
+  const kindOf = (road) => (road.building ? 'building' : road.broken ? 'broken' : 'ready');
   ctx.save();
   ctx.lineJoin = 'round';
-  for (const [broken, color, width, dash, offset = 0] of passes) {
+  for (const [kind, color, width, dash, offset = 0] of passes) {
     ctx.lineCap = dash.length ? 'butt' : 'round';
     ctx.setLineDash(dash);
     ctx.lineDashOffset = offset;
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.beginPath();
-    for (const road of roads) if (road.broken === broken) road.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    for (const road of roads) if (kindOf(road) === kind) road.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
   }
   ctx.restore();

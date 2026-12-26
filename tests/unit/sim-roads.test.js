@@ -85,7 +85,26 @@ describe('мощёные дороги на карте', () => {
     const [a, b] = s.roads.map((x) => x.points[x.points.length - 1]);
     expect(a.x).toBeCloseTo(b.x);
     expect(scene([{ a: E1, b: { q: 9, r: 0 }, broken: false }]).roads).toEqual([]);
-    const sigs = [undefined, [{ a: O, b: E1, broken: false }], [{ a: O, b: E1, broken: true }]].map((r) => sceneSignature(scene(r)));
-    expect(new Set(sigs).size).toBe(3);
+    const sigs = [undefined, [{ a: O, b: E1, broken: false }], [{ a: O, b: E1, broken: true }], [{ a: O, b: E1, broken: false, building: true }]].map((r) => sceneSignature(scene(r)));
+    expect(new Set(sigs).size).toBe(4);
+  });
+
+  test('строящаяся — из занятия слайма: одна на двоих, рядом с готовой, не дальше радиуса', async () => {
+    const repo = require('../../src/repositories/roads');
+    const { forMap } = require('../../src/services/roadService');
+    const spies = [
+      jest.spyOn(repo, 'listAround').mockResolvedValue([{ aq: 0, ar: 0, bq: 0, br: 1, status: 'broken', house_id: 7 }]),
+      jest.spyOn(repo, 'listBuildersAround').mockResolvedValue([
+        { id: 1, q: 1, r: 0, dir: 'w', house_id: 5 }, { id: 2, q: 0, r: 0, dir: 'e', house_id: 5 }, // одно ребро с двух концов
+        { id: 3, q: 0, r: 0, dir: hex.directionTo(O, { q: 0, r: 1 }), house_id: 5 },                  // уже есть в таблице
+        { id: 4, q: 3, r: 0, dir: 'e', house_id: 5 }                                                  // за краем карты
+      ])
+    ];
+    try {
+      expect(await forMap({}, O, 2)).toEqual([
+        { a: O, b: { q: 0, r: 1 }, broken: true, building: false, house_id: 7 },
+        { a: O, b: E1, broken: false, building: true, house_id: 5 }
+      ]);
+    } finally { spies.forEach((s) => s.mockRestore()); }
   });
 });

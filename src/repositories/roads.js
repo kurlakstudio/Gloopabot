@@ -33,6 +33,18 @@ async function listAround(db, q, r, radius) {
   return rows;
 }
 
+/** Слаймы, которые сейчас мостят дорогу, вокруг клетки: где стоит, куда мостит, чей. */
+async function listBuildersAround(db, q, r, radius) {
+  const { rows } = await db.query(
+    `SELECT id, q, r, house_id, activity->>'dir' AS dir FROM slimes
+      WHERE q BETWEEN $1::int - $3::int AND $1::int + $3::int AND r BETWEEN $2::int - $3::int AND $2::int + $3::int
+        AND state <> 'dead' AND activity->>'type' = 'road' AND activity->>'op' = 'build'
+      ORDER BY id`,
+    [q, r, radius]
+  );
+  return rows;
+}
+
 async function getRoad(db, a, b, { forUpdate = false } = {}) {
   const e = edgeOf(a, b);
   const { rows } = await db.query(
@@ -94,5 +106,5 @@ async function housesAt(db, { q, r }) {
 }
 
 module.exports = {
-  activeRoads, activeRoadsAt, listAround, getRoad, createRoad, setStatus, setHouse, listForUpkeep, countOfHouse, cellsWithOwners, housesAt
+  activeRoads, activeRoadsAt, listAround, listBuildersAround, getRoad, createRoad, setStatus, setHouse, listForUpkeep, countOfHouse, cellsWithOwners, housesAt
 };

@@ -53,6 +53,18 @@ describe('летопись мира: сообщение', () => {
     expect(e.endsWith('#Chronicle #War')).toBe(true);
   });
 
+  test('новое имя владения: ступень, старое имя на языке темы, новое — одно, род', () => {
+    const payload = (kind) => ({
+      key: 'feed.land_renamed', section: 'land', params: { house: 'Бульки', name: 'Тихий Омут' }, keys: { unit: `chronicle.unit_${kind}` },
+      localized: { territory: { ru: 'Луг', en: 'Meadow' } }
+    });
+    const line = (kind, lang) => renderFeed({ ...payload(kind), lang }).split('\n')[1];
+    expect(line('barony', 'ru')).toBe('🏰 Баронство «Луг» отныне зовётся <b>«Тихий Омут»</b> — так решил род <b>Бульки</b>.');
+    expect(line('kingdom', 'en')).toBe('🏰 The kingdom of “Meadow” is now called <b>“Тихий Омут”</b> — so decided house <b>Бульки</b>.');
+    expect(['county', 'duchy'].map((k) => line(k, 'ru').split(' ')[1])).toEqual(['Графство', 'Герцогство']);
+    expect(renderFeed({ ...payload('barony'), lang: 'ru' })).toContain('#Летопись #Земля');
+  });
+
   test('старое сообщение ленты (без раздела) — как было, без заголовка', () => {
     expect(renderFeed({ key: 'feed.season', keys: { season: 'season.summer', hint: 'season.hint_summer' }, lang: 'ru' }))
       .not.toContain('ЛЕТОПИСЬ');
@@ -122,6 +134,13 @@ describe('летопись мира: сцены событий', () => {
     }
     for (const bad of [null, {}, { type: 'nope' }, { type: 'constructor' }]) expect(drawScene(bad)).toBeNull();
     expect(jpeg(drawScene({ type: 'craft', item: '../../x', slime: { temperament: '../x' } }))).toBe(true);
+  });
+
+  test('новое имя владения: у каждого ранга своя картинка, и это не сцена титула', () => {
+    const cards = ['barony', 'county', 'duchy', 'kingdom'].map((rank) => drawScene({ type: 'land_renamed', slime, rank }));
+    for (const [i, x] of cards.entries()) for (const y of cards.slice(i + 1)) expect(Buffer.compare(x, y)).not.toBe(0);
+    expect(Buffer.compare(cards[3], drawScene({ type: 'title', slime, rank: 'kingdom' }))).not.toBe(0);
+    expect(sceneKey({ type: 'land_renamed', slime, rank: 'duchy' })).not.toBe(sceneKey({ type: 'land_renamed', slime, rank: 'barony' }));
   });
 
   test('у каждого навыка — значок, у каждой поры — вид, у каждого характера — место глаз; файлы на месте', () => {

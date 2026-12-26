@@ -5,7 +5,7 @@
 
 const hex = require('../sim/hex');
 const { isPassable } = require('../sim/terrain');
-const { edgeKey } = require('../sim/roads');
+const { edgeOf, edgeKey } = require('../sim/roads');
 const { ROADS } = require('../constants/roads');
 const roads = require('../repositories/roads');
 const realmService = require('./realmService');
@@ -140,4 +140,28 @@ async function collectUpkeep(db) {
   return out;
 }
 
-module.exports = { check, optionsOf, interested, complete, collectUpkeep };
+/**
+ * Дороги для карты вокруг клетки: готовые, разрушенные и строящиеся (GDD §3.9.10). Строящейся нет
+ * в таблице roads — её ребро берётся из занятия слайма; радиус +1: мостить могут из-за края карты.
+ * @returns {{ a: {q,r}, b: {q,r}, broken: boolean, building: boolean, house_id: number }[]}
+ */
+async function forMap(db, { q, r }, radius) {
+  const out = (await roads.listAround(db, q, r, radius)).map((x) => ({
+    a: { q: x.aq, r: x.ar }, b: { q: x.bq, r: x.br }, broken: x.status === 'broken', building: false, house_id: x.house_id
+  }));
+  const known = new Map(out.map((x) => [edgeKey(x.a, x.b), x]));
+  for (const s of await roads.listBuildersAround(db, q, r, radius + 1)) {
+    if (!hex.DIRECTIONS[s.dir]) continue;
+    const e = edgeOf(s, hex.neighbor(s.q, s.r, s.dir));
+    const site = { a: { q: e.aq, r: e.ar }, b: { q: e.bq, r: e.br }, broken: false, building: true, house_id: s.house_id };
+    if (Math.min(hex.distance({ q, r }, site.a), hex.distance({ q, r }, site.b)) > radius) continue;
+    // Одно ребро могут мостить двое — на карте оно одно.
+    const key = edgeKey(site.a, site.b);
+    if (known.has(key)) continue;
+    known.set(key, site);
+    out.push(site);
+  }
+  return out;
+}
+
+module.exports = { forMap, check, optionsOf, interested, complete, collectUpkeep };

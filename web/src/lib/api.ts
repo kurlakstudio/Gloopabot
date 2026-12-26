@@ -565,8 +565,8 @@ export interface WorldChunk {
   now: string; center: { q: number; r: number }; radius: number; visionRadius: number; self: SlimeCore | null; season: string;
   cells: WorldCell[]; territories: Record<string, { ru: string | null; en: string | null; starter: boolean }>;
   buildings: WorldBuilding[]; slimes: WorldSlime[]; bosses: WorldBoss[];
-  /** Мощёные дороги (GDD §3.9.10): рёбра между соседними клетками. */
-  roads?: { a: { q: number; r: number }; b: { q: number; r: number }; broken: boolean }[];
+  /** Мощёные дороги (GDD §3.9.10): рёбра между соседними клетками; building — ещё мостят. */
+  roads?: { a: { q: number; r: number }; b: { q: number; r: number }; broken: boolean; building?: boolean }[];
 }
 
 /** Верхняя полоса игры (/api/hud): род, монеты рода, запас вдохновения, слаймы, сезон и погода. */

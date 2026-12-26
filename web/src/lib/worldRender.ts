@@ -4,7 +4,7 @@
 // плитки без объектов (GDD §15.6). Нет картинки — цветная заливка или кружок.
 
 import type { WorldChunk, WorldCell, WorldSlime, Relation } from './api';
-import { S, SQ, SIDE, SQRT3, hexCorners, key, NEIGHBOURS, toWorld, worldToScreen, type Camera, type Viewport } from './worldGeom';
+import { S, SQ, SIDE, SQRT3, hexCorners, key, NEIGHBOURS, MOUND, moundLift, moundVariant, groundLine, toWorld, worldToScreen, type Camera, type Viewport } from './worldGeom';
 
 // Зеркало src/constants/map-render.js (TERRAIN_COLORS, TERRAIN_SIDE, SIDE_COLORS, OBJECT_SIZE).
 const TERRAIN_COLORS: Record<string, string> = {
@@ -81,6 +81,47 @@ function tile(terrain: string, flooded: boolean, fog: boolean, img: ImageGetter)
   return c;
 }
 
+const moundCache = new Map<string, HTMLCanvasElement>();
+
+/** Буфер холма: форма и свет — от hills/*.png, цвет — от текстуры клетки (как hillImage сервера). */
+function mound(terrain: string, variant: number, fog: boolean, img: ImageGetter): HTMLCanvasElement | null {
+  const m = MOUND[terrain];
+  const id = `${terrain}|${variant}|${fog}`;
+  const cached = moundCache.get(id);
+  if (cached) return cached;
+  const src = img(`hills/${terrain}_${variant}`, 256);
+  const tex = img(`terrain/${terrain}`, 256);
+  if (!src || !tex || typeof document === 'undefined') return null;
+  const w = Math.round(S * SQRT3 * m.width);
+  const h = Math.round((src.naturalHeight / src.naturalWidth) * w);
+  const canvas = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const out = canvas();
+  const o = out.getContext('2d');
+  const ground = canvas();
+  const g = ground.getContext('2d');
+  if (!o || !g) return null;
+  o.drawImage(src, 0, 0, w, h);
+  g.drawImage(tex, 0, 0, w, h);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(src, 0, 0, w, h);
+  for (const [mode, alpha] of [['color', m.tint], ['soft-light', m.tint * 0.6]] as [GlobalCompositeOperation, number][]) {
+    o.globalCompositeOperation = mode; o.globalAlpha = alpha;
+    o.drawImage(ground, 0, 0);
+  }
+  o.globalAlpha = 1;
+  o.globalCompositeOperation = 'destination-in';
+  o.drawImage(src, 0, 0, w, h);
+  // Светлый левый склон, тёмный правый; туман — как у плитки.
+  o.globalCompositeOperation = 'source-atop';
+  const side = o.createLinearGradient(0, 0, w, 0);
+  side.addColorStop(0, 'rgba(255,250,220,0.28)'); side.addColorStop(0.45, 'rgba(255,250,220,0.05)');
+  side.addColorStop(0.7, 'rgba(40,25,10,0.12)'); side.addColorStop(1, 'rgba(40,25,10,0.4)');
+  o.fillStyle = side; o.fillRect(0, 0, w, h);
+  if (fog) { o.fillStyle = 'rgba(46,52,70,0.55)'; o.fillRect(0, 0, w, h); }
+  moundCache.set(id, out);
+  return out;
+}
+
 function sprite(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, x: number, y: number, width: number, fallback: string, label?: string) {
   if (img && img.naturalWidth) {
     const h = width * (img.naturalHeight / img.naturalWidth);
@@ -126,16 +167,15 @@ function bubble(ctx: CanvasRenderingContext2D, x: number, y: number, codes: stri
   });
 }
 
-/** Пунктир пути по центрам клеток: от слайма через клетки пути. */
-function route(ctx: CanvasRenderingContext2D, from: { q: number; r: number }, path: { q: number; r: number }[], color: string) {
+/** Пунктир пути по центрам клеток, на холме — по склону: от слайма через клетки пути. */
+function route(ctx: CanvasRenderingContext2D, from: { q: number; r: number }, path: { q: number; r: number }[], color: string, terrainAt: (q: number, r: number) => string | undefined) {
   if (!path.length) return;
   ctx.save();
   ctx.setLineDash([14, 10]); ctx.lineWidth = 5; ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(20,15,10,0.45)';
   const draw = () => {
     ctx.beginPath();
-    const a = toWorld(from.q, from.r); ctx.moveTo(a.x, a.y);
-    for (const c of path) { const p = toWorld(c.q, c.r); ctx.lineTo(p.x, p.y); }
+    path.forEach((c, i) => groundLine(i ? path[i - 1] : from, c, terrainAt).forEach((p, j) => (i || j ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))));
     ctx.stroke();
   };
   ctx.lineWidth = 7; draw();
@@ -167,6 +207,10 @@ export function slimeSprite(s: Pick<WorldSlime, 'relation' | 'temperament'>): st
   return s.temperament ? `slimes/own_${s.temperament}` : 'slimes/house';
 }
 
+export type RoadKind = 'ready' | 'broken' | 'building';
+/** Вид дороги на карте (GDD §3.9.10). */
+export function roadKind(rd: { broken: boolean; building?: boolean }): RoadKind { return rd.building ? 'building' : rd.broken ? 'broken' : 'ready'; }
+
 /** Слой «Звери» (GDD §15.5): кто водится на клетке — в поле зрения по факту, в тумане по ареалу. */
 export function beastsOf(c: WorldCell): string[] { return (c.seen ? c.monsters : c.habitat) ?? []; }
 
@@ -191,23 +235,40 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     if (t) ctx.drawImage(t, p.x - t.width / 2, p.y - S * SQ - 1);
   }
 
-  // Мощёные дороги (GDD §3.9.10): полотно и булыжники; разрушенная — редкие обломки. Зеркало drawRoads сервера.
-  const roads = (chunk.roads ?? []).map((rd) => ({ broken: rd.broken, a: toWorld(rd.a.q, rd.a.r), b: toWorld(rd.b.q, rd.b.r) }))
+  // Холмы и предгорья — после всех плиток: склоны шире клетки и ложатся на соседей.
+  for (const c of cells) {
+    const m = MOUND[c.terrain];
+    const p = toWorld(c.q, c.r);
+    if (!m || !onScreen(p.x, p.y)) continue;
+    const im = mound(c.terrain, moundVariant(c.q, c.r, m.variants), !c.seen, img);
+    if (im) ctx.drawImage(im, p.x - im.width / 2, p.y + S * SQ * 0.58 - im.height);
+  }
+  const terrainAt = (q: number, r: number) => byKey.get(key(q, r))?.terrain;
+  /** Высота земли в точке (dx, dy) клетки: объекты на холме стоят на склоне. */
+  const lift = (q: number, r: number, dx = 0, dy = 0) => moundLift(terrainAt(q, r), dx, dy);
+
+  // Мощёные дороги (GDD §3.9.10): полотно и булыжники; разрушенная — редкие обломки; строящаяся —
+  // земляная колея с редкими камнями. Зеркало drawRoads сервера.
+  const roads = (chunk.roads ?? []).map((rd) => ({ kind: roadKind(rd), points: groundLine(rd.a, rd.b, terrainAt), a: toWorld(rd.a.q, rd.a.r), b: toWorld(rd.b.q, rd.b.r) }))
     .filter(({ a, b }) => onScreen(a.x, a.y) || onScreen(b.x, b.y));
-  const passes: [boolean, string, number, number[], number][] = [
-    [true, '#5b4a39', 16, [11, 9], 1], [true, '#b3aa9c', 11, [7, 13], -1],
-    [false, '#5b4a39', 20, [], 0], [false, '#a79f93', 15, [], 0], [false, '#cfc8ba', 10, [6, 3], 0]
+  const passes: [RoadKind, string, number, number[], number][] = [
+    ['building', '#5b4a39', 18, [], 0], ['building', '#a07a50', 14, [], 0],
+    ['building', '#5b4a39', 9, [9, 17], -7], ['building', '#cfc8ba', 7, [7, 19], -8],
+    ['broken', '#5b4a39', 16, [11, 9], 1], ['broken', '#b3aa9c', 11, [7, 13], -1],
+    ['ready', '#5b4a39', 20, [], 0], ['ready', '#a79f93', 15, [], 0], ['ready', '#cfc8ba', 10, [6, 3], 0]
   ];
-  for (const [broken, color, width, dash, offset] of roads.length ? passes : []) {
+  ctx.lineJoin = 'round';
+  for (const [kind, color, width, dash, offset] of roads.length ? passes : []) {
     ctx.lineCap = dash.length ? 'butt' : 'round';
     ctx.setLineDash(dash);
     ctx.lineDashOffset = offset;
     ctx.strokeStyle = color; ctx.lineWidth = width;
     ctx.beginPath();
-    for (const rd of roads) if (rd.broken === broken) { ctx.moveTo(rd.a.x, rd.a.y); ctx.lineTo(rd.b.x, rd.b.y); }
+    for (const rd of roads) if (rd.kind === kind) rd.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
   }
   ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
   ctx.setLineDash([]);
   ctx.lineDashOffset = 0;
 
@@ -287,10 +348,10 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
   // Пути своих слаймов в дороге — пунктир (выбранный ярче), путь-предпросмотр до клика «Идти».
   for (const s of chunk.slimes) {
     if (!s.own || !s.route?.length) continue;
-    route(ctx, s, s.route, s.id === st.selectedId ? '#2fc79a' : 'rgba(79,143,224,0.8)');
+    route(ctx, s, s.route, s.id === st.selectedId ? '#2fc79a' : 'rgba(79,143,224,0.8)', terrainAt);
   }
   const me = chunk.slimes.find((s) => s.id === st.selectedId);
-  if (me && st.preview?.length) route(ctx, me, st.preview, '#ffd34d');
+  if (me && st.preview?.length) route(ctx, me, st.preview, '#ffd34d', terrainAt);
 
   // Объекты по глубине (y): постройки, боссы, монстры, слаймы.
   type Obj = { y: number; draw: () => void };
@@ -302,9 +363,10 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     if (!onScreen(p.x, p.y)) continue;
     const n = slot(b.q, b.r);
     const x = p.x + (n ? (n % 2 ? 1 : -1) * S * 0.5 : 0);
-    const y = p.y + (n ? S * SQ * 0.15 : 0);
+    const base = p.y + (n ? S * SQ * 0.15 : 0); // глубина — по клетке, без подъёма на холм
+    const y = base - lift(b.q, b.r, x - p.x, base - p.y);
     const w = n ? SIZE.building * 0.55 : SIZE.building;
-    objs.push({ y, draw: () => {
+    objs.push({ y: base, draw: () => {
       sprite(ctx, img(b.asset.asset, 256) ?? (b.asset.fallback ? img(b.asset.fallback, 256) : null), x, y, w, b.own ? '#e0574a' : '#9a7a5a');
       if (b.asset.overlay) sprite(ctx, img(b.asset.overlay, 256), x, y, w, 'transparent');
       if (b.relation && b.relation !== 'own') flag(ctx, x + w * 0.36, y - w * 0.1, w * 0.45, RELATION_COLOR[b.relation]);
@@ -315,8 +377,9 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     const p = toWorld(boss.q, boss.r);
     if (!onScreen(p.x, p.y)) continue;
     const x = p.x + S * 0.35;
-    const y = p.y - S * SQ * 0.2;
-    objs.push({ y, draw: () => {
+    const base = p.y - S * SQ * 0.2;
+    const y = base - lift(boss.q, boss.r, x - p.x, base - p.y);
+    objs.push({ y: base, draw: () => {
       sprite(ctx, img(`monsters/${boss.key}`, 256), x, y, SIZE.boss, '#7b3fa0');
       hpBar(ctx, x, y - SIZE.boss * 1.0, 70, boss.hpMax ? boss.hp / boss.hpMax : 0);
     } });
@@ -327,8 +390,9 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     if (!onScreen(p.x, p.y)) continue;
     const m = c.monsters[(Math.abs(c.q * 7 + c.r * 13)) % c.monsters.length];
     const x = p.x - S * 0.45;
-    const y = p.y + S * SQ * 0.25;
-    objs.push({ y, draw: () => sprite(ctx, img(`monsters/${m}`, 128), x, y, SIZE.monster, '#c8463a') });
+    const base = p.y + S * SQ * 0.25;
+    const y = base - lift(c.q, c.r, x - p.x, base - p.y);
+    objs.push({ y: base, draw: () => sprite(ctx, img(`monsters/${m}`, 128), x, y, SIZE.monster, '#c8463a') });
   }
   const slimesAt = new Map<string, number>();
   for (const s of chunk.slimes) {
@@ -340,10 +404,11 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     if (n > 5) continue;
     const selected = s.id === st.selectedId;
     const x = p.x + (1 - (n % 3)) * S * 0.3 + S * 0.1; // справа налево: слева стоит зверь клетки
-    const y = p.y + S * SQ * (0.1 + Math.floor(n / 3) * 0.3);
+    const base = p.y + S * SQ * (0.1 + Math.floor(n / 3) * 0.3);
+    const y = base - lift(s.q, s.r, x - p.x, base - p.y);
     const w = selected ? SIZE.self : s.own ? SIZE.slime : SIZE.other;
     const asset = slimeSprite(s);
-    objs.push({ y: y + 0.1, draw: () => {
+    objs.push({ y: base + 0.1, draw: () => {
       if (selected) {
         ctx.beginPath(); ctx.ellipse(x, y, w * 0.55, w * 0.55 * SQ, 0, 0, Math.PI * 2);
         ctx.strokeStyle = '#2fc79a'; ctx.lineWidth = 3; ctx.stroke();
@@ -364,7 +429,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, st: DrawState, img: Ima
     ctx.closePath();
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
   };
-  if (st.target) { const p = toWorld(st.target.q, st.target.r); ctx.font = '34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🚩', p.x, p.y); }
+  if (st.target) { const p = toWorld(st.target.q, st.target.r); ctx.font = '34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🚩', p.x, p.y - lift(st.target.q, st.target.r)); }
   ring(st.hover, 'rgba(255,255,255,0.65)', 3);
   ring(st.picked, '#ffd34d', 4);
 }

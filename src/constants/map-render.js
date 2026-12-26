@@ -112,8 +112,9 @@ const AFK_ROUTE = Object.freeze({
   craft: { cooking: 'buildings/tavern', smithing: 'buildings/smithy', tanning: 'buildings/tannery', weaving: 'buildings/weaving', carpentry: 'buildings/_site' }
 });
 
-// Мощёные дороги (GDD §3.9.10): ширина полотна и цвета кромки, камня, булыжников и обломков.
-const ROAD = Object.freeze({ width: 15, edge: '#5b4a39', stone: '#a79f93', cobble: '#cfc8ba', broken: '#b3aa9c' });
+// Мощёные дороги (GDD §3.9.10): ширина полотна и цвета кромки, камня, булыжников и обломков;
+// soil — земля колеи у строящейся.
+const ROAD = Object.freeze({ width: 15, edge: '#5b4a39', stone: '#a79f93', cobble: '#cfc8ba', broken: '#b3aa9c', soil: '#a07a50' });
 
 // Границы стран на карте окрестности: сдвиг линии внутрь клетки (доля от вершины к центру),
 // прозрачность полосы, толщина линии и полосы — своя страна толще.

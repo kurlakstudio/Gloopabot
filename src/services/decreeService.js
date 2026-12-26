@@ -257,8 +257,8 @@ function scenario(id, kind, steps) {
 }
 
 const foodTotal = (stock) => Object.keys(FOODS).reduce((s, k) => s + Number(stock[k] || 0), 0);
-/** Рецепты кулинарии, все ингредиенты которых добываются. */
-const COOKING = Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && Object.keys(RECIPES[k].inputs).every((i) => GATHERABLES[i]));
+/** Блюда, все ингредиенты которых добываются (сахар — ресурс, не еда, GDD §3.13.4). */
+const COOKING = Object.keys(RECIPES).filter((k) => RECIPES[k].skill === 'cooking' && FOODS[RECIPES[k].output] && Object.keys(RECIPES[k].inputs).every((i) => GATHERABLES[i]));
 
 /** Текущий ресурс сценария указа из id («decree:<kind>:<resource>:…»), чтобы слайм не метался. */
 function currentResource(afkState, kind) {
@@ -781,5 +781,5 @@ async function progressFor(db, houseId, kind) {
 
 module.exports = { UPKEEP_EVENT, handleUpkeepEvent,
   DecreeError, progressFor, getDecree, activeDecree, isRuler, nextIssueAt, issue, cancel, rallyPoints, planFor, previewFor, joinFree, statusFor, busyByDecree, toggleExempt,
-  realmCells, houseStock
+  realmCells, houseStock, COOKING
 };

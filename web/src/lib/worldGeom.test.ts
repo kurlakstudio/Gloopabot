@@ -1,4 +1,4 @@
-import { fromWorld, hexDistance, hexRound, screenToWorld, toWorld, worldToScreen, zoomAt, ZOOM_MAX, ZOOM_MIN, S, SQ } from './worldGeom';
+import { fromWorld, groundLine, moundLift, moundVariant, hexDistance, hexRound, screenToWorld, toWorld, worldToScreen, zoomAt, ZOOM_MAX, ZOOM_MIN, S, SQ } from './worldGeom';
 
 // Карта мира v2: геометрия гекса (как серверный рендер бота) и камера.
 describe('worldGeom', () => {
@@ -34,5 +34,24 @@ describe('worldGeom', () => {
     expect(after.y).toBeCloseTo(before.y);
     expect(zoomAt(cam, vp, 0, 0, 100).zoom).toBe(ZOOM_MAX);
     expect(zoomAt(cam, vp, 0, 0, 0.001).zoom).toBe(ZOOM_MIN);
+  });
+});
+
+describe('дороги и холмы (GDD §3.9.10)', () => {
+  const O = { q: 0, r: 0 };
+  it('на равнине линия прямая, на холме — по куполу; на ребре без разрыва, конец на вершине', () => {
+    for (const to of [{ q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }]) {
+      const flat = groundLine(O, to, () => 'meadow');
+      const hill = groundLine(O, to, (q, r) => (q === to.q && r === to.r ? 'hill' : 'meadow'));
+      const end = toWorld(to.q, to.r);
+      expect(flat[flat.length - 1]).toEqual(end);
+      expect(hill[0]).toEqual(flat[0]);
+      expect(hill[(hill.length - 1) / 2].y).toBeCloseTo(flat[(flat.length - 1) / 2].y);
+      expect(hill[hill.length - 1].y).toBeCloseTo(end.y - 26);
+    }
+    expect([moundLift('meadow', 0, 0), moundLift(undefined, 0, 0), moundLift('foothill', S, 0)]).toEqual([0, 0, 0]);
+  });
+  it('картинка холма клетки — та же, что у бота (mapScene.cellHash)', () => {
+    for (const [q, r, n] of [[0,0,2],[1,-1,2],[-5,12,1],[20,7,1],[-3,-8,2],[14,30,1]]) expect(moundVariant(q, r, 2)).toBe(n);
   });
 });

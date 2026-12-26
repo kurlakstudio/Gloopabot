@@ -8,6 +8,7 @@ const { SLIME_NAME } = require('../constants/sim');
 const treasury = require('../repositories/treasury');
 const names = require('../repositories/names');
 const { normalizeSlimeName } = require('./playerService');
+const worldFeed = require('./worldFeedService');
 
 class RenameError extends Error {
   constructor(code, details = {}) {
@@ -80,6 +81,7 @@ async function renameLand(db, houseId, kind, unitId, raw) {
   if (await names.landNameTaken(db, kind, land.id, name)) throw new RenameError('taken', { name });
   await names.setLandName(db, kind, land.id, name);
   await pay(db, houseId, land.price);
+  await worldFeed.onLandRenamed(db, houseId, land, name); // летопись: у земли новое имя (GDD §8.2.3)
   return { name, kind, price: land.price };
 }
 

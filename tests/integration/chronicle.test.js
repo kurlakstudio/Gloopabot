@@ -159,6 +159,7 @@ describeDb('летопись мира (PostgreSQL)', () => {
       (db) => f.onRuinsDungeon(db, t), (db) => f.onRuinsCleared(db, t, null), (db) => f.onRuinsCleared(db, t, a),
       (db) => f.onSiteStarted(db, smithy, t), (db) => f.onBuilt(db, smithy, t), (db) => f.onBuilt(db, { ...smithy, kind: 'manor' }, t, { claimed: true }),
       (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall' }, t, { level: 1 }), (db) => f.onBuilt(db, { ...smithy, kind: 'town_hall_city' }, t, { level: 3 }), (db) => f.onLandLost(db, t, a.house_id),
+      (db) => f.onLandRenamed(db, a.house_id, { ...t, kind: 'county' }, 'Омут'),
       async (db) => {
         await db.query('DELETE FROM titles');
         await db.query(`INSERT INTO titles (kind, unit_id, house_id, since) VALUES ('county', (SELECT min(id) FROM districts), $1, now()),

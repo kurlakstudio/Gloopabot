@@ -134,6 +134,10 @@ function pair(g, a, b, size = 290, gap = 0.27) {
 
 const flames = (g, spots) => { for (const [x, y, s] of spots) put(g, prop('flame'), { x, y, w: s, h: s, ground: false }); };
 
+/** Чем правит титул: усадьба, ратуша города или столицы. */
+const SEAT = Object.freeze({ barony: 'manor', county: 'manor', duchy: 'town_hall_city', kingdom: 'town_hall_capital' });
+const seatOf = (rank) => building({ kind: SEAT[rank] || 'manor' });
+
 // ── Сцены ─────────────────────────────────────────────────────────────────────
 
 const SCENES = {
@@ -197,10 +201,19 @@ const SCENES = {
   title(g, s) {
     backdrop(g, 'royal');
     confetti(g);
-    const seat = { county: 'manor', duchy: 'town_hall_city', kingdom: 'town_hall_capital' }[s.rank] || 'manor';
-    put(g, building({ kind: seat }), { x: W * 0.7, y: GROUND - 30, w: 470, h: 440 });
+    put(g, seatOf(s.rank), { x: W * 0.7, y: GROUND - 30, w: 470, h: 440 });
     put(g, ui('menu/realm'), { x: W * 0.09, y: GROUND - 10, w: 190, h: 260 });
     crownOn(g, `crown_${s.rank}`, put(g, slime(s.slime), { x: W * 0.32, w: 330, h: 330 }), 0.55);
+  },
+  /** Новое имя владения: держатель титула у стяга, над ним — грамота с именем; у барона короны нет. */
+  land_renamed(g, s) {
+    backdrop(g, 'dawn');
+    confetti(g);
+    put(g, seatOf(s.rank), { x: W * 0.77, y: GROUND - 34, w: 410, h: 400 });
+    put(g, ui('menu/realm'), { x: W * 0.5, w: 230, h: 300 });
+    put(g, prop('contract'), { x: W * 0.5, y: H * 0.24, w: 190, h: 190, center: true, turn: 0.08 });
+    const at = put(g, slime(s.slime), { x: W * 0.22, w: 310, h: 310 });
+    if (['county', 'duchy', 'kingdom'].includes(s.rank)) crownOn(g, `crown_${s.rank}`, at, 0.5);
   },
   /** Присяга: маленький вассал перед коронованным сюзереном, над ними — грамота. */
   oath(g, s) {

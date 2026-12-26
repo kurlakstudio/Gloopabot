@@ -122,7 +122,7 @@ describe('сборка сводки (§3–§4)', () => {
       ]
     });
     expect(text).toContain('🪫 истощил запас «🌿 Травы» — проснулся рейд-босс «Чертополох-великан»');
-    expect(text).toContain('👑 рейд: «Вожак стаи» повержен, награда — 🥩 Мясо ×4');
+    expect(text).toContain('👑 рейд: «Вожак стаи» повержен, награда — 🥩 Жёсткое мясо ×4');
     expect(text).toContain('🏚 руины: страж повержен');
     expect(telegramHtmlError(text)).toBeNull();
   });
