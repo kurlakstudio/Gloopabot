@@ -599,6 +599,57 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(auto.activity).toMatchObject({ afk: true, tactic: 'counter' });
   });
 
+  describe('истощённый запас и рейд-босс (баг игрока 2026-12-26)', () => {
+    const raidBoss = require('../../src/services/adminRaidBossService');
+    const reserves = require('../../src/repositories/reserves');
+    const wood = async (t) => (await reserves.listReserves(database, t)).find((r) => r.resource === 'wood');
+    let me;
+    let cell;
+    beforeEach(async () => {
+      me = await ruler(5);
+      ({ rows: [cell] } = await database.query(
+        `SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+          WHERE c.terrain = 'grove' AND NOT t.is_starter_zone ORDER BY c.q, c.r LIMIT 1`));
+      await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, cell.q, cell.r]);
+      await reserves.lockReserve(database, cell.territory_id, 'wood');
+      await reserves.setReserve(database, cell.territory_id, 'wood', 0, { depletedAt: clock.now() });
+      await reserves.spawnBoss(database, { territoryId: cell.territory_id, resource: 'wood', bossKey: 'old_oak', hp: 600, at: clock.now() });
+    });
+    afterEach(async () => {
+      await database.query('DELETE FROM raid_bosses WHERE territory_id = $1', [cell.territory_id]);
+      await database.query('DELETE FROM territory_reserves WHERE territory_id = $1', [cell.territory_id]);
+    });
+
+    test('/admin_raid_boss off: истощённый запас снова полный, неистощённый — не тронут', async () => {
+      await reserves.lockReserve(database, cell.territory_id, 'mushrooms');
+      await reserves.setReserve(database, cell.territory_id, 'mushrooms', 1);
+      await reserves.spawnBoss(database, { territoryId: cell.territory_id, resource: 'mushrooms', bossKey: 'thorn_giant', hp: 400, at: clock.now() });
+      const r = await database.transaction((db) => raidBoss.setRaidBoss(db, me.id, { off: true }, clock.now()));
+      expect(r).toEqual({ ok: true, off: true, removed: 2 });
+      const w = await wood(cell.territory_id);
+      expect(w.max).toBeGreaterThan(0);
+      expect(w.amount).toBe(w.max);
+      expect((await reserves.listReserves(database, cell.territory_id)).find((x) => x.resource === 'mushrooms').amount).toBe(1);
+    });
+
+    test('миграция 0062: снятый командой босс возвращается с тем же здоровьем; побеждённый в бою — нет', async () => {
+      const sql = require('fs').readFileSync(require('path').join(__dirname, '../../sql/migrations/0062_revive_removed_bosses.sql'), 'utf-8');
+      // Миграция идёт по всей базе — откатываем, чтобы не оживить боссов соседних тестов.
+      const undo = new Error('undo');
+      await expect(database.transaction(async (db) => {
+        await db.query('UPDATE raid_bosses SET hp = 316, defeated_at = $2 WHERE territory_id = $1', [cell.territory_id, clock.now()]);
+        await db.query(sql);
+        await db.query(sql); // повтор ничего не меняет
+        const alive = await reserves.listAliveBosses(db, cell.territory_id);
+        expect(alive.map((b) => [b.boss_key, b.hp])).toEqual([['old_oak', 316]]);
+        await db.query('UPDATE raid_bosses SET hp = 0, defeated_at = $2 WHERE territory_id = $1', [cell.territory_id, clock.now()]);
+        await db.query(sql);
+        expect(await reserves.listAliveBosses(db, cell.territory_id)).toEqual([]);
+        throw undo;
+      })).rejects.toBe(undo);
+    });
+  });
+
   test('/admin_raid_boss: синтаксис, босс на территории слайма, veteran, повтор — то же, off; не админу — тишина', async () => {
     const me = await ruler(4);
     const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');

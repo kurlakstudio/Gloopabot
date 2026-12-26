@@ -7480,7 +7480,7 @@
     "neglect_on_already": "🏚 Manor ({{x}}, {{y}}) is already neglected, durability {{durability}}/{{max}}.",
     "neglect_off": "🏰 Manor ({{x}}, {{y}}) works, durability {{durability}}/{{max}}.",
     "neglect_off_already": "🏰 Manor ({{x}}, {{y}}) already works, durability {{durability}}/{{max}}.",
-    "raid_boss_usage": "Usage: /admin_raid_boss [health 1–{{max}}] [veteran] or /admin_raid_boss off. A living raid boss appears on the territory of the selected slime’s cell (if one is already there it stays; set its health with a number). veteran — the slime counts as having fought the boss (for the “🐉 Bosses” decree). off — the territory’s living bosses are removed without rewards.",
+    "raid_boss_usage": "Usage: /admin_raid_boss [health 1–{{max}}] [veteran] or /admin_raid_boss off. A living raid boss appears on the territory of the selected slime’s cell (if one is already there it stays; set its health with a number). veteran — the slime counts as having fought the boss (for the “🐉 Bosses” decree). off — the territory’s living bosses are removed without rewards and its depleted reserves are refilled.",
     "raid_boss_done": "👹 {{boss}} woke up on the slime’s territory · ❤️ {{hp}}/{{max}}.",
     "raid_boss_already": "👹 {{boss}} already lives on the slime’s territory · ❤️ {{hp}}/{{max}}.",
     "raid_boss_veteran": "⚔️ The slime is recorded as having fought this boss — the “🐉 Bosses” decree will take it.",

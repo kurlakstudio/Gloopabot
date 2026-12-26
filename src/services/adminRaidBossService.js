@@ -4,8 +4,9 @@
 // на территории клетки выбранного слайма живой рейд-босс (выбитой дичи — по тому, кого там били чаще; в стартовой зоне — молодой);
 // уже есть живой — он и остаётся. Здоровье — задать числом (по умолчанию как у настоящего), чтобы бой
 // кончался быстро. veteran — выбранный слайм записан бившимся с этим боссом (урон 0): освоенный рейд
-// (GDD §3.6.1) без ручного боя. off — живые боссы этой территории сняты (без награды). Запас дичи не
-// трогает; другие территории и слаймы — тоже. Повтор — то же состояние.
+// (GDD §3.6.1) без ручного боя. off — живые боссы этой территории сняты (без награды), а истощённые
+// запасы, которые они сторожили, снова полные: без босса запас не восстановить ничем. Неистощённый запас,
+// другие территории и слаймы не трогает. Повтор — то же состояние.
 
 const reserves = require('../repositories/reserves');
 const worldService = require('./worldService');
@@ -43,7 +44,12 @@ async function setRaidBoss(db, slimeId, args, now) {
   if (!s.territory_id) return { ok: false, reason: 'no_territory' };
   const alive = await reserves.listAliveBosses(db, s.territory_id);
   if (args.off) {
-    for (const b of alive) await reserves.markDefeated(db, b.id, now);
+    for (const b of alive) {
+      await reserves.markDefeated(db, b.id, now);
+      // Истощение без босса — тупик (GDD §3.6.1): новый босс просыпается только в миг истощения.
+      const r = await reserves.lockReserve(db, s.territory_id, b.resource); // null — страж руин, запаса нет
+      if (r && r.amount <= 0) await reserves.setReserve(db, s.territory_id, b.resource, r.max);
+    }
     return { ok: true, off: true, removed: alive.length };
   }
   let boss = alive[0] || null;
