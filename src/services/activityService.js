@@ -1478,7 +1478,10 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
       await finish(db, slime);
       // Выспался — самоиграйка через 15 мин, а не через час (GDD §3.5.7); у «Стоять здесь» свой срок.
       if (!isAuto(slime) && !slime.hold) await players.shortenIdle(db, slime.id, AUTOPLAY.idleMinutes - AUTOPLAY.sleepIdleMinutes);
-      await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) });
+      await notify(db, slime, rested.rested_until ? 'sleep.done_rested' : (act.shelter ? 'sleep.done_sick' : 'sleep.done'), { hours: REST.hours, pct: Math.round((rested.rest_bonus || 0) * 100) },
+        // Под открытым небом — те же шутки, что в сводке; при болезнях в поселении — без шутки (GDD §8.1.3).
+        rested.rested_until || !act.shelter
+          ? { joke: { key: rested.rested_until ? 'sleep.jokes_rested' : 'journal.sleep', i: Math.floor(Math.random() * 1e6) } } : {});
       return 'done';
     }
 

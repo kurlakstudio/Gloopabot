@@ -261,6 +261,9 @@ describeDb('подслой 2a: жизнь слайма (PostgreSQL)', () => {
     await finishActivity();
     await activity.eat(slime.id, berries.id);
     expect((await players.getSlime(database, slime.id)).food_slots).toHaveLength(1);
+    // Под открытым небом — шутка из набора сводки (GDD §8.1.3).
+    const { rows: [note] } = await database.query("SELECT payload FROM outbox WHERE payload->>'key' = 'sleep.done' ORDER BY id DESC LIMIT 1");
+    expect(note.payload.joke).toMatchObject({ key: 'journal.sleep' });
   });
 
   test('полная усталость: добывать нельзя, запас последних сил вышел — и идти; сон снимает усталость', async () => {

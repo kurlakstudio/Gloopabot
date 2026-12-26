@@ -193,6 +193,8 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     expect(houseService.restMultiplier(rested, clock.now())).toBeCloseTo(1.2);
     const keys = (await database.query("SELECT payload->>'key' AS k FROM outbox")).rows.map((r) => r.k);
     expect(keys).toContain('sleep.done_rested');
+    const { rows: [note] } = await database.query("SELECT payload FROM outbox WHERE payload->>'key' = 'sleep.done_rested'");
+    expect(note.payload.joke).toMatchObject({ key: 'sleep.jokes_rested' });
 
     // Таверна вместо дома: чужой снимает комнату.
     await database.query("UPDATE buildings SET status = 'ruined' WHERE kind = 'house_home'");
