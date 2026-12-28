@@ -154,7 +154,7 @@ async function deliver(db, slime, buildingId, only = null) {
  * Сдать из сумки на содержание или ремонт постройки (GDD §3.9.5), стоя на её клетке; помогать
  * может любой род, как на стройке. Сначала набирается недельное содержание — собрано, запустение
  * снято; потом ремонт — собрано, прочность полная. Сдаётся только то, что нужно сейчас.
- * @returns {{ phase: 'upkeep'|'repair', moved: object, done: boolean, need: object, next: object|null }}
+ * @returns {{ phase: 'upkeep'|'repair', moved: object, total: object, done: boolean, need: object, next: object|null }}
  *   need — сколько ещё нужно этой фазе; next — что собирать дальше (после снятого запустения — ремонт)
  */
 async function restore(db, slime, buildingId, now = new Date()) {
@@ -173,7 +173,8 @@ async function restore(db, slime, buildingId, now = new Date()) {
     await land.addRestoreStock(db, b.id, type, q);
     moved[type] = q;
   }
-  if (!Object.keys(moved).length) throw new LandError('nothing_needed', { phase: r.phase, need: r.need });
+  // Всё уже собрано раньше (сдавали на ремонт, а постройка ушла в запустение) — оплатить собранным.
+  if (!Object.keys(moved).length && Object.keys(r.need).length) throw new LandError('nothing_needed', { phase: r.phase, need: r.need });
   const after = buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
   const done = !Object.keys(after.need).length;
   let next = null;
@@ -187,7 +188,7 @@ async function restore(db, slime, buildingId, now = new Date()) {
     } else await land.setStatus(db, b.id, b.status, { durability });
     next = buildingSim.restoreNeed(fresh, await land.restoreStock(db, b.id));
   }
-  return { phase: r.phase, moved, done, need: after.need, next };
+  return { phase: r.phase, moved, total: r.total, done, need: after.need, next };
 }
 
 /** Отменить стройку: снесённое — вкладчикам в сумки, стройплощадка исчезает. */

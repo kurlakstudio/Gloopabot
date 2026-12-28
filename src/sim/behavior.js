@@ -28,7 +28,7 @@ const CRAFT_SKILLS = new Set(Object.values(RECIPES).map((r) => r.skill));
 
 /** Поведение по умолчанию: без сценариев, с базовыми реакциями. */
 /** Шаги, которые освобождают сумку. */
-const UNLOAD_STEPS = new Set(['deliver', 'store', 'sell', 'quest']);
+const UNLOAD_STEPS = new Set(['deliver', 'restore', 'store', 'sell', 'quest']);
 
 function normalizeBehavior(behavior) {
   return {
@@ -235,6 +235,12 @@ function evalStep(step, i, state, w) {
     if (!w.here?.site) return { fail: 'no_site' };
     if (started >= 1) return { done: true };
     return { action: { type: 'deliver', buildingId: w.here.site.id } };
+  }
+
+  // Сдать на содержание или ремонт постройки (указ «🏗 Стройка», GDD §3.15.3): клетка — из шага «Идти» перед ним.
+  if (step.type === 'restore') {
+    if (started >= 1) return { done: true };
+    return { action: { type: 'restore', buildingId: step.buildingId } };
   }
 
   if (step.type === 'build') {

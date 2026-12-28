@@ -71,7 +71,7 @@ function decreeProgress(ctx, progress) {
     const list = Object.entries(progress.stock).map(([k, n]) => `${ctx.t(`item.${k}`)} ${n}/${progress.goal}`).join(' · ');
     return ctx.t('decree.progress_materials', { list });
   }
-  if (progress && 'sites' in progress) return ctx.t('decree.progress_build', { n: progress.sites });
+  if (progress && 'sites' in progress) return ctx.t('decree.progress_build', { n: progress.sites, broken: progress.broken || 0 });
   if (progress && 'bosses' in progress) return ctx.t('decree.progress_boss', { n: progress.bosses });
   return null;
 }

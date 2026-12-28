@@ -340,6 +340,12 @@ function createAfkService({ database, clock, movement, activity, combat, random 
         } catch (err) {
           if (err.code !== 'nothing_needed') throw err; // снести нечего — шаг просто выполнен
         }
+      } else if (a.type === 'restore') {
+        try {
+          Object.assign(moved, (await landService.restore(db, s, a.buildingId, now)).moved);
+        } catch (err) {
+          if (!['nothing_needed', 'nothing_to_restore'].includes(err.code)) throw err; // уже починили другие
+        }
       }
       return moved;
     });
@@ -633,9 +639,9 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     else if (a.type === 'research') await activity.startResearch(slime.id);
     else if (a.type === 'city') await activity.startCityWork(slime.id, a.role);
     else if (a.type === 'shift') await activity.startShift(slime.id);
-    else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'quest'].includes(a.type)) {
+    else if (['store', 'fetch', 'sell', 'collect', 'deliver', 'restore', 'quest'].includes(a.type)) {
       const moved = await logistics(slime, a, now);
-      await journalDecree(['store', 'deliver'].includes(a.type) ? moved : null);
+      await journalDecree(['store', 'deliver', 'restore'].includes(a.type) ? moved : null);
       await scheduleThink(database, slime.id, now); // мгновенно — сразу думать дальше
       return;
     }

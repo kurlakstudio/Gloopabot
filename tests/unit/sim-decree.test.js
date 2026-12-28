@@ -99,6 +99,19 @@ describe('ступень «Указ» в АФК (GDD §3.15.2)', () => {
     expect(stay.action).toEqual({ type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true });
   });
 
+  test('«🏗 Стройка»: сдать на ремонт — один раз за проход, после дороги к постройке', () => {
+    const id = 'decree:build:repair:d:7';
+    const decree = {
+      kind: 'build', targets: {},
+      scenario: { id, name: 'decree:build', enabled: true, refine: { repeat: true }, steps: [{ type: 'go', target: { kind: 'decree' } }, { type: 'restore', buildingId: 7 }] }
+    };
+    const targets = { [`${id}:0`]: { q: 1, r: 0 } };
+    const walk = behavior.decide(world({ decree, targets }));
+    expect(walk.action).toEqual({ type: 'move', to: { q: 1, r: 0 } });
+    const here = behavior.decide(world({ decree, targets, q: 1, afkState: walk.state }));
+    expect(here).toMatchObject({ decree: true, action: { type: 'restore', buildingId: 7 } });
+  });
+
   test('decreeOnly (самоиграйка): сон и еду не решает — только указ', () => {
     const decree = clayDecree();
     const d = behavior.decide(world({ decreeOnly: true, fatigue: AFK.sleepAtFatigue, foodSlots: [], decree, targets: decree.targets }));
@@ -147,11 +160,11 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
 
   test('описание действующего указа: алгоритм по шагам, запас к цели, строка про пропуск (RU/EN)', () => {
     const t = ctx('ru');
-    const build = decreeAbout(t, 'build', { sites: 2 });
+    const build = decreeAbout(t, 'build', { sites: 2, broken: 1 });
     expect(build).toContain('Что делают:');
     expect(build).toContain(`не дальше ${DECREES.borderCells} клеток`);
     expect(build).toContain('4. Иначе добывает недостающее сам');
-    expect(build).toContain('стройплощадок у рода — 2');
+    expect(build).toContain('стройплощадок у рода — 2, построек под ремонт — 1');
     expect(build).toContain(`через ${DECREES.skipMinutes} мин`);
     expect(decreeAbout(t, 'food', { food: 40, goal: 100 })).toContain('еды на складах — 40/100');
     expect(decreeAbout(t, 'materials', { stock: { wood: 120, stone: 40, clay: 0 }, goal: 200 }))

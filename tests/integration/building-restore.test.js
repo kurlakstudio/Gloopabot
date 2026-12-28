@@ -141,6 +141,22 @@ describeDb('содержание и ремонт построек (PostgreSQL)',
     expect(lastAlert(ctx)).toContain('Постройке ничего не нужно');
   });
 
+  test('на ремонт сдано больше содержания, и постройка ушла в запустение — кнопка оплачивает собранным, лишнее остаётся', async () => {
+    const owner = await slimeAt(cells[2]);
+    const b = await built('quarry', cells[2], owner.house_id);
+    await land.setStatus(database, b.id, 'neglected', { durability: 50 });
+    await land.addRestoreStock(database, b.id, 'wood', 5);
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, `h:rs:${b.id}`);
+    expect(lastAlert(ctx)).toContain('🧰 Сдано: 🪵 Древесина ×3. Содержание оплачено');
+    expect((await land.getBuilding(database, b.id)).status).toBe('active');
+    expect(await land.restoreStock(database, b.id)).toEqual({ wood: 2 });
+    // Регрессия: собранного не хватает, а в сумке пусто — отказ.
+    await bot.sendCallback(ctx, `h:rs:${b.id}`);
+    expect(lastAlert(ctx)).toContain('В сумке нет того, что нужно');
+    await database.query('DELETE FROM buildings WHERE id = $1', [b.id]);
+  });
+
   test('недельное содержание — и со склада усадьбы; без allKinds — только склад рода (регрессия)', async () => {
     const owner = await slimeAt(cells[2]);
     await land.setOwner(database, cells[2].territory_id, owner.house_id, clock.now());

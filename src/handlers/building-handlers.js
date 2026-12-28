@@ -390,7 +390,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
         show_alert: true
       });
     }
-    const moved = needText(ctx, r.moved);
+    const moved = needText(ctx, Object.keys(r.moved).length ? r.moved : r.total); // собрано раньше — оплачено собранным
     let text;
     if (!r.done) text = ctx.t(`restore.given_${r.phase}`, { moved, need: needText(ctx, r.need) });
     else if (r.phase === 'upkeep') text = ctx.t(r.next ? 'restore.done_upkeep_next' : 'restore.done_upkeep', { moved });

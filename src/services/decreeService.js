@@ -397,7 +397,27 @@ async function meatPlan(db, slime, w) {
   ]);
 }
 
-/** 🏗 Стройка: ближайшая стройплощадка рода — строить, снести со складов или добыть недостающее. */
+/**
+ * Постройки рода на территориях territories, которым нужны содержание или ремонт (GDD §3.9.5, §3.15.3), —
+ * каждая с тем, что ещё собрать: { phase, need }. Постройки на переработке — не в счёт.
+ */
+async function brokenBuildings(db, houseId, territories) {
+  const { rows } = await db.query(
+    `SELECT * FROM buildings WHERE house_id = $1 AND status IN ('active', 'neglected') AND upgrade_of IS NULL ORDER BY id`, [houseId]
+  );
+  const out = [];
+  for (const b of rows) {
+    if (!territories.has(Number(b.territory_id)) || BUILDINGS[b.kind]?.disabled || !buildingSim.restoreNeed(b)) continue;
+    const { phase, need } = buildingSim.restoreNeed(b, await land.restoreStock(db, b.id));
+    out.push({ ...b, q: Number(b.q), r: Number(b.r), phase, need });
+  }
+  return out;
+}
+
+/**
+ * 🏗 Стройка: сперва постройки рода в запустении и с неполной прочностью (снести на содержание и ремонт,
+ * просьба владельца 2026-12-28), потом ближайшая стройплощадка — строить, снести со складов или добыть недостающее.
+ */
 async function buildPlan(db, slime, w) {
   const territories = new Set(w.cells.map((c) => c.territory_id));
   const { rows } = await db.query(
@@ -412,7 +432,9 @@ async function buildPlan(db, slime, w) {
   const inRealm = rows.filter((b) => territories.has(Number(b.territory_id)) || expands(b));
   const sites = inRealm.filter((b) => !BUILDINGS[b.kind]?.disabled)
     .map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
-  if (!sites.length) return { skip: inRealm.length ? 'paused_sites' : 'no_sites' };
+  const broken = (await brokenBuildings(db, slime.house_id, territories)).sort((a, b) =>
+    (b.phase === 'upkeep') - (a.phase === 'upkeep') || near(slime)(a, b));
+  if (!sites.length && !broken.length) return { skip: inRealm.length ? 'paused_sites' : 'no_sites' };
   // Причина пропуска по всем стройкам — самая полезная игроку, а не последней в списке
   // (проверка стенда 2026-12-18: у рода три стройки).
   const RANK = ['nothing_to_do', 'no_place', 'builder_skill', 'bag_full'];
@@ -421,16 +443,19 @@ async function buildPlan(db, slime, w) {
   // Строить берётся только тот, у кого хватает практики для этой постройки (баг 2026-12-18:
   // «не смог начать дело (builder_skill)» каждые 30 мин) — иначе он сносит и добывает нужное.
   const practice = Number((await items.getSkill(db, slime.id, 'construction')).practice);
-  for (const site of sites) {
-    const stock = await land.siteStock(db, site.id);
-    const need = buildingSim.remainingNeed(site.kind, site.used, stock);
+  for (const site of [...broken, ...sites]) {
+    const stock = site.phase ? {} : await land.siteStock(db, site.id);
+    const need = site.phase ? site.need : buildingSim.remainingNeed(site.kind, site.used, stock);
     const hasStock = Object.values(stock).some((n) => n > 0);
+    // Чинят и содержат сдачей на клетке постройки, строителя не нужно (GDD §3.9.5).
+    const handIn = site.phase ? { type: 'restore', buildingId: Number(site.id) } : { type: 'deliver' };
+    const tag = site.phase ? `${site.phase}:` : '';
     const carrying = Object.keys(need).some((k) => (w.counts[k] || 0) > 0);
-    // Несёт нужное — сначала сдать.
-    if (carrying) {
-      return scenario(`decree:build:d:${site.id}`, 'build', [{ type: 'go', to: site }, { type: 'deliver' }]);
+    // Несёт нужное — сначала сдать. Содержание уже собрано, но не оплачено — дойти и оплатить собранным.
+    if (carrying || (site.phase && !Object.keys(need).length)) {
+      return scenario(`decree:build:${tag}d:${site.id}`, 'build', [{ type: 'go', to: site }, handIn]);
     }
-    const canBuild = practice >= BUILDINGS[site.kind].builder;
+    const canBuild = !site.phase && practice >= BUILDINGS[site.kind].builder;
     if (hasStock && canBuild) {
       return scenario(`decree:build:b:${site.id}`, 'build', [{ type: 'go', to: site }, { type: 'build' }]);
     }
@@ -449,11 +474,11 @@ async function buildPlan(db, slime, w) {
     // Со складов рода: ближайший склад, где есть хоть что-то нужное.
     const st = w.storages.filter((s) => needed.some(([k]) => s.counts[k] > 0)).sort(near(slime))[0];
     if (st) {
-      return scenario(`decree:build:f:${site.id}:${st.id}`, 'build', [
+      return scenario(`decree:build:${tag}f:${site.id}:${st.id}`, 'build', [
         { type: 'go', to: st },
         ...needed.filter(([k]) => st.counts[k] > 0).map(([resource, n]) => ({ type: 'fetch', resource, n })),
         { type: 'go', to: site },
-        { type: 'deliver' }
+        handIn
       ]);
     }
     // Добыть самому: на земле страны и у границы, а для усадьбы на ничьей земле — и там.
@@ -462,11 +487,11 @@ async function buildPlan(db, slime, w) {
       if (!GATHERABLES[resource] || !w.canCarry(resource)) continue;
       const found = await gatherCell(db, cells, resource, slime, w.now);
       if (!found.cell) continue;
-      return scenario(`decree:build:g:${site.id}:${resource}:${found.cell.q},${found.cell.r}`, 'build', [
+      return scenario(`decree:build:${tag}g:${site.id}:${resource}:${found.cell.q},${found.cell.r}`, 'build', [
         { type: 'go', to: found.cell },
         { type: 'gather', resource, until: { kind: 'count', n } },
         { type: 'go', to: site },
-        { type: 'deliver' }
+        handIn
       ]);
     }
     why('no_place'); // нужное не забрать и не добыть
@@ -763,7 +788,7 @@ async function toggleExempt(db, slimeId) {
 
 /**
  * Насколько род близок к цели указа (GDD §3.15.4) — для экрана «📜 Указ».
- * @returns {null|{ food, goal }|{ stock: {wood,stone,clay}, goal }|{ sites }|{ bosses }}
+ * @returns {null|{ food, goal }|{ stock: {wood,stone,clay}, goal }|{ sites, broken }|{ bosses }}
  */
 async function progressFor(db, houseId, kind) {
   if (kind === 'food') return { food: foodTotal(await houseStock(db, houseId)), goal: DECREES.foodGoal };
@@ -774,7 +799,8 @@ async function progressFor(db, houseId, kind) {
   if (kind === 'boss') return { bosses: (await realmBosses(db, [...new Set((await realmCells(db, houseId)).map((c) => c.territory_id))])).length };
   if (kind === 'build') {
     const { rows: [r] } = await db.query("SELECT count(*)::int AS n FROM buildings WHERE house_id = $1 AND status = 'site'", [houseId]);
-    return { sites: r.n };
+    const territories = new Set((await realmCells(db, houseId)).map((c) => c.territory_id));
+    return { sites: r.n, broken: (await brokenBuildings(db, houseId, territories)).length };
   }
   return null;
 }

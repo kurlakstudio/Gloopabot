@@ -494,6 +494,85 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(siteCells.includes(cell) || realm.includes(cell)).toBe(true);
   });
 
+  /** Усадьба рода на клетке other: статус и прочность — как после недель без содержания. */
+  async function brokenManor(me, status, durability) {
+    const t = me.territory;
+    const b = await land.createBuilding(database, { territoryId: t.id, q: t.other.q, r: t.other.r, kind: 'manor', houseId: me.house_id });
+    await land.setStatus(database, b.id, status, { completedAt: clock.now(), durability });
+    return b;
+  }
+  const put = (b, key, n) => database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ($1, $2, 'storage', $3)", [key, n, b.id]);
+
+  test('🏗 Стройка в АФК: усадьбу в запустении содержат и чинят до полной прочности, без освоенных навыков (решение владельца 2026-12-28)', async () => {
+    const me = await ruler(3, { mastered: [] });
+    const manor = await brokenManor(me, 'neglected', 375);
+    for (const [k, n] of [['wood', 30], ['stone', 20], ['clay', 10]]) await put(manor, k, n);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    expect(await decreeService.progressFor(database, me.house_id, 'build')).toEqual({ sites: 0, broken: 1 });
+    const ctx = createCtx(me.userId);
+    await bot.sendCallback(ctx, 'dc:v:build');
+    expect(ctx.out.edits.at(-1).text).toContain('построек под ремонт — 1');
+    const plan = await decreeService.planFor(database, me, { mastered: new Set(), now: clock.now() });
+    expect(plan.scenario.id).toBe(`decree:build:upkeep:f:${manor.id}:${manor.id}`);
+    expect(plan.scenario.steps.map((s) => s.type)).toEqual(['go', 'fetch', 'go', 'restore']);
+    await afkBare(me);
+    // До починки, не дольше: потом слайм живёт по характеру и собирает своё.
+    for (let m = 0; m < 6 * 60 && (await land.getBuilding(database, manor.id)).durability < 500; m++) await run(1);
+    expect(await land.getBuilding(database, manor.id)).toMatchObject({ status: 'active', durability: 500 });
+    expect(await land.restoreStock(database, manor.id)).toEqual({});
+    const { rows } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'decree.acted' AND params->>'action' = 'restore'", [me.id]);
+    expect(rows.some((r) => r.params.moved?.wood === 10)).toBe(true);
+    // Потрачено ровно содержание (10 дерева) и ремонт (8, 8, 4).
+    const left = Object.fromEntries((await houseService.listStorage(database, manor.id)).map((i) => [i.type_key, i.quantity]));
+    const bag = await items.countByType(database, me.id);
+    expect(['wood', 'stone', 'clay'].map((k) => (left[k] || 0) + (bag[k] || 0))).toEqual([12, 12, 6]);
+    expect(await decreeService.planFor(database, me, { mastered: new Set(), now: clock.now() })).toEqual({ kind: 'build', skip: 'no_sites' });
+    expect((await outbox(me.userId)).filter((p) => String(p.key).startsWith('afk.fail'))).toHaveLength(0);
+  });
+
+  test('🏗 Стройка: на складах пусто — сам добывает дерево на содержание запустевшей усадьбы', async () => {
+    const { me } = await woodland(3);
+    await database.query('DELETE FROM buildings WHERE house_id = $1', [me.house_id]);
+    const manor = await brokenManor(me, 'neglected', 375);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    const plan = await decreeService.planFor(database, me, { mastered: new Set(), now: clock.now() });
+    expect(plan.scenario.id).toMatch(new RegExp(`^decree:build:upkeep:g:${manor.id}:wood:`));
+    await afkBare(me);
+    for (let h = 0; h < 72 && (await land.getBuilding(database, manor.id)).status !== 'active'; h++) await run(60, 5);
+    expect((await land.getBuilding(database, manor.id)).status).toBe('active');
+  });
+
+  test('🏗 Стройка: запустение — раньше ремонта, ремонт — раньше стройплощадки; чужие и на переработке — не цель', async () => {
+    const me = await ruler(5);
+    await database.query("UPDATE buildings SET status = 'cancelled' WHERE territory_id = $1", [me.territory.id]);
+    const plan = async (counts = { wood: 5, stone: 5, clay: 5 }) =>
+      (await decreeService.planFor(database, me, { mastered: new Set(), counts, now: clock.now(), decree: { kind: 'build' } }));
+    // На клетке — одна постройка: каждой своя.
+    const { rows: free } = await database.query('SELECT q, r FROM cells WHERE territory_id = $1 AND (q, r) NOT IN (($2, $3), ($4, $5)) ORDER BY q, r',
+      [me.territory.id, me.q, me.r, me.territory.other.q, me.territory.other.r]);
+    const make = async (kind, status, durability, houseId = me.house_id) => {
+      const at = free.shift();
+      const b = await land.createBuilding(database, { territoryId: me.territory.id, q: at.q, r: at.r, kind, houseId });
+      await land.setStatus(database, b.id, status, { completedAt: clock.now(), durability });
+      return b;
+    };
+    const site = await land.createBuilding(database, { territoryId: me.territory.id, q: me.q, r: me.r, kind: 'manor', houseId: me.house_id });
+    expect((await plan()).scenario.id).toBe(`decree:build:d:${site.id}`); // регрессия: чинить нечего — стройка
+    const other = await ruler(6);
+    await make('quarry', 'neglected', 50, other.house_id); // чужая
+    await make('storage', 'neglected', 50); // на переработке
+    expect(BUILDINGS.storage.disabled).toBe(true);
+    expect((await plan()).scenario.id).toBe(`decree:build:d:${site.id}`);
+    const worn = await make('quarry', 'active', Math.floor(BUILDINGS.quarry.durability / 2));
+    expect((await plan()).scenario.id).toBe(`decree:build:repair:d:${worn.id}`);
+    // Дальняя, но в запустении — первой.
+    const manor = await brokenManor(me, 'neglected', 125);
+    expect((await plan()).scenario.id).toBe(`decree:build:upkeep:d:${manor.id}`);
+    // Собранного раньше хватает на содержание — дойти и оплатить, даже с пустой сумкой.
+    await land.addRestoreStock(database, manor.id, 'wood', 12);
+    expect((await plan({})).scenario.id).toBe(`decree:build:upkeep:d:${manor.id}`);
+  });
+
   test('🏗 Стройка: стройка рода на чужой земле — не цель указа (регрессия)', async () => {
     const me = await ruler(2);
     const other = await ruler(6);
