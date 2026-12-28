@@ -325,9 +325,13 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     await bot.sendCallback(ctx, 'l:open');
     expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain('l:nk');
     await bot.sendCallback(ctx, 'l:nk');
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Ткацкая');
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).toContain('Монетный двор'); // с 2026-12-26 (GDD §3.9.9)
-    expect(ctx.out.edits[ctx.out.edits.length - 1].text).not.toContain('Дом рода'); // объединён с усадьбой
+    let list = ctx.out.edits[ctx.out.edits.length - 1].text;
+    await bot.sendCallback(ctx, 'l:nk:1'); // список — страницами (GDD §8.3)
+    list += ctx.out.edits[ctx.out.edits.length - 1].text;
+    expect(list).toContain('страница 2 из');
+    expect(list).toContain('Ткацкая');
+    expect(list).toContain('Монетный двор'); // с 2026-12-26 (GDD §3.9.9)
+    expect(list).not.toContain('Дом рода'); // объединён с усадьбой
     await bot.sendCallback(ctx, 'l:new:coop');
     expect((await land.buildingAt(database, s2.q, s2.r)).kind).toBe('coop');
 

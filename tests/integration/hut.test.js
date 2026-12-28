@@ -205,7 +205,17 @@ describeDb('шалаш (PostgreSQL)', () => {
     await land.setOwner(database, cell.territory_id, F.houseId, new Date());
     const ctx = createCtx(F.userId);
     await bot.sendCallback(ctx, 'l:nk');
-    const kinds = buttons(ctx.out.edits.at(-1).extra).filter((b) => b.startsWith('l:new:')).map((b) => b.slice(6));
+    // Список — страницами (текст Telegram ограничен 4096 знаками): собираем все.
+    const kinds = [];
+    for (let next = 'l:nk'; next;) {
+      const page = Number(next.split(':')[2] || 0);
+      const { text, extra } = ctx.out.edits.at(-1);
+      expect(text.length).toBeLessThan(4096);
+      kinds.push(...buttons(extra).filter((b) => b.startsWith('l:new:')).map((b) => b.slice(6)));
+      next = buttons(extra).find((b) => b === `l:nk:${page + 1}`);
+      if (next) await bot.sendCallback(ctx, next);
+    }
+    expect(new Set(kinds).size).toBe(kinds.length);
     expect(kinds).toContain('hut');
     expect(kinds).toContain('coop'); // фермерская на любой клетке (GDD §3.9.11)
     expect(kinds.filter((k) => k !== 'hut' && !BUILDINGS[k].extract && !BUILDINGS[k].yard)).toEqual(['smelter', 'potter_workshop', 'smithy', 'weaving', 'sugar_house', 'eatery', 'mint']); // GDD §3.9.9

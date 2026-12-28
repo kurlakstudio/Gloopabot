@@ -3,7 +3,7 @@
 // Земля и стройка (GDD §3.8.1, §3.9; техдизайн слоя 7, §3–§4).
 //
 // Callback-данные: l:open — земля территории, где стоит слайм; l:new:<kind> — заложить на этой
-//   клетке (шалаш — сначала вопрос, если у рода уже строится шалаш); l:nh — шалаш без вопроса;
+//   клетке (l:nk[:<стр.>] — список видов; шалаш — сначала вопрос, если у рода уже строится шалаш); l:nh — шалаш без вопроса;
 //   l:hx:<id> — отменить стройку шалаша из вопроса; l:s:<id> — стройплощадка; l:dl:<id> — снести ресурсы; l:b:<id> — строить;
 //   l:bf:<id> / l:dlf:<id> — строить / сдать на чужой стройке после вопроса «точно помочь?»;
 //   l:x:<id> — отменить стройку (свой род); l:acc — доступ; l:am:<mode> — режим;
@@ -29,6 +29,30 @@ const { BUILDINGS, LAND } = require('../constants/buildings');
 const { backTarget } = require('./holdings-handlers');
 const { bearing } = require('./map-describe');
 const { starterExit } = require('../services/starterExitService');
+const { pageOf } = require('./paging');
+
+// Построек на страницу «Что строим»: у каждой 300–400 знаков, предел текста Telegram — 4096 (GDD §8.3).
+const NEW_PAGE = 9;
+
+/** Экран «Что строим на этой клетке?»: виды kinds с описанием и ценой, страницами. */
+function newBuildingScreen(t, title, kinds, page = 0) {
+  const p = pageOf(kinds, page, NEW_PAGE);
+  const lines = [title];
+  if (p.pages > 1) lines.push(t('slimes.page', { page: p.page + 1, pages: p.pages }));
+  const kb = new InlineKeyboard();
+  p.items.forEach((kind, i) => {
+    const def = BUILDINGS[kind];
+    const cost = Object.entries(def.cost).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ');
+    lines.push(t('land.new_line', { kind: t(`building.${kind}`), desc: t(`building.desc_${kind}`), cost, min: def.builder }));
+    kb.text(t(`building.${kind}`), `l:new:${kind}`);
+    if (i % 2) kb.row();
+  });
+  kb.row();
+  if (p.page > 0) kb.text(t('slimes.btn_prev', { from: (p.page - 1) * NEW_PAGE + 1, to: p.page * NEW_PAGE }), `l:nk:${p.page - 1}`);
+  if (p.page < p.pages - 1) kb.text(t('slimes.btn_next', { from: (p.page + 1) * NEW_PAGE + 1, to: Math.min(kinds.length, (p.page + 2) * NEW_PAGE) }), `l:nk:${p.page + 1}`);
+  kb.row().text(t('common.back'), 'l:open');
+  return { text: lines.join('\n'), keyboard: kb };
+}
 
 function registerLandHandlers(bot, { database, activity, showSection, currentSlime }) {
   async function edit(ctx, text, keyboard) {
@@ -134,27 +158,24 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
   }));
 
   // Что заложить на своей земле (клетка слайма).
-  bot.callbackQuery('l:nk', (ctx) => withSlime(ctx, async (slime) => {
+  bot.callbackQuery(/^l:nk(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
     await ctx.answerCallbackQuery();
-    const kb = new InlineKeyboard();
     // На клетке своей ратуши — кварталы города (GDD §3.9.6): свободные места и виды, которых ещё нет.
     const hall = (await land.buildingsAt(database, slime.q, slime.r))
       .find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of && b.status === 'active' && b.house_id === slime.house_id);
     const quarters = hall ? await landService.quartersOf(database, hall) : null;
-    const lines = [quarters ? ctx.t('land.quarter_title', { used: quarters.used, max: quarters.max }) : ctx.t('land.new_title')];
+    const title = quarters ? ctx.t('land.quarter_title', { used: quarters.used, max: quarters.max }) : ctx.t('land.new_title');
+    const kinds = [];
     const cell = await world.getCellInfo(database, slime.q, slime.r);
     for (const [kind, def] of Object.entries(BUILDINGS)) {
       if (def.claims || def.upgradeOf || def.disabled) continue;
       if (!extractionSim.fitsTerrain(kind, cell?.terrain)) continue; // добывающая — только на своей местности (GDD §3.9.4)
       if (cell?.spoiled?.includes(def.extract?.resource)) continue; // ресурс клетки уничтожен (GDD §3.9.9)
       if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
-      const cost = Object.entries(def.cost).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
-      lines.push(ctx.t('land.new_line', { kind: ctx.t(`building.${kind}`), desc: ctx.t(`building.desc_${kind}`), cost, min: def.builder }));
-      kb.text(ctx.t(`building.${kind}`), `l:new:${kind}`);
-      if (kb.inline_keyboard[kb.inline_keyboard.length - 1].length >= 2) kb.row();
+      kinds.push(kind);
     }
-    kb.row().text(ctx.t('common.back'), 'l:open');
-    return edit(ctx, lines.join('\n'), kb);
+    const s = newBuildingScreen(ctx.t, title, kinds, Number(ctx.match?.[1]) || 0);
+    return edit(ctx, s.text, s.keyboard);
   }));
 
   async function startSite(ctx, slime, kind) {
@@ -438,4 +459,4 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
 
 }
 
-module.exports = { registerLandHandlers };
+module.exports = { newBuildingScreen, NEW_PAGE, registerLandHandlers };
