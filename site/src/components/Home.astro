@@ -9,6 +9,7 @@ import Base from '../layouts/Base.astro';
 import NewsTeaser from './NewsTeaser.astro';
 import { T, type Lang } from '../i18n';
 import { CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME, botLink } from '../config';
+import { HOWTO, HOWTO_PATH } from '../howto';
 import { loadReports, formatDate } from '../lib/reports';
 import hero from '../assets/hero.jpg';
 import train from '../assets/train.jpg';
@@ -66,6 +67,7 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
                 </li>
             ))}
         </ol>
+        <p class="more"><a href={HOWTO_PATH[lang]}>{HOWTO[lang].link} →</a></p>
     </section>
 
     <section id="world" class="world">
@@ -224,6 +226,8 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     @keyframes blob { 0%, 100% { border-radius: 14px; transform: none; } 50% { border-radius: 20px 12px 18px 10px; transform: translateY(-3px) scale(1.06, .95); } }
     .step h3, .step p { padding-inline: 8px; }
     .step p { color: var(--muted); margin: 0; }
+
+    .more { margin: 26px 0 0; font-weight: 800; font-size: 19px; }
 
     /* ── Мир: bento ── */
     .world { position: relative; overflow: hidden; isolation: isolate; }

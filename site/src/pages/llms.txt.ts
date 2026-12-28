@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { SITE_NAME, BOT_URL, CHAT_URL, WEB_CLIENT_URL } from '../config';
 import { T } from '../i18n';
+import { HOWTO, HOWTO_PATH } from '../howto';
 import { loadReports } from '../lib/reports';
 
 // /llms.txt — короткая справка об игре для нейросетей (ChatGPT, Perplexity, Алиса). Собирается из тех же
@@ -20,6 +21,10 @@ export const GET: APIRoute = ({ site }) => {
         ru.howLead,
         ...ru.steps.map(s => `- ${s.title}: ${s.text}`),
         '',
+        `## ${HOWTO.ru.stepsTitle}`,
+        ...HOWTO.ru.steps.map((s, i) => `${i + 1}. ${s.t}. ${s.d}`),
+        ...HOWTO.ru.faq.map(f => `- ${f.q} ${f.a}`),
+        '',
         `## ${ru.worldTitle}`,
         ru.worldLead,
         ...ru.features.map(f => `- ${f.title}: ${f.text}`),
@@ -33,6 +38,7 @@ export const GET: APIRoute = ({ site }) => {
         `- [Играть в браузере / Play in browser](${WEB_CLIENT_URL})`,
         `- [Чат альфы / Alpha chat @AFKSlime](${CHAT_URL})`,
         `- [Сайт (RU)](${abs('/')}), [Site (EN)](${abs('/en/')})`,
+        `- [Как играть](${abs(HOWTO_PATH.ru)}), [How to play](${abs(HOWTO_PATH.en)})`,
         '',
         '## Отчёты альфы / Alpha reports (RU)',
         ...loadReports().map(r => `- [${r.date}: ${r.headline}](${abs(`/alpha/${r.date}/`)})`),

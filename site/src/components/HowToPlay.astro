@@ -1,0 +1,86 @@
+---
+/** «Как играть» — путь новичка (GDD §9.2). Тексты — src/howto.ts. */
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import { T, HOME, type Lang } from '../i18n';
+import { HOWTO, HOWTO_PATH } from '../howto';
+import { CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME, botLink } from '../config';
+import train from '../assets/train.jpg';
+import digest from '../assets/digest.jpg';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = T[lang];
+const h = HOWTO[lang];
+---
+<Base lang={lang} title={h.title} description={h.description} paths={HOWTO_PATH}>
+    <article class="wrap howto">
+        <header class="top" data-cta-block>
+            <div>
+                <h1>{h.h1}</h1>
+                <p class="sub">{h.lead}</p>
+                <div class="ctas">
+                    <a class="btn btn-play" href={botLink(`${lang}_howto`)} rel="noopener" data-cta="howto">{t.playTg}</a>
+                    <a class="btn btn-ghost" href={WEB_CLIENT_URL} rel="noopener" data-cta="howto-web">{t.playWeb}</a>
+                </div>
+            </div>
+            <Image src={train} alt={t.steps[0].alt} widths={[360, 720]} sizes="(min-width: 900px) 380px, 90vw" loading="eager" />
+        </header>
+
+        <section>
+            <h2>{h.rule.h}</h2>
+            {h.rule.p.map(p => <p>{p}</p>)}
+        </section>
+
+        <section>
+            <h2>{h.stepsTitle}</h2>
+            <p>{h.stepsLead}</p>
+            <ol class="path">
+                {h.steps.map((s, i) => <li><span aria-hidden="true">{i + 1}</span><div><h3>{s.t}</h3><p>{s.d}</p></div></li>)}
+            </ol>
+        </section>
+
+        <Image class="mid" src={digest} alt={t.steps[2].alt} widths={[360, 720]} sizes="(min-width: 900px) 380px, 90vw" />
+
+        {h.blocks.map(b => <section><h2>{b.h}</h2>{b.p.map(p => <p>{p}</p>)}</section>)}
+
+        <section>
+            <h2>{h.faqTitle}</h2>
+            {h.faq.map(f => <div class="qa"><h3>{f.q}</h3><p>{f.a}</p></div>)}
+            <p><a href={`${HOME[lang]}#reports`}>{h.reports}</a></p>
+        </section>
+
+        <div class="ctas end" data-cta-block>
+            <a class="btn btn-play" href={botLink(`${lang}_howto_end`)} rel="noopener" data-cta="howto-end">{t.playTg}</a>
+            <a class="btn btn-ghost" href={CHAT[lang]} rel="noopener" data-cta="howto-chat">{t.chat} {CHAT_HANDLE}</a>
+        </div>
+    </article>
+
+    <Fragment slot="footer">
+        <a href={botLink(`${lang}_footer`)} rel="noopener">@{BOT_USERNAME}</a>
+        <a href={CHAT[lang]} rel="noopener">{CHAT_HANDLE}</a>
+        <a href={WEB_CLIENT_URL} rel="noopener">{t.playWeb}</a>
+    </Fragment>
+</Base>
+
+<style>
+    .howto { max-width: 920px; padding-block: clamp(28px, 5vw, 60px) 70px; }
+    .howto h1 { font-size: clamp(34px, 5.4vw, 56px); }
+    .howto h2 { font-size: clamp(24px, 3.4vw, 34px); }
+    .howto section { margin-top: 44px; }
+    .howto section > p, .qa p { max-width: 68ch; }
+    .top { display: grid; gap: 26px; align-items: center; }
+    .top :global(img), .mid { border-radius: var(--r); box-shadow: var(--shadow); width: 100%; aspect-ratio: 1; object-fit: cover; }
+    .mid { max-width: 380px; margin: 44px auto 0; }
+    @media (min-width: 760px) { .top { grid-template-columns: 1.4fr 1fr; } }
+    @media (max-width: 759px) { .top :global(img) { max-width: 320px; margin-inline: auto; } }
+    .ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 24px; }
+    .end { margin-top: 44px; }
+    .path { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 12px; }
+    .path li { display: flex; gap: 16px; background: var(--card); border-radius: var(--r); padding: 16px 18px; box-shadow: var(--shadow); }
+    .path span { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 13px; background: var(--slime); color: var(--on-slime); font-weight: 900; font-size: 19px; }
+    .path h3, .path p, .qa h3 { margin: 0; }
+    .path p { color: var(--muted); margin-top: 4px; }
+    .qa { margin-top: 20px; }
+    .qa p { margin-top: 6px; }
+</style>

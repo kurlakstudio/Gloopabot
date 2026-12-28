@@ -7,6 +7,8 @@
 
 - `site/` — Astro (как `../Farm-tg/site`), собирается в `site/dist`. RU — `/`, EN — `/en/`.
 - Тексты — `site/src/i18n.ts`, адреса бота, чата и веб-клиента — `site/src/config.ts`.
+- «Как играть» — `/how-to-play/` и `/en/how-to-play/`: тексты `site/src/howto.ts`, вёрстка `HowToPlay.astro`. Меняется путь новичка
+  (GDD §9.2), вдохновение (§7.1.2) или кончается тест — поправить и там.
 - Отчёты альфы читаются при сборке из `docs/reports/alpha-YYYY-MM-DD.html`
   (`site/src/lib/reports.ts`): каждый отдаётся как есть по `/alpha/YYYY-MM-DD/`, на главной — список
   (свежий первым) и плашки `.kpi` свежего отчёта. **Новый отчёт = положить файл в `docs/reports/`
