@@ -430,10 +430,14 @@ async function buildPlan(db, slime, w) {
   // Постройки на переработке (GDD §3.9.4) указ не достраивает — только игрок сам (баг 2026-12-19:
   // «сами заложили неправильную постройку» — достроилась кожевня).
   const inRealm = rows.filter((b) => territories.has(Number(b.territory_id)) || expands(b));
+  // Постройка начатого дела указа — первой среди равных (проверка стенда 2026-12-29): иначе с каждым
+  // приходом «ближайшая» менялась, и слайм ходил между двумя стройками, ничего не добыв и не сдав.
+  const cur = currentSiteId(w.afkState);
+  const mine = (b) => Number(b.id) === cur;
   const sites = inRealm.filter((b) => !BUILDINGS[b.kind]?.disabled)
-    .map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort(near(slime));
+    .map((b) => ({ ...b, q: Number(b.q), r: Number(b.r) })).sort((a, b) => mine(b) - mine(a) || near(slime)(a, b));
   const broken = (await brokenBuildings(db, slime.house_id, territories)).sort((a, b) =>
-    (b.phase === 'upkeep') - (a.phase === 'upkeep') || near(slime)(a, b));
+    (b.phase === 'upkeep') - (a.phase === 'upkeep') || mine(b) - mine(a) || near(slime)(a, b));
   if (!sites.length && !broken.length) return { skip: inRealm.length ? 'paused_sites' : 'no_sites' };
   // Причина пропуска по всем стройкам — самая полезная игроку, а не последней в списке
   // (проверка стенда 2026-12-18: у рода три стройки).
@@ -508,6 +512,12 @@ async function buildPlan(db, slime, w) {
     why('no_place'); // нужное не забрать и не добыть
   }
   return { skip: reason };
+}
+
+/** Постройка текущего сценария указа «Стройка» (`decree:build:[фаза:]<b|d|f|g>:<id>…`) или null. */
+function currentSiteId(afkState) {
+  const m = /^decree:build:(?:[a-z]+:)?[bdfg]:(\d+)(?::|$)/.exec(String(afkState?.scenario_id || ''));
+  return m ? Number(m[1]) : null;
 }
 
 /** Текущий сценарий добычи для стройки (id `<prefix><resource>:<q>,<r>`) → { id, resource, cell } или null. */

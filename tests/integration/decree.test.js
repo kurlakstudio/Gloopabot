@@ -469,6 +469,34 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(firstMoved).toBeGreaterThan(1);
   });
 
+  test('🏗 Стройка: две стройки — слайм не ходит между ними туда-обратно, а доделывает начатое (проверка стенда 2026-12-29)', async () => {
+    // Как на стенде: у лугов (21, 33) и у поля (23, 33) по стройке. Луговой нужен лён (растёт на поле),
+    // полевой — травы (растут на лугу). С ближайшей стройкой на каждом приходе слайм разворачивался.
+    const me = await ruler(1);
+    const { rows: free } = await database.query(
+      `SELECT c.q, c.r FROM cells c WHERE c.territory_id = $1
+          AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) ORDER BY c.q, c.r LIMIT 2`, [me.territory.id]);
+    expect(free).toHaveLength(2);
+    const [A, B] = free.map((c) => ({ q: Number(c.q), r: Number(c.r) }));
+    const tid = me.territory.id;
+    const weaving = await land.createBuilding(database, { territoryId: tid, q: A.q, r: A.r, kind: 'weaving', houseId: me.house_id });
+    const hut = await land.createBuilding(database, { territoryId: tid, q: B.q, r: B.r, kind: 'hut', houseId: me.house_id });
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    const realmLand = { cells: [{ ...A, terrain: 'meadow', territory_id: tid }, { ...B, terrain: 'field', territory_id: tid }], border: [], storages: [], stock: {} };
+    const plan = (at, afkState = null) => decreeService.planFor(database, { ...me, ...at }, { mastered: new Set(), afkState, now: clock.now(), realmLand, decree: { kind: 'build' } });
+    const first = await plan(A);
+    expect(first.scenario.id).toBe(`decree:build:g:${weaving.id}:flax:${B.q},${B.r}`);
+    // Дошёл до поля — продолжает добывать лён для луговой стройки, а не идёт за травами для полевой.
+    expect((await plan(B, { scenario_id: first.scenario.id, step: 1 })).scenario.id).toBe(first.scenario.id);
+    // Несёт лён к луговой стройке — не разворачивается на полпути (на клетке полевой).
+    const carry = await decreeService.planFor(database, { ...me, ...B }, {
+      mastered: new Set(), counts: { flax: 10 }, afkState: { scenario_id: `decree:build:d:${weaving.id}`, step: 0 }, now: clock.now(), realmLand, decree: { kind: 'build' }
+    });
+    expect(carry.scenario.id).toBe(`decree:build:d:${weaving.id}`);
+    // Без начатого дела — по-прежнему ближайшая стройка.
+    expect((await plan(B)).scenario.id).toBe(`decree:build:g:${hut.id}:herbs:${A.q},${A.r}`);
+  });
+
   test('/admin_build_site gather: стройка без добываемого на земле страны и указ «🏗 Стройка» без платы; повтор — то же', async () => {
     const { rows: [grove] } = await database.query(
       `SELECT c.territory_id FROM cells c WHERE c.terrain = 'grove' AND c.territory_id = ANY($1::int[])
