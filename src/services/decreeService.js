@@ -450,6 +450,17 @@ async function buildPlan(db, slime, w) {
     // Чинят и содержат сдачей на клетке постройки, строителя не нужно (GDD §3.9.5).
     const handIn = site.phase ? { type: 'restore', buildingId: Number(site.id) } : { type: 'deliver' };
     const tag = site.phase ? `${site.phase}:` : '';
+    // Уже добывает для этой стройки — добыть до конца и только потом нести (баг игрока 2026-12-29:
+    // «по 1 камню добывают и носят на стройку»: с первой единицей в сумке «несёт — сдать» обрывал добычу).
+    const going = gatherGoing(w.afkState, `decree:build:${tag}g:${site.id}:`);
+    if (going && need[going.resource] > 0 && (w.fits(going.resource) || (w.counts[going.resource] || 0) > 0)) {
+      return scenario(going.id, 'build', [
+        { type: 'go', to: going.cell },
+        { type: 'gather', resource: going.resource, until: { kind: 'count', n: need[going.resource] } },
+        { type: 'go', to: site },
+        handIn
+      ]);
+    }
     const carrying = Object.keys(need).some((k) => (w.counts[k] || 0) > 0);
     // Несёт нужное — сначала сдать. Содержание уже собрано, но не оплачено — дойти и оплатить собранным.
     if (carrying || (site.phase && !Object.keys(need).length)) {
@@ -497,6 +508,16 @@ async function buildPlan(db, slime, w) {
     why('no_place'); // нужное не забрать и не добыть
   }
   return { skip: reason };
+}
+
+/** Текущий сценарий добычи для стройки (id `<prefix><resource>:<q>,<r>`) → { id, resource, cell } или null. */
+function gatherGoing(afkState, prefix) {
+  const id = String(afkState?.scenario_id || '');
+  if (!id.startsWith(prefix)) return null;
+  const [resource, at] = id.slice(prefix.length).split(':');
+  const [q, r] = String(at || '').split(',').map(Number);
+  if (!GATHERABLES[resource] || !Number.isInteger(q) || !Number.isInteger(r)) return null;
+  return { id, resource, cell: { q, r } };
 }
 
 /** Живые боссы на земле страны: [{ id, territory_id, boss_key }]. */
@@ -805,7 +826,7 @@ async function progressFor(db, houseId, kind) {
   return null;
 }
 
-module.exports = { UPKEEP_EVENT, handleUpkeepEvent,
+module.exports = { UPKEEP_EVENT, handleUpkeepEvent, scheduleUpkeep,
   DecreeError, progressFor, getDecree, activeDecree, isRuler, nextIssueAt, issue, cancel, rallyPoints, planFor, previewFor, joinFree, statusFor, busyByDecree, toggleExempt,
   realmCells, houseStock, COOKING
 };

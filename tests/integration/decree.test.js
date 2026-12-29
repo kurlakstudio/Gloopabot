@@ -435,6 +435,72 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect((await land.siteStock(database, site.id)).stone).toBe(20);
   });
 
+  test('🏗 Стройка: добыча для стройки идёт до нужного числа, а не по 1 штуке за ходку (баг игрока 2026-12-29)', async () => {
+    // Территория с рощей (дерево — недостающее для стройки); стройка — на свободной клетке рощи.
+    const { rows: [grove] } = await database.query(
+      `SELECT c.q, c.r, c.territory_id FROM cells c WHERE c.terrain = 'grove' AND c.territory_id = ANY($1::int[])
+          AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) ORDER BY c.q, c.r LIMIT 1`, [territories.map((t) => t.id)]);
+    expect(grove).toBeTruthy();
+    const me = await ruler(territories.findIndex((t) => Number(t.id) === Number(grove.territory_id)));
+    await database.query('UPDATE slimes SET q = $2, r = $3 WHERE id = $1', [me.id, grove.q, grove.r]);
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));
+    const site = await land.createBuilding(database, { territoryId: grove.territory_id, q: grove.q, r: grove.r, kind: 'tannery', houseId: me.house_id });
+    Object.assign(me, { q: grove.q, r: grove.r });
+    await setConstruction(me, 5); // строить кожевню не дорос — только носит
+    const mastered = new Set();
+    const first = await decreeService.planFor(database, me, { mastered, now: clock.now() });
+    expect(first.scenario.id).toMatch(new RegExp(`^decree:build:g:${site.id}:`));
+    const resource = first.scenario.id.split(':')[4];
+    const need = BUILDINGS.tannery.cost[resource];
+    // Первая единица в сумке: сценарий добычи продолжается (тот же id, цель — всё недостающее).
+    const going = await decreeService.planFor(database, me, { mastered, counts: { [resource]: 1 }, afkState: { scenario_id: first.scenario.id, step: 1 }, now: clock.now() });
+    expect(going.scenario.id).toBe(first.scenario.id);
+    expect(going.scenario.steps[1]).toMatchObject({ type: 'gather', resource, until: { kind: 'count', n: need } });
+    // Старое правило «несёт нужное — сначала сдать» осталось для того, кто не добывает (снёс со склада, взял вручную).
+    const carrying = await decreeService.planFor(database, me, { mastered, counts: { [resource]: 1 }, now: clock.now() });
+    expect(carrying.scenario.id).toBe(`decree:build:d:${site.id}`);
+
+    // В АФК слайм сносит на стройку партиями, а не по одной штуке.
+    await afkBare(me);
+    await run(8 * 60, 5);
+    const { rows } = await database.query("SELECT params FROM journal_entries WHERE slime_id = $1 AND type = 'decree.acted' AND params->>'action' = 'deliver'", [me.id]);
+    expect(rows.length).toBeGreaterThan(0);
+    const firstMoved = Object.values(rows[0].params.moved || {}).reduce((s, n) => s + Number(n), 0);
+    expect(firstMoved).toBeGreaterThan(1);
+  });
+
+  test('/admin_build_site gather: стройка без добываемого на земле страны и указ «🏗 Стройка» без платы; повтор — то же', async () => {
+    const { rows: [grove] } = await database.query(
+      `SELECT c.territory_id FROM cells c WHERE c.terrain = 'grove' AND c.territory_id = ANY($1::int[])
+          AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.q = c.q AND b.r = c.r) ORDER BY c.q, c.r LIMIT 1`, [territories.map((t) => t.id)]);
+    const me = await ruler(territories.findIndex((t) => Number(t.id) === Number(grove.territory_id)));
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    try {
+      registerAdminHandlers(bot, { database });
+      const ctx = createCtx(me.userId);
+      ctx.match = 'xyz';
+      await bot.sendCommand(ctx, 'admin_build_site', '/admin_build_site xyz');
+      expect(ctx.out.replies.at(-1).text).toContain('Синтаксис: /admin_build_site [gather]');
+      ctx.match = 'gather';
+      await bot.sendCommand(ctx, 'admin_build_site', '/admin_build_site gather');
+      expect(ctx.out.replies.at(-1).text).toContain('на площадке нет');
+      expect(ctx.out.replies.at(-1).text).toContain('Древесина');
+      await bot.sendCommand(ctx, 'admin_build_site', '/admin_build_site gather');
+      const { rows: sites } = await database.query("SELECT id FROM buildings WHERE house_id = $1 AND status = 'site'", [me.house_id]);
+      expect(sites).toHaveLength(1);
+      const stock = await land.siteStock(database, sites[0].id);
+      expect(stock.wood || 0).toBe(0);
+      expect(stock.hide).toBe(10);
+      expect((await decreeService.getDecree(database, me.house_id)).kind).toBe('build');
+      const plan = await decreeService.planFor(database, await players.getSlime(database, me.id), { mastered: new Set(), now: clock.now() });
+      expect(plan.scenario.id).toMatch(new RegExp(`^decree:build:g:${sites[0].id}:`));
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins;
+    }
+  });
+
   test('🏗 Стройка: у рода несколько строек — причина пропуска «мало практики», а не последней стройки', async () => {
     const me = await ruler(4);
     await database.transaction((db) => decreeService.issue(db, me.house_id, 'build', { now: clock.now() }));

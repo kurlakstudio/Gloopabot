@@ -456,7 +456,8 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
   // /admin_build_site — роду выбранного слайма стройка «Кожевни» со всеми материалами на своей
   // земле, слайм — туда: проверить указ «🏗 Стройка» слабым строителем (баг 2026-12-18). Аргументов нет.
   bot.command('admin_build_site', adminOnly(async (ctx) => {
-    if (String(ctx.match || '').trim()) {
+    const args = adminBuildSite.parseBuildSiteArgs(ctx.match);
+    if (!args) {
       await ctx.reply(ctx.t('admin.build_site_usage', { min: adminBuildSite.ADMIN_SITE_BUILDER }));
       return;
     }
@@ -465,15 +466,16 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       await ctx.reply(ctx.t('admin.no_slime'));
       return;
     }
-    const r = await database.transaction((db) => adminBuildSite.placeFullSite(db, user.selected_slime_id));
-    logAdminAction(ctx, 'build_site', { slimeId: user.selected_slime_id, ...r, territory: r.territory?.id });
+    const r = await database.transaction((db) => adminBuildSite.placeFullSite(db, user.selected_slime_id, { gather: args.gather, now: new Date() }));
+    logAdminAction(ctx, args.gather ? 'build_site_gather' : 'build_site', { slimeId: user.selected_slime_id, ...r, territory: r.territory?.id });
     if (!r.ok) {
       await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.build_site_${r.reason}`));
       return;
     }
-    await ctx.reply(ctx.t('admin.build_site_done', {
+    await ctx.reply(ctx.t(args.gather ? 'admin.build_site_gather_done' : 'admin.build_site_done', {
       ...coords.params(r.cell), min: adminBuildSite.ADMIN_SITE_BUILDER,
-      territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en))
+      territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en)),
+      list: r.missing.map((k) => ctx.t(`item.${k}`)).join(', ')
     }), { parse_mode: 'HTML' });
   }));
 
