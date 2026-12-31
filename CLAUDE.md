@@ -47,7 +47,7 @@ How to run bot, worker and site locally (env, one polling per token, site withou
 | `src/locales/` | `ru.json` / `en.json`, `ctx.t(key, params)`; key sets must match (tested) |
 | `sql/migrations/` | numbered SQL migrations, applied by `scripts/migrate.js` |
 | `site/` | landing afkslime.com (Astro): texts `src/i18n.ts`, alpha reports read from `docs/reports/` at build — [docs/tech/landing.md](docs/tech/landing.md) |
-| `docs/reports/` | alpha reports (`alpha-YYYY-MM-DD.html`), published on the landing at `/alpha/<date>/` |
+| `docs/reports/` | alpha reports (`alpha-YYYY-MM-DD.html`), published on the landing at `/alpha/<date>/`; every report also needs its English version `docs/reports/en/alpha-YYYY-MM-DD.html` → `/en/alpha/<date>/` (tested) |
 | `docs/gdd/` | game design document, one file per section |
 
 ## Rules

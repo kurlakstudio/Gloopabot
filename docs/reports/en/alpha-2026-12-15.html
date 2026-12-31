@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gloopabot alpha: day four</title>
+<meta name="claude:search" content="Report for testers of the alpha of a Telegram game about slimes, day four: how many players and slimes there are, boss victories, the first extraction buildings and the first demolition, who died of what and what changed in the bot. Juicy greens, big numbers, hourly activity bars and lists of skills, resources and crafts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+.kpi small{display:block;font-size:14px;color:#2f5a22;font-weight:700}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+.firsts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.firsts div{background:var(--bg);border:2px solid var(--deep);border-radius:18px;padding:16px}
+.firsts b{display:block;font-size:20px;color:var(--deep)}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+footer a{color:var(--deep)}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Day four of the alpha: slimes take on the bosses</h1>
+      <p>From the morning of December 14 to the morning of the 15th, slimes defeated 7 bosses, among them, for the first time, the Old Oak, the Pack leader and the Clay Golem. They also started the first extraction buildings and tore down the first hut. The manors came out of neglect, and a newcomer finished the whole path in less than a day.</p>
+      <div class="kpis">
+        <div class="kpi"><b>34</b><span>players</span><small>+1 in a day</small></div>
+        <div class="kpi"><b>85</b><span>slimes</span><small>+17 in a day</small></div>
+        <div class="kpi"><b>24,671</b><span>journal entries</span><small>+6,498 in a day</small></div>
+        <div class="kpi"><b>343</b><span>skills mastered</span><small>+111 in a day</small></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="A slime hauling a log away from the Old Oak">
+      <circle cx="272" cy="46" r="22" fill="#f6ffde"/>
+      <ellipse cx="160" cy="216" rx="148" ry="16" fill="#5fae16"/>
+      <path d="M236 206 C230 160 238 120 232 96 L262 96 C256 120 264 160 260 206 Z" fill="#6b4a2a" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <circle cx="226" cy="78" r="34" fill="#3f8f1d" stroke="#10240f" stroke-width="4"/>
+      <circle cx="268" cy="70" r="30" fill="#4ea422" stroke="#10240f" stroke-width="4"/>
+      <circle cx="248" cy="44" r="28" fill="#5fb52a" stroke="#10240f" stroke-width="4"/>
+      <circle cx="240" cy="150" r="4" fill="#10240f"/><circle cx="254" cy="150" r="4" fill="#10240f"/>
+      <path d="M240 166 q7 -6 14 0" stroke="#10240f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M36 200 C30 152 60 108 106 108 C152 108 184 152 176 200 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5"/>
+      <ellipse cx="80" cy="134" rx="15" ry="8" fill="#fff" opacity=".7"/>
+      <circle cx="92" cy="150" r="6" fill="#10240f"/><circle cx="130" cy="150" r="6" fill="#10240f"/>
+      <path d="M98 172 q13 10 26 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <rect x="60" y="88" width="118" height="22" rx="11" fill="#8a5e34" stroke="#10240f" stroke-width="4" transform="rotate(-8 119 99)"/>
+      <ellipse cx="176" cy="91" rx="8" ry="11" fill="#d9b27a" stroke="#10240f" stroke-width="3" transform="rotate(-8 176 91)"/>
+    </svg>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>A steady hum all day and all night</h2>
+    <p>Clan journal entries by hour. Every hour has 184 to 335 entries, with 19–28 clans out of 34 alive. The busiest hour is 22:00, the quietest is 14:00.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Journal entries per hour, Dec 14 07:00 — Dec 15 06:00, server time. Under each bar is the number of clans that had something happen in that hour.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What the slimes were busy with</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">Day four only. There were 44 boss rewards, compared with 13 yesterday: every participant in the fight gets one. Fewer gathering trips came back empty: 616 against 716. In fights slimes still flee more often: 142 wins against 327 escapes.</p>
+    </div>
+    <div>
+      <h2>Most trained skills</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Total practice of all slimes, all time. Travel pulled ahead. Woodcutting doubled, from 164 to 332, helped by the fight with the Old Oak.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What has been stockpiled</h2>
+      <div class="bars" id="bag"></div>
+      <p class="note" style="margin-top:12px">In bags and storages together. Clay, stone and wood grew seven or eight times over, and almost all of it is in storages and on construction sites: the bags hold 103 wood, 30 stone and 11 clay.</p>
+    </div>
+    <div>
+      <h2>What they cooked and crafted</h2>
+      <div class="bars" id="craft"></div>
+      <p class="note" style="margin-top:12px">Flatbread is a hit again: 87 of them. Chitin booties went into mass production: 18 pairs in a day, 24 in total, and 18 are already on feet. New in the top are 17 clubs and the first stone axes and picks.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Firsts in the chronicle that day</h2>
+    <div class="firsts" id="firsts"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>The world builds and fights</h2>
+      <ul>
+        <li><b>69 slimes out of 85</b> live outside the starting zone. Yesterday it was 51 out of 68.</li>
+        <li><b>No more neglect.</b> Both manors work again at full durability, and a third was finished during the day. 9 more manors are under construction.</li>
+        <li><b>11 huts</b> are standing, 3 of them finished that day, and 6 more are under construction. One hut was demolished.</li>
+        <li><b>7 bosses defeated</b> in a day: 2 young thistles and one each of the Thistle Giant, Old Oak, Pack leader, young pack leader and Clay Golem. Participants received rewards 44 times.</li>
+        <li><b>16 deaths</b> in a day: 6 from the slug beetle, 5 from the Pack leader, 3 from the Old Oak, one from the marsh toad and one from another slime. All 16 came back.</li>
+        <li><b>2 duels</b> in a day, one of which ended in an escape. That makes 12 over the alpha. And one robber cleaned out someone else’s manor.</li>
+        <li><b>39 poisonings</b>, compared with 47 yesterday. 32 of them came from raw berries. Cooked food poisoned slimes only 7 times.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Newcomers and autoplay</h2>
+      <ul>
+        <li><b>1 new player</b> in a day, who finished the whole newcomer’s path, all 8 steps: name in the afternoon, AFK in the evening, first digest in the morning. Of the five newcomers so far, all five got through name, gathering and food, and three have now gone all the way to the digest.</li>
+        <li><b>Two clans grew:</b> one went from 11 to 20 slimes, the current maximum per clan. That is why there are +17 slimes with only one new player.</li>
+        <li><b>41 slimes</b> live in autoplay, compared with 61 yesterday: players lead their slimes themselves more often. In a day the slimes made something up 24 times, sang 22 times, brought a souvenir 36 times and got lost 50 times.</li>
+        <li><b>Active in the last 24 hours:</b> 15 players out of 34, compared with 16 yesterday. The journals of 31 clans were alive.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Nobody has done it yet: a chance to be first</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What changed in the bot in a day</h2>
+    <p>Seven changes to the game on December 14, four of them from your messages. The morning went into the website.</p>
+    <div class="cols">
+      <div>
+        <h3>Fixed and improved</h3>
+        <ul>
+          <li><b>Revival at home.</b> If a slime has a shelter (a hut, a manor, a house home, a paid room), it comes back on that cell instead of somewhere in the starting zone.</li>
+          <li><b>Newcomers no longer get stuck on “Eat”.</b> “🔨 Craft” opens right after the first gathering, and a slime is only born where there is something to eat raw.</li>
+          <li><b>The slime switcher</b> now shows “💤 asleep” and “😌 idle”, not just “⚠️ in trouble”.</li>
+          <li><b>From a building’s storage</b> there is now a “🏠 Manor” (or “🏠 Hut”) button straight to its card.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>New</h3>
+        <ul>
+          <li><b>🧱 Demolition.</b> You can demolish your own building from afar, except a manor or a town hall. The clan gets back half the construction cost and everything in the building’s storage.</li>
+          <li><b>📦 Upkeep and 🔨 repairs from the bag.</b> The building card shows how much has been collected. A slime on the cell delivers what is needed in parts, and any clan can help. Once the upkeep is collected, the neglect is lifted at once.</li>
+          <li><b>Some buildings are being reworked.</b> Only manors, huts and extraction buildings can be started. The rest can’t be started for now, but those already built or begun keep working and can be finished.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Website</h3>
+        <ul>
+          <li><b>Full-screen map,</b> like in strategy games: the clan bar on top, windows over the map, fog of war beyond two cells from your slimes.</li>
+          <li><b>Building right on the map,</b> icons over buildings when they need something, ruins of demolished buildings and slime portraits.</li>
+          <li><b>When we open.</b> For now the site only runs on the developer’s machine. Once there is an address, you will be the first we invite.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Found a bug, something unclear or just something funny? Write in the group. We read every message.</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Daily numbers cover 07:15 on December 14 to 07:15 on December 15, 2026, across all alpha players, including the developer; the service target slime is not counted. Slime locations, storages, buildings and daily activity are a snapshot of December 15, 10:30. The list of changes is as of December 14, 20:00. Past reports: <a href="https://afkslime.com/en/alpha/2026-12-12/">the first night</a>, <a href="https://afkslime.com/en/alpha/2026-12-13/">day two</a>, <a href="https://afkslime.com/en/alpha/2026-12-14/">day three</a>. <b>Corrected on December 26:</b> this report used to say that nobody had defeated a boss. In fact bosses had been defeated: we misread the raid records.</div></footer>
+
+<script>
+{
+const esc = (s) => String(s);
+const hours = [[7,304,27],[8,274,26],[9,275,25],[10,261,26],[11,220,22],[12,236,19],[13,203,22],[14,184,23],[15,236,26],[16,294,28],[17,306,28],[18,279,28],[19,300,25],[20,282,26],[21,318,25],[22,335,26],[23,296,27],[0,273,26],[1,298,27],[2,256,25],[3,262,25],[4,287,28],[5,285,23],[6,258,19]];
+const maxH = Math.max(...hours.map(h => h[1]));
+document.getElementById('hours').innerHTML = hours.map(([h, n, r]) =>
+  `<div title="${h}:00 — ${n} entries, ${r} clans"><em>${n}</em><i style="height:${n / maxH * 80}%"></i><small>${String(h).padStart(2,'0')}</small><small>${r}</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${esc(l)}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('en')}</b></div>`).join('');
+};
+bars('acts', [['Got where it was going',1433],['Gathered something',1327],['Wandering',1214],['Gathered nothing',616],['Fled a fight',327],['Crafted',236],['Slept well',200],['Hit a stump',171],['Won a fight',142],['Mastered a skill',111],['Boss reward',44],['Got poisoned',39],['Construction step',34],['Died and came back',16]], [3,4,11]);
+bars('skills', [['Travel',4312],['Foraging',3461],['Block',1611],['Lunge',1482],['Spit',929],['Cooking',760],['Hunting',463],['Woodcutting',332],['Stealth',272],['Construction',217]], [7]);
+bars('bag', [['Herbs',1754],['Berries',711],['Clay',582],['Flax',577],['Wild grain',575],['Wood',544],['Stone',540],['Chitin',171],['Meat',79],['Mushrooms',67]]);
+bars('craft', [['Flatbread',87],['Berry mix',39],['Baked mushrooms',32],['Fried meat',29],['Chitin booties',18],['Club',17],['Hide armor',10],['Stone axe',2],['Stone pick',2]], [4,5]);
+
+const firsts = [['Pack leader defeated','First met in the morning. It mauled five slimes, but fell by the next morning.'],['Old Oak defeated','Three died, ten slimes shared the reward.'],['Clay Golem defeated','Fell towards morning. Five slimes shared the reward.'],['First extraction buildings','2 forestries, a copper mine and a hunting lodge have been started. Materials are on their way.'],['First demolition','A hut was torn down four hours after the button appeared.'],['Third manor','Finished in the morning. That makes three in operation.']];
+document.getElementById('firsts').innerHTML = firsts.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+
+const zero = [['Copper coin','Fourth day without a single one. The watchman worked 4 shifts for free.'],['Book','There are exactly 3 sheets of papyrus, enough for one.'],['A finished extraction building','Five started, none finished.'],['Second trade','One was offered, but it expired without an answer.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

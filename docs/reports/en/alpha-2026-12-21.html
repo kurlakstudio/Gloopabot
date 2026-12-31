@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gloopabot alpha: days seven to ten</title>
+<meta name="claude:search" content="Report for testers of the alpha of a Telegram game about slimes, days seven to ten: rulers’ decrees, the first book, a tannery and a quarry, boss victories, the Ore Golem and what changed in the bot. Juicy greens, big numbers, six-hour activity bars and lists of skills, resources and crafts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+.kpi small{display:block;font-size:14px;color:#2f5a22;font-weight:700}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+.firsts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.firsts div{background:var(--bg);border:2px solid var(--deep);border-radius:18px;padding:16px}
+.firsts b{display:block;font-size:20px;color:var(--deep)}
+section.web{background:var(--deep);color:light-dark(#f4fbe9,#0f1a12)}.web p{font-size:18px}.web a.btn{display:inline-block;margin-top:6px;padding:12px 22px;border-radius:14px;background:var(--slime);color:#10240f;font-weight:900;font-size:20px;text-decoration:none}.web a.btn:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+footer a{color:var(--deep)}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Days seven to ten: rulers issue decrees</h1>
+      <p>From the morning of December 17 to the morning of the 21st, decrees arrived in the game, and the slimes of two countries took more than a thousand steps under them in less than three days. The first book was written, the first tannery, quarry and hunting lodge were finished, and the Ore Golem was met in the hills.</p>
+      <div class="kpis">
+        <div class="kpi"><b>100</b><span>slimes</span><small>+5 in four days</small></div>
+        <div class="kpi"><b>74,366</b><span>journal entries</span><small>+34,029 in four days</small></div>
+        <div class="kpi"><b>1,012</b><span>decree steps</span><small>new since Dec 18</small></div>
+        <div class="kpi"><b>64</b><span>copper coins</span><small>+8 in four days</small></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="A slime in a crown reading a scroll with a decree">
+      <circle cx="272" cy="44" r="22" fill="#f6ffde"/>
+      <ellipse cx="160" cy="216" rx="148" ry="16" fill="#5fae16"/>
+      <path d="M60 200 C54 150 84 106 130 106 C176 106 208 150 200 200 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5"/>
+      <ellipse cx="104" cy="132" rx="15" ry="8" fill="#fff" opacity=".7"/>
+      <circle cx="116" cy="150" r="6" fill="#10240f"/><circle cx="154" cy="150" r="6" fill="#10240f"/>
+      <path d="M122 172 q13 9 26 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M100 110 L104 78 L118 96 L130 70 L142 96 L156 78 L160 110 Z" fill="#ffcf4a" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <circle cx="130" cy="98" r="5" fill="#ff5fa2"/>
+      <rect x="206" y="80" width="72" height="104" rx="6" fill="#f6ecd0" stroke="#10240f" stroke-width="4"/>
+      <rect x="198" y="72" width="88" height="16" rx="8" fill="#e3cf9d" stroke="#10240f" stroke-width="4"/>
+      <rect x="198" y="176" width="88" height="16" rx="8" fill="#e3cf9d" stroke="#10240f" stroke-width="4"/>
+      <path d="M218 106 h48 M218 122 h40 M218 138 h48 M218 154 h30" stroke="#8a7a52" stroke-width="4" stroke-linecap="round"/>
+      <path d="M200 150 q-10 6 -6 14" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+    </svg>
+  </div>
+</header>
+
+<section class="web">
+  <div class="wrap">
+    <h2>Invite your friends</h2>
+    <p>Nobody has joined the alpha since December 15: there are still 37 players. The world is big, there is enough land for everyone, and the newcomer’s path guides you in the bot and now in the web version too. Send a friend the link to the bot or to the game’s site, where all the alpha reports are collected.</p>
+    <a class="btn" href="https://t.me/Gloopabot">@Gloopabot</a>
+    <a class="btn" href="https://afkslime.com" style="margin-left:8px">afkslime.com</a>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Slimes worked with no days off</h2>
+    <p>Clan journal entries for every six hours: from 1,902 to 2,461. In every six-hour slot something happened to 33 clans out of 37. That averages about 8,500 entries a day, up from 7,800. The busiest time is the evening of the 18th, when decrees went live.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Journal entries per six hours, Dec 17 06:00 — Dec 21 06:00, server time. Under each bar are the day and starting hour.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What the slimes were busy with</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">Over four days. There is a new line, decree steps, and there are more of them than crafted items. 313 fight wins, 267 of them over the slug beetle. Escapes still outnumber wins six to one.</p>
+    </div>
+    <div>
+      <h2>Most trained skills</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Total practice of all slimes, all time. Fleeing became a skill on the evening of the 16th and is already ninth after four days. Woodcutting overtook Hunting. Mining has 522, right behind the top ten.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What has been stockpiled</h2>
+      <div class="bars" id="bag"></div>
+      <p class="note" style="margin-top:12px">In bags and storages together. Berries overtook herbs. There are almost 500 souvenirs: slimes bring pebbles and postcards back from their travels. There are also 73 copper ore, 41 fish and 9 sheets of papyrus in stock.</p>
+    </div>
+    <div>
+      <h2>What they cooked and crafted</h2>
+      <div class="bars" id="craft"></div>
+      <p class="note" style="margin-top:12px">835 items in four days. Flatbread is back in first place. New in the top is the reed hat, with 22 already. Plus two copper axes and a pick.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Firsts in the chronicle these days</h2>
+    <div class="firsts" id="firsts"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>The world builds and fights</h2>
+      <ul>
+        <li><b>82 slimes out of 100</b> live outside the starting zone. It was 75 out of 95.</li>
+        <li><b>In operation:</b> 7 manors (one neglected), 3 forestries, a copper mine, a hunting lodge, a tannery and a quarry. 12 manors are under construction.</li>
+        <li><b>5 huts</b>, down from 12. A hut is temporary: it falls apart on its own after 7 days, and seven ran out of time in this period. 6 more are under construction.</li>
+        <li><b>7 territories</b> belong to clans, up from 5.</li>
+        <li><b>26 bosses defeated:</b> 10 young thistles, 6 Thistle Giants, 4 Old Oaks, 3 Clay Golems, 2 young pack leaders and a Pack leader. Participants received rewards 106 times.</li>
+        <li><b>25 deaths</b>: 6 each from the Thistle Giant and the Clay Golem, 3 each from the young thistle and the Ore Golem, 2 from the Old Oak, one each from the pack leader, the beetle and the toad, and 2 from other slimes. All came back.</li>
+        <li><b>2 duels</b> (17 over the whole alpha), no robberies. <b>47 work shifts</b>: 24 by watchmen, 12 by miners, 11 by woodcutters.</li>
+        <li><b>123 poisonings</b>, about 30 a day, fewer than before. 95 of them came from raw berries.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Players and autoplay</h2>
+      <ul>
+        <li><b>No new players</b> since December 15. The three newcomers of that day are still on their first steps.</li>
+        <li><b>95 slimes out of 100</b> live in autoplay, up from 69. 3 are in AFK, down from 14. In four days the slimes made something up 182 times, sang 107 times, brought a souvenir 303 times and got lost 351 times.</li>
+        <li><b>Active:</b> 9 players in the last 24 hours, 17 in four days and 23 in a week. The journals of 33 clans were alive: slimes work even when you’re away.</li>
+        <li><b>Decrees</b> are issued by the rulers of two countries so far: 40 slimes have followed one at least once. “Construction” took 537 steps, “Building materials” 444, “Rally” 31.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Nobody has done it yet: a chance to be first</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What changed in the bot these days</h2>
+    <p>Nine changes to the game from December 17 to 20, four of them from your messages. The game’s site, afkslime.com, also appeared.</p>
+    <div class="cols">
+      <div>
+        <h3>Fixed and improved</h3>
+        <ul>
+          <li><b>The storage no longer loses buttons.</b> In a big manor storage, “Put”, “Back” and “Manor” were cut off. Now the storage comes in pages of 30 stacks, and quality and quantity stand at the start of the button so that Telegram doesn’t cut them off.</li>
+          <li><b>Stamina is visible in a fight.</b> The health line now has ⚡. If there wasn’t enough strength for a lunge or a spit, the bot says plainly that the slime blocked instead. Food and sleep restore strength.</li>
+          <li><b>The “Construction” decree</b> no longer drives a weak builder or walks a slime in circles between the storage and the site.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>New</h3>
+        <ul>
+          <li><b>📜 Decrees.</b> The ruler of a country gives the clan one command: 🏗 Construction, 🍖 Food, 🪵 Building materials or 📍 Rally at the manor or a clan marker. A decree outranks AFK scenarios and autoplay, but not sleep, food or a shift. A slime can be set to “🙉 Exempt from decrees”.</li>
+          <li><b>✏️ An AFK scenario can be renamed</b> right in the bot, just like on the site.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Website</h3>
+        <ul>
+          <li><b>The <a href="https://afkslime.com/en/">afkslime.com</a> site:</b> about the game, buttons to the bot, the web version and the alpha chat, numbers from the latest report and all the reports.</li>
+          <li><b>The newcomer’s path in the web version.</b> The slime’s voice sits in the corner, hints at the next step and opens the right window.</li>
+          <li><b>The web version on a phone</b> has full-screen windows and big buttons. For blind players there is a text path instead of the map.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Found a bug, something unclear or just something funny? Write in the group. We read every message.</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Four-day numbers cover 06:45 on December 17 to 06:45 on December 21, 2026, across all alpha players, including the developer; the service target slime is not counted. Slime locations, stockpiles, buildings and activity are a snapshot of December 21, 09:30. The list of changes is as of December 20, 21:00. Past reports: <a href="https://afkslime.com/en/alpha/2026-12-12/">the first night</a>, <a href="https://afkslime.com/en/alpha/2026-12-13/">day two</a>, <a href="https://afkslime.com/en/alpha/2026-12-14/">day three</a>, <a href="https://afkslime.com/en/alpha/2026-12-15/">day four</a>, <a href="https://afkslime.com/en/alpha/2026-12-17/">days five and six</a>. <b>Corrected on December 26:</b> this report used to say that nobody had defeated a boss. In fact bosses had been defeated: we misread the raid records.</div></footer>
+
+<script>
+{
+const esc = (s) => String(s);
+const hours = [['17','06',2197],['17','12',1958],['17','18',2268],['18','00',2048],['18','06',2284],['18','12',2015],['18','18',2461],['19','00',2297],['19','06',2094],['19','12',2014],['19','18',1902],['20','00',1916],['20','06',2168],['20','12',1993],['20','18',2135],['21','00',2182]];
+const maxH = Math.max(...hours.map(h => h[2]));
+document.getElementById('hours').innerHTML = hours.map(([d, h, n]) =>
+  `<div title="Dec ${d}, ${h}:00 — ${n} entries"><em>${n.toLocaleString('en')}</em><i style="height:${n / maxH * 80}%"></i><small>Dec ${d}</small><small>${h}:00</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${esc(l)}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('en')}</b></div>`).join('');
+};
+bars('acts', [['Got where it was going',8851],['Wandering',7514],['Gathered something',5079],['Gathered nothing',2666],['Fled a fight',1892],['Hit a stump',1405],['Slept well',1234],['Decree step',1012],['Crafted',835],['Won a fight',313],['Got poisoned',123],['Boss reward',106],['Construction step',104],['Work shift',47],['Died and came back',25]], [3,4,10]);
+bars('skills', [['Travel',8581],['Foraging',5081],['Lunge',2820],['Block',2477],['Cooking',1946],['Spit',1836],['Woodcutting',1220],['Hunting',933],['Flee',704],['Stealth',612]], [8]);
+bars('bag', [['Berries',2070],['Herbs',1544],['Flax',796],['Wild grain',589],['Wood',568],['Chitin',443],['Stone',427],['Clay',291],['Souvenir pebble',247],['Souvenir postcard',229]], [8,9]);
+bars('craft', [['Flatbread',299],['Baked mushrooms',219],['Berry mix',173],['Fried meat',89],['Reed hat',19],['Papyrus',9],['Hide armor',7],['Club',7],['Fried fish',6],['Copper axe',2],['Copper pick',1]], [4,9,10]);
+
+const firsts = [['First book','Written on the 19th, about Foraging. There are already 9 sheets of papyrus for copies.'],['First decrees','On the evening of the 18th a ruler gave the clan a command for the first time. 1,012 steps since then.'],['First tannery','Finished on the night of the 19th.'],['A quarry in an hour and a half','Started and finished on the afternoon of the 20th.'],['Hunting lodge','Finished on the morning of the 17th. That makes six extraction buildings.'],['Ore Golem','First met in the hills on the 19th. It has already killed three.']];
+document.getElementById('firsts').innerHTML = firsts.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+
+const zero = [['New player','Nobody for six days. Bring the first one.'],['A copied book','There is one book and no copyists yet.'],['Second trade','One successful over the alpha, four more fell through.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gloopabot alpha: the first night</title>
+<meta name="claude:search" content="Report for testers of the alpha of a Telegram game about slimes: how many players and slimes there are, what they did on the first night, what got built and what nobody has done yet. Juicy greens, big numbers, hourly activity bars and lists of skills and resources.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>The alpha’s first night: the slimes didn’t sleep</h1>
+      <p>The Gloopabot alpha test started on the evening of December 11. Here is what you and your slimes got up to by the morning of the 12th.</p>
+      <div class="kpis">
+        <div class="kpi"><b>27</b><span>players</span></div>
+        <div class="kpi"><b>40</b><span>slimes</span></div>
+        <div class="kpi"><b>6,395</b><span>journal entries</span></div>
+        <div class="kpi"><b>83</b><span>skills mastered</span></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="A slime sleeping on the grass under the moon">
+      <circle cx="262" cy="50" r="26" fill="#f6ffde"/><circle cx="252" cy="44" r="22" fill="#7ed321"/>
+      <ellipse cx="160" cy="214" rx="140" ry="16" fill="#5fae16"/>
+      <path d="M70 210 C60 150 100 96 160 96 C220 96 262 150 250 210 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5"/>
+      <ellipse cx="128" cy="130" rx="18" ry="10" fill="#fff" opacity=".7"/>
+      <path d="M120 165 q12 8 24 0 M176 165 q12 8 24 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M150 188 q10 6 20 0" stroke="#10240f" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <text x="214" y="108" font-family="Nunito,sans-serif" font-weight="900" font-size="22" fill="#10240f">z</text>
+      <text x="232" y="88" font-family="Nunito,sans-serif" font-weight="900" font-size="28" fill="#10240f">Z</text>
+    </svg>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>You went to bed, and the slimes went on living</h2>
+    <p>Clan journal entries by hour. The peak came around midnight, but even at 3–5 a.m. more than twenty clans were alive every hour: in AFK and autoplay, slimes gather, walk and fight on their own.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Journal entries per hour, Dec 11 18:00 — Dec 12 08:00, server time. Under each bar is the number of clans that had something happen in that hour.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What the slimes are busy with</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">Every third gathering trip comes back empty. Fights end in flight more often than in victory: 184 against 60. Cowardly hunters, we see you.</p>
+    </div>
+    <div>
+      <h2>Most trained skills</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Total practice of all slimes. Someone already has 100 in Foraging.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What’s in the bags</h2>
+      <div class="bars" id="bag"></div>
+    </div>
+    <div>
+      <h2>The world starts building</h2>
+      <ul>
+        <li><b>21 slimes out of 40</b> have already left the starting zone.</li>
+        <li><b>2 huts</b> are finished, <b>9</b> more are under construction.</li>
+        <li><b>4 manors</b> have been started, and none is finished yet. Whose will be first?</li>
+        <li><b>3 clans</b> have named their countries.</li>
+        <li><b>4 times</b> slimes helped build for another clan. Thank you, kind blobs.</li>
+        <li>Only 2 players have set up <b>their own AFK behaviour</b>, while 23 slimes live in autoplay. Take a look at the scenario editor: there you can tell a slime what to gather and when to run home.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Nobody has done it yet: a chance to be first in the chronicle</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What has changed since the alpha began</h2>
+    <p>From the evening of the 11th to the morning of the 12th, more than twenty changes went into the game. Almost all of them came from your messages.</p>
+    <div class="cols">
+      <div>
+        <h3>Fixed</h3>
+        <ul>
+          <li><b>Autoplay can now be interrupted right in the middle of a fight.</b> The Brawler kept fighting a stump over and over, and there was no way to take the slime back. Now any move you make in a fight (lunge, spit, block, flee) returns the slime to you, and you run the fight from there. A hint on how to get the slime back now appears under the autoplay activity.</li>
+          <li><b>Hunting where the game is gone.</b> The Brawler and the Cowardly Hunter looked for animals where they had already been hunted out. They also endlessly “sneaked past” the pack leader and trained Stealth from 0 to 64 overnight. Now there are no animals on hunted-out land: the Brawler goes to hit a stump, the Coward looks for another spot. The practice you already earned stays with you.</li>
+          <li><b>The starting zone is truly safe.</b> Huts and construction sites there can no longer be looted.</li>
+          <li><b>A country starts with land.</b> You can no longer name a country without a manor. You can swear an oath to a clan that already has land.</li>
+          <li><b>Group chat text no longer gets into the game.</b> A phrase from the group used to be able to become a slime’s name.</li>
+          <li><b>A big clan’s digest now arrives.</b> A long digest now comes as several messages, both the scheduled one and the one from the “📜 Digest” button.</li>
+          <li><b>Activity tracking.</b> The bot didn’t record when you opened the game, so we couldn’t see how many people play each day. Now it does.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>New, at your request</h3>
+        <ul>
+          <li><b>📜 World chronicle</b> in the group: 36 kinds of events, world firsts, new clans and slimes, all with jokes.</li>
+          <li><b>30 new jokes</b> for every slime action, in the digest and notifications. Your slime’s messages now joke differently every time.</li>
+          <li><b>Whose building is it.</b> “🏰 Land”, the construction site, the building card and the “🔨 Build” button now show whether it belongs to your clan or another one.</li>
+          <li><b>Helping another clan.</b> The game first asks “are you sure you want to help?”, and the site’s owner finds out who helped, also with a joke.</li>
+          <li><b>Huts without confusion.</b> If your clan is already building a hut, “Put up a hut” shows it first: you can walk to it, cancel it or start a new one anyway.</li>
+          <li><b>New slimes and revivals</b> now appear in a random cell of the starting zone instead of all in the centre.</li>
+          <li><b>“🌾 Leave the starting zone”.</b> “Go to…” and “Land” show the nearest edge of the zone: a manor can only be built beyond it.</li>
+          <li><b>“🍳 Cook again” and “🔨 Make again”</b> right under the notification, if you have materials for another go.</li>
+          <li><b>The “🧠 In AFK ·” label</b> on every screen while a slime lives by your scenario.</li>
+          <li><b>For blind players:</b> every item in “Go to…” now has a direction and a number of steps.</li>
+          <li><b>8 new animal icons</b> for slimes: 🐝 🦊 🐱 🐶 🐢 🦋 🐌 🐙.</li>
+          <li><b>A new welcome:</b> the bot explains what the game is and gives a 5-step “How to start”.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>World</h3>
+        <ul>
+          <li><b>There is no more tin in Mezhdurechye.</b> It will appear in another biome. Your tin ore turned into copper ore, one for one.</li>
+          <li><b>The bronze sword became a copper one.</b> Same properties, made from 4 copper ore. The “Bronze casting” knowledge is now called “Copper casting”. Players’ swords have been replaced.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Found a bug, something unclear or just something funny? Write in the group. We read every message.</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Numbers are a snapshot of December 12, 2026, 09:15, across all alpha players, including the developer. The list of changes is as of December 12, 10:10.</div></footer>
+
+<script>
+{
+const esc = (s) => String(s);
+const hours = [[18,84,5],[19,129,10],[20,180,12],[21,196,16],[22,230,21],[23,266,23],[0,264,25],[1,211,23],[2,249,22],[3,230,21],[4,205,21],[5,200,21],[6,166,20],[7,150,21],[8,157,18]];
+const maxH = Math.max(...hours.map(h => h[1]));
+document.getElementById('hours').innerHTML = hours.map(([h, n, r]) =>
+  `<div title="${h}:00 — ${n} entries, ${r} clans"><em>${n}</em><i style="height:${n / maxH * 80}%"></i><small>${String(h).padStart(2,'0')}</small><small>${r}</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${esc(l)}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('en')}</b></div>`).join('');
+};
+bars('acts', [['Gathered something',2034],['Gathered nothing',1073],['Got where it was going',1021],['Wandering',889],['Crafted',193],['Fled a fight',184],['Missed on a hunt',167],['Slept well',100],['Won a fight',60],['Construction step',48]], [1,5]);
+bars('skills', [['Foraging',1133],['Travel',948],['Block',371],['Lunge',246],['Cooking',192],['Spit',186],['Stealth',138],['Woodcutting',100]]);
+bars('bag', [['Herbs',353],['Berries',101],['Flax',57],['Wood',42],['Chitin',26],['Wild grain',19],['Meat',19],['Hides',17]]);
+
+const zero = [['Copper coin','Nobody has one. Coin golems are roaming somewhere out there.'],['Market lot','The market is empty. Sell the first herbs.'],['Quest','The quest board is waiting for its first client.'],['A finished manor','Four construction sites, not a single roof.'],['Party','Nobody has travelled together yet.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

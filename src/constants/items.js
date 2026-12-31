@@ -55,6 +55,7 @@ const ITEM_TYPES = Object.freeze({
   book:        { kind: 'book', weight: 0.5 },
   copper_axe:  { kind: 'gear', weight: 2.5 },
   copper_sword: { kind: 'gear', weight: 3.0 },
+  copper_hide_armor: { kind: 'gear', weight: 6.0 },
   stone_axe:  { kind: 'gear', weight: 2.5 },
   stone_pick: { kind: 'gear', weight: 3.0 },
   club:       { kind: 'gear', weight: 2.0 },

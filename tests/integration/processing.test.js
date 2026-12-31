@@ -62,7 +62,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       JOIN territories t ON t.id = c.territory_id
       WHERE NOT t.is_starter_zone AND t.owner_house_id IS NULL AND c.terrain = 'hill'
         AND (SELECT count(*) FROM cells x WHERE x.territory_id = c.territory_id AND x.terrain = 'hill') > 1
-      ORDER BY c.territory_id, c.q, c.r LIMIT 13`));
+      ORDER BY c.territory_id, c.q, c.r LIMIT 14`));
     const clock = createFakeClock(NEUTRAL_TIME);
     bot = createFakeBot();
     const activity = createActivityService({ database, clock });
@@ -329,7 +329,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect(await storageOf(b)).toMatchObject({ wood: 8 });
 
       await expect(tx((db) => houseService.setProduct(db, w, b.id, 'copper_axe'))).rejects.toMatchObject({ code: 'no_access' });
-      await expect(tx((db) => houseService.setProduct(db, owner, b.id, 'copper_sword'))).rejects.toMatchObject({ code: 'no_access' });
+      await expect(tx((db) => houseService.setProduct(db, owner, b.id, 'club'))).rejects.toMatchObject({ code: 'no_access' });
       const { buildingModel } = require('../../src/views/houseView');
       const card = await buildingModel(database, owner, b.id);
       expect(card.process).toMatchObject({ recipe: 'copper_pick' });
@@ -350,6 +350,23 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       await shift(w);
       expect(await made('copper_axe')).toHaveLength(1);
       expect((await world.getCellInfo(database, b.q, b.r)).pollution).toHaveProperty('soot_imp');
+    });
+
+    test('кузнец: меч и медно-кожаный доспех — без знания «Медное литьё»; шкуры принимает склад кузницы', async () => {
+      const { owner, b, w } = await hired(hills[13], { copper_ingot: 4, hide: 6 }, 'smithy');
+      const made = async (type) => (await database.query("SELECT * FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = $2", [b.id, type])).rows;
+      await tx((db) => houseService.setProduct(db, owner, b.id, 'copper_hide_armor'));
+      await shift(w);
+      const armor = await made('copper_hide_armor');
+      expect(armor).toHaveLength(2);
+      expect(armor.every((a) => a.durability >= 120 && a.maker_name === w.name)).toBe(true);
+      expect((await storageOf(b)).hide).toBeUndefined();
+
+      await tx((db) => houseService.setProduct(db, owner, b.id, 'copper_sword'));
+      await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('copper_ingot', 2, 'storage', $1)", [b.id]);
+      await database.query('UPDATE slimes SET fatigue = 0, inspired_until = $2 WHERE id = $1', [w.id, new Date(clock.now().getTime() + 48 * HOUR)]);
+      await shift(w);
+      expect(await made('copper_sword')).toHaveLength(1);
     });
 
     test('чеканщик: монеты по качеству слитка и дерева — в казну рода хозяина, не на склад', async () => {

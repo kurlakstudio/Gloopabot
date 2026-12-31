@@ -10,7 +10,7 @@ import NewsTeaser from './NewsTeaser.astro';
 import { T, type Lang } from '../i18n';
 import { CHAT, CHAT_HANDLE, WEB_CLIENT_URL, BOT_USERNAME, botLink } from '../config';
 import { HOWTO, HOWTO_PATH } from '../howto';
-import { loadReports, formatDate } from '../lib/reports';
+import { loadReports, reportPath, formatDate } from '../lib/reports';
 import hero from '../assets/hero.jpg';
 import train from '../assets/train.jpg';
 import journey from '../assets/journey.jpg';
@@ -21,12 +21,9 @@ import wave from '../assets/wave.jpg';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const t = T[lang];
-const reports = loadReports();
+const reports = loadReports(lang);
 const latest = reports[0];
 const stepImgs = [train, journey, digest];
-// Отчёты — на русском; на /en/ подписи цифр переводим по словарю, незнакомые оставляем как есть
-const KPI_EN: Record<string, string> = { 'игроков': 'players', 'игрока': 'players', 'запись в журналах': 'journal entries', 'освоенных навыка': 'skills mastered', 'освоенных навыков': 'skills mastered', 'слаймов': 'slimes', 'записей в журналах': 'journal entries', 'медных монет': 'copper coins', 'родов': 'clans', 'построек': 'buildings', 'медные монеты': 'copper coins', 'шагов по указам': 'decree actions', 'поверженных боссов': 'bosses defeated', 'территорий у родов': 'territories owned', 'записи в журналах': 'journal entries' };
-const kpiLabel = (label: string) => (lang === 'en' && KPI_EN[label]) || label;
 const tones = ['goo', 'sun', 'sky', 'pink', 'goo'];
 const featureIcons = ['', '🪓', '🏗️', '⚖️', '📜', '🖥️'];
 const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1-.9 1.3-1.7.8l-4.8-3.6-2.3 2.2c-.3.3-.5.5-1 .5l.3-4.9 8.9-8c.4-.3-.1-.5-.6-.2L6.5 13.1 1.8 11.6c-1-.3-1-1 .2-1.5l18.5-7.1c.9-.3 1.6.2 1.4 1.3Z"/></svg>`;
@@ -106,9 +103,9 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
             {latest && latest.kpis.length > 0 && (
                 <div class="kpis">
                     {latest.kpis.map(k => (
-                        <div class="kpi"><b data-count={k.value}>{k.value}</b><span>{kpiLabel(k.label)}</span>{k.delta && lang === 'ru' && <small>{k.delta}</small>}</div>
+                        <div class="kpi"><b data-count={k.value}>{k.value}</b><span>{k.label}</span>{k.delta && <small>{k.delta}</small>}</div>
                     ))}
-                    <p class="kpi-note"><a href={`/alpha/${latest.date}/`}>{t.alphaNote(formatDate(latest.date, lang))}</a></p>
+                    <p class="kpi-note"><a href={reportPath(latest.date, latest.lang)}>{t.alphaNote(formatDate(latest.date, lang))}</a></p>
                 </div>
             )}
         </div>
@@ -117,10 +114,10 @@ const tg = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><
     {reports.length > 0 && (
         <section id="reports" class="wrap block">
             <h2 class="reveal">{t.reportsTitle}</h2>
-            <p class="sub reveal">{t.reportsLead} {t.reportsLang}</p>
+            <p class="sub reveal">{t.reportsLead}</p>
             <div class="reports">
                 {reports.map((r, i) => (
-                    <a class:list={['report', 'reveal', { fresh: i === 0 }]} href={`/alpha/${r.date}/`} hreflang="ru">
+                    <a class:list={['report', 'reveal', { fresh: i === 0 }]} href={reportPath(r.date, r.lang)} hreflang={r.lang}>
                         <time datetime={r.date}>{formatDate(r.date, lang)}</time>
                         <b>{r.title}</b>
                         <span>{r.headline}</span>

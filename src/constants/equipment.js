@@ -30,6 +30,8 @@ const GEAR = Object.freeze({
   copper_axe:   { slot: 'tool',   durability: 150, tool: { skill: 'woodcutting' }, gatherSpeed: { woodcutting: 0.75 },
                   repair: { material: 'coin_copper', full: 20, skill: 'smithing' } },
   copper_sword: { slot: 'weapon', durability: 120, damage: { melee: 6 }, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } },
+  // Медно-кожаный доспех (GDD §3.9.9, решение владельца 2026-12-31): между кожаным (3) и глиняным панцирем босса (5).
+  copper_hide_armor: { slot: 'armor', durability: 120, armor: 4, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } },
   linen_shirt:  { slot: 'clothing', durability: 80, gatherSpeed: { foraging: 0.9 }, repair: { material: 'linen_cloth', full: 2, skill: 'weaving' } },
   // Льняные вещи ткацкой (GDD §3.9.9, решение владельца 2026-12-26): слабее похожих вещей с рейд-боссов.
   linen_kerchief: { slot: 'hat',     durability: 80, gatherSpeed: { fishing: 0.9 },     repair: { material: 'linen_cloth', full: 1, skill: 'weaving' } },

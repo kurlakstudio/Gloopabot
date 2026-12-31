@@ -12,8 +12,11 @@
 - Отчёты альфы читаются при сборке из `docs/reports/alpha-YYYY-MM-DD.html`
   (`site/src/lib/reports.ts`): каждый отдаётся как есть по `/alpha/YYYY-MM-DD/`, на главной — список
   (свежий первым) и плашки `.kpi` свежего отчёта. **Новый отчёт = положить файл в `docs/reports/`
-  и задеплоить**, код не трогать. Плашки берутся из разметки `<div class="kpi"><b>…</b><span>…</span><small>…</small></div>`;
-  на `/en/` подписи переводятся словарём `KPI_EN` в `Home.astro`, незнакомые остаются по-русски.
+  и его английский перевод в `docs/reports/en/` с тем же именем, потом задеплоить**, код не трогать. Плашки берутся из разметки `<div class="kpi"><b>…</b><span>…</span><small>…</small></div>`;
+  на `/en/` — из английского файла.
+- **Английская версия обязательна у каждого отчёта**: `docs/reports/en/alpha-YYYY-MM-DD.html` → `/en/alpha/YYYY-MM-DD/`, те же числа,
+  термины — из `src/locales/en.json` (род на сайте — clan), ссылки на прошлые отчёты — `/en/alpha/…`. Проверяет
+  `tests/unit/alpha-reports.test.js`. Между версиями — hreflang и ссылка «In English» / «По-русски» в шапке.
 - На сайте отчёт дополняется при сборке (`reportPage` в `reports.ts`): заголовок «<h1> | AFK Slime», description из
   первого абзаца после `<h1>`, canonical, Open Graph, JSON-LD BlogPosting, ссылка на главную. Ссылки на прошлые отчёты
   вида `claude.ai/artifact/<id>` заменяются на `/alpha/<дата>/` по словарю `ARTIFACT_DATES` — **новый отчёт со ссылкой

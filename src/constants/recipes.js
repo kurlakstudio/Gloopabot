@@ -34,8 +34,9 @@ const RECIPES = Object.freeze({
   // Куются из слитков плавильни (GDD §3.9.9, решение владельца 2026-12-26; раньше — прямо из руды).
   copper_pick:     { skill: 'smithing',  minutes: 25, inputs: { copper_ingot: 2, wood: 1 }, output: 'copper_pick' },
   copper_axe:      { skill: 'smithing',  minutes: 25, inputs: { copper_ingot: 2, wood: 2 }, output: 'copper_axe' },
-  // Знание «Медное литьё» (слой 9c): без него рецепт закрыт. Был бронзовый меч (до 2026-12-12).
+  // Знание «Медное литьё» (слой 9c): без него руками не сковать; кузнецу на смене в кузнице оно не нужно (GDD §3.9.9). Был бронзовый меч (до 2026-12-12).
   copper_sword:    { skill: 'smithing',  minutes: 30, inputs: { copper_ingot: 2 }, output: 'copper_sword', knowledge: 'copper_casting' },
+  copper_hide_armor: { skill: 'smithing', minutes: 30, inputs: { copper_ingot: 2, hide: 3 }, output: 'copper_hide_armor', knowledge: 'copper_casting' },
   // Ткачество — только в ткацкой (слой 7b).
   linen_cloth:     { skill: 'weaving', minutes: 15, inputs: { flax: 4 }, output: 'linen_cloth', station: 'weaving' },
   linen_shirt:     { skill: 'weaving', minutes: 20, inputs: { linen_cloth: 2 }, output: 'linen_shirt', station: 'weaving' },

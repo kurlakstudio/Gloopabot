@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { SITE_NAME, BOT_URL, CHAT_URL, WEB_CLIENT_URL } from '../config';
 import { T } from '../i18n';
 import { HOWTO, HOWTO_PATH } from '../howto';
-import { loadReports } from '../lib/reports';
+import { loadReports, reportPath } from '../lib/reports';
 
 // /llms.txt — короткая справка об игре для нейросетей (ChatGPT, Perplexity, Алиса). Собирается из тех же
 // текстов, что и лендинг (i18n.ts), и списка отчётов альфы: правим тексты — меняется и здесь.
@@ -40,8 +40,11 @@ export const GET: APIRoute = ({ site }) => {
         `- [Сайт (RU)](${abs('/')}), [Site (EN)](${abs('/en/')})`,
         `- [Как играть](${abs(HOWTO_PATH.ru)}), [How to play](${abs(HOWTO_PATH.en)})`,
         '',
-        '## Отчёты альфы / Alpha reports (RU)',
-        ...loadReports().map(r => `- [${r.date}: ${r.headline}](${abs(`/alpha/${r.date}/`)})`),
+        '## Отчёты альфы',
+        ...loadReports().map(r => `- [${r.date}: ${r.headline}](${abs(reportPath(r.date, 'ru'))})`),
+        '',
+        '## Alpha reports',
+        ...loadReports('en').filter(r => r.lang === 'en').map(r => `- [${r.date}: ${r.headline}](${abs(reportPath(r.date, 'en'))})`),
         ''
     ];
     return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });

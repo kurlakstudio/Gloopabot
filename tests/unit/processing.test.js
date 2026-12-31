@@ -59,9 +59,11 @@ describe('плавильня: числа и правила', () => {
 
   test('кузница: рецепт выбирает хозяин, по умолчанию кирка; бонуса ремеслу нет', () => {
     const of = (state) => processing.processOf({ kind: 'smithy', state });
-    expect(of(null)).toMatchObject({ recipe: 'copper_pick', output: 'copper_pick', inputs: { copper_ingot: 2, wood: 1 }, choices: ['copper_pick', 'copper_axe'] });
+    expect(of(null)).toMatchObject({ recipe: 'copper_pick', output: 'copper_pick', inputs: { copper_ingot: 2, wood: 1 }, choices: ['copper_pick', 'copper_axe', 'copper_sword', 'copper_hide_armor'] });
     expect(of({ product: 'copper_axe' })).toMatchObject({ recipe: 'copper_axe', output: 'copper_axe', inputs: { copper_ingot: 2, wood: 2 } });
-    expect(of({ product: 'copper_sword' }).recipe).toBe('copper_pick'); // меча в кузнице нет
+    expect(of({ product: 'copper_sword' })).toMatchObject({ recipe: 'copper_sword', inputs: { copper_ingot: 2 } });
+    expect(of({ product: 'copper_hide_armor' })).toMatchObject({ recipe: 'copper_hide_armor', output: 'copper_hide_armor', inputs: { copper_ingot: 2, hide: 3 } });
+    expect(of({ product: 'club' }).recipe).toBe('copper_pick'); // чего кузница не делает — по умолчанию
     expect(BUILDINGS.smithy.workshop).toBeUndefined();
     expect(processing.processOf({ kind: 'manor' })).toBeNull();
   });
@@ -129,6 +131,16 @@ describe('плавильня: числа и правила', () => {
     expect(RECIPES.copper_pick.inputs).toEqual({ copper_ingot: 2, wood: 1 });
     expect(RECIPES.copper_axe.inputs).toEqual({ copper_ingot: 2, wood: 2 });
     expect(RECIPES.copper_sword.inputs).toEqual({ copper_ingot: 2 });
+  });
+
+  test('медно-кожаный доспех: броня между кожаным и панцирем босса, чинится медью; руками — со знанием', () => {
+    const { GEAR } = require('../../src/constants/equipment');
+    const eq = require('../../src/sim/equipment');
+    expect(RECIPES.copper_hide_armor).toEqual({ skill: 'smithing', minutes: 30, inputs: { copper_ingot: 2, hide: 3 }, output: 'copper_hide_armor', knowledge: 'copper_casting' });
+    expect(GEAR.copper_hide_armor).toEqual({ slot: 'armor', durability: 120, armor: 4, repair: { material: 'coin_copper', full: 15, skill: 'smithing' } });
+    expect(GEAR.hide_armor.armor).toBeLessThan(GEAR.copper_hide_armor.armor);
+    expect(GEAR.copper_hide_armor.armor).toBeLessThan(GEAR.clay_shell.armor);
+    expect(eq.combatBonuses([{ type_key: 'copper_hide_armor', quality: 1, durability: 10 }]).armor).toBe(4);
   });
 
   test('любая местность, но не квартал города', () => {

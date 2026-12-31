@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gloopabot alpha: days sixteen to twenty</title>
+<meta name="claude:search" content="Report for testers of the alpha of a Telegram game about slimes, days sixteen to twenty: victories over the Beetle queen, new bosses, the first castle, roads, smelters, new players and what changed in the game. Greens, big numbers, activity bars and lists of bosses, skills and resources.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+.kpi small{display:block;font-size:14px;color:#2f5a22;font-weight:700}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+.firsts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.firsts div{background:var(--bg);border:2px solid var(--deep);border-radius:18px;padding:16px}
+.firsts b{display:block;font-size:20px;color:var(--deep)}
+section.web{background:var(--deep);color:light-dark(#f4fbe9,#0f1a12)}.web p{font-size:18px}.web a.btn{display:inline-block;margin-top:6px;padding:12px 22px;border-radius:14px;background:var(--slime);color:#10240f;font-weight:900;font-size:20px;text-decoration:none}.web a.btn:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+footer a{color:var(--deep)}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Days sixteen to twenty: the Beetle queen fell five times</h1>
+      <p>From the morning of December 26 to the morning of the 31st, slimes defeated 44 bosses, five Beetle queens among them. The world got its first castle and its first paved roads, and new players arrived for the first time since December 15.</p>
+      <div class="kpis">
+        <div class="kpi"><b>142</b><span>bosses defeated</span><small>+44 in five days</small></div>
+        <div class="kpi"><b>40</b><span>players</span><small>+3 in five days</small></div>
+        <div class="kpi"><b>119</b><span>slimes</span><small>+19 in five days</small></div>
+        <div class="kpi"><b>168,048</b><span>journal entries</span><small>+48,975 in five days</small></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="A slime in booties standing on a road in front of a castle with a pink flag">
+      <circle cx="42" cy="42" r="20" fill="#f6ffde"/>
+      <ellipse cx="160" cy="216" rx="150" ry="18" fill="#5fae16"/>
+      <path d="M176 206 V104 h18 v14 h16 v-14 h18 v14 h16 v-14 h18 v14 h16 v-14 h18 V206 Z" fill="#b9b3ab" stroke="#10240f" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M216 206 v-34 a20 20 0 0 1 40 0 v34 Z" fill="#6b4a2a" stroke="#10240f" stroke-width="4"/>
+      <path d="M194 142 h16 M262 146 h18 M192 178 h12 M270 184 h14" stroke="#7d776f" stroke-width="4" stroke-linecap="round"/>
+      <path d="M236 112 V34" stroke="#6b4a2a" stroke-width="6" stroke-linecap="round"/>
+      <path d="M238 36 L286 50 L238 66 Z" fill="#ff5fa2" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M20 222 Q120 206 218 208 L254 208 Q190 224 120 234 Z" fill="#cfc9c0" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M44 202 C36 154 62 114 104 114 C146 114 172 154 164 202 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="88" cy="154" r="6" fill="#10240f"/><circle cx="124" cy="154" r="6" fill="#10240f"/>
+      <path d="M93 172 q13 11 26 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M52 200 h38 v14 h-46 q-4 -10 8 -14 Z M120 200 h38 q12 4 8 14 h-46 Z" fill="#7a4bb0" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+    </svg>
+  </div>
+</header>
+
+<section class="web">
+  <div class="wrap">
+    <h2>Three “nobody yet” items are gone</h2>
+    <p>In the previous report we listed what nobody had done yet. On the 26th at 10:47 the first Beetle queen fell, beaten by a single slime. The same day the Old Oak dropped the first Old Oak club. And on the 29th the alpha’s second book was written, about Travel, and it was read the very next night.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Who fell how many times</h2>
+      <div class="bars" id="bosses"></div>
+      <p class="note" style="margin-top:12px">Bosses defeated over the whole alpha. One boss is one victory, no matter how many slimes hit it. Pink marks those never beaten before. The developer’s test boss is not counted.</p>
+    </div>
+    <div>
+      <h2>Half the victories came in one day</h2>
+      <div class="bars" id="pace"></div>
+      <p class="note" style="margin-top:12px">How many bosses fell during each report. Of the latest 44, 23 fell on December 26.</p>
+      <ul>
+        <li><b>56 slimes from 6 clans</b> hit the defeated bosses in these five days. Over the whole alpha it’s 75 slimes from 14 clans.</li>
+        <li><b>Twelve slimes</b> from two clans brought down the Old Oak together on the 26th. It was the biggest squad of the five days.</li>
+        <li><b>10 bosses</b> were beaten by a single slime, among them three Beetle queens and one Grumpy Boulder.</li>
+        <li><b>20 items</b> dropped: 8 bush hats, 4 pairs of queen’s shoes, 2 clay shells, 2 pairs of boulder boots, plus an Old Oak club, pack leader claws, a baron’s cap and an ore pick.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Not a single quiet night</h2>
+    <p>Clan journal entries for every twelve hours: from 4,482 to 5,155. That averages about 9,800 entries a day, compared with 8,900 in the previous report.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Journal entries per twelve hours, Dec 26 06:00 — Dec 31 06:00, server time. Under each bar are the day and starting hour.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What the slimes were busy with</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">Over five days. A boss reward is counted for every participant, so there are more rewards than bosses.</p>
+    </div>
+    <div>
+      <h2>Most trained skills</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Total practice of all slimes, all time. Mining is growing fastest in the top ten: it was 951, now it’s 1,611.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>What has been stockpiled</h2>
+      <div class="bars" id="bag"></div>
+      <p class="note" style="margin-top:12px">In bags, storages and construction sites together. There is one and a half times more flax and almost 70% more stone. Berries, though, are shrinking: there were 1,687.</p>
+    </div>
+    <div>
+      <h2>What they cooked and crafted</h2>
+      <div class="bars" id="craft"></div>
+      <p class="note" style="margin-top:12px">985 items in five days instead of 767. There is three times more fried meat.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Firsts in the chronicle these days</h2>
+    <div class="firsts" id="firsts"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>The world builds and fights</h2>
+      <ul>
+        <li><b>17 territories</b> belong to six clans, up from 15. There are 6 countries with names and still 3 vassals.</li>
+        <li><b>14 manors</b> are standing, one more is neglected and 9 are under construction.</li>
+        <li><b>15 extraction buildings</b> instead of 12: two quarries and a stubble field have been added.</li>
+        <li><b>5 processing buildings,</b> all new: two smelters, two mints and a smithy.</li>
+        <li><b>25 deaths:</b> 7 from the Thistle Giant, 6 from the Ore Golem, 3 from the Old Oak, 2 each from the Clay Golem and meadow wasps. The other five came from the Pack leader, the Beetle queen, the Giant crab, a field mouse and another clan’s slime.</li>
+        <li><b>One fight</b> between slimes of different clans. The winner took one herb.</li>
+        <li><b>132 poisonings,</b> about 26 a day. 97 of them came from raw berries.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Players and autoplay</h2>
+      <ul>
+        <li><b>Three new players,</b> the first since December 15. Two came through the link for the Gamedev Perm community. Hello, Perm!</li>
+        <li><b>9 slimes in ten minutes.</b> That’s how many the third newcomer raised on the evening of the 30th, and they went straight for the bosses.</li>
+        <li><b>Played in person:</b> 9 people in the last 24 hours and 14 in five days.</li>
+        <li><b>7,238 decree steps,</b> 2.6 times more than last time. 40 slimes from two clans took them: 4,518 steps for “Construction” and 1,568 for “Bosses”.</li>
+        <li><b>84 work shifts:</b> 56 by wardens, 7 each by gamekeepers and miners, 6 by stonecutters, 5 by woodcutters and one each by a reaper, a minter and a founder.</li>
+        <li><b>105 slimes out of 119</b> are in autoplay right now. In five days they came up with 224 inventions, sang 144 songs, found 432 souvenirs and got lost 487 times.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Nobody has done it yet: a chance to be first</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What changed in the game</h2>
+    <p>Some of these changes came from your messages in the group.</p>
+    <div class="cols">
+      <div>
+        <h3>Buildings and roads</h3>
+        <ul>
+          <li><b>Processing buildings:</b> smelter, potter’s workshop, smithy, mint, weaving house, sugar house and eatery. They destroy one resource of their cell for good and pollute the area.</li>
+          <li><b>Farm, pasture and chicken coop.</b> If you abandon them, the herd runs off.</li>
+          <li><b>Paved roads:</b> walking on them is twice as fast, and that goes for everyone. A road asks for one stone a week.</li>
+          <li><b>Castle, citadel and palace</b> for a count, a duke and a king. With them you can buy out unowned land of your title once a day for 100 copper coins.</li>
+          <li><b>The building limit</b> per territory is lifted for now.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Bosses and slimes</h3>
+        <ul>
+          <li><b>Six new bosses:</b> Jam Giant, Grain Colossus, Linen Mummy, Amanita Baron, Reed Lurker and Grumpy Boulder. Each has its own item.</li>
+          <li><b>Items break for good.</b> Anything worn down to zero disappears. Boss items are unbreakable and can be repaired.</li>
+          <li><b>The tenth temperament is the Mushroom rambler.</b> It eats raw mushrooms, sees visions and loses its way because of them.</li>
+          <li><b>No friendly fire:</b> clans of one country don’t attack each other unless they are at war.</li>
+          <li><b>A hired slime</b> sleeps right at its workplace, as if in a hut.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Decrees and conveniences</h3>
+        <ul>
+          <li><b>The “Construction” decree</b> no longer carries one stone at a time or runs between two sites. It fixes neglected buildings first.</li>
+          <li><b>Founders and smiths</b> now take missing raw materials from the clan’s other storages on their own.</li>
+          <li><b>AFK with nothing to do:</b> after 15 idle minutes a slime switches to autoplay, and returns to its scenario when there is work again.</li>
+          <li><b>Renaming:</b> slimes, clans, buildings and countries. The first time is free for a slime, a clan and a building.</li>
+          <li><b>The world chronicle</b> now has pictures, and the slime switcher shows who is doing what.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Found a bug, something unclear or just something funny? Write in the group. We read every message. Happy New Year!</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Five-day numbers cover 06:45 on December 26 to 06:45 on December 31, 2026, across all alpha players, including the developer; the service target slime is not counted. Slime locations, stockpiles, the health of living bosses and activity are a snapshot of December 31, 08:55. Buildings are as of 06:45, without the developer’s test buildings. The list of changes runs from December 25, 17:00 to December 31, 08:00. Past reports: <a href="https://afkslime.com/en/alpha/2026-12-12/">the first night</a>, <a href="https://afkslime.com/en/alpha/2026-12-13/">day two</a>, <a href="https://afkslime.com/en/alpha/2026-12-14/">day three</a>, <a href="https://afkslime.com/en/alpha/2026-12-15/">day four</a>, <a href="https://afkslime.com/en/alpha/2026-12-17/">days five and six</a>, <a href="https://afkslime.com/en/alpha/2026-12-21/">days seven to ten</a>, <a href="https://afkslime.com/en/alpha/2026-12-26/">days eleven to fifteen</a>.</div></footer>
+
+<script>
+{
+const hours = [['26','06',4634],['26','18',4979],['27','06',5155],['27','18',4836],['28','06',4703],['28','18',5146],['29','06',4482],['29','18',5103],['30','06',4830],['30','18',5144]];
+const maxH = Math.max(...hours.map(h => h[2]));
+document.getElementById('hours').innerHTML = hours.map(([d, h, n]) =>
+  `<div title="Dec ${d}, ${h}:00 — ${n} entries"><em>${n.toLocaleString('en')}</em><i style="height:${n / maxH * 80}%"></i><small>Dec ${d}</small><small>${h}:00</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${l}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('en')}</b></div>`).join('');
+};
+bars('bosses', [['Young Thistle',49],['Thistle Giant',31],['Old Oak',18],['Clay Golem',15],['Young pack leader',6],['Beetle queen',5],['Pack leader',5],['Ore Golem',4],['Grumpy Boulder',3],['Amanita Baron',1],['Jamling',1],['Grainlet',1],['Little linen mummy',1],['Oak Stump',1],['Clay Golemling',1]], [5,8,9,10,11,12]);
+bars('pace', [['Until Dec 13',10],['Dec 13–14',6],['Dec 14–15',7],['Dec 15–17',12],['Dec 17–21',26],['Dec 21–26',37],['Dec 26–31',44]], [6]);
+bars('acts', [['Got where it was going',13922],['Wandering',8844],['Decree step',7238],['Gathered something',5625],['Gathered nothing',3106],['Fled a fight',1799],['Slept well',1457],['Hit a stump',1243],['Crafted',985],['Won a fight',470],['Construction step',401],['Boss reward',151],['Got poisoned',132],['Work shift',84],['Died',25]], [4,5,12,14]);
+bars('skills', [['Travel',10635],['Foraging',5913],['Lunge',4283],['Block',3356],['Spit',3156],['Cooking',2835],['Woodcutting',2114],['Mining',1611],['Hunting',1534],['Flee',1457]]);
+bars('bag', [['Wild grain',2427],['Herbs',1988],['Berries',1434],['Flax',1370],['Chitin',657],['Souvenir pebble',588],['Souvenir postcard',573],['Wood',415],['Clay',414],['Stone',397]]);
+bars('craft', [['Flatbread',436],['Baked mushrooms',208],['Berry mix',163],['Fried meat',127],['Stone pick',18],['Club',14],['Hide armor',11],['Stone axe',7],['Chitin booties',1]]);
+
+const firsts = [['Beetle queen defeated','On the 26th at 10:47, single-handedly. By the morning of the 29th five had fallen.'],['First castle','Finished on the evening of the 29th, in place of a count’s manor.'],['Paved roads','The first was laid on the 26th, now there are 21.'],['Smelter, mint, smithy','All three were finished for the first time on the 30th.'],['Buying out land','On the 30th the clan with the castle bought unowned land for 100 copper coins.'],['Amanita Baron and Grumpy Boulder','Both fell for the first time on the 30th. They have already dropped a cap and boots.'],['Soot imp and thieving crow','They came with the smelters and mints. 13 wins over them.']];
+document.getElementById('firsts').innerHTML = firsts.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+
+const zero = [['Victory over the Giant crab','Woke up on the 26th, 271 health left out of 500.'],['Grain Colossus, Linen Mummy, Jam Giant','Twelve adults, and not one has even been hit yet.'],['Toad queen and Reed Lurker','Nobody has woken them up.'],['Your own coin','There are two mints, but nothing has been minted yet.'],['An eatery, a farm or a pasture','Nobody has built one yet.'],['Second trade','Only one has taken place over the alpha.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

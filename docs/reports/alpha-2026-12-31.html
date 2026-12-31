@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Альфа Gloopabot: дни с шестнадцатого по двадцатый</title>
+<meta name="claude:search" content="Отчёт для тестеров альфа-теста игры про слаймов в Telegram за дни с шестнадцатого по двадцатый: победы над Маткой жуков, новые боссы, первый замок, дороги, плавильни, новые игроки и что изменилось в игре. Зелёные цвета, крупные цифры, столбики активности и списки боссов, навыков и ресурсов.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbe9,#0f1a12);--ink:light-dark(#14261a,#e6f5dc);--soft:light-dark(#4d6455,#a9c3ac);--slime:#7ed321;--deep:light-dark(#1f5f2c,#9be84a);--goo:light-dark(#dff3c4,#1a2e1d);--hot:#ff5fa2;--line:light-dark(#c9e3ad,#2b4630)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0 0 14px;font-weight:900}h3{font-size:22px;color:var(--deep)}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,4vw,32px)}
+p{max-width:68ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--slime);color:#10240f;padding:36px 0 40px}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center}
+header p{font-size:19px;color:#1d3a14}
+header svg{width:100%;height:auto;max-height:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.kpi b{display:block;font-size:40px;line-height:1;font-weight:900}
+.kpi span{font-size:15px;color:#24461a}
+.kpi small{display:block;font-size:14px;color:#2f5a22;font-weight:700}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:var(--goo)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px}
+.note{color:var(--soft);font-size:14px}
+.hours{display:flex;align-items:flex-end;gap:6px;height:220px;margin:18px 0 6px}
+.hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hours i{display:block;width:100%;background:var(--deep);border-radius:10px 10px 4px 4px}
+.hours small{font-size:13px;color:var(--soft);margin-top:4px}
+.hours em{font-style:normal;font-size:13px;font-weight:700}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--deep)}
+.bar b{text-align:right}
+.bar.hot i{background:var(--hot)}
+ul{padding-left:20px;margin:0}li{margin:6px 0;max-width:68ch}
+.zero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.zero div{border:2px dashed var(--deep);border-radius:18px;padding:16px}
+.zero b{display:block;font-size:20px}
+.firsts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.firsts div{background:var(--bg);border:2px solid var(--deep);border-radius:18px;padding:16px}
+.firsts b{display:block;font-size:20px;color:var(--deep)}
+section.web{background:var(--deep);color:light-dark(#f4fbe9,#0f1a12)}.web p{font-size:18px}.web a.btn{display:inline-block;margin-top:6px;padding:12px 22px;border-radius:14px;background:var(--slime);color:#10240f;font-weight:900;font-size:20px;text-decoration:none}.web a.btn:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+footer{padding:30px 0 50px;color:var(--soft);font-size:15px}
+footer a{color:var(--deep)}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}header svg{max-height:180px}.hours small{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Дни с шестнадцатого по двадцатый: Матка жуков пала пять раз</h1>
+      <p>С утра 26 декабря до утра 31-го слаймы одолели 44 боссов, из них пять Маток жуков. В мире вырос первый замок, легли первые мощёные дороги, и впервые с 15 декабря пришли новые игроки.</p>
+      <div class="kpis">
+        <div class="kpi"><b>142</b><span>поверженных боссов</span><small>+44 за пять дней</small></div>
+        <div class="kpi"><b>40</b><span>игроков</span><small>+3 за пять дней</small></div>
+        <div class="kpi"><b>119</b><span>слаймов</span><small>+19 за пять дней</small></div>
+        <div class="kpi"><b>168 048</b><span>записей в журналах</span><small>+48 975 за пять дней</small></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 320 240" role="img" aria-label="Слайм в черевичках стоит на дороге перед замком с розовым флагом">
+      <circle cx="42" cy="42" r="20" fill="#f6ffde"/>
+      <ellipse cx="160" cy="216" rx="150" ry="18" fill="#5fae16"/>
+      <path d="M176 206 V104 h18 v14 h16 v-14 h18 v14 h16 v-14 h18 v14 h16 v-14 h18 V206 Z" fill="#b9b3ab" stroke="#10240f" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M216 206 v-34 a20 20 0 0 1 40 0 v34 Z" fill="#6b4a2a" stroke="#10240f" stroke-width="4"/>
+      <path d="M194 142 h16 M262 146 h18 M192 178 h12 M270 184 h14" stroke="#7d776f" stroke-width="4" stroke-linecap="round"/>
+      <path d="M236 112 V34" stroke="#6b4a2a" stroke-width="6" stroke-linecap="round"/>
+      <path d="M238 36 L286 50 L238 66 Z" fill="#ff5fa2" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M20 222 Q120 206 218 208 L254 208 Q190 224 120 234 Z" fill="#cfc9c0" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M44 202 C36 154 62 114 104 114 C146 114 172 154 164 202 Z" fill="#c9f59a" stroke="#10240f" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="88" cy="154" r="6" fill="#10240f"/><circle cx="124" cy="154" r="6" fill="#10240f"/>
+      <path d="M93 172 q13 11 26 0" stroke="#10240f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M52 200 h38 v14 h-46 q-4 -10 8 -14 Z M120 200 h38 q12 4 8 14 h-46 Z" fill="#7a4bb0" stroke="#10240f" stroke-width="4" stroke-linejoin="round"/>
+    </svg>
+  </div>
+</header>
+
+<section class="web">
+  <div class="wrap">
+    <h2>Трёх «ещё никто» больше нет</h2>
+    <p>В прошлом отчёте мы перечислили, чего ещё никто не сделал. 26-го в 10:47 пала первая Матка жуков, и одолел её один слайм. В тот же день Старый Дуб выронил первую Дубину древня. А 29-го написали вторую книгу альфы, о Странствии, и на следующую ночь её уже прочли.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Кто сколько раз пал</h2>
+      <div class="bars" id="bosses"></div>
+      <p class="note" style="margin-top:12px">Поверженные боссы за всю альфу. Один босс — одна победа, сколько бы слаймов его ни били. Розовым — те, кого раньше не побеждали. Проверочный босс разработчика не считается.</p>
+    </div>
+    <div>
+      <h2>Половина побед — за один день</h2>
+      <div class="bars" id="pace"></div>
+      <p class="note" style="margin-top:12px">Сколько боссов пало за время каждого отчёта. Из 44 последних 23 пали 26 декабря.</p>
+      <ul>
+        <li><b>56 слаймов из 6 родов</b> били поверженных боссов в эти пять дней. За всю альфу — 75 слаймов из 14 родов.</li>
+        <li><b>Двенадцать слаймов</b> из двух родов вместе свалили Старого Дуба 26-го. Это самый большой отряд за пять дней.</li>
+        <li><b>10 боссов</b> слаймы одолели в одиночку, среди них три Матки жуков и один Валун-ворчун.</li>
+        <li><b>20 вещей</b> выпало: 8 шапок куста, 4 пары черевичек матки, по 2 глиняных панциря и пары валуновых сапог, а ещё дубина древня, когти вожака, шляпка барона и рудная кирка.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Ни одной тихой ночи</h2>
+    <p>Записи в журналах родов за каждые двенадцать часов: от 4 482 до 5 155. В среднем за сутки выходит около 9 800 записей, в прошлом отчёте было 8 900.</p>
+    <div class="hours" id="hours"></div>
+    <p class="note">Записей в журнале за двенадцать часов, 26.12 06:00 — 31.12 06:00 по времени сервера. Под столбиком — день и час начала.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Чем были заняты слаймы</h2>
+      <div class="bars" id="acts"></div>
+      <p class="note" style="margin-top:12px">За пять дней. Награда за босса считается каждому участнику, поэтому наград больше, чем боссов.</p>
+    </div>
+    <div>
+      <h2>Самые прокачанные навыки</h2>
+      <div class="bars" id="skills"></div>
+      <p class="note" style="margin-top:12px">Суммарная практика всех слаймов за всё время. Быстрее всех в десятке растёт Горное дело: было 951, стало 1 611.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Что накоплено</h2>
+      <div class="bars" id="bag"></div>
+      <p class="note" style="margin-top:12px">В сумках, на складах и стройках вместе. Льна стало в полтора раза больше, камня — почти на 70 %. А вот ягоды убывают: было 1 687.</p>
+    </div>
+    <div>
+      <h2>Что приготовили и смастерили</h2>
+      <div class="bars" id="craft"></div>
+      <p class="note" style="margin-top:12px">985 изделий за пять дней вместо 767. Жареного мяса стало втрое больше.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Первые в летописи за эти дни</h2>
+    <div class="firsts" id="firsts"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap cols">
+    <div>
+      <h2>Мир строится и воюет</h2>
+      <ul>
+        <li><b>17 территорий</b> у шести родов, было 15. Стран с названием 6, вассалов по-прежнему 3.</li>
+        <li><b>14 усадеб</b> стоят, ещё одна в запустении, 9 строятся.</li>
+        <li><b>15 добывающих построек</b> вместо 12: прибавились две каменоломни и жнивьё.</li>
+        <li><b>5 перерабатывающих,</b> все новые: две плавильни, два монетных двора и кузница.</li>
+        <li><b>25 смертей:</b> 7 от Чертополоха-великана, 6 от Рудного голема, 3 от Старого Дуба, по 2 от Глиняного голема и луговых ос. Остальные пять — от Вожака стаи, Матки жуков, Краба-великана, полевой мыши и чужого слайма.</li>
+        <li><b>Одна драка</b> между слаймами разных родов. Победитель забрал одну траву.</li>
+        <li><b>132 отравления,</b> около 26 в день. Из них 97 — от сырых ягод.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Игроки и самоиграйка</h2>
+      <ul>
+        <li><b>Трое новых игроков,</b> первые с 15 декабря. Двое пришли по ссылке для «Геймдев Перми» — привет, Пермь!</li>
+        <li><b>9 слаймов за десять минут.</b> Столько завёл третий новичок вечером 30-го, и они тут же пошли на боссов.</li>
+        <li><b>Играли сами</b> 9 человек за последние сутки и 14 за пять дней.</li>
+        <li><b>7 238 шагов по указам,</b> в 2,6 раза больше прошлого. Ходили по ним 40 слаймов из двух родов: 4 518 шагов — «Стройка», 1 568 — «Боссы».</li>
+        <li><b>84 смены на работе:</b> 56 у смотрителей, по 7 у егерей и рудокопов, 6 у каменотёсов, 5 у лесорубов и по одной у жнеца, чеканщика и плавильщика.</li>
+        <li><b>105 слаймов из 119</b> сейчас в самоиграйке. За пять дней они придумали 224 выдумки, спели 144 песни, нашли 432 сувенира и заблудились 487 раз.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Ещё никто не сделал — можно стать первым</h2>
+    <div class="zero" id="zero"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Что поменялось в игре</h2>
+    <p>Часть этих правок — по вашим сообщениям в группе.</p>
+    <div class="cols">
+      <div>
+        <h3>Постройки и дороги</h3>
+        <ul>
+          <li><b>Перерабатывающие постройки:</b> плавильня, гончарная, кузница, монетный двор, ткацкая, сахароварня и трактир. Они губят один ресурс своей клетки навсегда и загрязняют округу.</li>
+          <li><b>Ферма, пастбище и курятник.</b> Если их забросить, стадо разбежится.</li>
+          <li><b>Мощёные дороги:</b> по ним идут вдвое быстрее, причём все. В неделю дорога просит один камень.</li>
+          <li><b>Замок, цитадель и дворец</b> для графа, герцога и короля. С ними можно раз в день выкупить ничью землю своего титула за 100 медных.</li>
+          <li><b>Предел построек</b> на территории пока снят.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Боссы и слаймы</h3>
+        <ul>
+          <li><b>Шесть новых боссов:</b> Варенье-великан, Колосс, Льняная мумия, Мухомор-барон, Камышовый водяной и Валун-ворчун. У каждого своя вещь.</li>
+          <li><b>Вещи ломаются насовсем.</b> Сломанное в ноль исчезает. Вещи с боссов неразрушимы, их можно чинить.</li>
+          <li><b>Десятый характер — Грибной плутала.</b> Ест сырые грибы, видит видения и от них сбивается с пути.</li>
+          <li><b>Своих не бьём:</b> роды одной страны не нападают друг на друга, если между ними нет войны.</li>
+          <li><b>Нанятый слайм</b> спит прямо у места работы, как в шалаше.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Указы и удобства</h3>
+        <ul>
+          <li><b>Указ «Стройка»</b> больше не носит по одному камню и не бегает между двумя стройками. Сначала он чинит то, что запустело.</li>
+          <li><b>Плавильщик и кузнец</b> сами берут недостающее сырьё с других складов рода.</li>
+          <li><b>АФК без дела:</b> если 15 минут заняться нечем, слайм переходит на самоиграйку и вернётся к сценарию, когда дело найдётся.</li>
+          <li><b>Переименования:</b> слайм, род, постройка и страна. Для слайма, рода и постройки первый раз бесплатно.</li>
+          <li><b>Летопись мира</b> теперь с картинками, а в переключателе слаймов видно, кто чем занят.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:14px">Нашли баг, что-то непонятно или просто смешно — пишите в группу. Каждый отзыв читаем. С наступающим!</p>
+  </div>
+</section>
+
+<footer><div class="wrap">Цифры за пять дней — с 06:45 26 декабря до 06:45 31 декабря 2026, по всем игрокам альфы, включая разработчика; служебный слайм-мишень не считается. Где слаймы, что накоплено, здоровье живых боссов и активность — срез на 31 декабря, 08:55. Постройки — на 06:45, без проверочных построек разработчика. Список изменений — с 25 декабря, 17:00, по 31 декабря, 08:00. Прошлые отчёты: <a href="https://afkslime.com/alpha/2026-12-12/">первая ночь</a>, <a href="https://afkslime.com/alpha/2026-12-13/">второй день</a>, <a href="https://afkslime.com/alpha/2026-12-14/">третий день</a>, <a href="https://afkslime.com/alpha/2026-12-15/">четвёртый день</a>, <a href="https://afkslime.com/alpha/2026-12-17/">пятый и шестой день</a>, <a href="https://afkslime.com/alpha/2026-12-21/">дни с седьмого по десятый</a>, <a href="https://afkslime.com/alpha/2026-12-26/">дни с одиннадцатого по пятнадцатый</a>.</div></footer>
+
+<script>
+{
+const hours = [['26','06',4634],['26','18',4979],['27','06',5155],['27','18',4836],['28','06',4703],['28','18',5146],['29','06',4482],['29','18',5103],['30','06',4830],['30','18',5144]];
+const maxH = Math.max(...hours.map(h => h[2]));
+document.getElementById('hours').innerHTML = hours.map(([d, h, n]) =>
+  `<div title="${d}.12 ${h}:00 — ${n} записей"><em>${n.toLocaleString('ru')}</em><i style="height:${n / maxH * 80}%"></i><small>${d}.12</small><small>${h}:00</small></div>`).join('');
+
+const bars = (id, rows, hotIdx = []) => {
+  const m = Math.max(...rows.map(r => r[1]));
+  document.getElementById(id).innerHTML = rows.map(([l, v], i) =>
+    `<div class="bar${hotIdx.includes(i) ? ' hot' : ''}"><span>${l}</span><i style="width:${v / m * 100}%"></i><b>${v.toLocaleString('ru')}</b></div>`).join('');
+};
+bars('bosses', [['Молодой чертополох',49],['Чертополох-великан',31],['Старый Дуб',18],['Глиняный голем',15],['Молодой вожак',6],['Матка жуков',5],['Вожак стаи',5],['Рудный голем',4],['Валун-ворчун',3],['Мухомор-барон',1],['Вареньице',1],['Колосок',1],['Льняная мумийка',1],['Дубовый пень',1],['Глиняный големчик',1]], [5,8,9,10,11,12]);
+bars('pace', [['До 13.12',10],['13–14.12',6],['14–15.12',7],['15–17.12',12],['17–21.12',26],['21–26.12',37],['26–31.12',44]], [6]);
+bars('acts', [['Дошёл куда шёл',13922],['Блуждания',8844],['Шаг по указу',7238],['Удачный сбор',5625],['Пустой сбор',3106],['Сбежал из боя',1799],['Выспался',1457],['Бил пень',1243],['Смастерил',985],['Победа в бою',470],['Шаг стройки',401],['Награда за босса',151],['Отравился',132],['Смена на работе',84],['Погиб',25]], [4,5,12,14]);
+bars('skills', [['Странствие',10635],['Собирательство',5913],['Натиск',4283],['Блок',3356],['Плевок',3156],['Кулинария',2835],['Лесозаготовка',2114],['Горное дело',1611],['Охота',1534],['Бегство',1457]]);
+bars('bag', [['Дикие злаки',2427],['Травы',1988],['Ягоды',1434],['Лён',1370],['Хитин',657],['Камушек-сувенир',588],['Открытка-сувенир',573],['Древесина',415],['Глина',414],['Камень',397]]);
+bars('craft', [['Лепёшка',436],['Печёные грибы',208],['Ягодный сбор',163],['Жареное мясо',127],['Каменная кирка',18],['Дубина',14],['Кожаный доспех',11],['Каменный топор',7],['Хитиновые черевички',1]]);
+
+const firsts = [['Матка жуков повержена','26-го в 10:47, в одиночку. К утру 29-го их пало уже пять.'],['Первый замок','Достроен 29-го вечером на месте усадьбы графа.'],['Мощёные дороги','Первую проложили 26-го, сейчас их 21.'],['Плавильня, монетный двор, кузница','Все три впервые достроены 30-го.'],['Выкуп земли','30-го род с замком выкупил ничью землю за 100 медных.'],['Мухомор-барон и Валун-ворчун','Оба впервые пали 30-го. Из них уже выпали шляпка и сапоги.'],['Копотник и ворона-воровка','Вылезли из-за плавилен и монетных дворов. Побед над ними 13.']];
+document.getElementById('firsts').innerHTML = firsts.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+
+const zero = [['Победа над Крабом-великаном','Проснулся 26-го, осталось 271 здоровья из 500.'],['Колосс, Льняная мумия, Варенье-великан','Взрослых двенадцать, и ни одного ещё даже не ударили.'],['Царица жаб и Камышовый водяной','Их никто не разбудил.'],['Своя монета','Монетных дворов два, но отчеканить пока ничего не вышло.'],['Трактир, ферма или пастбище','Никто ещё не построил.'],['Второй обмен','За альфу состоялся только один.']];
+document.getElementById('zero').innerHTML = zero.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+}
+</script>
+</body>
+</html>

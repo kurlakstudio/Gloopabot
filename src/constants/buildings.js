@@ -47,8 +47,8 @@ const BUILDINGS = Object.freeze({
                 pollution: { monster: 'mudling', radius: 1, share: 0.25 } },
   // Кузница (GDD §3.9.9, 2026-12-26; раньше — мастерская с бонусом ремеслу): делает то, что выбрал хозяин.
   smithy:     { cost: { stone: 40, wood: 20, copper_ore: 10 }, builder: 0, upkeep: { wood: 5 }, durability: 300, ownerOnly: true,
-                storage: { slots: 4, only: ['wood', 'copper_ingot', 'copper_pick', 'copper_axe'] },
-                process: { recipes: ['copper_pick', 'copper_axe'] },
+                storage: { slots: 7, only: ['wood', 'copper_ingot', 'hide', 'copper_pick', 'copper_axe', 'copper_sword', 'copper_hide_armor'] },
+                process: { recipes: ['copper_pick', 'copper_axe', 'copper_sword', 'copper_hide_armor'] }, // меч и доспех — без знания (решение владельца 2026-12-31)
                 pollution: { monster: 'soot_imp', radius: 1, share: 0.25 } },
   // Ткацкая (GDD §3.9.9, решение владельца 2026-12-26; раньше — мастерская с заказами): полотно или рубаха, что выбрал
   // хозяин. Станок остался: руками ткут по-прежнему только здесь (station).
