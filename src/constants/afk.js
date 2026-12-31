@@ -25,7 +25,7 @@ const BED = Object.freeze({
 
 // Почему дело не началось — словами (afk.why_<код>); прочие коды — afk.why_other.
 const FAIL_REASONS = Object.freeze([
-  'busy', 'exhausted', 'not_here', 'inventory_full', 'no_inputs', 'depleted', 'out_of_season', 'land_closed', 'toll_unpaid',
+  'busy', 'exhausted', 'not_here', 'inventory_full', 'no_inputs', 'depleted', 'claimed', 'out_of_season', 'land_closed', 'toll_unpaid',
   'builder_skill', 'nothing_to_build', 'not_site', 'need_station', 'need_knowledge', 'no_path', 'no_job', 'shift_not_here',
   'shift_no_inspiration', 'defenders', 'no_war', 'no_manor', 'no_target', 'no_room', 'no_storage', 'no_market', 'no_coins',
   'no_board', 'limit', 'no_monsters', 'refused'

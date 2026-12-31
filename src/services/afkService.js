@@ -351,14 +351,14 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     });
   }
 
-  /** Ресурсы клетки, которых сейчас не добыть: не сезон или запас истощён (слой 6). */
+  /** Ресурсы клетки, которых сейчас не добыть: не сезон, запас истощён (слой 6) или последнее уже добывает род (GDD §3.6.1). */
   async function blockedResources(cell, now, slime) {
     const out = {};
     // Чужая закрытая земля или нечем платить пошлину — добывать нельзя ничего (слой 7).
     const access = await landService.gatherAccess(database, cell, slime);
     for (const resource of gathering.gatherablesAt(cell.terrain, { town: cell.is_town, spoiled: cell.spoiled })) {
       if (access.blocker) { out[resource] = access.blocker; continue; }
-      const reason = await worldService.gatherBlocker(database, cell, resource, now);
+      const reason = await worldService.gatherBlocker(database, cell, resource, now, { slime });
       if (reason) out[resource] = reason;
     }
     // Дичь выбита — охоты нет до победы над вожаком (иначе АФК искал бы по кругу впустую).
@@ -935,7 +935,7 @@ function createAfkService({ database, clock, movement, activity, combat, random 
     const reserve = new Map(); // территория → сезон и запас грибов
     for (const c of goals.sort((a, b) => a.d - b.d)) {
       if (!gathering.gatherablesAt(c.terrain, { town: c.is_town, spoiled: c.spoiled }).includes(m.resource)) continue;
-      if (!reserve.has(c.territory_id)) reserve.set(c.territory_id, await worldService.gatherBlocker(database, c, m.resource, now));
+      if (!reserve.has(c.territory_id)) reserve.set(c.territory_id, await worldService.gatherBlocker(database, c, m.resource, now, { slime }));
       if (reserve.get(c.territory_id) || await blockerOf(c)) continue;
       if (pathTo(c)) return { mushroomTarget: { q: c.q, r: c.r } };
     }

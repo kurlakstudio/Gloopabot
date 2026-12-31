@@ -83,6 +83,21 @@ async function listReserves(db, territoryId) {
   return rows;
 }
 
+/**
+ * Сколько слаймов рода houseId сейчас добывают resource на территории (кроме exceptSlimeId):
+ * «последнее не делят» (GDD §3.6.1).
+ */
+async function countHouseGatherers(db, { territoryId, resource, houseId, exceptSlimeId = null }) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS n FROM slimes s JOIN cells c ON c.q = s.q AND c.r = s.r
+      WHERE c.territory_id = $1 AND s.house_id = $3 AND s.state <> 'dead'
+        AND s.activity->>'type' = 'gather' AND s.activity->>'resource' = $2
+        AND ($4::bigint IS NULL OR s.id <> $4::bigint)`,
+    [territoryId, resource, houseId, exceptSlimeId]
+  );
+  return rows[0].n;
+}
+
 async function setReserve(db, territoryId, resource, amount, { depletedAt = null } = {}) {
   await db.query(
     'UPDATE territory_reserves SET amount = $3, depleted_at = $4 WHERE territory_id = $1 AND resource = $2',
@@ -159,5 +174,5 @@ async function takeKills(db, territoryId) {
 
 module.exports = {
   countKill, takeKills,
-  terrainCounts, boosted, lockReserve, spoilCell, listReserves, setReserve, spawnBoss, listAliveBosses, listAllAliveBosses, getBoss, hitBoss, markDefeated, listDamage
+  terrainCounts, boosted, lockReserve, spoilCell, listReserves, countHouseGatherers, setReserve, spawnBoss, listAliveBosses, listAllAliveBosses, getBoss, hitBoss, markDefeated, listDamage
 };

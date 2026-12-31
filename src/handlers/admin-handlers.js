@@ -42,6 +42,7 @@ const adminAlly = require('../services/adminAllyService');
 const realm = require('../repositories/realm');
 const tutorialService = require('../services/tutorialService');
 const coords = require('../sim/coords');
+const adminLastShare = require('../services/adminLastShareService');
 const { TEMPERAMENT_KEYS } = require('../constants/autoplay');
 const { FATIGUE } = require('../constants/needs');
 const needs = require('../sim/needs');
@@ -613,6 +614,45 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     logAdminAction(ctx, 'shift', { slimeId, buildingId: r.buildingId, already: Boolean(r.already), inspired: r.inspired });
     await ctx.reply(ctx.t(r.already ? 'admin.shift_already' : 'admin.shift_done', {
       kind: ctx.t(`building.${r.kind}`), ...coords.params(r)
+    }));
+  }));
+
+  // /admin_last_share <ресурс> — «последнее не делят» (GDD §3.6.1, 2026-12-31): на клетке выбранного
+  // слайма второй слайм рода добывает ресурс, запас ресурса на территории — 1. Дальше выбранному
+  // включить АФК со сценарием добычи этого ресурса. Повтор — «уже».
+  bot.command('admin_last_share', adminOnly(async (ctx) => {
+    const resource = adminLastShare.parseResource(ctx.match);
+    if (!resource) {
+      await ctx.reply(ctx.t('admin.last_share_usage', { list: adminLastShare.resourceKeys().join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    const r = await database.transaction((db) => adminLastShare.prepare(db, slimeId, resource, new Date()));
+    let minutes = null;
+    if (r.ok && r.startMate) {
+      const { systemClock } = require('../sim/clock');
+      const { createActivityService } = require('../services/activityService');
+      try {
+        minutes = Math.round((await (activity || createActivityService({ database, clock: systemClock })).startGather(r.mateId, resource)).minutes);
+      } catch (err) {
+        if (!err.code) throw err;
+        logAdminAction(ctx, 'last_share', { slimeId, resource, mateId: r.mateId, reason: err.code });
+        await ctx.reply(ctx.t('admin.last_share_mate_failed', { name: r.mateName, reason: err.code }));
+        return;
+      }
+    }
+    logAdminAction(ctx, 'last_share', { slimeId, resource, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.last_share_${r.reason}`, { resource: ctx.t(`item.${resource}`) }));
+      return;
+    }
+    await ctx.reply(ctx.t(r.already ? 'admin.last_share_already' : 'admin.last_share_done', {
+      name: r.mateName, resource: ctx.t(`item.${resource}`), minutes: minutes ?? '—', ...coords.params(r)
     }));
   }));
 

@@ -227,8 +227,9 @@ const storageFor = (w, resource, from) => w.storages.filter((st) => accepts(st, 
 const near = (from) => (a, b) => hex.distance(a, from) - hex.distance(b, from);
 
 /**
- * Ближайшая клетка земли страны, где сейчас можно добыть resource (сезон, запас), — с любого
- * расстояния. @returns {{ cell }|{ reason: 'no_place' }}
+ * Ближайшая клетка земли страны, где сейчас можно добыть resource (сезон, запас; последнее,
+ * что уже добывает род слайма from, не в счёт — GDD §3.6.1), — с любого расстояния.
+ * @returns {{ cell }|{ reason: 'no_place' }}
  */
 async function gatherCell(db, cells, resource, from, now) {
   const g = GATHERABLES[resource];
@@ -239,7 +240,7 @@ async function gatherCell(db, cells, resource, from, now) {
   const nearest = list.filter((c) => !seen.has(c.territory_id) && seen.add(c.territory_id));
   for (const c of nearest.slice(0, DECREES.candidateCells)) {
     const info = await world.getCellInfo(db, c.q, c.r);
-    if (!(await worldService.gatherBlocker(db, info, resource, now))) return { cell: c };
+    if (!(await worldService.gatherBlocker(db, info, resource, now, { slime: from }))) return { cell: c };
   }
   return { reason: 'no_place' };
 }

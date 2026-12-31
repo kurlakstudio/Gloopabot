@@ -240,6 +240,28 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect((await planOf(me, { counts: { wood: 5 } })).scenario.id).not.toContain(':tool:');
   });
 
+  test('последнее не делят (GDD §3.6.1): дерева на своей земле 1, его рубит слайм рода — указ не шлёт туда второго', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const { me, st } = await woodland(5);
+    await stock(st, 'stone', 200); await stock(st, 'clay', 200); // меньше всего — дерева
+    const tid = Number(me.territory.id);
+    const territoryOf = async (at) => Number((await database.query('SELECT territory_id FROM cells WHERE q = $1 AND r = $2', [at.q, at.r])).rows[0].territory_id);
+    await reserves.lockReserve(database, tid, 'wood');
+    await reserves.setReserve(database, tid, 'wood', 1);
+    let p = await planOf(me);
+    expect(p.scenario.id).toContain('decree:materials:wood');
+    expect(await territoryOf(p.targets[`${p.scenario.id}:0`])).toBe(tid); // никто не рубит — последнее можно
+    const mate = await players.createSlime(database, { houseId: me.house_id, name: 'Лесоруб', q: me.territory.clay.q, r: me.territory.clay.r });
+    await database.query(`UPDATE slimes SET activity = '{"type":"gather","resource":"wood","minutes":5}' WHERE id = $1`, [mate.id]);
+    p = await planOf(me);
+    if (p.scenario?.id.includes(':wood')) expect(await territoryOf(p.targets[`${p.scenario.id}:0`])).not.toBe(tid);
+    // Дерева 2 — хватит на двоих.
+    await reserves.setReserve(database, tid, 'wood', 2);
+    p = await planOf(me);
+    expect(await territoryOf(p.targets[`${p.scenario.id}:0`])).toBe(tid);
+    await database.query('DELETE FROM slimes WHERE id = $1', [mate.id]);
+  });
+
   test('A8: в АФК по указу слайм сам делает топор, надевает и рубит', async () => {
     const { me, st } = await woodland(1);
     await stock(st, 'stone', 2); await stock(st, 'wood', 2); await stock(st, 'berries', 60); await stock(st, 'clay', 200);

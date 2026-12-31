@@ -298,4 +298,60 @@ describeDb('слой 6a: мир дышит (PostgreSQL)', () => {
     expect(regions.map((r) => r.key)).toEqual(['foothills', 'forest_bank', 'mid', 'steppe_bank', 'delta']);
     world.resetTerrainCache();
   });
+  test('последнее не делят (GDD §3.6.1): осталось не больше, чем добывает род, — АФК не начинает, вручную и чужой род — можно', async () => {
+    const cell = (await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'meadow' AND t.is_starter_zone AND c.territory_id <> $1 ORDER BY abs(c.q) + abs(c.r) LIMIT 1`, [territoryId])).rows[0];
+    const a = await slimeAt(cell);
+    const b = await players.createSlime(database, { houseId: a.house_id, name: 'Второй', q: cell.q, r: cell.r });
+    const stranger = await slimeAt(cell);
+    await reserves.lockReserve(database, cell.territory_id, 'berries');
+    await reserves.setReserve(database, cell.territory_id, 'berries', 1);
+    await activity.startGather(a.id, 'berries'); // первый рода — вручную, берёт последнее
+    const info = await world.getCellInfo(database, cell.q, cell.r);
+    const bRow = await players.getSlime(database, b.id);
+    expect(await worldService.gatherBlocker(database, info, 'berries', clock.now(), { slime: bRow })).toBe('claimed');
+    expect(await worldService.gatherBlocker(database, info, 'berries', clock.now(), { slime: await players.getSlime(database, a.id) })).toBeNull(); // себя не считает
+    expect(await worldService.gatherBlocker(database, info, 'berries', clock.now())).toBeNull(); // без слайма — по-старому
+    await database.query('UPDATE slimes SET afk = true WHERE id IN ($1, $2)', [b.id, stranger.id]);
+    await expect(activity.startGather(b.id, 'berries')).rejects.toMatchObject({ code: 'claimed' });
+    await activity.startGather(stranger.id, 'berries'); // чужой род не в счёт
+    // Двоих хватает на двоих: запас 2, добывает один — второму можно.
+    await reserves.setReserve(database, cell.territory_id, 'berries', 2);
+    await database.query("UPDATE slimes SET activity = NULL WHERE id = $1", [stranger.id]);
+    expect(await worldService.gatherBlocker(database, info, 'berries', clock.now(), { slime: bRow })).toBeNull();
+    // Вручную (не АФК) — можно и последнее.
+    await reserves.setReserve(database, cell.territory_id, 'berries', 1);
+    await database.query('UPDATE slimes SET afk = false WHERE id = $1', [b.id]);
+    await activity.startGather(b.id, 'berries');
+    expect((await players.getSlime(database, b.id)).activity).toMatchObject({ type: 'gather', resource: 'berries' });
+  });
+  test('/admin_last_share: второй слайм рода добывает на клетке выбранного, запас 1 — АФК выбранного не берётся; повтор — «уже»; синтаксис; не админу — тишина', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const field = (await database.query(`SELECT c.q, c.r, c.territory_id FROM cells c JOIN territories t ON t.id = c.territory_id
+      WHERE c.terrain = 'field' AND t.is_starter_zone ORDER BY abs(c.q) + abs(c.r) LIMIT 1`)).rows[0];
+    const me = await slimeAt(field);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(nextUser);
+    const abot = createFakeBot();
+    registerAdminHandlers(abot, { database, activity });
+    const admin = createCtx(nextUser);
+    const send = async (arg) => { admin.match = arg; await abot.sendCommand(admin, 'admin_last_share'); return admin.out.replies.at(-1)?.text; };
+    try {
+      expect(await send('x')).toContain('Синтаксис: /admin_last_share');
+      expect(await send('wild_grain')).toContain('/admin_slimes 2');
+      const mate = await players.createSlime(database, { houseId: me.house_id, name: 'Напарник', q: 0, r: 0 });
+      expect(await send('wild_grain')).toMatch(/^🤝 «Напарник» на клетке \(.+\) добывает «🌾 Дикие злаки» \(≈\d+ мин\), запас на территории — 1/);
+      expect(await players.getSlime(database, mate.id)).toMatchObject({ q: field.q, r: field.r, activity: { type: 'gather', resource: 'wild_grain' } });
+      expect((await reserves.listReserves(database, field.territory_id)).find((x) => x.resource === 'wild_grain').amount).toBe(1);
+      expect(await send('wild_grain')).toMatch(/^🤝 Уже:/);
+      await database.query('UPDATE slimes SET afk = true WHERE id = $1', [me.id]);
+      await expect(activity.startGather(me.id, 'wild_grain')).rejects.toMatchObject({ code: 'claimed' });
+      const stranger = createCtx(nextUser + 1000);
+      stranger.match = 'wild_grain';
+      await abot.sendCommand(stranger, 'admin_last_share');
+      expect(stranger.out.replies).toHaveLength(0);
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
+  });
 });

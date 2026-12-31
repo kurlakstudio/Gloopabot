@@ -288,6 +288,36 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     await database.query('DELETE FROM buildings WHERE id IN ($1, $2)', [a.id, b.id]);
   });
 
+  test('последнее не делят (GDD §3.6.1): остался 1, его добывает слайм рода — АФК не берётся, заметка claimed; освободилось — берётся', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const slime = await slimeAt(meadow, ['foraging']);
+    await database.query('UPDATE slimes SET food_slots = $2, fatigue = 0 WHERE id = $1', [slime.id,
+      JSON.stringify(['fried_fish', 'flatbread', 'fried_meat'].map((food) => ({ food, quality: 3, eaten_at: clock.now().toISOString() })))]);
+    const cell = await world.getCellInfo(database, meadow.q, meadow.r);
+    const other = await players.createSlime(database, { houseId: slime.house_id, name: 'Второй', q: meadow.q, r: meadow.r });
+    await database.query(`UPDATE slimes SET activity = '{"type":"gather","resource":"berries","minutes":5}' WHERE id = $1`, [other.id]);
+    await reserves.lockReserve(database, cell.territory_id, 'berries');
+    await database.query("UPDATE territory_reserves SET amount = 1, depleted_at = NULL WHERE territory_id = $1 AND resource = 'berries'", [cell.territory_id]);
+    const id = await afk.addPreset(slime.id, 'forage_eat', 'Ягоды');
+    await afk.toggleScenario(slime.id, id);
+    await database.query('DELETE FROM outbox');
+    await afk.setAfk(slime.id, true);
+    await run(5);
+    expect((await players.getSlime(database, slime.id)).activity?.type).not.toBe('gather');
+    const { rows } = await database.query("SELECT o.payload->>'key' AS key FROM outbox o JOIN houses h ON h.user_id = o.chat_id WHERE h.id = $1", [slime.house_id]);
+    expect(rows.map((r) => r.key)).toContain('afk.fail_claimed');
+    // Второй закончил — последнее снова ничьё, сценарий берётся за ягоды.
+    await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [other.id]);
+    let act = null;
+    for (let i = 0; i < 60 && act?.type !== 'gather'; i++) {
+      await run(2);
+      act = (await players.getSlime(database, slime.id)).activity;
+    }
+    expect(act).toMatchObject({ type: 'gather', resource: 'berries' });
+    await afk.setAfk(slime.id, false);
+    await database.query("DELETE FROM territory_reserves WHERE territory_id = $1 AND resource = 'berries'", [cell.territory_id]);
+  });
+
   describe('простой в АФК (GDD §3.5.7, решение владельца 2026-12-26)', () => {
     const get = (id) => players.getSlime(database, id);
 
@@ -306,7 +336,7 @@ describeDb('слой 3: АФК (PostgreSQL)', () => {
     beforeEach(() => {
       blocked = true;
       const real = worldService.gatherBlocker;
-      jest.spyOn(worldService, 'gatherBlocker').mockImplementation((db, cell, res, now) => (blocked ? 'depleted' : real(db, cell, res, now)));
+      jest.spyOn(worldService, 'gatherBlocker').mockImplementation((db, cell, res, now, opts) => (blocked ? 'depleted' : real(db, cell, res, now, opts)));
     });
     afterEach(() => jest.restoreAllMocks());
 

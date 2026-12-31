@@ -25,11 +25,22 @@ function territoryNames(cell) {
  * Можно ли добывать ресурс здесь и сейчас. @returns {string|null} причина отказа:
  * out_of_season — не сезон; depleted — запас территории истощён.
  */
-async function gatherBlocker(db, cell, resource, now) {
+/**
+ * Почему ресурс на клетке сейчас не добыть: не сезон, запас истощён; slime (АФК, самоиграйка,
+ * указ) — ещё и claimed: осталось не больше, чем уже добывают слаймы его рода («последнее не
+ * делят», GDD §3.6.1). @returns {'out_of_season'|'depleted'|'claimed'|null}
+ */
+async function gatherBlocker(db, cell, resource, now, { slime = null } = {}) {
   if (!worldSim.effectsAt(now).inSeason(resource)) return 'out_of_season';
   if (!cell.territory_id) return null;
   const r = await reserves.lockReserve(db, cell.territory_id, resource);
-  return r && r.amount <= 0 ? 'depleted' : null;
+  if (!r) return null;
+  if (r.amount <= 0) return 'depleted';
+  if (slime?.house_id) {
+    const busy = await reserves.countHouseGatherers(db, { territoryId: cell.territory_id, resource, houseId: slime.house_id, exceptSlimeId: slime.id ?? null });
+    if (busy > 0 && Number(r.amount) <= busy) return 'claimed';
+  }
+  return null;
 }
 
 /**

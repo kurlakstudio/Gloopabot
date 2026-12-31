@@ -139,7 +139,8 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         throw new ActivityError('not_here');
       }
       // Сезон и запас территории (GDD §3.6.1, §3.11; слой 6), доступ к чужой земле (слой 7).
-      const blocker = await worldService.gatherBlocker(db, cell, resource, now);
+      // АФК, самоиграйка, указ: последнее, что уже добывает слайм рода, не делят (GDD §3.6.1).
+      const blocker = await worldService.gatherBlocker(db, cell, resource, now, { slime: isAuto(slime) ? slime : null });
       if (blocker) throw new ActivityError(blocker);
       const access = await landService.gatherAccess(db, cell, slime);
       if (access.blocker) throw new ActivityError(access.blocker, access.toll ? { coin: access.toll.coin, amount: access.toll.amount } : {});
