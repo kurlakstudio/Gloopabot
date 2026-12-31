@@ -314,6 +314,25 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(ctx.out.log.some((e) => e[0] === 'editMedia')).toBe(true);
   });
 
+  test('окрестность: идёт «Идти к…» — путь в сцене фото бота и новая картинка; сайт путь не получает (GDD §15.5)', async () => {
+    const me = await slimeOf(3002);
+    const idle = await mapPhoto.get(database, me, 'ru', { fresh: true });
+    expect(renderer.renderMapScene.mock.calls.at(-1)[0].route).toBeUndefined();
+    const cell = await world.getCellInfo(database, me.q, me.r);
+    const far = (await world.listTerritoriesOfDistrict(database, cell.district_id)).find((t) => t.id !== cell.territory_id);
+    await movement.startMove(me.id, await world.getTerritoryCenterCell(database, far.id));
+    try {
+      const moving = await slimeOf(3002);
+      const shot = await mapPhoto.get(database, moving, 'ru', { fresh: true });
+      const route = renderer.renderMapScene.mock.calls.at(-1)[0].route;
+      expect(route.points.length).toBeGreaterThanOrEqual(2);
+      expect(shot.signature).not.toBe(idle.signature);
+      expect((await mapPhoto.sceneFor(database, moving, 'ru')).route).toBeUndefined();
+    } finally {
+      await movement.stop(me.id);
+    }
+  });
+
   test('карта биома: идёт «Идти к…» — в подписи маршрут до цели, без пути — строки нет', async () => {
     const me = await slimeOf(3002);
     const ctx = createCtx(3002);

@@ -14,7 +14,7 @@ const roadService = require('./roadService');
 const hex = require('../sim/hex');
 const players = require('../repositories/players');
 const mapScene = require('./mapScene');
-const { territoryRulers } = require('./biomeMap');
+const { territoryRulers, remainingRoute } = require('./biomeMap');
 const { translate } = require('../locales');
 const defaultRenderer = require('./mapRenderer');
 const { MAP_RENDER, MAP_VIEWS } = require('../constants/map-render');
@@ -47,9 +47,11 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     return e.fileId;
   }
 
-  /** Данные окрестности и сцена для слайма. */
-  /** Сцена окрестности слайма; view — MAP_VIEWS.bot (картинка бота) или MAP_VIEWS.wide (живая карта сайта). */
-  async function sceneFor(db, slime, lang, view = MAP_VIEWS.bot) {
+  /**
+   * Сцена окрестности слайма; view — MAP_VIEWS.bot (картинка бота) или MAP_VIEWS.wide (живая карта сайта).
+   * route — оставшиеся клетки пути слайма (пунктир на картинке бота; сайт рисует путь сам).
+   */
+  async function sceneFor(db, slime, lang, view = MAP_VIEWS.bot, { route = null } = {}) {
     const { q, r } = slime;
     const radius = view.radius;
     // Клетки — с запасом до края кадра (фон-карта); постройки, слаймы и запасы — только острова.
@@ -93,7 +95,7 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
     }
     return mapScene.buildMapScene({
       center: { q, r }, self: { id: slime.id, house_id: slime.house_id, temperament: slime.temperament }, selfOutlaw: !!me?.outlaw,
-      cells, buildings: shownBuildings, slimes: shownSlimes.filter((s) => s.id !== slime.id), territories, realms, roads, lang, now: now(), view, hidden
+      cells, buildings: shownBuildings, slimes: shownSlimes.filter((s) => s.id !== slime.id), territories, realms, roads, lang, now: now(), view, hidden, route
     });
   }
 
@@ -103,7 +105,8 @@ function createMapPhotoService({ renderer = defaultRenderer, now = () => new Dat
    */
   async function get(db, slime, lang, { fresh = false } = {}) {
     if (!renderer.isAvailable()) return null;
-    const scene = await sceneFor(db, slime, lang);
+    // Путь «Идти к…», шага АФК, самоиграйки, указа — пунктиром по окрестности (GDD §15.5).
+    const scene = await sceneFor(db, slime, lang, MAP_VIEWS.bot, { route: remainingRoute(slime.activity) });
     const signature = crypto.createHash('sha1')
       .update(`${lang}|${assetsVersion()}|${mapScene.sceneSignature(scene)}`).digest('hex');
     const fileId = fresh ? null : cachedFileId(signature);

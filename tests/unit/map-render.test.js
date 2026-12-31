@@ -48,6 +48,16 @@ describe('mapRenderer', () => {
     });
   });
 
+  testCanvas('путь слайма по окрестности — пунктир, стрелки и флажок рисуются (GDD §15.5)', () => {
+    const renderer = require('../../src/services/mapRenderer');
+    const s = sampleScene();
+    const withRoute = { ...s, route: { points: [{ x: 450, y: 400 }, { x: 550, y: 400 }, { x: 650, y: 400 }], target: true, exit: false } };
+    const out = { ...s, route: { points: [{ x: 450, y: 400 }, { x: 520, y: 400 }], target: false, exit: true } };
+    expect(isJpeg(renderer.renderMapScene(withRoute))).toBe(true);
+    expect(isJpeg(renderer.renderMapScene(out))).toBe(true);
+    expect(renderer.renderMapScene(withRoute).equals(renderer.renderMapScene(s))).toBe(false);
+  });
+
   test('координаты клетки — «x, y» игрока с обводкой у заднего края клетки', () => {
     const { drawCoords } = require('../../src/services/mapRenderer');
     const { MAP_RENDER, COORDS } = require('../../src/constants/map-render');

@@ -626,3 +626,38 @@ describe('mapScene: туман войны (GDD §15.6)', () => {
     expect(sceneSignature(fogged)).not.toBe(sceneSignature(open));
   });
 });
+
+describe('mapScene: путь слайма по окрестности (GDD §15.5)', () => {
+  test('без пути — route в сцене нет, подпись как раньше (регрессия)', () => {
+    const s = scene();
+    expect(s.route).toBeUndefined();
+    expect(sceneSignature(scene({ route: [] }))).toBe(sceneSignature(s));
+  });
+
+  test('цель на острове — точки от слайма по клеткам и флажок', () => {
+    const s = scene({ route: [{ q: 1, r: 0 }, { q: 2, r: 0 }] });
+    const c = tileAt(s, 0, 0);
+    expect(s.route).toMatchObject({ target: true, exit: false });
+    expect(s.route.points).toHaveLength(3);
+    expect(s.route.points[0]).toEqual({ x: c.x, y: c.y });
+    expect(s.route.points[2]).toEqual({ x: tileAt(s, 2, 0).x, y: tileAt(s, 2, 0).y });
+    expect(sceneSignature(s)).not.toBe(sceneSignature(scene()));
+    expect(sceneSignature(s)).not.toBe(sceneSignature(scene({ route: [{ q: 0, r: 1 }, { q: 0, r: 2 }] })));
+  });
+
+  test('путь уходит за край — линия до середины ребра острова, без флажка', () => {
+    const s = scene({ route: [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }] });
+    expect(s.route).toMatchObject({ target: false, exit: true });
+    expect(s.route.points).toHaveLength(4);
+    const edge = s.route.points[3];
+    const t2 = tileAt(s, 2, 0);
+    expect(edge.x).toBeGreaterThan(t2.x);
+    expect(edge.x).toBeLessThan(t2.x + MAP_RENDER.hexSize);
+  });
+
+  test('первая клетка пути — клетка слайма — пропускается; путь, весь за краем мира, не рисуется', () => {
+    expect(scene({ route: [{ q: 0, r: 0 }, { q: 1, r: 0 }] }).route.points).toHaveLength(2);
+    const cells = world(() => 'meadow').filter((c) => !(c.q === 1 && c.r === 0));
+    expect(scene({ cells, route: [{ q: 7, r: 0 }] }).route).toBeUndefined();
+  });
+});

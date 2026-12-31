@@ -1107,6 +1107,7 @@ function renderMapScene(scene, { layer = 'all' } = {}) {
   for (const t of scene.tiles) for (const icon of t.icons) drawIcon(ctx, icon);
   for (const t of scene.tiles) drawMore(ctx, t);
   for (const t of scene.tiles) drawCoords(ctx, t);
+  if (scene.route) drawSlimeRouteMarks(ctx, scene.route);
   for (const l of scene.labels) drawLabel(ctx, l);
   for (const l of scene.realmLabels || []) drawRealmLabel(ctx, l);
   // Широкий вид сайта (chrome: false) — без плашки и рамки: их сайт рисует поверх камеры.
@@ -1126,6 +1127,90 @@ function drawGround(ctx, scene) {
   if (scene.roads?.length) drawRoads(ctx, scene.roads);
   for (const row of scene.rows) for (const t of row.tiles) drawRealmBorders(ctx, t);
   for (const row of scene.rows) for (const t of row.tiles) drawBorders(ctx, t);
+  if (scene.route) drawSlimeRoute(ctx, scene.route);
+}
+
+// Путь слайма — как «Идти к…» на карте района (biomeMap.drawRoute): светлая подложка, красный пунктир.
+const SLIME_ROUTE = Object.freeze({ color: '#c0392b', halo: 'rgba(255, 250, 235, 0.9)', width: 5, haloWidth: 11, dash: [13, 9], arrow: 11 });
+
+function drawArrowHead(ctx, x, y, ang, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.7, -size * 0.75);
+  ctx.lineTo(-size * 0.7, size * 0.75);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Путь слайма по окрестности (GDD §15.5): пунктир по клеткам на земле; стрелки по ходу на каждом
+ * отрезке, у края острова — стрелка наружу, цель на острове — флажок (drawSlimeRouteMarks).
+ * route — mapScene.routeLine.
+ */
+function drawSlimeRoute(ctx, route) {
+  const pts = route.points;
+  if (!pts || pts.length < 2) return;
+  const look = SLIME_ROUTE;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const line = () => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  };
+  ctx.strokeStyle = look.halo;
+  ctx.lineWidth = look.haloWidth;
+  line();
+  ctx.strokeStyle = look.color;
+  ctx.lineWidth = look.width;
+  ctx.setLineDash(look.dash);
+  line();
+  ctx.restore();
+}
+
+/** Стрелки и флажок пути — поверх объектов, чтобы их не закрыли постройки и звери. */
+function drawSlimeRouteMarks(ctx, route) {
+  const pts = route.points;
+  if (!pts || pts.length < 2) return;
+  const look = SLIME_ROUTE;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = look.color;
+  ctx.strokeStyle = look.halo;
+  ctx.lineWidth = 2;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    const end = i === pts.length - 1 && route.exit;
+    drawArrowHead(ctx, end ? b.x : (a.x + b.x) / 2, end ? b.y : (a.y + b.y) / 2, ang, end ? look.arrow * 1.3 : look.arrow);
+  }
+  if (route.target) {
+    const p = pts[pts.length - 1];
+    ctx.strokeStyle = '#3b2a1a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x, p.y - 44);
+    ctx.stroke();
+    ctx.fillStyle = look.color;
+    ctx.strokeStyle = look.halo;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 44);
+    ctx.lineTo(p.x + 28, p.y - 35);
+    ctx.lineTo(p.x, p.y - 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // Поле вокруг объекта на его спрайте: контур и свечение монстра, пятно под ногами, запасные фигуры.

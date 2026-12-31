@@ -471,6 +471,8 @@ function buildMapScene(input) {
     }
   }
 
+  const route = routeLine(tileAt, center, input.route);
+
   // Порядок: ряды сзади вперёд; внутри ряда — плитки слева направо, затем объекты по y.
   const rows = [];
   const rowMap = new Map();
@@ -489,10 +491,45 @@ function buildMapScene(input) {
   for (const t of tiles) { delete t._cell; delete t._free; }
   return {
     width: view.width, height: view.height, view: view.key, chrome: view.chrome, center: { ...center }, tiles, rows, roads, labels, realmLabels, context,
+    ...(route ? { route } : {}),
     climate: climateOf(now, lang),
     climateTop: view.climateTop,                // y плашки сезона и погоды
     climateCenterY: view.originY                // середина острова — туман гуще к краям от неё
   };
+}
+
+/**
+ * Путь слайма по окрестности (GDD §15.5): от его клетки по оставшимся клеткам пути, пока они на острове.
+ * Уходит за край — последняя точка на середине ребра к следующей клетке (exit); цель на острове — флажок
+ * (target). route — activity.path со следующего шага (biomeMap.remainingRoute).
+ * @returns {{points: {x, y}[], target: boolean, exit: boolean}|null} null — пути нет или он весь за краем
+ */
+function routeLine(tileAt, center, route) {
+  if (!Array.isArray(route) || !route.length) return null;
+  const at = (q, r) => tileAt.get(hex.key(q, r));
+  const point = (t) => ({ x: t.x, y: t.y - (t.mound ? t.mound.height : 0) });
+  let prev = at(center.q, center.r);
+  if (!prev) return null;
+  const points = [point(prev)];
+  let exit = false;
+  for (const c of route) {
+    if (c.q === prev.q && c.r === prev.r) continue;
+    const t = at(c.q, c.r);
+    if (!t) {
+      const dir = hex.directionTo(prev, c);
+      if (dir) {
+        const [a, b] = EDGE_OF_DIR[dir].map((i) => vertex(prev, i));
+        points.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        exit = true;
+      }
+      break;
+    }
+    points.push(point(t));
+    prev = t;
+  }
+  if (points.length < 2) return null;
+  const last = route[route.length - 1];
+  return { points, target: !exit && prev.q === last.q && prev.r === last.r, exit };
 }
 
 /**
@@ -622,6 +659,7 @@ function sceneSignature(scene) {
     l: scene.labels.map((l) => [l.text, round(l.x), round(l.y)]),
     rl: (scene.realmLabels || []).map((l) => [l.text, l.own ? 1 : 0, l.color, round(l.x), round(l.y)]),
     c: (scene.context || []).map((c) => [c.q, c.r, c.terrain, c.flooded ? 1 : 0]),
+    ...(scene.route ? { rt: [scene.route.points.map((p) => [round(p.x), round(p.y)]), scene.route.target ? 1 : 0] } : {}),
     ...(scene.roads?.length ? { rd: scene.roads.map((x) => [x.q, x.r, x.dir, x.building ? 2 : x.broken ? 1 : 0]) } : {}),
     v: scene.view || 'bot',
     w: scene.climate ? [scene.climate.season, scene.climate.weather, scene.climate.weatherFrom, scene.climate.lines] : null,
@@ -630,5 +668,5 @@ function sceneSignature(scene) {
 }
 
 module.exports = {
-  buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, splitCellBuildings, bossCell, climateOf, moundLift
+  buildMapScene, sceneSignature, cellsInRadius, cellHash, buildingAssets, splitCellBuildings, bossCell, climateOf, moundLift, routeLine
 };
