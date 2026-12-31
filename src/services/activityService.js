@@ -633,19 +633,20 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
 
   /**
    * Круг работника перерабатывающей постройки (GDD §3.9.9): одна попытка из сырья на складе самой
-   * постройки, продукция — туда же. Неудача сырьё не тратит; сырья нет — сторожит.
+   * постройки, недостающее — с других складов рода; продукция — туда же. Неудача сырьё не тратит; сырья нет — сторожит.
    */
   async function processRound(db, slime, b, post, k, rng) {
     const { inputs, output, byInputQuality } = processingSim.processOf(b);
-    const have = {};
-    for (const i of await houseService.listStorage(db, b.id)) have[i.type_key] = (have[i.type_key] || 0) + i.quantity;
+    // Сырьё — со склада постройки, недостающее — с других складов рода.
     const noRaw = { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, noRaw: 1 } };
-    if (Object.entries(inputs).some(([type, n]) => (have[type] || 0) < n)) return noRaw;
+    if (!(await houseService.takeProcessInputs(db, b, inputs, {}, { check: true }))) return noRaw;
     const skill = await items.getSkill(db, slime.id, post.skill);
     const roll = processingSim.rollProcessing(rng, skill.practice, k);
     if (!roll.success) return { skill: post.skill, success: false, done: { misfired: 1 } };
     const taken = {};
-    if (!(await houseService.takeItemsFrom(db, [b.id], inputs, taken))) return noRaw; // сырьё забрали в этот миг
+    const got = await houseService.takeProcessInputs(db, b, inputs, taken);
+    if (!got) return noRaw; // сырьё забрали в этот миг
+    const fetched = got.fetched ? { fetchedRaw: 1 } : {};
     const n = byInputQuality ? processingSim.yieldByQuality(taken) : 1; // монеты — по качеству слитка и дерева
     if (ITEM_TYPES[output]?.kind === 'gear') {
       // Кузница и ткацкая: изделие с прочностью, редкостью и подписью мастера — на склад самой постройки.
@@ -654,7 +655,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
         makerSlimeId: slime.id, makerName: slime.name, durability: equipment.fullDurability(output, roll.quality)
       });
     } else await depositHere(db, b, output, n, roll.quality);
-    return { skill: post.skill, success: true, done: { crafted: { [output]: n } } };
+    return { skill: post.skill, success: true, done: { crafted: { [output]: n }, ...fetched } };
   }
 
   /**
@@ -744,6 +745,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     if (d.noOrder) lines.push({ key: 'job.line_no_order' });
     if (d.noMaterials) lines.push({ key: 'job.line_no_materials' });
     if (d.misfired) lines.push({ key: 'job.line_misfired', params: { n: d.misfired } });
+    if (d.fetchedRaw) lines.push({ key: 'job.line_fetched_raw' });
     if (d.noRaw) lines.push({ key: 'job.line_no_raw' });
     if (d.noSeeds) lines.push({ key: 'job.line_no_seeds' });
     if (d.guarded) lines.push({ key: 'job.line_guarded', params: { hours: Math.round(d.guarded / 60) } });

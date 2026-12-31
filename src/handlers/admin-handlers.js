@@ -23,6 +23,7 @@ const adminRaidBoss = require('../services/adminRaidBossService');
 const adminFinish = require('../services/adminFinishService');
 const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
+const adminSmelter = require('../services/adminSmelterService');
 const adminApplicant = require('../services/adminApplicantService');
 const adminShelter = require('../services/adminShelterService');
 const adminNeglect = require('../services/adminNeglectService');
@@ -607,6 +608,30 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t(r.already ? 'admin.shift_already' : 'admin.shift_done', {
       kind: ctx.t(`building.${r.kind}`), ...coords.params(r)
     }));
+  }));
+
+  // /admin_smelter — роду выбранного слайма усадьба и готовая плавильня рядом; склад плавильни пуст, на
+  // складе усадьбы ровно 4 медной руды и 2 дерева; слайм нанят плавильщиком и стоит у плавильни.
+  // Проверить, что работник берёт сырьё с других складов рода (GDD §3.9.9, 2026-12-31). Аргументов нет.
+  bot.command('admin_smelter', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.smelter_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    const r = await database.transaction((db) => adminSmelter.placeSmelter(db, slimeId, new Date()));
+    logAdminAction(ctx, 'smelter', { slimeId, ...r });
+    if (!r.ok) {
+      const key = r.reason === 'no_slime' ? 'admin.no_slime' : r.reason === 'taken' ? 'admin.smelter_taken' : `admin.manor_hut_${r.reason}`;
+      await ctx.reply(ctx.t(key));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.smelter_done', { ...coords.params(r.cell), ore: adminSmelter.ADMIN_RAW.copper_ore, wood: adminSmelter.ADMIN_RAW.wood }));
   }));
 
   // /admin_applicant [none] — чужой слайм «Мишень» (род «🎯 Мишень», правитель страны «🎯 Земли

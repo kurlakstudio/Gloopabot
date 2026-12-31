@@ -13,6 +13,7 @@ const jobs = require('../repositories/jobs');
 const trades = require('../repositories/trades');
 const treasury = require('../repositories/treasury');
 const gathering = require('../sim/gathering');
+const { processOf } = require('../sim/processing');
 const worldSim = require('../sim/world');
 const worldFeed = require('./worldFeedService');
 const { shownKind, maxDurability } = require('../sim/building');
@@ -400,6 +401,61 @@ async function takeItemsFromStorages(db, houseId, territoryId, need) {
 }
 
 /**
+ * Сырьё работника перерабатывающей постройки b (GDD §3.9.9): сначала со склада её самой, недостающее —
+ * с других складов рода, и в запустении тоже (своя территория первой): склады для всего, добывающие,
+ * перерабатывающие. У другой перерабатывающей не берёт её собственное сырьё. Не хватило — ничего не списано.
+ * check — только проверить. taken — что списано: { вид: [{ quality, quantity }] }.
+ * @returns {null | { fetched: boolean }} fetched — что-то взято не со своего склада
+ */
+async function takeProcessInputs(db, b, need, taken = {}, { check = false } = {}) {
+  const types = Object.keys(need).filter((t) => need[t] > 0);
+  const { rows: stores } = await db.query(
+    `SELECT id, kind, state FROM buildings WHERE house_id = $1 AND id <> $3 AND kind = ANY($4::text[]) AND status IN ('active', 'neglected') AND upgrade_of IS NULL
+      ORDER BY (territory_id = $2) DESC, ${KIND_ORDER_SQL}, id`,
+    [b.house_id, b.territory_id, b.id, STORAGE_KINDS]
+  );
+  const rank = new Map([[Number(b.id), 0]]);
+  const ownRaw = new Map(); // склад другой перерабатывающей → её сырьё
+  stores.forEach((s, i) => {
+    rank.set(Number(s.id), i + 1);
+    const p = BUILDINGS[s.kind]?.process ? processOf(s) : null;
+    if (p) ownRaw.set(Number(s.id), new Set(Object.keys(p.inputs)));
+  });
+  const { rows } = await db.query(
+    `SELECT id, container_id, type_key, quantity, quality FROM items
+      WHERE container_type = $1 AND container_id = ANY($2::bigint[]) AND type_key = ANY($3::text[]) ORDER BY id FOR UPDATE`,
+    [STORAGE, [...rank.keys()], types]
+  );
+  const have = rows
+    .filter((i) => !ownRaw.get(Number(i.container_id))?.has(i.type_key))
+    .sort((x, y) => rank.get(Number(x.container_id)) - rank.get(Number(y.container_id)) || Number(x.id) - Number(y.id));
+  let fetched = false;
+  for (const type of types) {
+    let left = need[type];
+    for (const i of have.filter((x) => x.type_key === type)) {
+      if (left <= 0) break;
+      if (Number(i.container_id) !== Number(b.id)) fetched = true;
+      left -= Number(i.quantity);
+    }
+    if (left > 0) return null;
+  }
+  if (check) return { fetched };
+  for (const type of types) {
+    let left = need[type];
+    for (const i of have.filter((x) => x.type_key === type)) {
+      if (left <= 0) break;
+      const q = Number(i.quantity);
+      (taken[type] ||= []).push({ quality: Number(i.quality), quantity: Math.min(q, left) });
+      if (q <= left) { await db.query('DELETE FROM items WHERE id = $1', [i.id]); left -= q; } else {
+        await db.query('UPDATE items SET quantity = quantity - $2 WHERE id = $1', [i.id, left]);
+        left = 0;
+      }
+    }
+  }
+  return { fetched };
+}
+
+/**
  * Списать need = {type: n} со складов ids по порядку строк; не хватило — ничего не списано.
  * taken — сюда пишется, что списано: { вид: [{ quality, quantity }] }.
  * @returns {boolean}
@@ -698,7 +754,7 @@ async function handleUpkeepEvent(db, event, now) {
 
 module.exports = {
   setProduct, storageSlots, dropItem, storageAccepts, ACCEPT_KINDS, setStorageAccept, discardFromStorage, slimesAtStorage, isWalking, noStorageCode,
-  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, storageFits, takeItemsFrom, harmOf, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
+  HouseError, STORAGE_KINDS, EXTRACTION_KINDS, storageOnly, storageFits, takeItemsFrom, takeProcessInputs, harmOf, HOME_KINDS, RENT_KINDS, expireHuts, hasStorage, storageOn, fallbackSlime, overflow, storageHere, storagesHere, storageButtonKey, listStorage, addToContainer, putToStorage, takeFromStorage, income, takeFromStorages,
   shelterOf, shelterActive, activeShelter, occupants, residents, evict, sheltersFor, renameBuilding, settleHome, rentRoom, tavernPrice, setTavernPrice, sleepsInShelter, WORK_BED, workBedOf, restMultiplier,
   scheduleUpkeep, collectUpkeep, handleUpkeepEvent, UPKEEP_EVENT
 };

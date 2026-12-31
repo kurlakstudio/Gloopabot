@@ -268,6 +268,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect(await storageOf(b)).toEqual({ copper_ore: 1, wood: 2, copper_ingot: 3 });
       expect(lines['job.line_crafted'].lists.list).toEqual([{ typeKey: 'copper_ingot', quantity: 3 }]);
       expect(lines).toHaveProperty(['job.line_no_raw']);
+      expect(lines).not.toHaveProperty(['job.line_fetched_raw']); // других складов у рода нет
       expect(renderMessage(msg, 'ru')).toContain('🧱 Медный слиток ×3');
       expect(Number((await items.getSkill(database, w.id, 'smithing')).practice)).toBeGreaterThan(0);
     });
@@ -365,6 +366,78 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect(renderMessage(msg, 'ru')).toContain('отчеканено в казну рода');
       expect(Number((await items.getSkill(database, w.id, 'minting')).practice)).toBeGreaterThan(0);
       expect((await world.getCellInfo(database, b.q, b.r)).pollution).toHaveProperty('thief_crow', 0.25);
+    });
+
+    test('сырья нет на своём складе — берёт с других складов рода; чужое сырьё перерабатывающей не трогает', async () => {
+      const cell = hills[9];
+      const { owner, b, w } = await hired(cell, { copper_ore: 2 });
+      const { rows: near } = await database.query(
+        'SELECT q, r FROM cells WHERE territory_id = $1 AND NOT (q = $2 AND r = $3) ORDER BY q, r LIMIT 3', [cell.territory_id, cell.q, cell.r]);
+      const building = async (kind, c, stock) => {
+        const x = await land.createBuilding(database, { territoryId: cell.territory_id, q: c.q, r: c.r, kind, houseId: owner.house_id });
+        await land.setStatus(database, x.id, 'active', { completedAt: new Date(), durability: 300 });
+        for (const [type, n] of Object.entries(stock)) await houseService.addToContainer(database, 'storage', x.id, type, n, 3);
+        return x;
+      };
+      const store = await building('storage', near[0], { copper_ore: 4, wood: 1 });
+      const smithy = await building('smithy', near[1], { wood: 10 }); // дерево — сырьё кузницы
+      const { msg, lines } = await shift(w);
+      // Круг 1: 2 руды свои + дерево со «Склада»; дальше дерева нет нигде, кроме кузницы, — сторожит.
+      expect(await storageOf(b)).toEqual({ copper_ingot: 1 });
+      expect(await storageOf(store)).toEqual({ copper_ore: 4 });
+      expect(await storageOf(smithy)).toEqual({ wood: 10 });
+      expect(lines).toHaveProperty(['job.line_fetched_raw']);
+      expect(lines).toHaveProperty(['job.line_no_raw']);
+      expect(renderMessage(msg, 'ru')).toContain('сырьё взял с других складов рода');
+      // Кузнице слитки с плавильни годятся (это не сырьё плавильни); своё дерево — со своего склада.
+      const taken = {};
+      await database.query("INSERT INTO items (type_key, quantity, container_type, container_id) VALUES ('copper_ingot', 1, 'storage', $1)", [b.id]);
+      expect(await tx((db) => houseService.takeProcessInputs(db, smithy, { copper_ingot: 2, wood: 1 }, taken))).toEqual({ fetched: true });
+      expect(await storageOf(b)).toEqual({});
+      expect(await storageOf(smithy)).toEqual({ wood: 9 });
+      // Не хватает — ничего не списано.
+      expect(await tx((db) => houseService.takeProcessInputs(db, smithy, { copper_ingot: 2, wood: 1 }))).toBeNull();
+      expect(await storageOf(smithy)).toEqual({ wood: 9 });
+    });
+
+    test('/admin_smelter: плавильня с пустым складом, сырьё на складе усадьбы, слайм — плавильщик; смена берёт сырьё оттуда; повтор — то же; синтаксис; не админу — тишина', async () => {
+      const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+      const prevAdmins = process.env.ADMIN_IDS;
+      const me = await newSlime(hills[9]);
+      process.env.ADMIN_IDS = String(me.userId);
+      const abot = createFakeBot();
+      registerAdminHandlers(abot, { database, activity });
+      const admin = createCtx(me.userId);
+      const send = async (cmd, arg = '') => { admin.match = arg; await abot.sendCommand(admin, cmd); return admin.out.replies.at(-1)?.text; };
+
+      expect(await send('admin_smelter', 'x')).toContain('Синтаксис: /admin_smelter');
+      expect(await send('admin_smelter')).toMatch(/^🔥 Плавильня рода на клетке \(.+\), её склад пуст; на складе усадьбы 4 медной руды и 2 дерева/);
+      const { rows: [sm] } = await database.query("SELECT * FROM buildings WHERE house_id = $1 AND kind = 'smelter'", [me.house_id]);
+      const { rows: [manor] } = await database.query("SELECT * FROM buildings WHERE house_id = $1 AND kind = 'manor'", [me.house_id]);
+      await houseService.addToContainer(database, 'storage', sm.id, 'copper_ore', 5, 3);
+      await send('admin_smelter'); // повтор: та же плавильня, склад снова пуст, числа те же
+      expect((await database.query("SELECT count(*)::int AS n FROM buildings WHERE house_id = $1 AND kind = 'smelter'", [me.house_id])).rows[0].n).toBe(1);
+      expect(await storageOf(sm)).toEqual({});
+      expect(await storageOf(manor)).toMatchObject({ copper_ore: 4, wood: 2 });
+      expect(await jobService.jobOf(database, me.id)).toMatchObject({ post: 'founder', kind: 'smelter' });
+
+      await database.query('DELETE FROM outbox');
+      expect(await send('admin_shift')).toMatch(/^💼 Выбранный слайм на смене: Плавильня/);
+      for (let m = 0; m < JOBS.shiftMinutes; m += 60) {
+        clock.advance(HOUR);
+        while (await scheduler.runOnce()) { /* события */ }
+      }
+      const msg = (await outbox(me.userId)).find((x) => x.lines);
+      expect(msg.lines.map((l) => l.key)).toContain('job.line_fetched_raw');
+      expect(await storageOf(sm)).toEqual({ copper_ingot: 2 });
+      expect(await storageOf(manor)).not.toHaveProperty('copper_ore');
+
+      const other = await newSlime(hills[9]);
+      const stranger = createCtx(other.userId);
+      stranger.match = '';
+      await abot.sendCommand(stranger, 'admin_smelter');
+      expect(stranger.out.replies).toHaveLength(0);
+      process.env.ADMIN_IDS = prevAdmins ?? '';
     });
 
     test('неудача сырьё не тратит', async () => {
