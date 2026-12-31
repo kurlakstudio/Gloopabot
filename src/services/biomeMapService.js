@@ -17,7 +17,9 @@ const hex = require('../sim/hex');
 const combatSim = require('../sim/combat');
 const { MONSTERS } = require('../constants/monsters');
 const { AFK_ROUTE } = require('../constants/map-render');
-const { buildingAssets } = require('./mapScene');
+const reserves = require('../repositories/reserves');
+const { RUINS } = require('../constants/ruins');
+const { buildingAssets, bossCell } = require('./mapScene');
 const biomeMap = require('./biomeMap');
 const defaultRenderer = require('./mapRenderer');
 const { translate } = require('../locales');
@@ -183,6 +185,41 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
       .sort((a, b) => a.steps - b.steps || a.id - b.id);
   }
 
+  /**
+   * Рейд-боссы и стражи руин в кадре карты района (GDD §15.5) — на земле страны и за ней, без тумана
+   * войны; ближайшие первыми. Клетка — постоянная клетка босса на территории (как на экране «Карта»).
+   * @returns {{ id, key, q, r, steps, hp, maxHp, territoryId }[]}
+   */
+  async function bossesInArea(db, slime, lang, areaLayout = null) {
+    const alive = await reserves.listAllAliveBosses(db);
+    if (!alive.length) return [];
+    const data = await loadCells(db);
+    if (!data.rows.length) return [];
+    const layout = areaLayout || areaLayoutOf(data, slime, lang);
+    const inFrame = new Set(layout.cells.filter((c) => c.x > 0 && c.x < layout.width && c.y > 0 && c.y < layout.height).map((c) => hex.key(c.q, c.r)));
+    const byTerritory = new Map();
+    for (const c of data.rows) {
+      if (c.territory_id == null) continue;
+      if (!byTerritory.has(c.territory_id)) byTerritory.set(c.territory_id, []);
+      byTerritory.get(c.territory_id).push({ q: c.q, r: c.r, terrain: c.terrain });
+    }
+    const out = [];
+    for (const b of alive) {
+      const list = byTerritory.get(b.territory_id) || [];
+      if (!list.some((c) => hex.distance(slime, c) <= biomeMap.AREA_MAP.radius + 3)) continue;
+      const ruins = b.resource === RUINS.resource
+        ? (await land.listBuildings(db, b.territory_id)).filter((x) => x.status === 'abandoned').map((x) => ({ q: x.q, r: x.r }))
+        : [];
+      const cell = bossCell(b, list, ruins);
+      if (!cell || !inFrame.has(hex.key(cell.q, cell.r))) continue;
+      out.push({
+        id: Number(b.id), key: b.resource === RUINS.resource ? RUINS.boss : b.boss_key, q: cell.q, r: cell.r,
+        steps: hex.distance(slime, cell), hp: Number(b.hp), maxHp: Number(b.max_hp), territoryId: Number(b.territory_id)
+      });
+    }
+    return out.sort((a, b) => a.steps - b.steps || a.id - b.id);
+  }
+
   /** Название биома по языку (для подписи, в том числе без картинки). */
   async function biomeName(db, lang) {
     const { rows } = await loadCells(db);
@@ -226,8 +263,11 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const titlesKey = JSON.stringify([titles.map((x) => [x.name, x.free.map((c) => [Math.round(c.x), Math.round(c.y)])]), others.map((x) => x.name)]);
     const afk = beasts ? [] : await afkRoutes(db, slime);
     const afkKey = JSON.stringify(afk.map((a) => [a.color, a.loop, a.cells.map((c) => `${c.q},${c.r}`).join(';'), a.stops.map((st) => st.acts.map((x) => x.asset))]));
+    // Боссы — только на карте района; здоровье на картинке не рисуется и в подпись не входит.
+    const bosses = inArea ? await bossesInArea(db, slime, lang, areaLayout) : [];
+    const bossKey = bosses.length ? `|b${JSON.stringify(bosses.map((b) => [b.key, b.q, b.r]))}` : '';
     const signature = crypto.createHash('sha1')
-      .update(`${inArea ? 'area|' : ''}${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}|${afkKey}|${titlesKey}${habitat ? `|${JSON.stringify([...habitat])}` : ''}`).digest('hex');
+      .update(`${inArea ? 'area|' : ''}${lang}|${data.version}|${slime.q},${slime.r}|${routeKey}|${marksKey}|${realmsKey}|${afkKey}|${titlesKey}${habitat ? `|${JSON.stringify([...habitat])}` : ''}${bossKey}`).digest('hex');
     const hit = cached ? photos.get(signature) : null;
     if (hit && Date.now() - hit.at <= MAP_RENDER.photoCacheTtlMs) return { buffer: null, fileId: hit.fileId, signature };
     const kit = renderer.drawingKit();
@@ -236,7 +276,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
     const cv = kit.canvasLib.createCanvas(layout.width, layout.height);
     const ctx = cv.getContext('2d');
     ctx.drawImage(base, 0, 0);
-    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk, titles, habitat, others);
+    biomeMap.drawMarker(ctx, layout, { q: slime.q, r: slime.r }, translate(lang, 'map.biome_marker'), kit, route, marks, countries, afk, titles, habitat, others, bosses);
     return { buffer: cv.toBuffer('image/jpeg', { quality: biomeMap.BIOME_MAP.jpegQuality }), fileId: null, signature };
   }
 
@@ -313,7 +353,7 @@ function createBiomeMapService({ renderer = defaultRenderer } = {}) {
   const area = { get: (db, slime, lang, opts = {}) => get(db, slime, lang, { ...opts, area: true }), remember, forget };
   const beasts = { get: (db, slime, lang, opts = {}) => get(db, slime, lang, { ...opts, area: true, beasts: true }), remember, forget };
 
-  return { area, beasts, beastsAround, territoriesAround, get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, titleLands, otherTitles, cacheSize: () => photos.size };
+  return { area, beasts, beastsAround, bossesInArea, territoriesAround, get, render, renderGuest, remember, forget, biomeName, houseMarks, realms, afkRoutes, titleLands, otherTitles, cacheSize: () => photos.size };
 }
 
 module.exports = { createBiomeMapService };

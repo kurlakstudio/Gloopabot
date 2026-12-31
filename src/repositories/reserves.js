@@ -107,6 +107,12 @@ async function listAliveBosses(db, territoryId) {
   return rows;
 }
 
+/** Все живые рейд-боссы и стражи руин мира (карта района, GDD §15.5): их немного. */
+async function listAllAliveBosses(db) {
+  const { rows } = await db.query('SELECT * FROM raid_bosses WHERE defeated_at IS NULL ORDER BY id');
+  return rows;
+}
+
 async function getBoss(db, bossId) {
   const { rows } = await db.query('SELECT * FROM raid_bosses WHERE id = $1', [bossId]);
   return rows[0] || null;
@@ -153,5 +159,5 @@ async function takeKills(db, territoryId) {
 
 module.exports = {
   countKill, takeKills,
-  terrainCounts, boosted, lockReserve, spoilCell, listReserves, setReserve, spawnBoss, listAliveBosses, getBoss, hitBoss, markDefeated, listDamage
+  terrainCounts, boosted, lockReserve, spoilCell, listReserves, setReserve, spawnBoss, listAliveBosses, listAllAliveBosses, getBoss, hitBoss, markDefeated, listDamage
 };

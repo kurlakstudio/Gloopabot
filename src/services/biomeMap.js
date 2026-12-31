@@ -918,6 +918,51 @@ function drawBuildingIcon(ctx, layout, b, c, kit) {
   return true;
 }
 
+/** Радиус кружка босса на карте района. */
+const bossR = (layout) => Math.max(13, layout.size * 0.45);
+
+/** Точка кружка босса: левый верхний угол клетки (правый верхний — слаймы рода, середина — постройка). */
+function bossPoint(layout, b) {
+  const c = cellPoint(layout, b.q, b.r);
+  return c ? { x: c.x - layout.size * 0.42, y: c.y - layout.size * 0.42 } : null;
+}
+
+/**
+ * Рейд-боссы и стражи руин на карте района (GDD §15.5) — схематично: фиолетовый кружок с белой
+ * обводкой и картинкой босса (молодой — картинкой взрослого, нет картинки — «!»).
+ * bosses — [{ key, q, r }].
+ */
+function drawBosses(ctx, layout, bosses, kit) {
+  if (!bosses || !bosses.length) return;
+  const r = bossR(layout);
+  ctx.save();
+  for (const b of bosses) {
+    const p = bossPoint(layout, b);
+    if (!p) continue;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = BOSS_LOOK.fill;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const img = kit.loadAsset ? (kit.loadAsset(`monsters/${b.key}`) || (b.key.endsWith('_young') && kit.loadAsset(`monsters/${b.key.replace(/_young$/, '')}`))) : null;
+    if (img) {
+      const k = (r * 1.6) / Math.max(img.width, img.height);
+      ctx.drawImage(img, p.x - (img.width * k) / 2, p.y - (img.height * k) / 2, img.width * k, img.height * k);
+    } else {
+      ctx.font = `bold ${Math.round(r * 1.3)}px ${kit.font}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('!', p.x, p.y + 1);
+    }
+  }
+  ctx.restore();
+}
+
+const BOSS_LOOK = Object.freeze({ fill: '#7b3fa0' });
+
 /**
  * Слаймы рода числом на территории (GDD §15.5): [{ x, y, n }]. Кружок — на клетке территории,
  * ближайшей к её середине; клетки без территории — сами по себе. avoid — точка метки «Вы здесь»:
@@ -1091,7 +1136,7 @@ function drawAfkRoutes(ctx, layout, routes, kit) {
  * Метка слайма: рамка окрестности (что видно на экране «Карта»), маршрут «Идти к…», булавка и
  * подпись. route — оставшиеся клетки пути (необязательно).
  */
-function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null, titles = null, habitat = null, otherTitles = null) {
+function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, realms = null, afkRoutes = null, titles = null, habitat = null, otherTitles = null, bosses = null) {
   const { font, INK } = kit;
   const cellSize = layout.size;
   const s = layout.mark || layout.size;
@@ -1142,6 +1187,11 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
       const c = cellPoint(layout, b.q, b.r);
       if (c) busy.push({ x0: c.x - 24, y0: c.y - 30, x1: c.x + 24, y1: c.y + 16 });
     }
+    const br = bossR(layout);
+    for (const b of bosses || []) {
+      const c = bossPoint(layout, b);
+      if (c) busy.push({ x0: c.x - br, y0: c.y - br, x1: c.x + br, y1: c.y + br });
+    }
     busy.push({ x0: layout.width / 2 - 170, y0: 0, x1: layout.width / 2 + 170, y1: 78 }); // плашка района
     if (layout.starter) busy.push({ x0: layout.starter.x - 145, y0: layout.starter.y - 16, x1: layout.starter.x + 145, y1: layout.starter.y + 16 });
   }
@@ -1154,6 +1204,7 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
   drawOtherTitleLabels(ctx, layout, otherTitles, kit, busy);
   if (habitat) drawHabitat(ctx, layout, habitat, kit);
   drawHouseMarks(ctx, layout, marks, kit, groups);
+  if (layout.area) drawBosses(ctx, layout, bosses, kit);
   if (layout.area) {
     drawTerritoryLabels(ctx, layout, kit, busy, habitat ? [-0.55] : undefined);
     drawTitlePlate(ctx, layout, kit); // ещё раз — поверх заливки стран
@@ -1219,5 +1270,5 @@ function drawMarker(ctx, layout, center, text, kit, route = null, marks = null, 
 }
 
 module.exports = { AREA_MAP, buildAreaLayout, buildTitleLands, drawTitleLands, slimeGroups, BIOME_MAP, REALM_LOOK, realmColor, buildRealms, drawRealms, drawStarterBadge, buildBiomeLayout, cellPoint, drawBase, drawMarker, drawRoute, drawHouseMarks, remainingRoute,
-  afkAct, afkRoute, drawAfkRoutes, territoryRulers
+  drawBosses, bossPoint, BOSS_LOOK, afkAct, afkRoute, drawAfkRoutes, territoryRulers
 };

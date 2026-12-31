@@ -527,7 +527,8 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t(r.auto ? 'admin.arrive_done_auto' : 'admin.arrive_done', coords.params(r.cell)));
   }));
 
-  // /admin_raid_boss [здоровье] [veteran] | off — на территории выбранного слайма живой рейд-босс
+  // /admin_raid_boss [здоровье] [veteran] [near] | off — на территории выбранного слайма живой рейд-босс
+  // (near — на ближайшей территории вне его страны, для карты района GDD §15.5)
   // (veteran — слайм записан бившимся с ним), off — боссы территории сняты: проверить указ
   // «🐉 Боссы» (GDD §3.15.3, 2026-12-21). Повтор — то же.
   bot.command('admin_raid_boss', adminOnly(async (ctx) => {
@@ -544,14 +545,19 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     const r = await database.transaction((db) => adminRaidBoss.setRaidBoss(db, user.selected_slime_id, args, new Date()));
     logAdminAction(ctx, 'raid_boss', { slimeId: user.selected_slime_id, ...r });
     if (!r.ok) {
-      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : 'admin.raid_boss_no_territory'));
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : r.reason === 'no_near' ? 'admin.raid_boss_no_near' : 'admin.raid_boss_no_territory'));
       return;
     }
     if (r.off) {
       await ctx.reply(ctx.t(r.removed ? 'admin.raid_boss_off' : 'admin.raid_boss_off_already', { n: r.removed }));
       return;
     }
-    const lines = [ctx.t(r.created ? 'admin.raid_boss_done' : 'admin.raid_boss_already', { boss: ctx.t(`monster.${r.bossKey}`), hp: r.hp, max: r.maxHp })];
+    const lines = [r.near
+      ? ctx.t(r.created ? 'admin.raid_boss_near_done' : 'admin.raid_boss_near_already', {
+        boss: ctx.t(`monster.${r.bossKey}`), hp: r.hp, max: r.maxHp, steps: r.near.steps, ...coords.params(r.near.cell),
+        territory: (ctx.lang === 'en' ? r.near.name_en || r.near.name_ru : r.near.name_ru || r.near.name_en) || '—'
+      })
+      : ctx.t(r.created ? 'admin.raid_boss_done' : 'admin.raid_boss_already', { boss: ctx.t(`monster.${r.bossKey}`), hp: r.hp, max: r.maxHp })];
     if (r.veteran) lines.push(ctx.t('admin.raid_boss_veteran'));
     await ctx.reply(lines.join('\n'));
   }));

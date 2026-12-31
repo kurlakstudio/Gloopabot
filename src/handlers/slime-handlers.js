@@ -34,6 +34,8 @@ const { fitCaption } = require('../utils/caption');
 const { RECIPES } = require('../constants/recipes');
 
 const RENAME_TTL_MS = 5 * 60 * 1000;
+// Карта района: сколько боссов перечислить в подписи (подпись фото — до 1024 знаков).
+const AREA_BOSS_LINES = 5;
 
 /** Ошибка Telegram «сообщение не изменилось» — не ошибка для экрана. */
 function notModified(err) {
@@ -430,6 +432,14 @@ function registerSlimeHandlers(bot, { database, movement, activity, mapPhoto = n
       }),
       ...(await routeLine(ctx, slime))
     ];
+    // Рейд-боссы и стражи руин в кадре — на земле страны и за ней (GDD §15.5), ближайшие первыми.
+    const bosses = biomePhoto?.bossesInArea ? await biomePhoto.bossesInArea(database, slime, ctx.lang) : [];
+    if (bosses.length) {
+      lines.push('', ctx.t('map.area_bosses'), ...bosses.slice(0, AREA_BOSS_LINES).map((b) => ctx.t('map.area_boss', {
+        name: ctx.t(`monster.${b.key}`), hp: b.hp, max: b.maxHp, way: bearing(ctx.t, slime, b)
+      })));
+      if (bosses.length > AREA_BOSS_LINES) lines.push(ctx.t('map.area_bosses_more', { n: bosses.length - AREA_BOSS_LINES }));
+    }
     if (beasts) {
       const list = biomePhoto?.beastsAround ? await biomePhoto.beastsAround(database, slime) : [];
       lines.push('', ctx.t(list.length ? 'map.area_beasts' : 'map.area_beasts_none', { season: ctx.t(`season.${worldSim.seasonAt(new Date()).key}`) }),

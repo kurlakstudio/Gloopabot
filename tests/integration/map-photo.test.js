@@ -455,6 +455,57 @@ describeDb('экран «Карта» картинкой (PostgreSQL)', () => {
     expect(text).toContain(`• ${cell.territory_ru} — `);
   });
 
+  test('карта района: рейд-боссы и стражи в кадре — на земле страны и за ней, ближайшие первыми; дальних нет (GDD §15.5)', async () => {
+    const reserves = require('../../src/repositories/reserves');
+    const me = await slimeOf(3001);
+    const cell = await world.getCellInfo(database, me.q, me.r);
+    const service = createBiomeMapService();
+    const { rows: terr } = await database.query(
+      `SELECT c.territory_id, min(abs(c.q - $1) + abs(c.r - $2)) AS d FROM cells c WHERE c.territory_id IS NOT NULL AND c.territory_id <> $3
+        GROUP BY c.territory_id ORDER BY d, c.territory_id`, [me.q, me.r, cell.territory_id]);
+    const neighbour = Number(terr[0].territory_id);
+    const far = Number(terr.at(-1).territory_id);
+    await database.query('UPDATE territories SET owner_house_id = $2 WHERE id = $1', [cell.territory_id, me.house_id]);
+    const at = new Date();
+    try {
+      await reserves.spawnBoss(database, { territoryId: cell.territory_id, resource: 'game', bossKey: 'pack_leader_young', hp: 30, at });
+      await reserves.spawnBoss(database, { territoryId: neighbour, resource: 'game', bossKey: 'pack_leader', hp: 90, at });
+      await reserves.spawnBoss(database, { territoryId: far, resource: 'game', bossKey: 'pack_leader', hp: 77, at });
+      const list = await service.bossesInArea(database, me, 'ru');
+      expect(list.map((b) => b.territoryId)).toEqual(expect.arrayContaining([Number(cell.territory_id), neighbour]));
+      expect(list.map((b) => b.territoryId)).not.toContain(far);
+      expect(list.map((b) => b.steps)).toEqual([...list.map((b) => b.steps)].sort((a, b) => a - b));
+      expect(list.every((b) => b.steps <= 9)).toBe(true);
+
+      const ctx = createCtx(3001);
+      ctx.under({ photo: [{ file_id: 'map' }] });
+      await bot.sendCallback(ctx, 'bm:d');
+      const e = ctx.out.log.filter((x) => x[0] === 'editMedia' || x[0] === 'reply').pop();
+      const caption = e[0] === 'editMedia' ? e[2].caption : e[1];
+      expect(caption).toContain('🐉 <b>Боссы рядом</b>:');
+      expect(caption).toContain('• Молодой вожак · ❤️ 30/30 — ');
+      expect(caption).toContain('• Вожак стаи · ❤️ 90/90 — ');
+      expect(caption).not.toContain('77/77');
+      // Картинка новая: боссы входят в подпись кеша.
+      const shot = await service.area.get(database, me, 'ru');
+      if (shot) {
+        service.area.remember(shot.signature, { photo: [{ file_id: 'with-bosses' }] });
+        await database.query('UPDATE raid_bosses SET defeated_at = now() WHERE defeated_at IS NULL');
+        expect((await service.area.get(database, me, 'ru')).cached).toBe(false);
+      }
+      // Слой «Звери» — тоже со списком; для незрячих — текстом.
+      await database.query('UPDATE raid_bosses SET defeated_at = NULL WHERE territory_id = $1', [neighbour]);
+      const a11y = createCtx(3001);
+      a11y.accessible = true;
+      a11y.under({ text: 'map' });
+      await bot.sendCallback(a11y, 'bm:z');
+      expect(a11y.out.log.filter((x) => x[0] === 'editText' || x[0] === 'reply').pop()[1]).toContain('• Вожак стаи · ❤️ 90/90 — ');
+    } finally {
+      await database.query('UPDATE raid_bosses SET defeated_at = now() WHERE defeated_at IS NULL');
+      await database.query('UPDATE territories SET owner_house_id = NULL WHERE id = $1', [cell.territory_id]);
+    }
+  });
+
   test('слой «Звери»: своя картинка, ближайшая клетка каждого вида; свой город без зверей, чужой не выдаётся (K3)', async () => {
     const combatSim = require('../../src/sim/combat');
     const me = await slimeOf(3001);

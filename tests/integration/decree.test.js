@@ -936,6 +936,38 @@ describeDb('указы правителя (PostgreSQL)', () => {
     }
   });
 
+  test('/admin_raid_boss near: босс на ближайшей территории вне страны слайма, повтор — тот же, off near — снят (карта района, GDD §15.5)', async () => {
+    const me = await ruler(4);
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(me.userId);
+    try {
+      registerAdminHandlers(bot, { database });
+      const ctx = createCtx(me.userId);
+      const aliveIds = async () => (await database.query('SELECT id FROM raid_bosses WHERE defeated_at IS NULL')).rows.map((x) => Number(x.id));
+      const before = await aliveIds();
+      ctx.match = 'near 40';
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss near 40');
+      expect(ctx.out.replies.at(-1).text).toMatch(/На территории «.+» вне страны слайма проснулся .+ · ❤️ 40\/40 — клетка \(\d+, \d+\), шагов: \d/);
+      const { rows } = await database.query(
+        `SELECT b.territory_id, t.owner_house_id FROM raid_bosses b JOIN territories t ON t.id = b.territory_id
+          WHERE b.defeated_at IS NULL AND NOT (b.id = ANY($1))`, [before]);
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0].owner_house_id)).not.toBe(Number(me.house_id)); // не земля страны слайма
+      expect(Number(rows[0].territory_id)).not.toBe(Number(me.territory.id));
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss near 40');
+      expect(ctx.out.replies.at(-1).text).toContain('уже живёт');
+      expect((await aliveIds()).length).toBe(before.length + 1);
+      ctx.match = 'off near';
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss off near');
+      expect(ctx.out.replies.at(-1).text).toContain('сняты: 1');
+      await bot.sendCommand(ctx, 'admin_raid_boss', '/admin_raid_boss off near');
+      expect(ctx.out.replies.at(-1).text).toContain('снимать нечего');
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
+  });
+
   test('/admin_finish: ремесло по указу кончается сразу — дубина в сумке без 10 мин ожидания; свободному — отказ', async () => {
     const me = await ruler(5);
     const finish = require('../../src/services/adminFinishService');

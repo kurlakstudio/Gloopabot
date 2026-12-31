@@ -108,9 +108,16 @@ describe('указ «🐉 Боссы»: экран', () => {
 
 describe('/admin_raid_boss: аргументы', () => {
   test('пусто, здоровье, veteran, off; мусор — null', () => {
-    expect(parseRaidBossArgs('')).toEqual({ hp: null, veteran: false });
-    expect(parseRaidBossArgs('40')).toEqual({ hp: 40, veteran: false });
-    expect(parseRaidBossArgs('veteran 40')).toEqual({ hp: 40, veteran: true });
+    expect(parseRaidBossArgs('')).toEqual({ hp: null, veteran: false, near: false });
+    expect(parseRaidBossArgs('40')).toEqual({ hp: 40, veteran: false, near: false });
+    expect(parseRaidBossArgs('veteran 40')).toEqual({ hp: 40, veteran: true, near: false });
+    // near — босс на ближайшей территории вне страны (карта района, GDD §15.5)
+    expect(parseRaidBossArgs('near')).toEqual({ hp: null, veteran: false, near: true });
+    expect(parseRaidBossArgs('near 30 veteran')).toEqual({ hp: 30, veteran: true, near: true });
+    expect(parseRaidBossArgs('near near')).toBeNull();
+    expect(parseRaidBossArgs('off near')).toEqual({ off: true, near: true });
+    expect(parseRaidBossArgs('near off')).toEqual({ off: true, near: true });
+    expect(parseRaidBossArgs('off near 5')).toBeNull();
     expect(parseRaidBossArgs('OFF')).toEqual({ off: true });
     expect(parseRaidBossArgs('0')).toBeNull();
     expect(parseRaidBossArgs(String(ADMIN_BOSS_HP_MAX + 1))).toBeNull();
