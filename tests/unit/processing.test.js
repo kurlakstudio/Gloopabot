@@ -236,6 +236,11 @@ describe('загрязнение', () => {
     expect(combat.monstersAt({ ...meadow, town: true, pollution: { soot_imp: 0.25 } })).toEqual([]);
   });
 
+  test('медный слиток — с эмодзи 🟧 на обоих языках (решение владельца 2027-01-01)', () => {
+    expect(translate('ru', 'item.copper_ingot')).toBe('🟧 Медный слиток');
+    expect(translate('en', 'item.copper_ingot')).toBe('🟧 Copper ingot');
+  });
+
   test('справочник и тексты — на обоих языках', () => {
     for (const lang of ['ru', 'en']) {
       const t = (k, p) => translate(lang, k, p);

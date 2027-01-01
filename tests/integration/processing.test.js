@@ -269,7 +269,7 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       expect(lines['job.line_crafted'].lists.list).toEqual([{ typeKey: 'copper_ingot', quantity: 3 }]);
       expect(lines).toHaveProperty(['job.line_no_raw']);
       expect(lines).not.toHaveProperty(['job.line_fetched_raw']); // других складов у рода нет
-      expect(renderMessage(msg, 'ru')).toContain('🧱 Медный слиток ×3');
+      expect(renderMessage(msg, 'ru')).toContain('🟧 Медный слиток ×3');
       expect(Number((await items.getSkill(database, w.id, 'smithing')).practice)).toBeGreaterThan(0);
     });
 
