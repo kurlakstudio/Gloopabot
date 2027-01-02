@@ -45,6 +45,7 @@ describe('справочник', () => {
     expect(beasts).toContain('Степной волк');
     await bot.sendCallback(ctx, 'g:s:bosses');
     expect(ctx.out.edits.at(-1).text).toContain(`шанс ${Math.round(BOSS_ENCOUNTER.chance * 100)} %`);
+    expect(ctx.out.edits.at(-1).text).toContain('шанс 20 % за победу, в стартовой зоне — 10 %'); // вещь с босса (2027-01-02)
     await bot.sendCallback(ctx, 'g:s:skills');
     expect(ctx.out.edits.at(-1).text).toContain(MILESTONES.join(' · '));
     await bot.sendCallback(ctx, 'g:s:work');

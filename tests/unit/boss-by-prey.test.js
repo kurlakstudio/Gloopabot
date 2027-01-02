@@ -80,12 +80,16 @@ describe('босс истощённого ресурса (решение вла�
 
 describe('вещь с босса', () => {
   const damage = [{ slime_id: 1, damage: 75 }, { slime_id: 2, damage: 25 }, { slime_id: 3, damage: 0 }];
-  test('50 % / 10 %; кому — по доле урона; без урона — никогда', () => {
-    expect(w.rollTrophy(dice(0.5), 'old_oak', damage)).toBeNull();
+  test('шанс вещи: взрослый босс 20 % (было 50 %), стартовая зона 10 %', () => {
+    expect(RAID.trophyChance).toBe(0.2);
+    expect(RAID.trophyChanceStarter).toBe(0.1);
+  });
+  test('20 % / 10 %; кому — по доле урона; без урона — никогда', () => {
+    expect(w.rollTrophy(dice(0.2), 'old_oak', damage)).toBeNull();
     expect(w.rollTrophy(dice(0.1), 'old_oak_young', damage)).toBeNull();
     expect(w.rollTrophy(dice(0.09, 0), 'old_oak_young', damage)).toEqual({ typeKey: 'ent_club', slimeId: 1 });
-    expect(w.rollTrophy(dice(0.49, 0.74), 'old_oak', damage)).toEqual({ typeKey: 'ent_club', slimeId: 1 });
-    expect(w.rollTrophy(dice(0.49, 0.76), 'old_oak', damage)).toEqual({ typeKey: 'ent_club', slimeId: 2 });
+    expect(w.rollTrophy(dice(0.19, 0.74), 'old_oak', damage)).toEqual({ typeKey: 'ent_club', slimeId: 1 });
+    expect(w.rollTrophy(dice(0.19, 0.76), 'old_oak', damage)).toEqual({ typeKey: 'ent_club', slimeId: 2 });
     expect(w.rollTrophy(dice(0, 0.9999999), 'old_oak', damage).slimeId).toBe(2);
   });
   test('у стража руин вещи нет; никто не бил — нет', () => {

@@ -112,7 +112,7 @@ const RAID = Object.freeze({
   starterScale: 0.25,   // стартовая зона: слабые боссы — обучение (решение 3)
   rewardShare: 0.1,     // награда — 10 % восстановленного запаса, по доле урона
   // Вещь с босса (GDD §3.6.1): шанс на победу; достаётся одному участнику, шанс — по доле урона.
-  trophyChance: 0.5,
+  trophyChance: 0.2,
   trophyChanceStarter: 0.1,
   trophyQuality: 3,
   trophies: Object.freeze({

@@ -329,11 +329,11 @@ describeDb('подслой 2b: снаряжение и бой (PostgreSQL)', () 
     };
     const claws = async () => (await database.query("SELECT * FROM items WHERE type_key = 'pack_claws' ORDER BY id")).rows;
 
-    expect(await fell('pack_leader', [0.5])).toEqual([]);          // 50 % — не выпало
+    expect(await fell('pack_leader', [0.2])).toEqual([]);          // 20 % — не выпало
     expect(await fell('pack_leader_young', [0.1])).toEqual([]);    // стартовая зона — 10 %
     expect(await claws()).toEqual([]);
 
-    const [msg] = await fell('pack_leader', [0.49, 0.95]);         // 95 % урона — доля слабого
+    const [msg] = await fell('pack_leader', [0.19, 0.95]);         // 95 % урона — доля слабого
     expect(msg).toMatchObject({ key: 'raid.trophy', slimeId: weak.id, keys: { boss: 'monster.pack_leader', item: 'item.pack_claws' } });
     const [mine] = await claws();
     expect(mine).toMatchObject({ container_type: 'slime', container_id: String(weak.id), quality: 3, equipped_slot: null, maker_name: null });
