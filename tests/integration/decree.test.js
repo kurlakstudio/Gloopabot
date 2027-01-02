@@ -313,20 +313,38 @@ describeDb('указы правителя (PostgreSQL)', () => {
     }
   });
 
-  test('📍 Сбор: слайм идёт к месту сбора и стоит там; снятый указ — к своему сценарию', async () => {
+  test('📍 Сбор без сценариев: слайм идёт к месту сбора и стоит там', async () => {
     const me = await ruler(2);
     const point = me.territory.other;
+    await database.transaction((db) => decreeService.issue(db, me.house_id, 'rally', { point, now: clock.now() }));
+    await afkBare(me);
+    await run(4 * 60, 5);
+    const there = await players.getSlime(database, me.id);
+    expect(hex.distance(there, point)).toBe(0);
+    expect(there.afk_state.scenario_id).toBe('decree:rally');
+    await decreeService.cancel(database, me.house_id);
+  });
+
+  test('📍 Сбор: на месте сбора слайм делает свой сценарий, не уходя (2027-01-02); снятый указ — к своему сценарию', async () => {
+    // Территория с лугом — там растут ягоды сценария «Собирать и есть».
+    const { rows: meadows } = await database.query("SELECT territory_id, q, r FROM cells WHERE terrain = 'meadow' AND territory_id = ANY($1) ORDER BY territory_id, q, r", [territories.map((t) => t.id)]);
+    const me = await ruler(territories.findIndex((t) => Number(t.id) === Number(meadows[0].territory_id)));
+    const point = { q: meadows[0].q, r: meadows[0].r };
     await database.transaction((db) => decreeService.issue(db, me.house_id, 'rally', { point, now: clock.now() }));
     await afkOn(me);
     await run(4 * 60, 5);
     const there = await players.getSlime(database, me.id);
     expect(hex.distance(there, point)).toBe(0);
-    expect(there.afk_state.scenario_id).toBe('decree:rally');
+    // Набрал ягод сценария (до 20) прямо на месте сбора; набрал — стоит по указу.
+    const berries = (await items.listInventory(database, me.id)).filter((i) => i.type_key === 'berries').reduce((n, i) => n + Number(i.quantity), 0);
+    expect(berries).toBeGreaterThanOrEqual(20);
+    expect(await decreeService.statusFor(database, there, clock.now())).toMatchObject({ status: 'busy', here: true });
     // На экране слайма — строка указа.
     const ctx = createCtx(me.userId);
     await bot.sendCallback(ctx, 'm:slime');
     const screen = ctx.out.edits.at(-1) || ctx.out.replies.at(-1);
     expect(screen.text).toContain('📜 Указ: 📍 Сбор');
+    expect(screen.text).toContain('занимается делами АФК здесь, не уходя');
     expect(buttons(screen.extra)).toContain('dc:ex');
 
     await decreeService.cancel(database, me.house_id);

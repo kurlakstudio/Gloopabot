@@ -95,8 +95,47 @@ describe('ступень «Указ» в АФК (GDD §3.15.2)', () => {
     expect(go.action).toEqual({ type: 'move', to: { q: 3, r: -1 }, toRally: true });
     expect(go.decree).toBe(true);
     expect(behavior.isDecreeScenario(go.state.scenario_id)).toBe(true);
-    const stay = behavior.decide(world({ q: 3, r: -1, decree: { kind: 'rally', rally: { q: 3, r: -1 } }, behavior: { scenarios: [playerScenario] } }));
+    const stay = behavior.decide(world({ q: 3, r: -1, decree: { kind: 'rally', rally: { q: 3, r: -1 } } }));
     expect(stay.action).toEqual({ type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true });
+    expect(stay.decree).toBe(true);
+  });
+
+  describe('«📍 Сбор»: на месте — свои сценарии АФК, не уходя с клетки (пожелание владельца 2027-01-02)', () => {
+    const rally = { kind: 'rally', rally: { q: 3, r: -1 } };
+    const goScenario = { id: 's0', name: 'К складу', enabled: true, steps: [{ type: 'go', target: { kind: 'waypoint', id: 1 } }, { type: 'gather', resource: 'berries', until: { kind: 'count', n: 10 } }], refine: { repeat: true } };
+    const away = { 's0:0': { q: 9, r: 9 } };
+
+    test('сценарию не надо уходить — слайм делает его на месте сбора', () => {
+      const d = behavior.decide(world({ q: 3, r: -1, decree: rally, behavior: { scenarios: [playerScenario] } }));
+      expect(d.action).toEqual({ type: 'gather', resource: 'berries' });
+      expect(d.scenarioId).toBe('s1');
+      expect(d.decree).toBeUndefined();
+      expect(d.state.scenario_id).toBe('s1');
+      // следующий круг: состояние сценария сохраняется, слайм продолжает
+      const next = behavior.decide(world({ q: 3, r: -1, decree: rally, behavior: { scenarios: [playerScenario] }, afkState: d.state }));
+      expect(next.action).toEqual({ type: 'gather', resource: 'berries' });
+    });
+
+    test('сценарию надо уйти — пропущен, берётся следующий; уйти надо всем — стоит', () => {
+      const both = behavior.decide(world({ q: 3, r: -1, decree: rally, targets: away, behavior: { scenarios: [goScenario, playerScenario] } }));
+      expect(both.action).toEqual({ type: 'gather', resource: 'berries' });
+      expect(both.scenarioId).toBe('s1');
+      const only = behavior.decide(world({ q: 3, r: -1, decree: rally, targets: away, behavior: { scenarios: [goScenario] } }));
+      expect(only.action).toEqual({ type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true });
+      expect(only.decree).toBe(true);
+    });
+
+    test('в пути к месту сбора сценарии не берутся; самоиграйка (decreeOnly) на месте — стоит, как раньше', () => {
+      const go = behavior.decide(world({ decree: rally, behavior: { scenarios: [playerScenario] } }));
+      expect(go.action).toMatchObject({ type: 'move', toRally: true });
+      const auto = behavior.decide(world({ q: 3, r: -1, decree: rally, decreeOnly: true, behavior: { scenarios: [playerScenario] } }));
+      expect(auto.action).toEqual({ type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true });
+    });
+
+    test('ягоды на клетке не растут — сценарий не вышел, слайм стоит по указу', () => {
+      const d = behavior.decide(world({ q: 3, r: -1, cell: { terrain: 'hills', is_starter_zone: false, region_key: 'mid' }, decree: rally, behavior: { scenarios: [playerScenario] } }));
+      expect(d.action).toEqual({ type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true });
+    });
   });
 
   test('«🏗 Стройка»: сдать на ремонт — один раз за проход, после дороги к постройке', () => {
@@ -158,13 +197,12 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
     expect(decreeLineOf(ctx('en'), { kind: 'materials', status: 'busy' })).toBe('📜 Decree: 🪵 Building materials — carrying it out');
   });
 
-  test('«Сбор» выполняется — строка объясняет, что сценарии ждут, и как их вернуть (обращение игрока 2027-01-02)', () => {
-    const line = decreeLineOf(ctx('ru'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy' });
-    expect(line).toMatch(/^📜 Указ: 📍 Сбор \(клетка .+\) — стоит на месте сбора\. Сценарии АФК ждут/);
-    expect(line).toContain('🚫 Отменить указ');
-    expect(line).toContain('🙉 Вне указов');
-    expect(decreeLineOf(ctx('en'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy' })).toContain('AFK scenarios wait');
-    // прочие статусы «Сбора» и «выполняет» у других указов — как раньше
+  test('«Сбор», слайм на месте — строка «занимается делами АФК здесь» (2027-01-02)', () => {
+    const line = decreeLineOf(ctx('ru'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy', here: true });
+    expect(line).toMatch(/^📜 Указ: 📍 Сбор \(клетка .+\) — на месте сбора — занимается делами АФК здесь, не уходя/);
+    expect(decreeLineOf(ctx('en'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy', here: true })).toContain('doing AFK tasks right here');
+    // в пути и прочие статусы — как раньше
+    expect(decreeLineOf(ctx('ru'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy' })).toMatch(/— выполняет$/);
     expect(decreeLineOf(ctx('ru'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'ready' })).toContain('возьмётся, когда поспит');
     expect(decreeLineOf(ctx('ru'), { kind: 'food', status: 'busy' })).toBe('📜 Указ: 🍖 Еда — выполняет');
   });
@@ -182,6 +220,7 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
       .toContain('🪵 Древесина 120/200 · 🪨 Камень 40/200 · 🧱 Глина 0/200');
     const rally = decreeAbout(t, 'rally', null);
     expect(rally).toContain(`раз в ${DECREES.rallyRecheckMinutes} мин`);
+    expect(rally).toContain('не нужно уходить с клетки');
     expect(rally).not.toContain('Выше указа'); // у сбора нет пропуска
     expect(decreeAbout(t, 'food')).not.toContain('Сейчас'); // без запаса — без строки
     for (const kind of DECREES.kinds) {

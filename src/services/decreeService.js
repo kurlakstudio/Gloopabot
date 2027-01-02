@@ -805,6 +805,10 @@ async function statusFor(db, slime, now = new Date()) {
   if (slime.decree_exempt) return { ...base, status: 'exempt' };
   if (slime.hold) return { ...base, status: 'hold' }; // «⚓ Стоять здесь» (GDD §3.5.9)
   if (!slime.afk && !slime.autoplay_since) return { ...base, status: 'manual' };
+  // «Сбор», АФК, слайм на месте: стоит или делает здесь свои сценарии (GDD §3.15.3, 2027-01-02).
+  if (d.kind === 'rally' && slime.afk && d.point && Number(d.point.q) === Number(slime.q) && Number(d.point.r) === Number(slime.r)) {
+    return { ...base, status: 'busy', here: true };
+  }
   if (busyByDecree(slime)) return { ...base, status: 'busy' };
   const { mastered, counts, canCarry } = await carryOf(db, slime);
   const afkState = slime.afk ? slime.afk_state : slime.autoplay_state?.decree;

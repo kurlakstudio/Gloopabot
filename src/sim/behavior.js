@@ -379,7 +379,12 @@ function decide(w) {
   // сценарий, который собрал сервис указов: он идёт первым в списке, прерванный им сценарий
   // игрока начнётся заново.
   const decree = w.decree || null;
-  if (decree?.rally) return { action: rallyAction(decree.rally, w), state: { scenario_id: DECREE_RALLY }, note, decree: true };
+  if (decree?.rally) {
+    const rally = rallyAction(decree.rally, w);
+    // На месте сбора в АФК — свои сценарии, которым не надо уходить с клетки (GDD §3.15.3, 2027-01-02).
+    const here = rally.type === 'wait' && !w.decreeOnly ? rallyScenario(w, state) : null;
+    return here || { action: rally, state: { scenario_id: DECREE_RALLY }, note, decree: true };
+  }
   const decreeSc = decree?.scenario && !missingMastery(decree.scenario, w.mastered).length ? decree.scenario : null;
   if (state?.scenario_id && isDecreeScenario(state.scenario_id) && state.scenario_id !== decreeSc?.id) state = null; // указ сменился или снят
   if (decreeSc && state?.scenario_id !== decreeSc.id) state = null;
@@ -471,6 +476,24 @@ function isDecreeScenario(id) {
 function rallyAction(point, here) {
   if (Number(point.q) === Number(here.q) && Number(point.r) === Number(here.r)) return { type: 'wait', minutes: DECREES.rallyRecheckMinutes, rally: true };
   return { type: 'move', to: { q: Number(point.q), r: Number(point.r) }, toRally: true };
+}
+
+/**
+ * Указ «📍 Сбор», слайм на месте сбора (GDD §3.15.3, пожелание владельца 2027-01-02): сценарии игрока,
+ * которым не надо уходить с клетки. Сценарий, которому надо уйти (шаг «Идти», склад, рынок), на этот
+ * круг пропускается — берётся следующий. Делать нечего — null (стоять по указу).
+ */
+function rallyScenario(w, state) {
+  const failed = [...(w.failed || [])];
+  let afkState = state && !isDecreeScenario(state.scenario_id) ? state : null;
+  for (let loop = 0; loop < AFK.maxThinkLoops; loop++) {
+    const res = decide({ ...w, decree: null, afkState, failed });
+    if (res.idle || !res.scenarioId) return null;
+    if (res.action.type !== 'move') return { ...res, rallyHere: true };
+    failed.push(res.scenarioId);
+    afkState = null;
+  }
+  return null;
 }
 
 /** Действие боя в АФК по тактике (GDD §3.12, техдизайн слоя 3, §6). */
