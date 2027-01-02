@@ -164,11 +164,11 @@ async function buyoutOf(db, houseId, now = new Date()) {
     seat: seat ? { id: Number(seat.id), kind: shownKind(seat), status: seat.status } : null, active,
     lands: active ? await landsFor(db, houseId, titles) : [],
     nextAt: today.length ? nextDayAt(now) : null,
-    price: BUYOUT.price, coin: BUYOUT.coin, holdDays: BUYOUT.holdDays, have: await treasury.count(db, houseId, BUYOUT.coin)
+    price: BUYOUT.price, coin: BUYOUT.coin, have: await treasury.count(db, houseId, BUYOUT.coin)
   };
 }
 
-/** Выкупить территорию: земля сразу своя, на срок закрепления — за него надо построить усадьбу. */
+/** Выкупить территорию: земля сразу своя насовсем — усадьбу строить не нужно (GDD §3.9.3a). */
 async function buyLand(db, houseId, territoryId, now = new Date()) {
   await db.query('SELECT 1 FROM houses WHERE id = $1 FOR UPDATE', [houseId]); // двойное нажатие — по очереди
   const t = await land.getTerritory(db, territoryId, { forUpdate: true });
@@ -178,25 +178,16 @@ async function buyLand(db, houseId, territoryId, now = new Date()) {
   if (today.length) throw new SeatError('bought_today');
   if (!t || !(await landsFor(db, houseId, titles)).some((x) => Number(x.id) === Number(t.id))) throw new SeatError('not_available');
   if (!(await treasury.take(db, houseId, BUYOUT.coin, BUYOUT.price))) throw new SeatError('no_money', { n: BUYOUT.price });
-  const holdUntil = new Date(new Date(now).getTime() + BUYOUT.holdDays * DAY);
   await db.query(
-    'INSERT INTO land_purchases (house_id, territory_id, day, coin, price, hold_until, bought_at) VALUES ($1, $2, $3::date, $4, $5, $6, $7)',
-    [houseId, t.id, dayKey(now), BUYOUT.coin, BUYOUT.price, holdUntil, now]
+    'INSERT INTO land_purchases (house_id, territory_id, day, coin, price, bought_at) VALUES ($1, $2, $3::date, $4, $5, $6)',
+    [houseId, t.id, dayKey(now), BUYOUT.coin, BUYOUT.price, now]
   );
   await land.setOwner(db, t.id, houseId, now);
-  await db.query('UPDATE territories SET hold_until = $2 WHERE id = $1', [t.id, holdUntil]);
+  await db.query('UPDATE territories SET hold_until = NULL WHERE id = $1', [t.id]);
   await require('./ruinsService').clearOnClaim(db, t.id);
   await worldFeed.onLandBought(db, houseId, t, shownKind(seat));
   await worldFeed.announceTitles(db); // земли прибавилось — мог появиться титул
-  return { territoryId: Number(t.id), name: { ru: t.name_ru, en: t.name_en }, price: BUYOUT.price, holdDays: BUYOUT.holdDays, holdUntil };
+  return { territoryId: Number(t.id), name: { ru: t.name_ru, en: t.name_en }, price: BUYOUT.price };
 }
 
-/** Земля на закреплении после выкупа (а не после войны): засчитывается только усадьба. */
-async function isBoughtHold(db, t) {
-  const { rows } = await db.query(
-    'SELECT 1 FROM land_purchases WHERE territory_id = $1 AND house_id = $2 AND hold_until = $3 LIMIT 1', [t.id, t.owner_house_id, t.hold_until]
-  );
-  return rows.length > 0;
-}
-
-module.exports = { SeatError, dayKey, nextDayAt, nextStep, startUpgrade, completeUpgrade, dropUpgrade, rightsOf, buyoutOf, buyLand, isBoughtHold };
+module.exports = { SeatError, dayKey, nextDayAt, nextStep, startUpgrade, completeUpgrade, dropUpgrade, rightsOf, buyoutOf, buyLand };

@@ -148,7 +148,7 @@ const SECTIONS = Object.freeze({
   realm: (t) => ({
     renameBarony: RENAME.land.barony, renameCounty: RENAME.land.county, renameDuchy: RENAME.land.duchy, renameKingdom: RENAME.land.kingdom,
     taxBase: SCIENCE.effects.taxMax.base, taxMax: SCIENCE.effects.taxMax.tax_law, callHours: WAR.callHours,
-    buyout: BUYOUT.price, buyoutDays: BUYOUT.holdDays, holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
+    buyout: BUYOUT.price, holdDays: WAR.holdDays, warBase: WAR.cost.base, warGrowth: pct(WAR.cost.growth - 1), knocked: WAR.knockedOutHours,
     decreeIssue: DECREES.cost.issue, decreeUpkeep: DECREES.cost.upkeep, allianceHours: ALLIANCE.endHours, decreeBorder: DECREES.borderCells, decreeChange: DECREES.changeCooldownHours > 0 ? t('decree.guide_change', { hours: DECREES.changeCooldownHours }) : '', decreeFood: DECREES.foodGoal, decreeMaterials: DECREES.materialsGoal
   }),
   economy: () => ({ lotDays: MARKET.lotDays, fee: pct(MARKET.listingFee), commission: MARKET.commissionDefault }),

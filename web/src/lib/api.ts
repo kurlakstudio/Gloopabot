@@ -527,7 +527,7 @@ export interface RealmBlock {
   buyout?: Buyout | null;
 }
 export interface Buyout {
-  seat: { id: number; kind: string; status: string } | null; active: boolean; nextAt: string | null; price: number; coin: string; holdDays: number; have: number;
+  seat: { id: number; kind: string; status: string } | null; active: boolean; nextAt: string | null; price: number; coin: string; have: number;
   lands: { id: number; name: Named; district: Named }[];
 }
 // Карточки рода и страны, рейтинги (GDD §3.8.6): /api/politics/…

@@ -1,5 +1,7 @@
 // Интеграция: замок, цитадель, дворец и выкуп ничьей земли (GDD §3.9.3a). Нужна DATABASE_URL_TEST.
 
+const fs = require('fs');
+const path = require('path');
 const database = require('../../src/services/database');
 const { applyMigrations } = require('../../scripts/migrate');
 const { writeWorld } = require('../../scripts/generate-world');
@@ -118,7 +120,7 @@ describeDb('замок и выкуп земель (PostgreSQL)', () => {
     await expect(start(other.id)).rejects.toMatchObject({ code: 'other_seat' });
   });
 
-  test('выкуп: только в своих границах, раз в день, 100 монет, летопись; закрепляет только усадьба', async () => {
+  test('выкуп: только в своих границах, раз в день, 100 монет, летопись; земля своя насовсем без усадьбы', async () => {
     const free = lands[lands.length - 1];
     await expect(buy(free.id)).rejects.toMatchObject({ code: 'no_seat' });
     await setLevel(2);
@@ -128,9 +130,9 @@ describeDb('замок и выкуп земель (PostgreSQL)', () => {
     await expect(buy(lands[0].id)).rejects.toMatchObject({ code: 'not_available' }); // уже своя
 
     const before = await p.have();
-    expect(await buy(free.id)).toMatchObject({ territoryId: Number(free.id), price: 100, holdDays: 3 });
+    expect(await buy(free.id)).toMatchObject({ territoryId: Number(free.id), price: 100 });
     expect(before - await p.have()).toBe(100);
-    expect(await terr(free.id)).toMatchObject({ owner_house_id: p.houseId, hold_until: new Date(T0.getTime() + 72 * HOUR) });
+    expect(await terr(free.id)).toMatchObject({ owner_house_id: p.houseId, hold_until: null });
     const { rows: feed } = await database.query("SELECT payload FROM outbox WHERE kind = 'feed' AND payload->>'key' = 'feed.land_bought'");
     expect(feed.map((f) => f.payload.lang).sort()).toEqual(['en', 'ru']);
 
@@ -139,25 +141,41 @@ describeDb('замок и выкуп земель (PostgreSQL)', () => {
     expect(view.nextAt.toISOString()).toBe('2026-12-26T21:00:00.000Z');
     expect((await tx((db) => seats.buyoutOf(db, p.houseId, view.nextAt))).nextAt).toBeNull();
 
-    // Другая постройка срок не снимает, усадьба — снимает.
+    // Другая постройка на выкупленной земле не мешает, земля остаётся своей.
     await finish(await build(p.houseId, free.id, 'smithy', 'site'));
-    expect((await terr(free.id)).hold_until).not.toBeNull();
-    await finish(await build(p.houseId, free.id, 'manor', 'site', 1));
-    expect((await terr(free.id)).hold_until).toBeNull();
+    expect(await terr(free.id)).toMatchObject({ owner_house_id: p.houseId, hold_until: null });
   });
 
-  test('не построил усадьбу за 3 дня — земля ничья; военное закрепление по-прежнему снимает любая постройка', async () => {
+  test('без усадьбы выкупленная земля своя и через 3 дня; военное закрепление по-прежнему снимает любая постройка', async () => {
     await setLevel(2);
     const free = lands[lands.length - 1];
     await buy(free.id);
-    await tx((db) => landService.checkLand(db, new Date(T0.getTime() + 71 * HOUR)));
-    expect((await terr(free.id)).owner_house_id).toBe(p.houseId);
     await tx((db) => landService.checkLand(db, new Date(T0.getTime() + 73 * HOUR)));
-    expect((await terr(free.id)).owner_house_id).toBeNull();
+    expect((await terr(free.id)).owner_house_id).toBe(p.houseId);
+    // Регрессия: захват войной без постройки за срок — земля ничья.
+    await database.query('UPDATE territories SET hold_until = $2 WHERE id = $1', [lands[2].id, new Date(T0.getTime() + HOUR)]);
+    await tx((db) => landService.checkLand(db, new Date(T0.getTime() + 2 * HOUR)));
+    expect((await terr(lands[2].id)).owner_house_id).toBeNull();
 
     await database.query('UPDATE territories SET hold_until = $2 WHERE id = $1', [lands[1].id, new Date(T0.getTime() + HOUR)]);
     await finish(await build(p.houseId, lands[1].id, 'smithy', 'site'));
     expect((await terr(lands[1].id)).hold_until).toBeNull();
+  });
+
+  test('миграция: уже выкупленная земля на закреплении — своя без усадьбы, военное закрепление не трогается', async () => {
+    const [bought, captured] = [lands[1], lands[2]];
+    const until = new Date(T0.getTime() + HOUR);
+    await database.query('UPDATE territories SET hold_until = $2 WHERE id = ANY($1::int[])', [[bought.id, captured.id], until]);
+    await database.query(
+      "INSERT INTO land_purchases (house_id, territory_id, day, coin, price, hold_until, bought_at) VALUES ($1, $2, '2026-12-26', 'coin_copper', 100, $3, $4)",
+      [p.houseId, bought.id, until, T0]
+    );
+    await database.query(fs.readFileSync(path.join(__dirname, '../../sql/migrations/0069_land_purchase_no_hold.sql'), 'utf8'));
+    expect((await terr(bought.id)).hold_until).toBeNull();
+    expect((await terr(captured.id)).hold_until).not.toBeNull();
+    await tx((db) => landService.checkLand(db, new Date(T0.getTime() + 2 * HOUR)));
+    expect((await terr(bought.id)).owner_house_id).toBe(p.houseId);
+    expect((await terr(captured.id)).owner_house_id).toBeNull();
   });
 
   test('двойное нажатие — одна покупка; без денег — отказ; запустение и чужая стройка усадьбы', async () => {
@@ -203,10 +221,15 @@ describeDb('замок и выкуп земель (PostgreSQL)', () => {
     const target = rv.realm.buyout.lands[0];
     expect(rv.actions).toContainEqual({ name: 'land_buy', id: target.id });
     expect(buttons((await press('rl:o')).extra)).toContain('rl:by:0');
-    expect(buttons((await press('rl:by:0')).extra)).toContain(`rl:bq:${target.id}`);
-    expect(buttons((await press(`rl:bq:${target.id}`)).extra)).toContain(`rl:bk:${target.id}`);
-    await press(`rl:bk:${target.id}`);
-    expect((await terr(target.id)).owner_house_id).toBe(p.houseId);
+    const rules = await press('rl:by:0');
+    expect(buttons(rules.extra)).toContain(`rl:bq:${target.id}`);
+    expect(rules.text).toContain('строить на ней усадьбу не нужно');
+    const confirm = await press(`rl:bq:${target.id}`);
+    expect(buttons(confirm.extra)).toContain(`rl:bk:${target.id}`);
+    expect(confirm.text).not.toMatch(/достроить|\{\{/);
+    const bought = await press(`rl:bk:${target.id}`);
+    expect(bought.text).toContain('теперь твоя насовсем');
+    expect(await terr(target.id)).toMatchObject({ owner_house_id: p.houseId, hold_until: null });
 
     await stand(p, await cellOf(target.id));
     const hv = await houseView(database, me, p.slimeId);

@@ -150,7 +150,7 @@ function BuyoutBlock({ b, actions, action }: { b: Buyout; actions: Action[]; act
       <p><button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{t('seat.btn_buyout')}</button></p>
       {open && (
         <div className="refine">
-          <p className="hint">{t('seat.buyout_rules', { price: b.price, days: b.holdDays })}</p>
+          <p className="hint">{t('seat.buyout_rules', { price: b.price })}</p>
           <p>{t('seat.buyout_have', { have: b.have })}</p>
           <p>{t(state, { kind })}</p>
           {b.active && b.nextAt && <p>{wait}<Timer endsAt={b.nextAt} />{after}</p>}
@@ -163,7 +163,7 @@ function BuyoutBlock({ b, actions, action }: { b: Buyout; actions: Action[]; act
                 <li key={x.id}>
                   {t('seat.land_line', { territory: pick(lang, x.name), district: pick(lang, x.district) })}{' '}
                   {buy && <button type="button" className="btn small" disabled={action.pendingKey != null}
-                    onClick={() => { if (window.confirm(t('seat.buy_confirm', { territory: pick(lang, x.name), n: b.price, have: b.have, days: b.holdDays }))) action.act(buy); }}>{t('seat.btn_buy', { n: b.price })}</button>}
+                    onClick={() => { if (window.confirm(t('seat.buy_confirm', { territory: pick(lang, x.name), n: b.price, have: b.have }))) action.act(buy); }}>{t('seat.btn_buy', { n: b.price })}</button>}
                 </li>
               );
             })}

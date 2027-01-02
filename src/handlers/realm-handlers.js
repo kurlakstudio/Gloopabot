@@ -277,7 +277,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     const now = new Date();
     const b = await seats.buyoutOf(database, house.id, now);
     if (!b) return show(ctx);
-    const lines = [ctx.t('seat.buyout_title'), '', ctx.t('seat.buyout_rules', { price: b.price, days: b.holdDays }), '', ctx.t('seat.buyout_have', { have: b.have })];
+    const lines = [ctx.t('seat.buyout_title'), '', ctx.t('seat.buyout_rules', { price: b.price }), '', ctx.t('seat.buyout_have', { have: b.have })];
     lines.push(b.seat ? ctx.t(b.active ? 'seat.buyout_seat' : b.seat.status === 'active' ? 'seat.buyout_no_title' : 'seat.buyout_neglected', { kind: ctx.t(`building.${b.seat.kind}`) }) : ctx.t('seat.buyout_no_seat'));
     const kb = new InlineKeyboard();
     if (b.active) {
@@ -309,7 +309,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
     const x = b?.lands.find((l) => Number(l.id) === Number(ctx.match[1]));
     if (!x || b.nextAt) return showBuyout(ctx, 0);
     const kb = new InlineKeyboard().text(ctx.t('seat.btn_buy', { n: b.price }), `rl:bk:${x.id}`).text(ctx.t('common.back'), 'rl:by:0');
-    return edit(ctx, ctx.t('seat.buy_confirm', { territory: escapeHtml(pick(ctx.lang, x.name_ru, x.name_en)), n: b.price, have: b.have, days: b.holdDays }), kb);
+    return edit(ctx, ctx.t('seat.buy_confirm', { territory: escapeHtml(pick(ctx.lang, x.name_ru, x.name_en)), n: b.price, have: b.have }), kb);
   });
 
   bot.callbackQuery(/^rl:bk:(\d+)$/, async (ctx) => {
@@ -323,7 +323,7 @@ function registerRealmHandlers(bot, { database, currentSlime }) {
       return ctx.answerCallbackQuery({ text: ctx.t(`seat.error_${err.code}`, { n: err.details.n }), show_alert: true });
     }
     await ctx.answerCallbackQuery();
-    return edit(ctx, ctx.t('seat.bought', { territory: escapeHtml(pick(ctx.lang, done.name.ru, done.name.en)), days: done.holdDays }), new InlineKeyboard().text(ctx.t('common.back'), 'rl:o'));
+    return edit(ctx, ctx.t('seat.bought', { territory: escapeHtml(pick(ctx.lang, done.name.ru, done.name.en)) }), new InlineKeyboard().text(ctx.t('common.back'), 'rl:o'));
   });
 
   bot.callbackQuery(/^rl:(oath|inv|al)$/, async (ctx) => {

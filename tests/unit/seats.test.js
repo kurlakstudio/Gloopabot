@@ -46,7 +46,7 @@ describe('день выкупа — сутки МСК', () => {
     expect(dayKey(new Date('2026-12-26T21:00:00Z'))).toBe('2026-12-27');
     expect(nextDayAt(new Date('2026-12-26T12:00:00Z')).toISOString()).toBe('2026-12-26T21:00:00.000Z');
     expect(nextDayAt(new Date('2026-12-26T21:00:00Z')).toISOString()).toBe('2026-12-27T21:00:00.000Z');
-    expect(BUYOUT).toMatchObject({ coin: 'coin_copper', price: 100, holdDays: 3 });
+    expect(BUYOUT).toEqual({ coin: 'coin_copper', price: 100 }); // срока закрепления у выкупа нет (GDD §3.9.3a)
   });
 });
 
