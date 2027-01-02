@@ -431,6 +431,8 @@ export interface Holdings {
   territories: { territoryId: number; name: Named; buildings: HoldingBuilding[] }[];
   attention: { neglected: number; stalled: number; applications: number; debt: number };
   upkeep?: Record<string, number>;
+  /** Сколько действующих дорог содержит род (GDD §3.9.10). */
+  roads?: number;
   storages: { id: number; kind: string; look?: string; name: string | null; q: number; r: number; xy: XY; steps: number; types: number; max: number }[];
   coins: { typeKey: string; quantity: number }[];
 }

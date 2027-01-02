@@ -66,18 +66,26 @@ function attentionLine(ctx, a) {
   return parts.length ? ctx.t('holdings.attention', { list: parts.join(' · ') }) : ctx.t('holdings.attention_ok');
 }
 
+/** «🧾 Содержание владений в неделю (🛤 дорог: N): …» — постройки и дороги рода (GDD §8.7); нечего платить — ''. */
+function upkeepLine(ctx, o) {
+  const list = Object.entries(o.upkeep || {}).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
+  if (!list) return '';
+  return o.roads ? ctx.t('holdings.upkeep_total_roads', { list, n: o.roads }) : ctx.t('holdings.upkeep_total', { list });
+}
+
 /** Экран «Владения рода» из read-модели (та же, что у сайта, GDD §13.8): { text, keyboard }. */
 async function holdingsScreen(db, ctx, slime, now = new Date()) {
   const o = await holdingsOf(db, slime, now);
   const lines = [ctx.t('holdings.title', { house: escapeHtml(await realm.houseLabel(db, slime.house_id, ctx.lang)) })];
   const kb = new InlineKeyboard();
   const total = o.territories.reduce((s, t) => s + t.buildings.length, 0);
+  const upkeep = upkeepLine(ctx, o);
   if (!total) {
     lines.push('', ctx.t('holdings.empty'));
+    if (upkeep) lines.push(upkeep); // у рода одни дороги — содержание всё равно видно
   } else {
     lines.push(attentionLine(ctx, o.attention));
-    const upkeep = Object.entries(o.upkeep).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ');
-    if (upkeep) lines.push(ctx.t('holdings.upkeep_total', { list: upkeep }));
+    if (upkeep) lines.push(upkeep);
     let shown = 0;
     for (const t of o.territories) {
       if (shown >= MAX_BUILDINGS) break;

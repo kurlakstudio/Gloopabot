@@ -117,7 +117,8 @@ async function holdingsOf(db, slime, now) {
   return {
     territories: o.territories.map((t) => ({ territoryId: t.territoryId, name: named(t.ru, t.en), buildings: t.buildings.map((b) => buildingBrief(b, slime, now)) })),
     attention: o.attention,
-    upkeep: o.upkeep, // содержание всех построек в неделю
+    upkeep: o.upkeep, // содержание построек и дорог рода в неделю
+    roads: o.roads, // сколько действующих дорог содержит род
     storages: o.storages.map((s) => ({ id: Number(s.building.id), kind: s.building.kind, look: buildingSim.shownKind(s.building), name: s.building.name || null, ...place(s.building), steps: hex.distance(slime, s.building), types: s.types, max: s.max })),
     coins: o.coins.map((c) => ({ typeKey: c.type_key, quantity: Number(c.quantity) }))
   };

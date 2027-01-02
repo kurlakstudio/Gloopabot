@@ -21,6 +21,7 @@ const adminManorSite = require('../services/adminManorSiteService');
 const adminArrive = require('../services/adminArriveService');
 const adminRaidBoss = require('../services/adminRaidBossService');
 const adminFinish = require('../services/adminFinishService');
+const adminRoad = require('../services/adminRoadService');
 const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
 const adminSmelter = require('../services/adminSmelterService');
@@ -585,6 +586,27 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       return;
     }
     await ctx.reply(ctx.t('admin.finish_done'));
+  }));
+
+  // /admin_road — роду выбранного слайма действующая дорога от его клетки к соседней (GDD §3.9.10):
+  // проверить содержание дорог во «Владениях» (§8.7) без стройки на своей земле. Повтор — «уже».
+  bot.command('admin_road', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.road_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminRoad.grantRoad(db, user.selected_slime_id));
+    logAdminAction(ctx, 'road', { slimeId: user.selected_slime_id, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.road_${r.reason}`));
+      return;
+    }
+    await ctx.reply(ctx.t(r.already ? 'admin.road_already' : 'admin.road_done', { ...coords.params(r), n: r.count }));
   }));
 
   // /admin_shift — выбранный слайм встаёт на смену (GDD §3.14.2): нанят — у своей постройки, нет —

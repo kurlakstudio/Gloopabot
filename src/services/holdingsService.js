@@ -4,6 +4,7 @@
 // территориям, должности, склады и запас рода. Только чтение: ничего не меняет.
 
 const land = require('../repositories/land');
+const roadsRepo = require('../repositories/roads');
 const jobs = require('../repositories/jobs');
 const inspirationRepo = require('../repositories/inspiration');
 const houseService = require('./houseService');
@@ -18,7 +19,7 @@ const { STORAGE_KINDS } = houseService;
 
 /**
  * @param {object} from клетка выбранного слайма { q, r } — от неё шаги до построек
- * @returns {{ territories, attention, upkeep, storages, coins }}
+ * @returns {{ territories, attention, upkeep, roads, storages, coins }}
  */
 async function overview(db, houseId, from, now = new Date()) {
   const buildings = await land.listHoldings(db, houseId);
@@ -40,7 +41,8 @@ async function overview(db, houseId, from, now = new Date()) {
     storages.push({ building: b, types: new Set(content.map((i) => i.type_key)).size, max: await houseService.storageSlots(db, b) });
   }
   const coins = (await inspirationRepo.listStock(db, houseId)).filter((x) => x.type_key.startsWith('coin_'));
-  return { territories: holdingsSim.byTerritory(list), attention: holdingsSim.attention(list, posts), upkeep: holdingsSim.weeklyUpkeep(list), storages, coins };
+  const roads = await roadsRepo.countOfHouse(db, houseId); // действующие дороги рода — тоже в содержании (GDD §3.9.10)
+  return { territories: holdingsSim.byTerritory(list), attention: holdingsSim.attention(list, posts), upkeep: holdingsSim.weeklyUpkeep(list, roads), roads, storages, coins };
 }
 
 /** Склад рода (шалаша, усадьбы) по id — только свой и действующий; иначе null. */

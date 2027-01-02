@@ -28,6 +28,17 @@ describe('владения рода (GDD §8.7)', () => {
     expect(holdings.weeklyUpkeep([])).toEqual({});
   });
 
+  test('содержание с дорогами: каждая действующая дорога рода — ROADS.upkeep (1 камень), после построек; без дорог — как раньше', () => {
+    const { BUILDINGS } = require('../../src/constants/buildings');
+    const { ROADS } = require('../../src/constants/roads');
+    expect(ROADS.upkeep).toEqual({ stone: 1 });
+    const list = [{ kind: 'smelter', status: 'active' }];
+    expect(holdings.weeklyUpkeep(list, 3)).toEqual({ wood: BUILDINGS.smelter.upkeep.wood, stone: 3 });
+    expect(Object.keys(holdings.weeklyUpkeep(list, 3))).toEqual(['wood', 'stone']);
+    expect(holdings.weeklyUpkeep([], 1)).toEqual({ stone: 1 });
+    expect(holdings.weeklyUpkeep(list, 0)).toEqual(holdings.weeklyUpkeep(list));
+  });
+
   test('что требует внимания: запустение, пустые стройки, заявки на вакансии, долг', () => {
     const buildings = [
       { status: 'neglected' }, { status: 'active' },

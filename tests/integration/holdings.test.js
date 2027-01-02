@@ -14,6 +14,8 @@ const { registerSlimeHandlers } = require('../../src/handlers/slime-handlers');
 const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
 const { registerLandHandlers } = require('../../src/handlers/land-handlers');
 const { registerHoldingsHandlers } = require('../../src/handlers/holdings-handlers');
+const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+const hex = require('../../src/sim/hex');
 const { ensurePlayer } = require('../../src/services/playerService');
 const jobService = require('../../src/services/jobService');
 const houseService = require('../../src/services/houseService');
@@ -55,11 +57,13 @@ describeDb('владения рода (PostgreSQL)', () => {
     registerLandHandlers(bot, { database, activity, ...screen });
     registerBuildingHandlers(bot, { database, activity, ...screen });
     registerHoldingsHandlers(bot, { database, ...screen });
+    registerAdminHandlers(bot, { database });
   });
 
   // Одна постройка на клетке: у каждого теста — чистая земля.
   beforeEach(async () => {
     await database.query('TRUNCATE jobs, job_applications, buildings RESTART IDENTITY CASCADE');
+    await database.query('DELETE FROM roads');
     await database.query("DELETE FROM items WHERE container_type = 'storage'"); // id построек начинаются заново
   });
 
@@ -109,7 +113,7 @@ describeDb('владения рода (PostgreSQL)', () => {
     // Кузница, склад и ферма в запустении; стройка таверны не в счёт.
     const { BUILDINGS: B } = require('../../src/constants/buildings');
     const wood = ['smithy', 'storage', 'farm'].reduce((s, k) => s + (B[k].upkeep?.wood || 0), 0);
-    expect(text).toContain(`🧾 <b>Содержание построек в неделю:</b> 🪵 Древесина ×${wood}`);
+    expect(text).toContain(`🧾 <b>Содержание владений в неделю:</b> 🪵 Древесина ×${wood}`); // без дорог — как раньше, без их числа
     expect(text).toContain('🏠 Кузница');
     expect(text).toContain('здесь');
     expect(text).toContain('📋 Кузнец: вакансия · заявок 1');
@@ -293,5 +297,68 @@ describeDb('владения рода (PostgreSQL)', () => {
     const { text, extra } = ctx.out.edits.at(-1);
     expect(text).toContain('У рода пока нет построек');
     expect(buttons(extra)).toEqual(['m:slime']);
+  });
+
+  // Баг владельца 2027-01-02: 1 камень за дорогу в неделю списывается, а во «Владениях» не был виден.
+  const addRoad = async (houseId, from, dir, status = 'active') => {
+    const to = hex.neighbor(from.q, from.r, dir);
+    const road = await require('../../src/repositories/roads').createRoad(database, from, to, houseId);
+    if (status !== 'active') await database.query('UPDATE roads SET status = $2 WHERE id = $1', [road.id, status]);
+  };
+
+  test('содержание: действующие дороги рода — по 1 камню вместе с постройками; разрушенные и чужие — нет (GDD §8.7)', async () => {
+    const owner = await newSlime(cells[0]);
+    const stranger = await newSlime(cells[1]);
+    await building(owner, 'smithy', cells[0]);
+    const [d1, d2, d3] = hex.DIRECTION_KEYS;
+    await addRoad(owner.house_id, cells[0], d1);
+    await addRoad(owner.house_id, cells[0], d2);
+    await addRoad(owner.house_id, cells[0], d3, 'broken');
+    await addRoad(stranger.house_id, cells[1], d1);
+    const { BUILDINGS: B } = require('../../src/constants/buildings');
+    const { ROADS } = require('../../src/constants/roads');
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, 'ho:o');
+    const { text } = ctx.out.edits.at(-1);
+    expect(ROADS.upkeep).toEqual({ stone: 1 });
+    expect(text).toContain(`🧾 <b>Содержание владений в неделю</b> (🛤 дорог: 2): 🪵 Древесина ×${B.smithy.upkeep.wood}, 🪨 Камень ×2`);
+  });
+
+  test('у рода одни дороги — «нет построек» и строка содержания с камнем', async () => {
+    const owner = await newSlime(cells[0]);
+    await addRoad(owner.house_id, cells[0], hex.DIRECTION_KEYS[0]);
+    const ctx = createCtx(owner.userId);
+    await bot.sendCallback(ctx, 'ho:o');
+    const { text } = ctx.out.edits.at(-1);
+    expect(text).toContain('У рода пока нет построек');
+    expect(text).toContain('🧾 <b>Содержание владений в неделю</b> (🛤 дорог: 1): 🪨 Камень ×1');
+  });
+
+  test('/admin_road: роду выбранного слайма дорога от его клетки; повтор — «уже»; с аргументом — синтаксис; не админу — тишина', async () => {
+    const prevAdmins = process.env.ADMIN_IDS;
+    const owner = await newSlime(cells[0]);
+    process.env.ADMIN_IDS = String(owner.userId);
+    try {
+      const admin = createCtx(owner.userId);
+      admin.match = 'x';
+      await bot.sendCommand(admin, 'admin_road');
+      expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_road');
+      admin.match = '';
+      await bot.sendCommand(admin, 'admin_road');
+      expect(admin.out.replies.pop().text).toMatch(/^🛤 Роду выбранного слайма — дорога к клетке \(-?\d+, -?\d+\)\. Действующих дорог у рода: 1\./);
+      await bot.sendCommand(admin, 'admin_road');
+      expect(admin.out.replies.pop().text).toMatch(/^🛤 У рода уже есть дорога от этой клетки .* Действующих дорог у рода: 1\.$/);
+      const { rows } = await database.query('SELECT house_id, status FROM roads');
+      expect(rows).toEqual([{ house_id: owner.house_id, status: 'active' }]);
+
+      const other = await newSlime(cells[1]);
+      const stranger = createCtx(other.userId);
+      stranger.match = '';
+      await bot.sendCommand(stranger, 'admin_road');
+      expect(stranger.out.replies).toHaveLength(0);
+      expect((await database.query('SELECT count(*)::int AS n FROM roads')).rows[0].n).toBe(1);
+    } finally {
+      if (prevAdmins === undefined) delete process.env.ADMIN_IDS; else process.env.ADMIN_IDS = prevAdmins;
+    }
   });
 });

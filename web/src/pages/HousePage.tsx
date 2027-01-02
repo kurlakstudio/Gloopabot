@@ -182,13 +182,20 @@ function HoldingsBlock({ m, openId, onOpen }: { m: HouseView; openId: number | n
   const a = h.attention;
   const parts = [a.neglected && t('holdings.att_neglected', { n: a.neglected }), a.stalled && t('holdings.att_stalled', { n: a.stalled }), a.applications && t('holdings.att_applications', { n: a.applications }), a.debt && t('holdings.att_debt', { n: a.debt })].filter(Boolean) as string[];
   const total = h.territories.reduce((s, x) => s + x.buildings.length, 0);
+  // Содержание построек и дорог рода в неделю (GDD §8.7); у рода одни дороги — строка всё равно есть.
+  const upkeep = h.upkeep && Object.keys(h.upkeep).length > 0
+    ? <Html text={h.roads ? t('holdings.upkeep_total_roads', { list: costText(t, h.upkeep), n: h.roads }) : t('holdings.upkeep_total', { list: costText(t, h.upkeep) })} />
+    : null;
   return (
     <>
       <h3>{t('holdings.btn_open')}</h3>
-      {!total ? <p className="muted">{t('web.house_no_buildings')}</p> : (
+      {!total ? <>
+        <p className="muted">{t('web.house_no_buildings')}</p>
+        {upkeep}
+      </> : (
         <>
           <p>{parts.length ? t('holdings.attention', { list: parts.join(' · ') }) : t('holdings.attention_ok')}</p>
-          {h.upkeep && Object.keys(h.upkeep).length > 0 && <Html text={t('holdings.upkeep_total', { list: costText(t, h.upkeep) })} />}
+          {upkeep}
           {h.territories.map((tr) => (
             <div key={tr.territoryId}>
               <p className="skill-head">{pick(lang, tr.name)}</p>

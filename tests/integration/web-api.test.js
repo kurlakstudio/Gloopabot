@@ -581,6 +581,11 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(m.house.slimes[0]).toMatchObject({ id: slime.id, emoji: null, inspired: true, job: null, territory: { ru: expect.any(String) } });
       expect(m.house.emojis.length).toBeGreaterThanOrEqual(128);
       expect(m.holdings).toMatchObject({ territories: [], attention: { neglected: 0, stalled: 0, applications: 0, debt: 0 }, storages: [], coins: [] });
+      expect(m.holdings).toMatchObject({ upkeep: {}, roads: 0 });
+      // Дорога рода — в недельном содержании владений: 1 камень (GDD §8.7, баг владельца 2027-01-02).
+      await database.query('INSERT INTO roads (aq, ar, bq, br, house_id) VALUES (900, 900, 901, 900, $1)', [slime.house_id]);
+      expect((await get('/api/house')).body.holdings).toMatchObject({ territories: [], upkeep: { stone: 1 }, roads: 1 });
+      await database.query('DELETE FROM roads WHERE aq = 900 AND ar = 900');
       expect(m.land).toMatchObject({ starterZone: true, owner: null, can: { hut: true, manor: false, building: false, access: false }, kinds: [], hutAsk: null });
       expect(m.land.exit).toMatchObject({ xy: { x: expect.any(Number) } });
       const names = m.actions.map((a) => a.name);
