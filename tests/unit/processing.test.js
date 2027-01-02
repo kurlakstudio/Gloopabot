@@ -119,10 +119,15 @@ describe('плавильня: числа и правила', () => {
     expect(MONSTERS.bitter_reedling).toMatchObject({ hp: 30, damage: 6, armor: 0, habit: 'ranged' });
   });
 
-  test('монетный двор: монет — среднее качество слитка и дерева, округлённое, 1–5', () => {
-    const q = (a, b) => processing.yieldByQuality({ copper_ingot: [{ quality: a, quantity: 1 }], wood: [{ quality: b, quantity: 1 }] });
-    expect([q(1, 1), q(1, 2), q(3, 4), q(2, 4), q(5, 5), q(1, 5)]).toEqual([1, 2, 4, 3, 5, 3]);
-    expect(processing.processOf({ kind: 'mint' })).toMatchObject({ inputs: { copper_ingot: 1, wood: 1 }, output: 'coin_copper', byInputQuality: true, choices: [] });
+  test('монетный двор: монет — среднее качество слитка и дерева, округлённое, × 3 (3–15)', () => {
+    const taken = (a, b) => ({ copper_ingot: [{ quality: a, quantity: 1 }], wood: [{ quality: b, quantity: 1 }] });
+    const q = (a, b) => processing.yieldByQuality(taken(a, b), 3);
+    expect([q(1, 1), q(2, 2), q(1, 2), q(3, 4), q(2, 4), q(5, 5), q(1, 5)]).toEqual([3, 6, 6, 12, 9, 15, 9]);
+    // регрессия: без множителя — как раньше, 1–5
+    expect([1, 3, 5].map((x) => processing.yieldByQuality(taken(x, x)))).toEqual([1, 3, 5]);
+    expect(processing.processOf({ kind: 'mint' })).toMatchObject({ inputs: { copper_ingot: 1, wood: 1 }, output: 'coin_copper', byInputQuality: true, perQuality: 3, choices: [] });
+    expect(processing.processOf({ kind: 'smelter' }).perQuality).toBe(1);
+    expect(processing.processOf({ kind: 'smithy' }).perQuality).toBe(1);
     expect(BUILDINGS.mint.disabled).toBeUndefined();
     expect(JOB_POSTS.mint).toEqual({ post: 'minter', skill: 'minting', minPractice: 0, process: true });
   });

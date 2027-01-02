@@ -376,13 +376,22 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       await put('copper_ingot', 1, 1); await put('copper_ingot', 1, 4); await put('wood', 1, 1); await put('wood', 1, 3);
       const before = await treasury.count(database, owner.house_id, 'coin_copper');
       const { msg, lines } = await shift(w);
-      expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(before + 1 + 4); // (1+1)/2 = 1, (4+3)/2 → 4
+      expect(await treasury.count(database, owner.house_id, 'coin_copper')).toBe(before + 3 + 12); // (1+1)/2 = 1 → ×3 = 3, (4+3)/2 → 4 → ×3 = 12
       expect(await storageOf(b)).toEqual({});
-      expect(lines['job.line_minted'].lists.list).toEqual([{ typeKey: 'coin_copper', quantity: 5 }]);
+      expect(lines['job.line_minted'].lists.list).toEqual([{ typeKey: 'coin_copper', quantity: 15 }]);
       expect(lines).not.toHaveProperty(['job.line_crafted']);
       expect(renderMessage(msg, 'ru')).toContain('отчеканено в казну рода');
       expect(Number((await items.getSkill(database, w.id, 'minting')).practice)).toBeGreaterThan(0);
       expect((await world.getCellInfo(database, b.q, b.r)).pollution).toHaveProperty('thief_crow', 0.25);
+      // Карточка двора в боте и модель для сайта: выход 3–15 (качество × 3).
+      const { buildingModel } = require('../../src/views/houseView');
+      expect((await buildingModel(database, owner, b.id)).process).toMatchObject({ byInputQuality: true, perQuality: 3 });
+      const bot = createFakeBot();
+      const screen = registerSlimeHandlers(bot, { database, movement: createMovementService({ database, clock }), activity });
+      registerBuildingHandlers(bot, { database, activity, ...screen });
+      const ctx = createCtx(owner.userId);
+      await bot.sendCallback(ctx, `h:bd:${b.id}`);
+      expect(ctx.out.edits.at(-1).text).toContain('— 3–15 шт. по качеству сырья');
     });
 
     test('сырья нет на своём складе — берёт с других складов рода; чужое сырьё перерабатывающей не трогает', async () => {
@@ -453,6 +462,45 @@ describeDb('перерабатывающие постройки (PostgreSQL)', (
       const stranger = createCtx(other.userId);
       stranger.match = '';
       await abot.sendCommand(stranger, 'admin_smelter');
+      expect(stranger.out.replies).toHaveLength(0);
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    });
+
+    test('/admin_mint: двор с 1 слитком и 1 деревом качества из аргумента, слайм на дворе; удачная чеканка — качество × 3 в казну; повтор — то же; синтаксис; не админу — тишина', async () => {
+      const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+      const treasury = require('../../src/repositories/treasury');
+      const prevAdmins = process.env.ADMIN_IDS;
+      const me = await newSlime(hills[10]);
+      process.env.ADMIN_IDS = String(me.userId);
+      const abot = createFakeBot();
+      registerAdminHandlers(abot, { database, activity });
+      const admin = createCtx(me.userId);
+      const send = async (cmd, arg = '') => { admin.match = arg; await abot.sendCommand(admin, cmd); return admin.out.replies.at(-1)?.text; };
+
+      expect(await send('admin_mint', '7')).toContain('Синтаксис: /admin_mint');
+      expect(await send('admin_mint', '2')).toMatch(/^🪙 Монетный двор рода на клетке \(.+\); на его складе 1 медный слиток и 1 дерево качества 2\..*Удачная чеканка даст 6 монет/s);
+      const { rows: [mint] } = await database.query("SELECT * FROM buildings WHERE house_id = $1 AND kind = 'mint'", [me.house_id]);
+      const { rows: stock } = await database.query("SELECT type_key, quantity, quality FROM items WHERE container_type = 'storage' AND container_id = $1 ORDER BY type_key", [mint.id]);
+      expect(stock).toEqual([{ type_key: 'copper_ingot', quantity: 1, quality: 2 }, { type_key: 'wood', quantity: 1, quality: 2 }]);
+      expect(await send('admin_mint')).toContain('качества 1.'); // повтор: тот же двор, сырьё заново
+      expect((await database.query("SELECT count(*)::int AS n FROM buildings WHERE house_id = $1 AND kind = 'mint'", [me.house_id])).rows[0].n).toBe(1);
+      expect(await storageOf(mint)).toEqual({ copper_ingot: 1, wood: 1 });
+      expect(await jobService.jobOf(database, me.id)).toMatchObject({ kind: 'mint' });
+
+      const before = await treasury.count(database, me.house_id, 'coin_copper');
+      await database.query('UPDATE slimes SET fatigue = 0, inspired_until = $2 WHERE id = $1', [me.id, new Date(clock.now().getTime() + 48 * HOUR)]);
+      expect(await send('admin_shift')).toMatch(/^💼 Выбранный слайм на смене: Монетный двор/);
+      for (let m = 0; m < JOBS.shiftMinutes; m += 60) {
+        clock.advance(HOUR);
+        while (await scheduler.runOnce()) { /* события */ }
+      }
+      expect(await storageOf(mint)).toEqual({});
+      expect(await treasury.count(database, me.house_id, 'coin_copper')).toBe(before + 3); // качество 1 × 3
+
+      const other = await newSlime(hills[10]);
+      const stranger = createCtx(other.userId);
+      stranger.match = '';
+      await abot.sendCommand(stranger, 'admin_mint');
       expect(stranger.out.replies).toHaveLength(0);
       process.env.ADMIN_IDS = prevAdmins ?? '';
     });

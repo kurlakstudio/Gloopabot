@@ -23,7 +23,16 @@ const ADMIN_RAW = Object.freeze({ copper_ore: 4, wood: 2 });
  * @returns {{ ok: true, smelterId: number, manorId: number, cell: {q, r}, created: boolean }
  *   | { ok: false, reason: 'no_slime'|'dead'|'busy'|'no_land'|'hut_limit'|'taken' }}
  */
-async function placeSmelter(db, slimeId, now = new Date()) {
+function placeSmelter(db, slimeId, now = new Date()) {
+  return placeProcessor(db, slimeId, now, { kind: ADMIN_SMELTER_KIND, raw: ADMIN_RAW, quality: 3, rawAt: 'manor' });
+}
+
+/**
+ * Готовая перерабатывающая постройка kind рода выбранного слайма, слайм — её работник.
+ * raw качества quality кладётся на склад усадьбы (rawAt 'manor') или самой постройки ('self'),
+ * склад постройки перед этим очищается. Используют /admin_smelter и /admin_mint.
+ */
+async function placeProcessor(db, slimeId, now, { kind, raw, quality, rawAt }) {
   const { rows: [s] } = await db.query('SELECT * FROM slimes WHERE id = $1 FOR UPDATE', [slimeId]);
   if (!s) return { ok: false, reason: 'no_slime' };
   const r = await adminManorHut.placeManorHut(db, s.id, now); // жив, свободен, усадьба рода
@@ -33,26 +42,27 @@ async function placeSmelter(db, slimeId, now = new Date()) {
 
   const { rows: [existing] } = await db.query(
     `SELECT * FROM buildings WHERE house_id = $1 AND territory_id = $2 AND kind = $3 AND status = 'active' AND upgrade_of IS NULL ORDER BY id LIMIT 1`,
-    [houseId, manor.territory_id, ADMIN_SMELTER_KIND]
+    [houseId, manor.territory_id, kind]
   );
   let smelter = existing || null;
   if (!smelter) {
     const cell = await adminManorHut.freeCell(db, manor.territory_id);
     if (!cell) return { ok: false, reason: 'no_land' };
-    const b = await land.createBuilding(db, { territoryId: manor.territory_id, q: cell.q, r: cell.r, kind: ADMIN_SMELTER_KIND, houseId });
-    await land.setStatus(db, b.id, 'active', { completedAt: now, durability: BUILDINGS[ADMIN_SMELTER_KIND].durability });
+    const b = await land.createBuilding(db, { territoryId: manor.territory_id, q: cell.q, r: cell.r, kind, houseId });
+    await land.setStatus(db, b.id, 'active', { completedAt: now, durability: BUILDINGS[kind].durability });
     smelter = await land.getBuilding(db, b.id);
   }
 
-  // Склад плавильни пуст; на складе усадьбы — ровно ADMIN_RAW.
+  // Склад постройки пуст; на складе усадьбы (или самой постройки) — ровно raw.
   await db.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1", [smelter.id]);
-  await db.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = ANY($2::text[])", [manor.id, Object.keys(ADMIN_RAW)]);
-  for (const [type, n] of Object.entries(ADMIN_RAW)) await houseService.addToContainer(db, 'storage', manor.id, type, n, 3);
+  const rawId = rawAt === 'self' ? smelter.id : manor.id;
+  if (rawAt !== 'self') await db.query("DELETE FROM items WHERE container_type = 'storage' AND container_id = $1 AND type_key = ANY($2::text[])", [manor.id, Object.keys(raw)]);
+  for (const [type, n] of Object.entries(raw)) await houseService.addToContainer(db, 'storage', rawId, type, n, quality);
 
   // Должность плавильщика — у выбранного слайма.
   let job = await jobService.liveJob(db, await jobs.jobOfBuilding(db, smelter.id), now);
   if (!job) {
-    const def = JOB_POSTS[ADMIN_SMELTER_KIND];
+    const def = JOB_POSTS[kind];
     job = await jobs.createJob(db, {
       buildingId: smelter.id, houseId, post: def.post, minPractice: def.minPractice,
       salaryCoin: JOBS.salaryCoins[0], salaryAmount: JOBS.salaryAmounts[0]
@@ -71,4 +81,4 @@ async function placeSmelter(db, slimeId, now = new Date()) {
   return { ok: true, smelterId: Number(smelter.id), manorId: Number(manor.id), cell, created: !existing };
 }
 
-module.exports = { placeSmelter, ADMIN_RAW, ADMIN_SMELTER_KIND };
+module.exports = { placeSmelter, placeProcessor, ADMIN_RAW, ADMIN_SMELTER_KIND };

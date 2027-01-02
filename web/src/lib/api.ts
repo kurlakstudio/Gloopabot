@@ -467,7 +467,7 @@ export interface BuildingView {
   durability: { value: number; max: number } | null; upkeep: Record<string, number> | null; hutUntil: string | null;
   harm: { spoiled: string[]; radius: number; share: number; monster: string; active: boolean; yard: boolean } | null;
   yard: { lines: { key: string; params?: Record<string, string | number>; keys?: Record<string, string> }[]; ops: string[]; animal: string | null; choices: string[]; keep: { value: number; min: number; max: number } | null } | null;
-  process: { inputs: Record<string, number>; output: string; recipe: string | null; choices: string[]; byInputQuality: boolean } | null;
+  process: { inputs: Record<string, number>; output: string; recipe: string | null; choices: string[]; byInputQuality: boolean; perQuality: number } | null;
   shelter: { occupants: number; capacity: number; home: boolean; residents: Resident[]; mine: { until: string | null } | null; rent: { coin: string; price: number; forMe: boolean; choices: { coins: string[]; prices: number[] } } | null } | null;
   storage: { content: Stack[]; types: number; max: number; usable: boolean; inventory: Stack[]; accepts: { typeKey: string; accept: boolean }[] | null } | null;
   site: { pct: number; builder: number; need: { type: string; used: number; stock: number; total: number; have: number }[] } | null;

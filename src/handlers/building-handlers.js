@@ -135,7 +135,7 @@ function registerBuildingHandlers(bot, { database, activity, showSection, curren
     const products = [];
     if (work) {
       lines.push(ctx.t(work.byInputQuality ? 'building.process_quality' : 'building.process', {
-        item: ctx.t(`item.${work.output}`), inputs: Object.entries(work.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ')
+        item: ctx.t(`item.${work.output}`), min: work.perQuality, max: work.perQuality * 5, inputs: Object.entries(work.inputs).map(([k, n]) => `${ctx.t(`item.${k}`)} ×${n}`).join(', ')
       }));
       if (mine) products.push(...work.choices.filter((x) => x !== work.recipe));
     }

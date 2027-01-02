@@ -21,23 +21,26 @@ function rollProcessing(rng, practice, k = 1) {
 
 /**
  * Что постройка перерабатывает сейчас: у кузницы и ткацкой — рецепт, выбранный хозяином (state.product), иначе первый.
- * @returns {{ inputs, output, recipe: string|null, choices: string[], byInputQuality: boolean }|null}
+ * perQuality — множитель выхода по качеству сырья (монетный двор — 3), иначе 1.
+ * @returns {{ inputs, output, recipe: string|null, choices: string[], byInputQuality: boolean, perQuality: number }|null}
  */
 function processOf(b) {
   const def = BUILDINGS[b.kind]?.process;
   if (!def) return null;
-  if (!def.recipes) return { inputs: def.inputs, output: def.output, recipe: null, choices: [], byInputQuality: Boolean(def.byInputQuality) };
+  if (!def.recipes) return { inputs: def.inputs, output: def.output, recipe: null, choices: [], byInputQuality: Boolean(def.byInputQuality), perQuality: def.perQuality || 1 };
   const recipe = def.recipes.includes(b.state?.product) ? b.state.product : def.recipes[0];
-  return { inputs: RECIPES[recipe].inputs, output: RECIPES[recipe].output, recipe, choices: [...def.recipes], byInputQuality: false };
+  return { inputs: RECIPES[recipe].inputs, output: RECIPES[recipe].output, recipe, choices: [...def.recipes], byInputQuality: false, perQuality: 1 };
 }
 
 /**
- * Сколько продукции выходит из сырья по качеству (монетный двор): среднее по видам сырья, округлённое, не меньше 1.
+ * Сколько продукции выходит из сырья по качеству (монетный двор): среднее по видам сырья, округлённое, не меньше 1,
+ * × perQuality (монетный двор — 3: качество 1 → 3 монеты, 5 → 15).
  * @param {Object<string, {quality: number, quantity: number}[]>} taken списанное по видам
+ * @param {number} [perQuality=1]
  */
-function yieldByQuality(taken) {
+function yieldByQuality(taken, perQuality = 1) {
   const perKind = Object.values(taken).map((parts) => parts.reduce((s, p) => s + p.quality * p.quantity, 0) / parts.reduce((s, p) => s + p.quantity, 0));
-  return Math.max(1, Math.round(perKind.reduce((s, x) => s + x, 0) / perKind.length));
+  return perQuality * Math.max(1, Math.round(perKind.reduce((s, x) => s + x, 0) / perKind.length));
 }
 
 /** Какой ресурс клетки погубит постройка: случайный из ещё живых; нечего губить — null. */

@@ -24,6 +24,9 @@ const adminFinish = require('../services/adminFinishService');
 const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
 const adminSmelter = require('../services/adminSmelterService');
+const adminMint = require('../services/adminMintService');
+const processingSim = require('../sim/processing');
+const { BUILDINGS } = require('../constants/buildings');
 const adminApplicant = require('../services/adminApplicantService');
 const adminShelter = require('../services/adminShelterService');
 const adminNeglect = require('../services/adminNeglectService');
@@ -678,6 +681,31 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       return;
     }
     await ctx.reply(ctx.t('admin.smelter_done', { ...coords.params(r.cell), ore: adminSmelter.ADMIN_RAW.copper_ore, wood: adminSmelter.ADMIN_RAW.wood }));
+  }));
+
+  // /admin_mint [качество 1–5] — роду выбранного слайма усадьба и готовый монетный двор рядом; на складе
+  // двора ровно 1 слиток и 1 дерево этого качества (по умолчанию 1); слайм нанят на двор и стоит у него.
+  // Проверить чеканку «качество × 3» (GDD §3.9.9, 2027-01-02).
+  bot.command('admin_mint', adminOnly(async (ctx) => {
+    const quality = adminMint.parseMintArgs(ctx.match);
+    if (!quality) {
+      await ctx.reply(ctx.t('admin.mint_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const slimeId = user.selected_slime_id;
+    const r = await database.transaction((db) => adminMint.placeMint(db, slimeId, quality, new Date()));
+    logAdminAction(ctx, 'mint', { slimeId, quality, ...r });
+    if (!r.ok) {
+      const key = r.reason === 'no_slime' ? 'admin.no_slime' : r.reason === 'taken' ? 'admin.mint_taken' : `admin.manor_hut_${r.reason}`;
+      await ctx.reply(ctx.t(key));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.mint_done', { ...coords.params(r.cell), quality, coins: processingSim.yieldByQuality({ q: [{ quality, quantity: 1 }] }, BUILDINGS.mint.process.perQuality) }));
   }));
 
   // /admin_applicant [none] — чужой слайм «Мишень» (род «🎯 Мишень», правитель страны «🎯 Земли

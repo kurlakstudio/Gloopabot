@@ -376,7 +376,7 @@ export function BuildingCard({ id, slimeId, onClose }: { id: number; slimeId: nu
       {b.status !== 'site' && <p>{t(`building.desc_${b.look ?? b.kind}`)}</p>}
       {find('building_name') && <NameForm b={b} busy={busy} onSave={(name) => act({ name: 'building_name', id: b.id, newName: name })} />}
       {b.harm && b.harm.spoiled.length > 0 && <p>{t('building.spoiled', { list: b.harm.spoiled.map((k) => t(`item.${k}`)).join(', ') })}</p>}
-      {b.process && <p>{t(b.process.byInputQuality ? 'building.process_quality' : 'building.process', { item: t(`item.${b.process.output}`), inputs: Object.entries(b.process.inputs).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ') })}</p>}
+      {b.process && <p>{t(b.process.byInputQuality ? 'building.process_quality' : 'building.process', { item: t(`item.${b.process.output}`), min: b.process.perQuality, max: b.process.perQuality * 5, inputs: Object.entries(b.process.inputs).map(([k, n]) => `${t(`item.${k}`)} ×${n}`).join(', ') })}</p>}
       {find('building_product') && <div className="refine"><ActionButtons actions={acts} only={['building_product']} onAct={act} pendingKey={action.pendingKey} /></div>}
       {b.harm && <p>{t(`building.${b.harm.yard ? 'ecosystem' : 'pollution'}${b.harm.active ? '' : '_off'}`, { radius: b.harm.radius, share: b.harm.share, monster: t(`monster.${b.harm.monster}`) })}</p>}
       {b.yard && (

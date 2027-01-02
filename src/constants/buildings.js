@@ -10,7 +10,7 @@
 // townHall — ратуша;
 // upgradeOf/level — стройка улучшения постройки до уровня; disabled — пока не закладывается.
 // process — переработка (GDD §3.9.9): inputs → output на складе постройки (recipes — рецепт из списка выбирает
-// хозяин, byInputQuality — продукции столько, каково качество сырья); pollution — загрязнение вокруг
+// хозяин, byInputQuality — продукции столько, каково качество сырья, × perQuality); pollution — загрязнение вокруг
 // (monster — кто выходит вместо дичи).
 // Решение владельца 2026-12-14 (GDD §3.9.4): закладываются усадьба, шалаш, добывающие и перерабатывающие —
 // остальные перерабатываются; построенные и начатые работают и достраиваются как раньше.
@@ -72,7 +72,8 @@ const BUILDINGS = Object.freeze({
   // Монетный двор (GDD §3.9.9, §4.1): монет — по качеству сырья, сразу в казну рода.
   mint:       { cost: { stone: 40, clay: 30, copper_ore: 20 }, builder: 0, upkeep: { wood: 5 }, durability: 400, ownerOnly: true,
                 storage: { slots: 2, only: ['wood', 'copper_ingot'] },
-                process: { inputs: { copper_ingot: 1, wood: 1 }, output: 'coin_copper', byInputQuality: true },
+                // perQuality: 3 — монет втрое больше качества (решение владельца 2027-01-02): качество 1 → 3, 5 → 15.
+                process: { inputs: { copper_ingot: 1, wood: 1 }, output: 'coin_copper', byInputQuality: true, perQuality: 3 },
                 pollution: { monster: 'thief_crow', radius: 1, share: 0.25 } },
   // Фермерские (GDD §3.9.11, решение владельца 2026-12-26): губят все ресурсы клетки, урожай и стадо живут во дворе
   // постройки (constants/husbandry.js), округа дичает — тем же механизмом, что загрязнение.

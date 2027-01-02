@@ -637,7 +637,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
    * постройки, недостающее — с других складов рода; продукция — туда же. Неудача сырьё не тратит; сырья нет — сторожит.
    */
   async function processRound(db, slime, b, post, k, rng) {
-    const { inputs, output, byInputQuality } = processingSim.processOf(b);
+    const { inputs, output, byInputQuality, perQuality } = processingSim.processOf(b);
     // Сырьё — со склада постройки, недостающее — с других складов рода.
     const noRaw = { skill: 'guarding', success: true, done: { guarded: JOBS.roundMinutes, noRaw: 1 } };
     if (!(await houseService.takeProcessInputs(db, b, inputs, {}, { check: true }))) return noRaw;
@@ -648,7 +648,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
     const got = await houseService.takeProcessInputs(db, b, inputs, taken);
     if (!got) return noRaw; // сырьё забрали в этот миг
     const fetched = got.fetched ? { fetchedRaw: 1 } : {};
-    const n = byInputQuality ? processingSim.yieldByQuality(taken) : 1; // монеты — по качеству слитка и дерева
+    const n = byInputQuality ? processingSim.yieldByQuality(taken, perQuality) : 1; // монеты — по качеству слитка и дерева, ×3
     if (ITEM_TYPES[output]?.kind === 'gear') {
       // Кузница и ткацкая: изделие с прочностью, редкостью и подписью мастера — на склад самой постройки.
       await jobService.insertProduct(db, b.id, {
