@@ -32,3 +32,43 @@ describe('экран «Что строим»', () => {
     expect(extra(short).some((b) => b.startsWith('l:nk'))).toBe(false);
   });
 });
+
+// Пожелание владельца 2027-01-02 (тестер не нашёл каменоломню на второй странице): сначала вид
+// постройки, потом полный список этого вида.
+describe('«Что строим» — выбор вида постройки', () => {
+  const { buildingGroupsScreen, groupKinds } = require('../../src/handlers/land-handlers');
+  const t = (key, params) => translate('ru', key, params);
+  const extra = (s) => buttons({ reply_markup: s.keyboard });
+
+  test('виды раскладываются по блокам: шалаш, добывающие, перерабатывающие, фермерские, прочие; каждый вид — ровно в одном', () => {
+    const kinds = ['hut', 'quarry', 'forestry', 'smithy', 'coop'].filter((k) => BUILDINGS[k]);
+    const groups = groupKinds(kinds);
+    expect(groups.map((g) => g.group)).toEqual(['land', 'extract', 'process', 'farm']);
+    expect(groups.find((g) => g.group === 'extract').kinds).toEqual(['quarry', 'forestry']);
+    expect(groups.flatMap((g) => g.kinds).sort()).toEqual(kinds.slice().sort());
+    expect(groupKinds(KINDS).flatMap((g) => g.kinds).sort()).toEqual(KINDS.slice().sort());
+  });
+
+  test('экран выбора: у блока число и названия видов, кнопка ведёт в список блока; пустых блоков нет', () => {
+    const s = buildingGroupsScreen(t, t('land.new_title'), ['hut', 'quarry', 'forestry', 'smithy']);
+    expect(s.text).toContain('⛏ Добывающие</b> (2): Каменоломня');
+    expect(s.text).toContain('Выбери вид постройки');
+    expect(extra(s)).toEqual(['l:ng:land', 'l:ng:extract', 'l:ng:process', 'l:open']);
+    expect(s.text).not.toContain('Фермерские');
+    expect(s.text.length).toBeLessThan(4096);
+  });
+
+  test('список блока: кнопка назад — к выбору вида, листание — внутри блока', () => {
+    const kinds = KINDS.slice(0, NEW_PAGE + 1);
+    const s = newBuildingScreen(t, 'x', kinds, 0, { pageCb: (n) => `l:ng:extract:${n}`, back: 'l:nk' });
+    expect(extra(s)).toContain('l:ng:extract:1');
+    expect(extra(s)).toContain('l:nk');
+    expect(s.keyboard.inline_keyboard.flat().find((b) => b.callback_data === 'l:nk').text).toBe('◀️ Другой вид');
+  });
+
+  test('регрессия: без опций — листание l:nk:<стр.> и «Назад» на землю', () => {
+    const s = newBuildingScreen(t, 'x', KINDS.slice(0, NEW_PAGE + 1));
+    expect(extra(s)).toContain('l:nk:1');
+    expect(extra(s)).toContain('l:open');
+  });
+});

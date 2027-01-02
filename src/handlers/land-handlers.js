@@ -30,12 +30,16 @@ const { backTarget } = require('./holdings-handlers');
 const { bearing } = require('./map-describe');
 const { starterExit } = require('../services/starterExitService');
 const { pageOf } = require('./paging');
+const { BUILDING_GROUPS, buildingGroup } = require('../views/common');
 
 // Построек на страницу «Что строим»: у каждой 300–400 знаков, предел текста Telegram — 4096 (GDD §8.3).
 const NEW_PAGE = 9;
 
-/** Экран «Что строим на этой клетке?»: виды kinds с описанием и ценой, страницами. */
-function newBuildingScreen(t, title, kinds, page = 0) {
+/**
+ * Экран «Что строим на этой клетке?»: виды kinds с описанием и ценой, страницами.
+ * pageCb(n) — кнопка страницы n, back — кнопка «Назад».
+ */
+function newBuildingScreen(t, title, kinds, page = 0, { pageCb = (n) => `l:nk:${n}`, back = 'l:open' } = {}) {
   const p = pageOf(kinds, page, NEW_PAGE);
   const lines = [title];
   if (p.pages > 1) lines.push(t('slimes.page', { page: p.page + 1, pages: p.pages }));
@@ -48,9 +52,33 @@ function newBuildingScreen(t, title, kinds, page = 0) {
     if (i % 2) kb.row();
   });
   kb.row();
-  if (p.page > 0) kb.text(t('slimes.btn_prev', { from: (p.page - 1) * NEW_PAGE + 1, to: p.page * NEW_PAGE }), `l:nk:${p.page - 1}`);
-  if (p.page < p.pages - 1) kb.text(t('slimes.btn_next', { from: (p.page + 1) * NEW_PAGE + 1, to: Math.min(kinds.length, (p.page + 2) * NEW_PAGE) }), `l:nk:${p.page + 1}`);
-  kb.row().text(t('common.back'), 'l:open');
+  if (p.page > 0) kb.text(t('slimes.btn_prev', { from: (p.page - 1) * NEW_PAGE + 1, to: p.page * NEW_PAGE }), pageCb(p.page - 1));
+  if (p.page < p.pages - 1) kb.text(t('slimes.btn_next', { from: (p.page + 1) * NEW_PAGE + 1, to: Math.min(kinds.length, (p.page + 2) * NEW_PAGE) }), pageCb(p.page + 1));
+  kb.row().text(back === 'l:nk' ? t('land.btn_groups_back') : t('common.back'), back);
+  return { text: lines.join('\n'), keyboard: kb };
+}
+
+/** Виды kinds по блокам (шалаш, добывающие, перерабатывающие, фермерские, прочие); пустые блоки выкинуты. */
+function groupKinds(kinds) {
+  return BUILDING_GROUPS
+    .map((group) => ({ group, kinds: kinds.filter((k) => buildingGroup(BUILDINGS[k]) === group) }))
+    .filter((g) => g.kinds.length);
+}
+
+/**
+ * Первый шаг «Что строим» (пожелание владельца 2027-01-02: добывающие терялись на второй странице):
+ * выбрать вид постройки — у каждого блока названия видов, кнопка открывает полный список блока.
+ */
+function buildingGroupsScreen(t, title, kinds) {
+  const groups = groupKinds(kinds);
+  const lines = [title, t('land.group_pick'), ''];
+  const kb = new InlineKeyboard();
+  for (const g of groups) {
+    const name = t(`land.group_${g.group}`);
+    lines.push(t('land.group_line', { group: name, count: g.kinds.length, kinds: g.kinds.map((k) => t(`building.${k}`)).join(', ') }));
+    kb.text(t('land.btn_group', { group: name, count: g.kinds.length }), `l:ng:${g.group}`).row();
+  }
+  kb.text(t('common.back'), 'l:open');
   return { text: lines.join('\n'), keyboard: kb };
 }
 
@@ -157,14 +185,12 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
     return showLand(ctx, slime);
   }));
 
-  // Что заложить на своей земле (клетка слайма).
-  bot.callbackQuery(/^l:nk(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
-    await ctx.answerCallbackQuery();
+  // Что заложить на своей земле (клетка слайма): виды, доступные на этой клетке.
+  async function newKinds(slime) {
     // На клетке своей ратуши — кварталы города (GDD §3.9.6): свободные места и виды, которых ещё нет.
     const hall = (await land.buildingsAt(database, slime.q, slime.r))
       .find((b) => b.kind === 'town_hall' && !b.upgrade_of && !b.quarter_of && b.status === 'active' && b.house_id === slime.house_id);
     const quarters = hall ? await landService.quartersOf(database, hall) : null;
-    const title = quarters ? ctx.t('land.quarter_title', { used: quarters.used, max: quarters.max }) : ctx.t('land.new_title');
     const kinds = [];
     const cell = await world.getCellInfo(database, slime.q, slime.r);
     for (const [kind, def] of Object.entries(BUILDINGS)) {
@@ -174,7 +200,38 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
       if (quarters && (!landService.quarterKind(kind) || quarters.buildings.some((b) => b.kind === kind))) continue;
       kinds.push(kind);
     }
-    const s = newBuildingScreen(ctx.t, title, kinds, Number(ctx.match?.[1]) || 0);
+    return { quarters, kinds };
+  }
+
+  function newTitle(ctx, quarters) {
+    return quarters ? ctx.t('land.quarter_title', { used: quarters.used, max: quarters.max }) : ctx.t('land.new_title');
+  }
+
+  // Шаг 1 — выбрать вид постройки (GDD §8.3); один вид на клетке — сразу его список.
+  // Старые кнопки l:nk:<стр.> открывают тот же выбор.
+  bot.callbackQuery(/^l:nk(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const { quarters, kinds } = await newKinds(slime);
+    const groups = groupKinds(kinds);
+    const title = newTitle(ctx, quarters);
+    const s = groups.length === 1
+      ? newBuildingScreen(ctx.t, title, kinds, 0, { pageCb: (n) => `l:ng:${groups[0].group}:${n}` })
+      : buildingGroupsScreen(ctx.t, title, kinds);
+    return edit(ctx, s.text, s.keyboard);
+  }));
+
+  // Шаг 2 — полный список выбранного вида (страницами, если не влезает).
+  bot.callbackQuery(/^l:ng:([a-z]+)(?::(\d+))?$/, (ctx) => withSlime(ctx, async (slime) => {
+    await ctx.answerCallbackQuery();
+    const { quarters, kinds } = await newKinds(slime);
+    const groups = groupKinds(kinds);
+    const group = ctx.match[1];
+    const mine = groups.find((g) => g.group === group)?.kinds || [];
+    const title = ctx.t('land.group_title', { title: newTitle(ctx, quarters), group: ctx.t(`land.group_${BUILDING_GROUPS.includes(group) ? group : 'building'}`) });
+    const s = newBuildingScreen(ctx.t, title, mine, Number(ctx.match[2]) || 0, {
+      pageCb: (n) => `l:ng:${group}:${n}`,
+      back: groups.length > 1 ? 'l:nk' : 'l:open'
+    });
     return edit(ctx, s.text, s.keyboard);
   }));
 
@@ -459,4 +516,4 @@ function registerLandHandlers(bot, { database, activity, showSection, currentSli
 
 }
 
-module.exports = { newBuildingScreen, NEW_PAGE, registerLandHandlers };
+module.exports = { newBuildingScreen, buildingGroupsScreen, groupKinds, NEW_PAGE, registerLandHandlers };

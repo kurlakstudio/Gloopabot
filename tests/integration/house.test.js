@@ -324,11 +324,15 @@ describeDb('слой 7b: постройки рода (PostgreSQL)', () => {
     const s2 = await moveTo(s, cells[6]);
     await bot.sendCallback(ctx, 'l:open');
     expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain('l:nk');
-    await bot.sendCallback(ctx, 'l:nk');
+    await bot.sendCallback(ctx, 'l:nk'); // сначала — вид постройки (GDD §8.3, 2027-01-02)
+    const picker = ctx.out.edits[ctx.out.edits.length - 1];
+    expect(picker.text).toContain('Выбери вид постройки');
+    expect(buttons(picker.extra)).toEqual(expect.arrayContaining(['l:ng:process', 'l:ng:farm']));
+    await bot.sendCallback(ctx, 'l:ng:process');
     let list = ctx.out.edits[ctx.out.edits.length - 1].text;
-    await bot.sendCallback(ctx, 'l:nk:1'); // список — страницами (GDD §8.3)
+    expect(buttons(ctx.out.edits[ctx.out.edits.length - 1].extra)).toContain('l:nk'); // «◀️ Другой вид»
+    await bot.sendCallback(ctx, 'l:ng:farm');
     list += ctx.out.edits[ctx.out.edits.length - 1].text;
-    expect(list).toContain('страница 2 из');
     expect(list).toContain('Ткацкая');
     expect(list).toContain('Монетный двор'); // с 2026-12-26 (GDD §3.9.9)
     expect(list).not.toContain('Дом рода'); // объединён с усадьбой

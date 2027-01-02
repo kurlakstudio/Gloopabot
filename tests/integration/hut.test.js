@@ -205,16 +205,23 @@ describeDb('шалаш (PostgreSQL)', () => {
     await land.setOwner(database, cell.territory_id, F.houseId, new Date());
     const ctx = createCtx(F.userId);
     await bot.sendCallback(ctx, 'l:nk');
-    // Список — страницами (текст Telegram ограничен 4096 знаками): собираем все.
+    // Сначала вид постройки (2027-01-02), в нём список — страницами (текст Telegram ≤ 4096): собираем все.
+    const groups = buttons(ctx.out.edits.at(-1).extra).filter((b) => b.startsWith('l:ng:'));
+    expect(groups).toEqual(expect.arrayContaining(['l:ng:land', 'l:ng:extract', 'l:ng:process', 'l:ng:farm']));
     const kinds = [];
-    for (let next = 'l:nk'; next;) {
-      const page = Number(next.split(':')[2] || 0);
-      const { text, extra } = ctx.out.edits.at(-1);
-      expect(text.length).toBeLessThan(4096);
-      kinds.push(...buttons(extra).filter((b) => b.startsWith('l:new:')).map((b) => b.slice(6)));
-      next = buttons(extra).find((b) => b === `l:nk:${page + 1}`);
-      if (next) await bot.sendCallback(ctx, next);
+    for (const group of groups) {
+      await bot.sendCallback(ctx, group);
+      for (let page = 0; ; page++) {
+        const { text, extra } = ctx.out.edits.at(-1);
+        expect(text.length).toBeLessThan(4096);
+        kinds.push(...buttons(extra).filter((b) => b.startsWith('l:new:')).map((b) => b.slice(6)));
+        const next = buttons(extra).find((b) => b === `${group}:${page + 1}`);
+        if (!next) break;
+        await bot.sendCallback(ctx, next);
+      }
     }
+    const extractNow = await (async () => { await bot.sendCallback(ctx, 'l:ng:extract'); return buttons(ctx.out.edits.at(-1).extra); })();
+    expect(extractNow.filter((b) => b.startsWith('l:new:')).every((b) => BUILDINGS[b.slice(6)].extract)).toBe(true);
     expect(new Set(kinds).size).toBe(kinds.length);
     expect(kinds).toContain('hut');
     expect(kinds).toContain('coop'); // фермерская на любой клетке (GDD §3.9.11)
