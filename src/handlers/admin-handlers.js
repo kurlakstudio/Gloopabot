@@ -22,6 +22,7 @@ const adminArrive = require('../services/adminArriveService');
 const adminRaidBoss = require('../services/adminRaidBossService');
 const adminFinish = require('../services/adminFinishService');
 const adminRoad = require('../services/adminRoadService');
+const adminCastle = require('../services/adminCastleService');
 const { DECREES } = require('../constants/decrees');
 const adminShift = require('../services/adminShiftService');
 const adminSmelter = require('../services/adminSmelterService');
@@ -607,6 +608,31 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
       return;
     }
     await ctx.reply(ctx.t(r.already ? 'admin.road_already' : 'admin.road_done', { ...coords.params(r), n: r.count }));
+  }));
+
+  // /admin_castle — роду выбранного слайма титул графа района усадьбы и замок (GDD §3.9.3a): проверить
+  // выкуп земли. В районе остаётся ничья земля, в казне — не меньше 100 медных, сегодняшний выкуп снят.
+  bot.command('admin_castle', adminOnly(async (ctx) => {
+    if (String(ctx.match || '').trim()) {
+      await ctx.reply(ctx.t('admin.castle_usage'));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminCastle.placeCastle(db, user.selected_slime_id, new Date()));
+    logAdminAction(ctx, 'castle', { slimeId: user.selected_slime_id, ok: r.ok, reason: r.reason, granted: r.granted, upgraded: r.upgraded });
+    if (!r.ok) {
+      const key = r.reason === 'no_slime' ? 'admin.no_slime' : r.reason === 'district_full' ? 'admin.castle_district_full' : `admin.manor_hut_${r.reason}`;
+      await ctx.reply(ctx.t(key));
+      return;
+    }
+    await ctx.reply(ctx.t('admin.castle_done', {
+      territory: escapeHtml(pick(ctx.lang, r.territory.name_ru, r.territory.name_en)),
+      district: escapeHtml(pick(ctx.lang, r.district.name_ru, r.district.name_en)), granted: r.granted, free: r.free, coins: r.coins
+    }), { parse_mode: 'HTML' });
   }));
 
   // /admin_shift — выбранный слайм встаёт на смену (GDD §3.14.2): нанят — у своей постройки, нет —

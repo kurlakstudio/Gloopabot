@@ -9,6 +9,8 @@ const { generateMezhdurechye } = require('../../src/worldgen/generate');
 const { ensurePlayer } = require('../../src/services/playerService');
 const { registerRealmHandlers } = require('../../src/handlers/realm-handlers');
 const { registerBuildingHandlers } = require('../../src/handlers/building-handlers');
+const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+const realmRepo = require('../../src/repositories/realm');
 const { realmView } = require('../../src/views/realmView');
 const { buildingView, houseView } = require('../../src/views/houseView');
 const landService = require('../../src/services/landService');
@@ -234,5 +236,56 @@ describeDb('замок и выкуп земель (PostgreSQL)', () => {
     await stand(p, await cellOf(target.id));
     const hv = await houseView(database, me, p.slimeId);
     expect(hv.land.can.manor).toBe(true);
+  });
+  test('/admin_castle: граф с замком и ничьей землёй района, 100 медных, выкуп снова доступен; повтор; нет земли; не админу — тишина', async () => {
+    const bot = createFakeBot();
+    registerAdminHandlers(bot, { database });
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(p.userId);
+    try {
+      // Род держит только территорию усадьбы — не граф.
+      await database.query('UPDATE territories SET owner_house_id = NULL WHERE owner_house_id = $1 AND id <> $2', [p.houseId, lands[0].id]);
+      await tx((db) => realmRepo.recomputeTitles(db));
+      await treasury.take(database, p.houseId, COIN, await p.have());
+      const all = (await database.query('SELECT count(*)::int AS n FROM territories WHERE district_id = $1 AND NOT is_starter_zone', [lands[0].district_id])).rows[0].n;
+      const admin = createCtx(p.userId);
+      admin.match = 'x';
+      await bot.sendCommand(admin, 'admin_castle');
+      expect(admin.out.replies.pop().text).toContain('Синтаксис: /admin_castle');
+      admin.match = '';
+      await bot.sendCommand(admin, 'admin_castle');
+      const granted = Math.floor(all / 2);
+      expect(admin.out.replies.pop().text).toContain(`граф района «`);
+      const mine = (await database.query('SELECT count(*)::int AS n FROM territories WHERE owner_house_id = $1', [p.houseId])).rows[0].n;
+      expect(mine).toBe(granted + 1);
+      expect(mine * 2).toBeGreaterThan(all);
+      expect((await land.getBuilding(database, manor.id)).state.level).toBe(2);
+      expect(await p.have()).toBe(100);
+      const view = await tx((db) => seats.buyoutOf(db, p.houseId, new Date()));
+      expect(view).toMatchObject({ active: true, nextAt: null });
+      expect(view.lands.length).toBe(all - mine);
+      await buy(view.lands[0].id, new Date());
+
+      // Повтор: земля не добавляется, замок тот же, казна снова 100, сегодняшний выкуп снят.
+      await bot.sendCommand(admin, 'admin_castle');
+      expect(admin.out.replies.pop().text).toContain('добавлено территорий: 0');
+      expect(await p.have()).toBe(100);
+      expect((await tx((db) => seats.buyoutOf(db, p.houseId, new Date()))).nextAt).toBeNull();
+      expect((await land.getBuilding(database, manor.id)).state.level).toBe(2);
+
+      // Остальная ничья земля района — у другого рода: графом не стать.
+      const rival = await player();
+      await database.query('UPDATE territories SET owner_house_id = $1 WHERE district_id = $2 AND NOT is_starter_zone AND owner_house_id IS DISTINCT FROM $3', [rival.houseId, lands[0].district_id, p.houseId]);
+      await database.query('UPDATE territories SET owner_house_id = $1 WHERE owner_house_id = $2 AND id <> $3', [rival.houseId, p.houseId, lands[0].id]);
+      await bot.sendCommand(admin, 'admin_castle');
+      expect(admin.out.replies.pop().text).toContain('не хватает ничьей земли');
+
+      const stranger = createCtx(rival.userId);
+      stranger.match = '';
+      await bot.sendCommand(stranger, 'admin_castle');
+      expect(stranger.out.replies).toHaveLength(0);
+    } finally {
+      if (prevAdmins === undefined) delete process.env.ADMIN_IDS; else process.env.ADMIN_IDS = prevAdmins;
+    }
   });
 });
