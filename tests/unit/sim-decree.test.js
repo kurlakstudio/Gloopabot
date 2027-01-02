@@ -158,6 +158,17 @@ describe('строка указа на экранах (GDD §3.15.4)', () => {
     expect(decreeLineOf(ctx('en'), { kind: 'materials', status: 'busy' })).toBe('📜 Decree: 🪵 Building materials — carrying it out');
   });
 
+  test('«Сбор» выполняется — строка объясняет, что сценарии ждут, и как их вернуть (обращение игрока 2027-01-02)', () => {
+    const line = decreeLineOf(ctx('ru'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy' });
+    expect(line).toMatch(/^📜 Указ: 📍 Сбор \(клетка .+\) — стоит на месте сбора\. Сценарии АФК ждут/);
+    expect(line).toContain('🚫 Отменить указ');
+    expect(line).toContain('🙉 Вне указов');
+    expect(decreeLineOf(ctx('en'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'busy' })).toContain('AFK scenarios wait');
+    // прочие статусы «Сбора» и «выполняет» у других указов — как раньше
+    expect(decreeLineOf(ctx('ru'), { kind: 'rally', point: { q: 2, r: -1 }, status: 'ready' })).toContain('возьмётся, когда поспит');
+    expect(decreeLineOf(ctx('ru'), { kind: 'food', status: 'busy' })).toBe('📜 Указ: 🍖 Еда — выполняет');
+  });
+
   test('описание действующего указа: алгоритм по шагам, запас к цели, строка про пропуск (RU/EN)', () => {
     const t = ctx('ru');
     const build = decreeAbout(t, 'build', { sites: 2, broken: 1 });

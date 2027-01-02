@@ -10722,6 +10722,7 @@
     "line": "📜 Decree: {{name}}",
     "line_rally": "📜 Decree: {{name}} (cell {{x}}, {{y}})",
     "status_busy": "carrying it out",
+    "status_busy_rally": "standing at the rally point. AFK scenarios wait until the decree is cancelled (👑 Realm → 📜 Decree → 🚫 Cancel decree) or the slime is set «🙉 Exempt from decrees» (button on 🟢 Slime)",
     "status_ready": "will start after sleep, food and shift",
     "status_manual": "you are playing this slime yourself — decrees only apply in AFK and autoplay",
     "status_exempt": "🙉 exempt from decrees",

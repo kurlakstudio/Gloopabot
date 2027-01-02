@@ -20,7 +20,8 @@ function decreeLineOf(ctx, st) {
   const base = ctx.t(st.kind === 'rally' && st.point ? 'decree.line_rally' : 'decree.line', params);
   const tail = st.status === 'skip'
     ? ctx.t('decree.status_skip', { reason: ctx.t(`decree.reason_${st.reason}`) })
-    : ctx.t(`decree.status_${st.status}`);
+    // «Сбор»: слайм просто стоит — подсказка, как вернуть сценарии (обращение игрока 2027-01-02).
+    : ctx.t(st.kind === 'rally' && st.status === 'busy' ? 'decree.status_busy_rally' : `decree.status_${st.status}`);
   return `${base} — ${tail}`;
 }
 
