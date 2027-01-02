@@ -133,13 +133,17 @@ async function activeDecree(db, houseId) {
   return null;
 }
 
-/** Места сбора на выбор правителю: свои усадьбы и метки рода (GDD §3.15.3). */
+/**
+ * Места сбора на выбор правителю: свои усадьбы и метки рода (GDD §3.15.3). У усадьбы — её своё название
+ * (name, GDD §3.9.8) и вид: замок, цитадель, дворец (look, GDD §3.9.3a).
+ */
 async function rallyPoints(db, houseId) {
-  const { rows: manors } = await db.query(
-    `SELECT b.id, b.q, b.r, t.name_ru, t.name_en FROM buildings b LEFT JOIN territories t ON t.id = b.territory_id
+  const { rows } = await db.query(
+    `SELECT b.id, b.q, b.r, b.kind, b.state, b.name, t.name_ru, t.name_en FROM buildings b LEFT JOIN territories t ON t.id = b.territory_id
       WHERE b.house_id = $1 AND b.kind = 'manor' AND b.upgrade_of IS NULL AND b.status IN ('active', 'neglected') ORDER BY b.id`,
     [houseId]
   );
+  const manors = rows.map(({ kind, state, ...m }) => ({ ...m, look: buildingSim.shownKind({ kind, state }) }));
   const waypoints = await waypointService.list(db, houseId);
   return { manors, waypoints };
 }

@@ -13,6 +13,7 @@ const decreeService = require('../services/decreeService');
 const coords = require('../sim/coords');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
+const { rallyManorLabel } = require('./building-view');
 const { decreeName, decreeAbout, decreeProgress, decreeWho } = require('./decree-view');
 const { DECREES } = require('../constants/decrees');
 const treasury = require('../repositories/treasury');
@@ -129,7 +130,7 @@ function registerDecreeHandlers(bot, { database, showSection, currentSlime }) {
     await ctx.answerCallbackQuery();
     const kb = new InlineKeyboard();
     for (const m of manors) {
-      kb.text(ctx.t('decree.btn_point_manor', { territory: pick(ctx.lang, m.name_ru, m.name_en) || '—', ...coords.params(m) }), `dc:rm:${m.id}`).row();
+      kb.text(rallyManorLabel(ctx, m, pick(ctx.lang, m.name_ru, m.name_en)), `dc:rm:${m.id}`).row();
     }
     for (const w of waypoints) {
       kb.text(ctx.t('decree.btn_point_waypoint', { name: w.name || pick(ctx.lang, w.name_ru, w.name_en) || '—', ...coords.params(w) }), `dc:rw:${w.id}`).row();

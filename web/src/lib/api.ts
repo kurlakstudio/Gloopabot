@@ -399,7 +399,7 @@ export interface SharedScenario {
 /** Колокол рода (GDD §3.5.11). */
 export interface Bell {
   cost: number; coin: string; have: number; hours: number; wait: number; readyAt: string | null;
-  points: { key: string; kind: 'manor' | 'waypoint'; name: string | null; territory: Named; xy: XY }[];
+  points: { key: string; kind: 'manor' | 'waypoint'; look: string | null; name: string | null; territory: Named; xy: XY }[];
   slimes: { id: number; name: string; emoji: string | null; reason: 'dead' | 'hold' | 'busy' | null }[];
 }
 export interface AfkView {

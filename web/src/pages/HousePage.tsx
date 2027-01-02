@@ -144,7 +144,7 @@ function BellBlock({ b, action }: { b: Bell; action: Act }) {
             <select value={point} onChange={(e) => setPoint(e.target.value)}>
               {b.points.map((p) => (
                 <option key={p.key} value={p.key}>
-                  {p.kind === 'manor' ? t('decree.btn_point_manor', { territory: pick(lang, p.territory), x: p.xy.x, y: p.xy.y }) : t('decree.btn_point_waypoint', { name: p.name || pick(lang, p.territory), x: p.xy.x, y: p.xy.y })}
+                  {p.kind === 'manor' ? t('decree.btn_point_manor', { kind: t(`building.${p.look || 'manor'}`), name: p.name || pick(lang, p.territory), x: p.xy.x, y: p.xy.y }) : t('decree.btn_point_waypoint', { name: p.name || pick(lang, p.territory), x: p.xy.x, y: p.xy.y })}
                 </option>
               ))}
             </select>

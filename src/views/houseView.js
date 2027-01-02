@@ -104,7 +104,7 @@ async function bellOf(db, houseId, now) {
   return {
     cost: BELL.cost.amount, coin: BELL.cost.coin, have: await treasury.count(db, houseId, BELL.cost.coin), hours: BELL.cooldownHours, wait: BELL.waitMinutes,
     readyAt: readyAt ? readyAt.toISOString() : null,
-    points: (await bellService.points(db, houseId)).map((p) => ({ key: p.key, kind: p.kind, name: p.name, territory: named(p.name_ru, p.name_en), xy: coords.display(p.q, p.r) })),
+    points: (await bellService.points(db, houseId)).map((p) => ({ key: p.key, kind: p.kind, look: p.look || null, name: p.name, territory: named(p.name_ru, p.name_en), xy: coords.display(p.q, p.r) })),
     slimes: (await bellService.candidates(db, houseId)).map(({ slime: s, reason }) => ({ id: Number(s.id), name: s.name, emoji: s.emoji || null, reason }))
   };
 }

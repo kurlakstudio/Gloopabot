@@ -593,6 +593,10 @@ describeDb('веб-клиент: API (PostgreSQL)', () => {
       expect(m.bell).toMatchObject({ cost: 5, coin: 'coin_copper', hours: 12, wait: 60, readyAt: null, points: [], slimes: [{ id: slime.id, reason: null }] });
       expect((await post('bell_ring', { point: 'm1', slimeIds: [slime.id] })).body).toMatchObject({ error: 'no_point', key: 'bell.error_no_point' });
       expect((await post('bell_ring', { point: 'm1', slimeIds: 'x' })).status).toBe(400);
+      // Места колокола: у усадьбы — вид (замок) и своё название (баг игрока 2027-01-02).
+      const { rows: [mb] } = await database.query("INSERT INTO buildings (territory_id, q, r, kind, house_id, status, state, name) VALUES ($1, $2, $3, 'manor', $4, 'active', '{\"level\":2}', 'Тихий угол') RETURNING id", [slime.territory_id, slime.q, slime.r, slime.house_id]);
+      expect((await get('/api/house')).body.bell.points).toEqual([expect.objectContaining({ key: `m${mb.id}`, kind: 'manor', look: 'castle', name: 'Тихий угол', territory: { ru: expect.any(String), en: expect.any(String) } })]);
+      await database.query('DELETE FROM buildings WHERE id = $1', [mb.id]);
       expect(names).not.toContain('land_access');
       expect(m.actions.find((a) => a.name === 'site_new')).toMatchObject({ kind: 'hut', cost: { herbs: 30 }, ask: false });
     });

@@ -610,6 +610,28 @@ describeDb('указы правителя (PostgreSQL)', () => {
     expect(siteCells.includes(cell) || realm.includes(cell)).toBe(true);
   });
 
+  test('📍 Сбор: в списке мест — своё название усадьбы и замок вместо усадьбы (баг игрока 2027-01-02)', async () => {
+    const me = await ruler(4);
+    const t = me.territory;
+    await database.query('DELETE FROM buildings WHERE q = $1 AND r = $2', [t.other.q, t.other.r]); // клетку занимали прошлые тесты
+    const manor = await land.createBuilding(database, { territoryId: t.id, q: t.other.q, r: t.other.r, kind: 'manor', houseId: me.house_id });
+    await land.setStatus(database, manor.id, 'active', { completedAt: clock.now(), durability: 500 });
+    const label = async () => {
+      const ctx = createCtx(me.userId);
+      await bot.sendCallback(ctx, 'dc:r');
+      return ctx.out.edits.at(-1).extra.reply_markup.inline_keyboard.flat().find((b) => b.callback_data === `dc:rm:${manor.id}`).text;
+    };
+    // Регрессия: без названия и ступени — как было, «Усадьба «<территория>»».
+    const { rows: [tr] } = await database.query('SELECT name_ru FROM territories WHERE id = $1', [t.id]);
+    expect(await label()).toMatch(new RegExp(`^🏰 Усадьба «${tr.name_ru}» \\(`));
+    await database.query("UPDATE buildings SET name = 'Тихий угол', state = state || '{\"level\":2}' WHERE id = $1", [manor.id]);
+    expect(await label()).toMatch(/^🏰 Замок «Тихий угол» \(/);
+    const { manors } = await decreeService.rallyPoints(database, me.house_id);
+    expect(manors[0]).toMatchObject({ look: 'castle', name: 'Тихий угол' });
+    // Колокол и сайт берут те же места.
+    expect((await require('../../src/services/bellService').points(database, me.house_id))[0]).toMatchObject({ kind: 'manor', look: 'castle', name: 'Тихий угол' });
+  });
+
   /** Усадьба рода на клетке other: статус и прочность — как после недель без содержания. */
   async function brokenManor(me, status, durability) {
     const t = me.territory;

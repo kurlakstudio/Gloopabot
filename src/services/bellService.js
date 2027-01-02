@@ -19,10 +19,10 @@ class BellError extends Error {
   }
 }
 
-/** Места: [{ key: 'm<id усадьбы>'|'w<id метки>', kind, q, r, name, name_ru, name_en }]. */
+/** Места: [{ key: 'm<id усадьбы>'|'w<id метки>', kind, look, q, r, name, name_ru, name_en }]; look — только у усадьбы. */
 async function points(db, houseId) {
   const { manors, waypoints } = await decreeService.rallyPoints(db, houseId);
-  const point = (kind, prefix) => (p) => ({ key: `${prefix}${p.id}`, kind, q: Number(p.q), r: Number(p.r), name: p.name || null, name_ru: p.name_ru, name_en: p.name_en });
+  const point = (kind, prefix) => (p) => ({ key: `${prefix}${p.id}`, kind, ...(p.look ? { look: p.look } : {}), q: Number(p.q), r: Number(p.r), name: p.name || null, name_ru: p.name_ru, name_en: p.name_en });
   return [...manors.map(point('manor', 'm')), ...waypoints.map(point('waypoint', 'w'))];
 }
 

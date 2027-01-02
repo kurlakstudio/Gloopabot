@@ -10753,7 +10753,7 @@
     "error_no_point": "That rally point is no longer available.",
     "rally_pick": "📍 Where should the house gather? Your manor or a house waypoint:",
     "rally_none": "📍 Nowhere to gather: no manor of yours and no house waypoints. A slime with mastered Wayfaring sets waypoints in “Go to…”.",
-    "btn_point_manor": "🏰 Manor “{{territory}}” ({{x}}, {{y}})",
+    "btn_point_manor": "🏰 {{kind}} “{{name}}” ({{x}}, {{y}})",
     "btn_point_waypoint": "📌 {{name}} ({{x}}, {{y}})",
     "exempt_on": "🙉 {{name}} is now exempt from decrees",
     "exempt_off": "{{name}} follows decrees again",

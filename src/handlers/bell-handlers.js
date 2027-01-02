@@ -13,6 +13,7 @@ const { slimeLabel } = require('../sim/slime-tag');
 const { escapeHtml } = require('../utils/html');
 const { pick, untilText } = require('./screens');
 const { BELL } = require('../constants/bell');
+const { rallyManorLabel } = require('./building-view');
 
 function registerBellHandlers(bot, { database, afk }) {
   async function edit(ctx, text, keyboard) {
@@ -29,7 +30,7 @@ function registerBellHandlers(bot, { database, afk }) {
   }
 
   const pointName = (ctx, p) => (p.kind === 'manor'
-    ? ctx.t('decree.btn_point_manor', { territory: pick(ctx.lang, p.name_ru, p.name_en) || '—', ...coords.params(p) })
+    ? rallyManorLabel(ctx, p, pick(ctx.lang, p.name_ru, p.name_en))
     : ctx.t('decree.btn_point_waypoint', { name: p.name || pick(ctx.lang, p.name_ru, p.name_en) || '—', ...coords.params(p) }));
 
   bot.callbackQuery('bl:o', (ctx) => withHouse(ctx, async (house) => {
