@@ -300,14 +300,13 @@ describeDb('работа и наём (PostgreSQL)', () => {
       }
     };
 
-    /** Склад рода с монетами, чужой работник с окладом 2 в час. */
-    async function storeWithWorker(cell, coins) {
+    /** Склад рода с монетами, чужой работник с окладом за смену (по умолчанию 2: 0→1→2). */
+    async function storeWithWorker(cell, coins, salaryClicks = 2) {
       const owner = await newSlime(cell);
       const store = await building(owner, 'storage', cell);
       if (coins) await houseService.income(database, owner.house_id, cell.territory_id, 'coin_copper', coins);
       const job = await tx((db) => jobService.openVacancy(db, owner, store.id));
-      await tx((db) => jobService.cycleTerm(db, owner, job.id, 'salary'));
-      await tx((db) => jobService.cycleTerm(db, owner, job.id, 'salary'));
+      for (let i = 0; i < salaryClicks; i += 1) await tx((db) => jobService.cycleTerm(db, owner, job.id, 'salary'));
       const w = await newSlime(cell);
       const app = await tx((db) => jobService.apply(db, w, job.id, clock.now()));
       await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
@@ -316,7 +315,7 @@ describeDb('работа и наём (PostgreSQL)', () => {
     }
 
     test('4 круга — одно сообщение: сторожил, оклад, долг хозяина; разбой при стороже нельзя; норма засчитана', async () => {
-      const { owner, store, job, w } = await storeWithWorker(cells[5], 3);
+      const { owner, store, job, w } = await storeWithWorker(cells[5], 1);
       await activity.startShift(w.id);
       expect((await players.getSlime(database, w.id)).activity).toMatchObject({ type: 'shift', round: 0, rounds: 4 });
       // Сторож на смене — склад не разграбить.
@@ -329,14 +328,15 @@ describeDb('работа и наём (PostgreSQL)', () => {
       expect(toWorker[0]).toMatchObject({ key: 'job.shift_done', params: { hours: 4 }, buttons: [{ data: `j:shift@${w.id}` }] });
       const lines = Object.fromEntries(toWorker[0].lines.map((l) => [l.key, l.params]));
       expect(lines['job.line_guarded']).toEqual({ hours: 4 });
-      expect(lines['job.line_paid']).toEqual({ n: 2 });    // первый час оплачен (на складе было 3)
-      expect(lines['job.line_debt']).toEqual({ n: 6 });    // дальше — долг: 2 + 2 + 2
+      // Оклад 2 за смену (GDD §3.14.4): по кругам 0 + 1 + 0 + 1; в казне была 1 монета.
+      expect(lines['job.line_paid']).toEqual({ n: 1 });    // первая половина оклада оплачена
+      expect(lines['job.line_debt']).toEqual({ n: 1 });    // вторая — в долг
       expect(lines['job.line_quota']).toEqual({ day: 4, quota: 12 });
-      expect((await items.spendable(database, w.id)).coin_copper).toBe(2); // оклад — в казну рода работника (GDD §4.4.1)
+      expect((await items.spendable(database, w.id)).coin_copper).toBe(1); // оклад — в казну рода работника (GDD §4.4.1)
       expect((await outbox(owner.userId)).map((p) => p.key)).toEqual(['job.debt_owner']); // один раз, когда долг появился
       const after = await jobsRepo.getJob(database, job.id);
       expect(Number(after.day_minutes)).toBe(240);
-      expect(Number(after.debt)).toBe(6);
+      expect(Number(after.debt)).toBe(1);
       // Долг: новый наём закрыт; монеты на складе — долг гасится со следующей смены.
       const firedFeed = jest.spyOn(require('../../src/services/worldFeedService'), 'onFired');
       await tx((db) => jobService.fire(db, owner, job.id, clock.now()));
@@ -349,21 +349,21 @@ describeDb('работа и наём (PostgreSQL)', () => {
       await houseService.income(database, owner.house_id, cells[5].territory_id, 'coin_copper', 10);
       await database.query('DELETE FROM outbox');
       await tx((db) => jobService.checkJobs(db, clock.now()));
-      expect((await items.spendable(database, w.id)).coin_copper).toBe(8);
+      expect((await items.spendable(database, w.id)).coin_copper).toBe(2);
       expect((await outbox(w.userId)).map((p) => p.key)).toEqual(['job.debt_paid']);
       await tx((db) => jobService.decide(db, owner, app.id, true, clock.now()));
       expect((await jobsRepo.getJob(database, job.id)).slime_id).toBe(String(next.id));
     });
 
     test('«Стоп» на середине круга — засчитано отработанное, одно сообщение; рендер итога — со строками', async () => {
-      const { job, w } = await storeWithWorker(cells[6], 100);
+      const { job, w } = await storeWithWorker(cells[6], 100, 5); // оклад 10 за смену
       await activity.startShift(w.id);
       await runFor(90); // круг + полкруга
       expect(await activity.stop(w.id)).toBe(true);
       const msgs = await outbox(w.userId);
       expect(msgs.map((p) => p.key)).toEqual(['job.shift_stopped']);
       expect(Number((await jobsRepo.getJob(database, job.id)).day_minutes)).toBe(90);
-      expect((await items.spendable(database, w.id)).coin_copper).toBe(2 + 1); // час + полчаса (2 × 30/60)
+      expect((await items.spendable(database, w.id)).coin_copper).toBe(3); // 90 из 240 мин: ⌊10 × 90/240⌋ = 3 (круг — 2, полкруга — ещё 1)
       const { renderMessage } = require('../../src/worker/sender');
       const text = renderMessage(msgs[0], 'ru');
       expect(text).toContain('ушёл со смены');

@@ -405,14 +405,25 @@ async function settleDebt(db, job, { notify = false } = {}) {
 }
 
 /**
- * Оклад за отработанные минуты; сначала — старый долг. Нечем платить — в долг этому работнику;
- * при появлении долга — сообщение хозяину. @returns {{ paid, debt }}
+ * Доля оклада за minutes, отработанных после worked минут этой смены (GDD §3.14.4): оклад — за
+ * смену, полная смена — ровно salary, часть — пропорционально, округление вниз по смене целиком
+ * (копейки кругов не теряются). Чистая функция.
  */
-async function pay(db, job, slime, minutes) {
+function salaryDue(salary, worked, minutes) {
+  const at = (m) => Math.floor(Number(salary) * Math.min(m, JOBS.shiftMinutes) / JOBS.shiftMinutes);
+  return Math.max(0, at(worked + minutes) - at(worked));
+}
+
+/**
+ * Оклад за отработанные минуты смены (worked — сколько уже было в этой смене); сначала — старый
+ * долг. Нечем платить — в долг этому работнику; при появлении долга — сообщение хозяину.
+ * @returns {{ paid, debt }}
+ */
+async function pay(db, job, slime, minutes, worked = 0) {
   const fresh = await jobs.getJob(db, job.id);
   const wasDebt = Number(fresh.debt);
   const paidDebt = await settleDebt(db, fresh);
-  const due = Math.floor(Number(fresh.salary_amount) * minutes / 60);
+  const due = salaryDue(fresh.salary_amount, worked, minutes);
   const debtLeft = paidDebt ? 0 : wasDebt;
   if (due <= 0) return { paid: paidDebt, debt: debtLeft };
   const b = await land.getBuilding(db, job.building_id);
@@ -562,5 +573,5 @@ module.exports = {
   workPlan, signOf, signParams,
   JobError, postOf, usable, liveJob, jobOf, unfitReason, openVacancy, cycleTerm, closeVacancy,
   apply, decide, hireOwn, quit, fire, applicationsSince: since, setTerms, setOrder,
-  rejectAll, rollDay, credit, pay, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, insertProduct, scheduleCheck, handleCheckEvent, CHECK_EVENT
+  rejectAll, rollDay, credit, pay, salaryDue, settleDebt, takeCoins, checkJobs, orderRecipes, cycleOrder, storagesCount, deposit, insertProduct, scheduleCheck, handleCheckEvent, CHECK_EVENT
 };

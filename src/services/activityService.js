@@ -782,7 +782,7 @@ function createActivityService({ database, clock, rngFor = (eventId) => createRn
   async function creditShift(db, slime, job, act, minutes) {
     if (!job || minutes <= 0) return act;
     await jobService.credit(db, job, minutes, clock.now());
-    const pay = await jobService.pay(db, job, slime, minutes);
+    const pay = await jobService.pay(db, job, slime, minutes, act.worked || 0);
     return { ...act, worked: act.worked + minutes, paid: act.paid + pay.paid, debt: pay.debt };
   }
 

@@ -52,7 +52,7 @@ const STEWARD = Object.freeze({ coin: 'coin_copper', base: 0.10, perPractice: 0.
 const JOBS = Object.freeze({
   practiceSteps: [0, 25, 50, 100, 250],   // пороги практики, которые выбирает владелец
   salaryCoins: ['coin_copper'],            // металл оклада (пока только медь, §4.1)
-  salaryAmounts: [0, 1, 2, 3, 5, 10],      // монет за час смены; 0 — даром (по умолчанию своим)
+  salaryAmounts: [0, 1, 2, 3, 5, 10],      // монет за смену (GDD §3.14.4); 0 — даром (по умолчанию своим)
   applicationHours: 24,                    // заявка живёт сутки, потом отзывается сама
   shiftMinutes: 240,                       // смена …
   roundMinutes: 60,                        // … кругами обязанностей по часу (итог — одним сообщением)

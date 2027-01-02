@@ -65,3 +65,32 @@ describe('подпись заявителя и работника (GDD §3.14.1)
     expect(renderMessage(payload(p3), 'en')).toContain('Буль (house nameless) wants to work');
   });
 });
+
+describe('оклад за смену (GDD §3.14.4)', () => {
+  const { salaryDue } = jobService;
+  const rounds = (salary) => [0, 60, 120, 180].map((w) => salaryDue(salary, w, JOBS.roundMinutes));
+
+  test('полная смена — ровно оклад, доли по кругам без потерь', () => {
+    expect(JOBS.shiftMinutes).toBe(240);
+    for (const s of JOBS.salaryAmounts) expect(rounds(s).reduce((a, b) => a + b, 0)).toBe(s);
+    expect(rounds(2)).toEqual([0, 1, 0, 1]);
+    expect(rounds(10)).toEqual([2, 3, 2, 3]);
+  });
+
+  test('«Стоп» посреди смены — доля по отработанному, вниз; больше смены не платится', () => {
+    expect(salaryDue(2, 0, 180)).toBe(1);
+    expect(salaryDue(10, 60, 30)).toBe(1); // 90 мин: ⌊3,75⌋ − ⌊2,5⌋
+    expect(salaryDue(1, 0, 60)).toBe(0);
+    expect(salaryDue(5, 240, 60)).toBe(0);
+    expect(salaryDue(0, 0, 240)).toBe(0);
+  });
+
+  test('тексты: оклад «за смену», а не «в час»', () => {
+    const en = require('../../src/locales/en.json');
+    expect(ru.job.salary).toContain('за смену');
+    expect(ru.job.hired).toContain('за смену');
+    expect(ru.web.house_salary).toBe('🪙 Оклад за смену');
+    expect(en.job.salary).toBe('{{coin}} ×{{amount}} per shift');
+    expect(ru.guide.text_jobs).not.toMatch(/за час смены|за каждый час/);
+  });
+});
