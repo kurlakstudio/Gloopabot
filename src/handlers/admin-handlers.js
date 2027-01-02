@@ -1069,6 +1069,29 @@ function registerAdminHandlers(bot, { database, combat = null, digest = null, af
     await ctx.reply(ctx.t(r.already ? 'admin.terrain_already' : 'admin.terrain_done', { terrain: ctx.t(`terrain.${terrain}`), ...coords.params(r.cell) }));
   }));
 
+  // /admin_free_cell [ландшафт] — выбранный слайм встаёт на свободную клетку своей территории
+  // (с ландшафтом — только такого): проверить «🏗 Заложить постройку» и выбор вида (2027-01-02).
+  bot.command('admin_free_cell', adminOnly(async (ctx) => {
+    const arg = String(ctx.match || '').trim();
+    const terrain = arg ? parseTerrainArgs(arg) : null;
+    if (arg && !terrain) {
+      await ctx.reply(ctx.t('admin.free_cell_usage', { list: adminTerrain.terrainKeys().join(', ') }));
+      return;
+    }
+    const user = await players.getUser(database, ctx.from.id);
+    if (!user?.selected_slime_id) {
+      await ctx.reply(ctx.t('admin.no_slime'));
+      return;
+    }
+    const r = await database.transaction((db) => adminTerrain.moveToFreeOwnCell(db, user.selected_slime_id, terrain));
+    logAdminAction(ctx, 'free_cell', { slimeId: user.selected_slime_id, terrain, ...r });
+    if (!r.ok) {
+      await ctx.reply(ctx.t(r.reason === 'no_slime' ? 'admin.no_slime' : `admin.free_cell_${r.reason}`, { terrain: terrain ? ` «${ctx.t(`terrain.${terrain}`)}»` : '' }));
+      return;
+    }
+    await ctx.reply(ctx.t(r.already ? 'admin.free_cell_already' : 'admin.free_cell_done', { terrain: ctx.t(`terrain.${r.cell.terrain}`), ...coords.params(r.cell) }));
+  }));
+
   // /admin_path <1–8|done|reset> — путь новичка (GDD §9.2, §9.4) на шаг N: все до него закрыты,
   // открыто то, что положено шагу; done — путь пройден (всё открыто); reset — с начала.
   bot.command('admin_path', adminOnly(async (ctx) => {

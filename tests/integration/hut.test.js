@@ -490,6 +490,57 @@ describeDb('шалаш (PostgreSQL)', () => {
     expect((await items.countByType(database, H.slime.id)).herbs).toBe(30);
     await tx((db) => resetHuts(db, O.houseId, O.slime.id, 0));
   });
+  test('/admin_free_cell: слайм на свободной клетке своей земли, там «Заложить» → выбор вида; повтор — «уже»; нет земли, занят, плохой ландшафт — отказ; не админу — тишина', async () => {
+    const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
+    const H = await newHouse(spots[4][0]);
+    const prevAdmins = process.env.ADMIN_IDS;
+    process.env.ADMIN_IDS = String(H.userId);
+    try {
+      const bot = createFakeBot();
+      const movement = createMovementService({ database, clock });
+      const screen = registerSlimeHandlers(bot, { database, movement, activity });
+      require('../../src/handlers/land-handlers').registerLandHandlers(bot, { database, activity, ...screen });
+      registerAdminHandlers(bot, { database });
+      const ctx = createCtx(H.userId);
+
+      await bot.sendCommand(ctx, 'admin_free_cell');
+      expect(ctx.out.replies.at(-1).text).toContain('нет своей земли');
+      ctx.match = 'lava';
+      await bot.sendCommand(ctx, 'admin_free_cell', '/admin_free_cell lava');
+      expect(ctx.out.replies.at(-1).text).toContain('Синтаксис: /admin_free_cell');
+      ctx.match = '';
+
+      await bot.sendCommand(ctx, 'admin_manor_hut'); // своя земля, слайм — на клетке усадьбы (занята)
+      await bot.sendCommand(ctx, 'admin_free_cell');
+      expect(ctx.out.replies.at(-1).text).toContain('Слайм на свободной клетке своей земли');
+      const s = await players.getSlime(database, H.slime.id);
+      expect(await land.cellOccupied(database, s.q, s.r)).toBe(false);
+      const cell = await world.getCellInfo(database, s.q, s.r);
+      expect((await land.ownerInfo(database, cell.territory_id)).owner_house_id).toBe(H.houseId);
+      await bot.sendCommand(ctx, 'admin_free_cell');
+      expect(ctx.out.replies.at(-1).text).toContain('уже на свободной клетке');
+      expect(await players.getSlime(database, H.slime.id)).toMatchObject({ q: s.q, r: s.r });
+
+      await bot.sendCallback(ctx, 'l:open');
+      expect(buttons(ctx.out.edits.at(-1).extra)).toContain('l:nk');
+      await bot.sendCallback(ctx, 'l:nk');
+      expect(ctx.out.edits.at(-1).text).toContain('Выбери вид постройки');
+
+      await database.query('UPDATE slimes SET activity = $2 WHERE id = $1', [H.slime.id, JSON.stringify({ type: 'gather' })]);
+      ctx.match = '';
+      await bot.sendCommand(ctx, 'admin_free_cell');
+      expect(ctx.out.replies.at(-1).text).toContain('Слайм занят');
+      await database.query('UPDATE slimes SET activity = NULL WHERE id = $1', [H.slime.id]);
+
+      const O = await newHouse(spots[4][0]);
+      const octx = createCtx(O.userId);
+      await bot.sendCommand(octx, 'admin_free_cell');
+      expect(octx.out.replies).toHaveLength(0);
+    } finally {
+      process.env.ADMIN_IDS = prevAdmins ?? '';
+    }
+  });
+
   test('/admin_manor_hut: усадьба и шалаш рода на одной клетке, слайм там, в 🎒 оба склада; повтор — то же; занятому — отказ', async () => {
     const { registerAdminHandlers } = require('../../src/handlers/admin-handlers');
     const H = await newHouse(spots[4][0]);
